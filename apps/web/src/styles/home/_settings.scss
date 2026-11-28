@@ -98,8 +98,13 @@
   gap: var(--space-4);
 }
 
-.settings__nav-logout {
+// «Написать разработчику» sits at the foot of the list, right above the logout.
+.settings__nav-developer {
   margin-top: auto;
+}
+
+.settings__nav-logout {
+  margin-top: 0;
 }
 
 .settings__content {
@@ -357,7 +362,7 @@
     gap: var(--space-4) var(--space-12);
   }
 
-  .settings__nav .settings__nav-logout {
+  .settings__nav :is(.settings__nav-developer, .settings__nav-logout) {
     flex: none;
     margin-top: 0;
   }

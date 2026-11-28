@@ -73,3 +73,27 @@ test('a desktop build with no optional settings still has an application section
   await userEvent.click(nav.getByRole('button', { name: 'Приложение' }));
   expect(screen.getByText('Сборка 1.8.0 · 41c913b0')).toBeTruthy();
 });
+
+test('«Написать разработчику» sits at the foot of the sections and asks to open the chat', async () => {
+  const onWriteDeveloper = vi.fn();
+  await renderWithApp(SettingsDialog, {
+    props: {
+      tab: 'profile',
+      user: authUser(),
+      notificationUsers: [],
+      notificationRooms: [],
+      loggingOut: false,
+      securityHighlight: null,
+      onClose: vi.fn(),
+      onToast: vi.fn(),
+      onLogout: vi.fn(),
+      onWriteDeveloper
+    }
+  });
+  const nav = within(screen.getByRole('navigation', { name: 'Разделы настроек' }));
+  const write = nav.getByRole('button', { name: 'Написать разработчику' });
+  const logout = nav.getByRole('button', { name: 'Выйти' });
+  expect(write.compareDocumentPosition(logout) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  await userEvent.click(write);
+  expect(onWriteDeveloper).toHaveBeenCalledOnce();
+});

@@ -21,7 +21,7 @@ const props = defineProps<{
 // The refs the dialogs write back through v-model and their open-change events.
 const { settingsTab, loginAlertOpen, whatsNewOpen } = props.prompts;
 
-const emit = defineEmits<{ toast: [message: string, options?: ToastOptions]; logout: [] }>();
+const emit = defineEmits<{ toast: [message: string, options?: ToastOptions]; logout: []; writeDeveloper: [] }>();
 </script>
 
 <template>
@@ -36,6 +36,7 @@ const emit = defineEmits<{ toast: [message: string, options?: ToastOptions]; log
     @close="prompts.closeSettings"
     @toast="(message, options) => emit('toast', message, options)"
     @logout="emit('logout')"
+    @write-developer="emit('writeDeveloper')"
   />
   <LoginAlertDialog
     @secure-account="(target: SecurityHighlight) => prompts.openSecuritySettings(target)"

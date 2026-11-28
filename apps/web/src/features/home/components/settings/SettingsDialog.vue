@@ -5,7 +5,7 @@ import { NavList, NavListGroup, NavListItem, Dialog } from '@voiceroom/ui-kit/co
 // another tab before saving.
 import { t } from '@/shared/i18n';
 import { readDesktopRuntime } from '@/platform/desktop-system';
-import { Bell, Keyboard, Lock, LogOut, Mic, Monitor, Palette, ShieldCheck, User } from '@lucide/vue';
+import { Bell, Keyboard, Lock, LogOut, MessageSquare, Mic, Monitor, Palette, ShieldCheck, User } from '@lucide/vue';
 import { onBeforeUnmount, onMounted, reactive, type Component } from 'vue';
 import type { AuthUser, OwnedRoom } from '@/api/auth';
 import type { PublicUser } from '@/api/friends';
@@ -40,6 +40,7 @@ const emit = defineEmits<{
   close: [];
   toast: [message: string, options?: ToastOptions];
   logout: [];
+  writeDeveloper: [];
 }>();
 
 const support = readSettingsSupport();
@@ -144,6 +145,13 @@ onBeforeUnmount(profile.dispose);
           </NavListItem>
         </NavListGroup>
         <LegalLinks class="settings__nav-legal" compact new-tab />
+        <NavListItem
+          class="settings__nav-developer"
+          :label="t('Написать разработчику')"
+          @click="emit('writeDeveloper')"
+        >
+          <template #icon><MessageSquare /></template>
+        </NavListItem>
         <NavListItem
           class="settings__nav-logout"
           tone="danger"

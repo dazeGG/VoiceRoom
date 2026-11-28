@@ -82,7 +82,7 @@ const chats = computed(() =>
         />
       </IconButton>
     </div>
-    <SupportShortcut :user-id="user.id" compact />
+    <SupportShortcut :user-id="user.id" :hidden="user.feedbackCardHidden ?? false" compact />
     <VoiceCallWidget v-if="activeVoice" :voice="activeVoice" compact />
     <div class="sidebar-rail__account">
       <Avatar

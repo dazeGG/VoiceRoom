@@ -72,7 +72,8 @@ export function storedUser(row: Selectable<Users>) {
     badge: cleanBadge(row.badge),
     deletedAt: epochMillis(row.deleted_at),
     desktopAppSeenAt: metadataMillis(row.metadata, 'desktopAppSeenAt'),
-    appPromptSeenAt: metadataMillis(row.metadata, 'appPromptSeenAt')
+    appPromptSeenAt: metadataMillis(row.metadata, 'appPromptSeenAt'),
+    feedbackCardHiddenAt: metadataMillis(row.metadata, 'feedbackCardHiddenAt')
   };
 }
 
@@ -109,7 +110,8 @@ export function selfUser(user: ProfileSource | null | undefined): SelfProfile | 
   return {
     ...base,
     hasUsedDesktopApp: Boolean(user.desktopAppSeenAt),
-    appPromptSeen: Boolean(user.appPromptSeenAt)
+    appPromptSeen: Boolean(user.appPromptSeenAt),
+    feedbackCardHidden: Boolean(user.feedbackCardHiddenAt)
   };
 }
 
