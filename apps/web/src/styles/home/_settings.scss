@@ -354,6 +354,16 @@
     flex-wrap: wrap;
   }
 
+  // «Написать разработчику» takes its own row under the sections; the legal links and the logout share the next.
+  .settings__body:not(.settings__body--room) .settings__nav-developer {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .settings__body:not(.settings__body--room) :is(.settings__nav-legal, .settings__nav-logout) {
+    grid-row: 3;
+  }
+
   .settings__nav-legal {
     display: flex;
     flex-direction: row;

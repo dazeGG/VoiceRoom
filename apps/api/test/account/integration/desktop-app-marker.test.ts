@@ -213,6 +213,23 @@ test('the app prompt is recorded once per account', async (t) => {
   assert.equal(selfUser(prompted).appPromptSeen, true);
 });
 
+test('the developer card is hidden once per account and a missing account is told apart', async (t) => {
+  const { store } = await setup(t);
+  const { user } = await store.createUser({ login: 'hidecard', password: 'password123' });
+  assert.ok(user);
+  assert.equal(selfUser(user).feedbackCardHidden, false);
+
+  assert.deepEqual(await store.hideFeedbackCard({ userId: user.id, now: 5_000 }), { status: 'hidden' });
+  assert.deepEqual(await store.hideFeedbackCard({ userId: user.id }), { status: 'hidden' });
+  assert.deepEqual(await store.hideFeedbackCard({ userId: crypto.randomUUID(), now: Number.NaN }), {
+    status: 'not_found'
+  });
+  const hidden = await store.getUserById(user.id);
+  assert.ok(hidden);
+  assert.equal(selfUser(hidden).feedbackCardHidden, true);
+  assert.equal(hidden.feedbackCardHiddenAt, 5_000);
+});
+
 test('self-only flags never enter the public user shape other people receive', () => {
   const user = storedUser({
     id: 'u1',
