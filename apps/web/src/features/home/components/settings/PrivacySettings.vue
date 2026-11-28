@@ -35,6 +35,19 @@ const groups = computed(
       { kind: 'calls', key: 'callsFrom', label: t('Кто может мне звонить') }
     ] as const
 );
+// What the chosen audience means, under each group's heading.
+const audienceHints = computed<Record<ContactKind, Record<ContactAudience, string>>>(() => ({
+  messages: {
+    everyone: t('Любой аккаунт VoiceRoom может начать с вами чат.'),
+    friends: t('Писать могут только ваши друзья.'),
+    selected: t('Писать могут только аккаунты из списка, друзья тоже, только если их добавить.')
+  },
+  calls: {
+    everyone: t('Позвонить вам может любой аккаунт VoiceRoom.'),
+    friends: t('Звонить могут только ваши друзья.'),
+    selected: t('Звонить могут только аккаунты из списка, друзья тоже, только если их добавить.')
+  }
+}));
 const options = computed(
   () =>
     [
@@ -129,7 +142,12 @@ async function unblock(userId: string): Promise<void> {
     <Callout v-if="failure" role="status" tone="warning" :text="failure" />
     <p v-else-if="!privacy" role="status">{{ t('Загружаем…') }}</p>
     <template v-if="privacy">
-      <SettingsGroup v-for="group in groups" :key="group.kind" :heading="group.label">
+      <SettingsGroup
+        v-for="group in groups"
+        :key="group.kind"
+        :heading="group.label"
+        :description="audienceHints[group.kind][privacy[group.key]]"
+      >
         <div class="settings__privacy-controls">
           <!-- @vue-generic {ContactAudience} -->
           <SegmentControl

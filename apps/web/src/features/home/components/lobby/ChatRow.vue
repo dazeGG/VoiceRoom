@@ -71,21 +71,20 @@ const preview = computed(() => {
     <template #leading>
       <Avatar
         :name="name"
-        :src="official ? null : conversation.peer.avatarUrl"
+        :src="conversation.peer.avatarUrl"
         :color-key="conversation.peer.avatarColorKey"
-        :background="official ? 'transparent' : conversation.peer.avatarAccent"
+        :background="conversation.peer.avatarAccent"
+        :brand="official"
         :online="presence === 'online'"
         :afk="presence === 'away'"
         :dnd="presence === 'dnd'"
         :show-dot="!official"
         :size="36"
         ring="var(--vr-surface)"
-      >
-        <template v-if="official" #fallback><span class="chat-row__logo" /></template>
-      </Avatar>
+      />
     </template>
     <template #title>
-      <EmojiText :text="name" /> <AccountBadge :badge="conversation.peer.badge ?? badgeOf(conversation.peer.id)" />
+      <EmojiText :text="name" /><AccountBadge :badge="conversation.peer.badge ?? badgeOf(conversation.peer.id)" />
       <span
         v-if="muted"
         class="chat-row__muted"

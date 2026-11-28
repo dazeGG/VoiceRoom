@@ -162,6 +162,7 @@ const drop = new AttachmentDrop({
             :src="headerPeer.avatarUrl"
             :color-key="headerPeer.avatarColorKey"
             :background="headerPeer.avatarAccent || undefined"
+            :brand="official"
             :size="40"
             :online="presence === 'online'"
             :afk="presence === 'away'"

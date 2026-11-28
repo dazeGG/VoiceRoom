@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Button, Card, EmptyState, Field, ListItem, SegmentControl, TextField } from '@voiceroom/ui-kit/components';
-import { Search } from '@lucide/vue';
+import { Plus, Search } from '@lucide/vue';
 import { computed, reactive, ref, shallowRef } from 'vue';
 import type { AuthUser } from '@/api/auth';
 import type { Friend } from '@/api/friends';
@@ -72,15 +72,14 @@ function mutualLabel(count: number): string {
       <h1>{{ t('Друзья') }}</h1>
       <SegmentControl
         kind="tabs"
-        size="sm"
         v-bind="{ ariaLabel: t('Списки друзей') }"
         :options="tabs"
         :value="lobby.peopleTab"
         @change="lobby.peopleTab = $event"
       />
-      <Button variant="primary" size="sm" class="people-view__add" @click="adding = true">{{
-        t('Добавить друга')
-      }}</Button>
+      <Button variant="primary" size="lg" class="people-view__add" @click="adding = true">
+        <template #icon><Plus v-bind="iconSm" aria-hidden="true" /></template> {{ t('Добавить друга') }}
+      </Button>
     </header>
 
     <div class="people-view__body">

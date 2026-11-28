@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isOfficialAccount } from '@voiceroom/shared/official-account';
 import { Avatar, Badge, IconButton } from '@voiceroom/ui-kit/components';
 import { Users } from '@lucide/vue';
 import { isLocalSpeaking } from '@voiceroom/call/engine';
@@ -63,11 +64,12 @@ const chats = computed(() =>
           :src="peer.avatarUrl"
           :color-key="peer.avatarColorKey"
           :background="peer.avatarAccent"
+          :brand="isOfficialAccount(peer)"
           :online="presence === 'online'"
           :afk="presence === 'away'"
           :dnd="presence === 'dnd'"
           :size="32"
-          show-dot
+          :show-dot="!isOfficialAccount(peer)"
           ring="var(--vr-surface)"
         />
         <Badge

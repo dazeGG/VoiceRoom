@@ -485,13 +485,15 @@ export const useLobbyStore = defineStore('lobby', () => {
     await refreshFriends().catch(() => {});
   }
 
-  // Blocking is server-side a superset of unfriending, so the local cleanup is the
-  // same: leave the DM view if it was open on them, then resync.
+  // A block keeps the chat, as unfriending does: the list and an open thread resync
+  // to the blocked state. Only «Удалить переписку» takes the conversation away.
   async function blockUser(userId: string, deleteConversation = false): Promise<void> {
     const epoch = deletionEpoch;
     await apiBlockUser(userId, deleteConversation);
-    if (!deleteConversation) dropConversation(userId);
-    else if (!deletedSince(userId, epoch)) applyConversationDeleted(userId);
+    if (!deleteConversation) {
+      void conversations.refresh();
+      if (selectedFriendId.value === userId) void thread.resync(userId).catch(() => {});
+    } else if (!deletedSince(userId, epoch)) applyConversationDeleted(userId);
     await Promise.all([refreshFriends().catch(() => {}), refreshRequests().catch(() => {})]);
   }
 

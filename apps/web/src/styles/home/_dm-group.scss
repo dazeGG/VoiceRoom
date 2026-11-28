@@ -76,6 +76,8 @@
 }
 
 .dm-group__author {
+  // The trigger is an inline flex box: centre the account badge on the name.
+  align-items: center;
   color: var(--vr-text);
   font-size: 0.875rem;
   font-weight: 600;
