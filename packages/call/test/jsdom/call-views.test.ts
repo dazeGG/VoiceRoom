@@ -198,7 +198,7 @@ test('the microphone chooser is keyboard accessible and restores focus after Esc
   expect(document.activeElement).toBe(chooser);
 });
 
-test('the connection tooltip includes the detailed cause and network measurements', async () => {
+test('the connection bars open the cause and the line measurements one per row', async () => {
   stubOverlayDom();
   const user = userEvent.setup();
   const pinia = createPinia();
@@ -206,12 +206,31 @@ test('the connection tooltip includes the detailed cause and network measurement
   render(RoomDock, {
     props: {
       ...dock,
-      connection: { stateName: 'warning', label: 'Голос нестабилен', title: 'Потери пакетов · пинг 20 мс' }
+      connection: {
+        stateName: 'warning',
+        label: 'Голос нестабилен · 20 мс',
+        title: 'Разрывы в голосе · Пинг до LiveKit 20 мс · потери к вам 3%',
+        note: 'Разрывы в голосе',
+        details: [
+          { label: 'Пинг до LiveKit', value: '20 мс' },
+          { label: 'Потери к вам', value: '3%' }
+        ]
+      }
     },
     global: { plugins: [pinia] }
   });
-  await user.hover(screen.getByRole('status', { name: 'Голос нестабилен' }));
-  const tooltip = await screen.findByRole('tooltip', { name: 'Потери пакетов · пинг 20 мс' });
-  expect(screen.getByText('Голос нестабилен')).toBeTruthy();
-  expect(tooltip.textContent).toContain('Потери пакетов · пинг 20 мс');
+  const bars = screen.getByRole('button', { name: 'Голос нестабилен · 20 мс' });
+  expect(screen.queryByText('Потери к вам')).toBeNull();
+
+  await user.click(bars);
+  const panel = await screen.findByRole('dialog', { name: 'Голос нестабилен · 20 мс' });
+  expect(bars.getAttribute('aria-expanded')).toBe('true');
+  expect(within(panel).getByText('Разрывы в голосе')).toBeTruthy();
+  const rows = within(panel)
+    .getAllByRole('term')
+    .map((term) => [term.textContent, term.nextElementSibling?.textContent]);
+  expect(rows).toEqual([
+    ['Пинг до LiveKit', '20 мс'],
+    ['Потери к вам', '3%']
+  ]);
 });

@@ -20,6 +20,27 @@
 
 .chat-row__muted {
   display: inline-flex;
-  vertical-align: middle;
+  flex: none;
+  margin-inline-start: var(--space-6);
   color: var(--vr-text-muted);
+}
+
+// Name, badge and the muted bell on one centred line; only the name gives way to an ellipsis.
+.chat-row__title {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.chat-row__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-row__live {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--vr-success);
 }

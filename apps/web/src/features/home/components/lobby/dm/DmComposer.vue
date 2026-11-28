@@ -22,6 +22,7 @@ import { useChatDraft } from '@/shared/chat/use-chat-draft';
 import { buildDiagnostics } from '@/features/support/diagnostics';
 import { useLobby } from '../../../model/lobby-context';
 import { useToastsStore } from '../../../model/toasts.store';
+import { docsUrl } from '@/shared/docs-url';
 
 const { peerId, selfId, peerName, media, typingLabel, onEditLast } = defineProps<{
   peerId: string;
@@ -163,13 +164,7 @@ function insertEmoji(emoji: string): void {
     <TypingIndicator :label="typingLabel" />
     <p v-if="official" class="dm-composer__disclaimer">
       {{ t('VoiceRoom никогда не просит пароли и коды.') }}
-      <Button
-        variant="plain"
-        size="inline"
-        href="https://docs.voiceroom.ru/account/support/"
-        target="_blank"
-        rel="noreferrer"
-      >
+      <Button variant="plain" size="inline" :href="docsUrl('/account/support/')" target="_blank" rel="noreferrer">
         {{ t('Подробнее') }}
       </Button>
     </p>
