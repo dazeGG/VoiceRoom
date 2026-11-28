@@ -138,7 +138,7 @@ async function selectStatus(value: string | undefined, close: () => void): Promi
       />
     </div>
 
-    <SupportShortcut :user-id="user.id" />
+    <SupportShortcut :user-id="user.id" :hidden="user.feedbackCardHidden ?? false" />
 
     <VoiceCallWidget v-if="activeVoice" :voice="activeVoice" />
     <div class="sidebar__profile">

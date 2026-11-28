@@ -339,10 +339,10 @@ function onMenuImage(action: (image: NonNullable<typeof menuImage.value>) => voi
       <EmptyState
         v-if="official"
         class="dm-conversation__support-greeting"
-        :title="t('Здравствуйте, это команда VoiceRoom')"
+        :title="t('Расскажите, что думаете')"
         :text="
           t(
-            'Расскажите, что улучшить, чего не хватает или что работает не так. Можно приложить скриншот или диагностику. Мы ответим здесь же.'
+            'Что улучшить, чего не хватает или что работает не так. Если что-то сломалось, приложите диагностику через «+». Отвечу в этом чате.'
           )
         "
       >

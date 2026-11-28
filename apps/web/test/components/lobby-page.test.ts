@@ -140,7 +140,7 @@ test('the sidebar clamps drag widths, cancels interrupted drags and restores its
   await vi.waitFor(() => expect(rail.querySelector('.sidebar-rail__chats .ui-avatar__dot--online')).toBeTruthy());
   expect(rail.querySelector('.sidebar-rail__badge')?.textContent).toBe('2');
   expect(screen.queryByRole('separator')).toBeNull();
-  await fireEvent.pointerOver(screen.getByRole('button', { name: 'Как вам VoiceRoom?' }), { pointerType: 'mouse' });
+  await fireEvent.pointerOver(screen.getByRole('button', { name: 'Написать разработчику' }), { pointerType: 'mouse' });
   expect(screen.queryByRole('complementary')).toBeNull();
   await fireEvent.pointerOver(rail, { pointerType: 'mouse' });
   expect(screen.getByRole('complementary')).toBeTruthy();

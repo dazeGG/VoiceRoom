@@ -213,6 +213,23 @@ test('the app prompt is recorded once per account', async (t) => {
   assert.equal(selfUser(prompted).appPromptSeen, true);
 });
 
+test('the developer card is hidden once per account and a missing account is told apart', async (t) => {
+  const { store } = await setup(t);
+  const { user } = await store.createUser({ login: 'hidecard', password: 'password123' });
+  assert.ok(user);
+  assert.equal(selfUser(user).feedbackCardHidden, false);
+
+  assert.deepEqual(await store.hideFeedbackCard({ userId: user.id, now: 5_000 }), { status: 'hidden' });
+  assert.deepEqual(await store.hideFeedbackCard({ userId: user.id }), { status: 'hidden' });
+  assert.deepEqual(await store.hideFeedbackCard({ userId: crypto.randomUUID(), now: Number.NaN }), {
+    status: 'not_found'
+  });
+  const hidden = await store.getUserById(user.id);
+  assert.ok(hidden);
+  assert.equal(selfUser(hidden).feedbackCardHidden, true);
+  assert.equal(hidden.feedbackCardHiddenAt, 5_000);
+});
+
 test('self-only flags never enter the public user shape other people receive', () => {
   const user = storedUser({
     id: 'u1',
@@ -222,12 +239,19 @@ test('self-only flags never enter the public user shape other people receive', (
     avatarColorKey: 'blurple',
     presenceStatus: 'online',
     desktopAppSeenAt: 10,
-    appPromptSeenAt: 20
+    appPromptSeenAt: 20,
+    feedbackCardHiddenAt: 30
   });
   const shared = publicUser(user);
   assert.equal('hasUsedDesktopApp' in shared, false);
   assert.equal('appPromptSeen' in shared, false);
-  assert.deepEqual(selfUser(user), { ...shared, hasUsedDesktopApp: true, appPromptSeen: true });
+  assert.equal('feedbackCardHidden' in shared, false);
+  assert.deepEqual(selfUser(user), {
+    ...shared,
+    hasUsedDesktopApp: true,
+    appPromptSeen: true,
+    feedbackCardHidden: true
+  });
 });
 
 test('self responses carry the flags and the app prompt endpoint records them', async (t) => {
@@ -288,4 +312,19 @@ test('self responses carry the flags and the app prompt endpoint records them', 
   assert.equal(me.status, 200);
   assert.equal(me.body.user?.hasUsedDesktopApp, true);
   assert.equal(me.body.user.appPromptSeen, true);
+  assert.equal(me.body.user.feedbackCardHidden, false);
+
+  // The developer card is hidden for good, and asking twice keeps it hidden.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const hidden = await request(socketPath, {
+      method: 'POST',
+      pathname: '/api/auth/feedback-card/hidden',
+      body: {},
+      cookie
+    });
+    assert.equal(hidden.status, 200);
+    assert.deepEqual(hidden.body, { ok: true, feedbackCardHidden: true });
+  }
+  const after = await request(socketPath, { pathname: '/api/auth/me', cookie }, Me);
+  assert.equal(after.body.user?.feedbackCardHidden, true);
 });

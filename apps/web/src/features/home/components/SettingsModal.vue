@@ -23,6 +23,7 @@ const emit = defineEmits<{
   close: [];
   toast: [message: string, options?: ToastOptions];
   logout: [];
+  writeDeveloper: [];
 }>();
 </script>
 
@@ -40,5 +41,6 @@ const emit = defineEmits<{
     @close="emit('close')"
     @toast="(...args) => emit('toast', ...args)"
     @logout="emit('logout')"
+    @write-developer="emit('writeDeveloper')"
   />
 </template>

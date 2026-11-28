@@ -98,8 +98,13 @@
   gap: var(--space-4);
 }
 
-.settings__nav-logout {
+// «Написать разработчику» sits at the foot of the list, right above the logout.
+.settings__nav-developer {
   margin-top: auto;
+}
+
+.settings__nav-logout {
+  margin-top: 0;
 }
 
 .settings__content {
@@ -349,6 +354,16 @@
     flex-wrap: wrap;
   }
 
+  // «Написать разработчику» takes its own row under the sections; the legal links and the logout share the next.
+  .settings__body:not(.settings__body--room) .settings__nav-developer {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .settings__body:not(.settings__body--room) :is(.settings__nav-legal, .settings__nav-logout) {
+    grid-row: 3;
+  }
+
   .settings__nav-legal {
     display: flex;
     flex-direction: row;
@@ -357,7 +372,7 @@
     gap: var(--space-4) var(--space-12);
   }
 
-  .settings__nav .settings__nav-logout {
+  .settings__nav :is(.settings__nav-developer, .settings__nav-logout) {
     flex: none;
     margin-top: 0;
   }

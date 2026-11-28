@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/vue';
+import { cleanup, render, screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { createPinia, setActivePinia, type Pinia } from 'pinia';
 import { nextTick } from 'vue';
@@ -674,7 +674,7 @@ test('the official VoiceRoom chat opens without call, profile, friendship or blo
     canCall: false
   };
   expect(await screen.findByText('Спасибо, чиним')).toBeTruthy();
-  expect(screen.getByText('Официальный аккаунт')).toBeTruthy();
+  expect(screen.getByText('Отвечает разработчик')).toBeTruthy();
   expect(screen.getByRole('img', { name: 'Официальный аккаунт VoiceRoom' })).toBeTruthy();
   expect(screen.queryByText('VoiceRoom не в ваших друзьях')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Профиль' })).toBeNull();
@@ -702,13 +702,13 @@ test.each([false, true])('the shortcut opens empty support without pinning it (r
     }
   });
   const shortcut = render(SupportShortcut, {
-    props: { userId: self.id, compact },
+    props: { userId: self.id, hidden: false, compact },
     global: { plugins: [pinia], provide: { [LOBBY_KEY]: lobby } }
   });
-  const label = compact ? 'Как вам VoiceRoom?' : 'Написать нам';
+  const label = 'Написать разработчику';
   if (!compact) {
     expect(screen.getByRole('heading', { name: 'Как вам VoiceRoom?' })).toBeTruthy();
-    expect(screen.getByText(/Расскажите, что улучшить или чего не хватает/)).toBeTruthy();
+    expect(screen.getByText(/Я делаю его один и читаю каждое сообщение/)).toBeTruthy();
   }
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: label }));
@@ -719,10 +719,41 @@ test.each([false, true])('the shortcut opens empty support without pinning it (r
   expect(screen.queryByRole('button', { name: label })).toBeNull();
 });
 
+test('the card hides for good from its cross, and is gone once the chat with VoiceRoom exists', async () => {
+  const lobby = useLobbyStore(pinia);
+  const { calls } = stubFetch({
+    'POST /api/auth/feedback-card/hidden': { body: { ok: true, feedbackCardHidden: true } }
+  });
+  const global = { plugins: [pinia], provide: { [LOBBY_KEY]: lobby } };
+  const card = render(SupportShortcut, { props: { userId: self.id, hidden: false }, global });
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Скрыть' }));
+  expect(screen.queryByRole('button', { name: 'Написать разработчику' })).toBeNull();
+  await vi.waitFor(() => expect(calls.some((call) => call.url === '/api/auth/feedback-card/hidden')).toBe(true));
+  card.unmount();
+
+  // Hidden on another device: the account says so and the card never shows.
+  render(SupportShortcut, { props: { userId: self.id, hidden: true }, global });
+  expect(screen.queryByRole('button', { name: 'Написать разработчику' })).toBeNull();
+  cleanup();
+
+  // The chat appears after the first message: the card has done its job.
+  render(SupportShortcut, { props: { userId: self.id, hidden: false }, global });
+  expect(screen.getByRole('button', { name: 'Написать разработчику' })).toBeTruthy();
+  lobby.conversations.push({
+    peer: { ...voiceroom, badge: 'official' },
+    lastMessage: { at: 1, kind: 'text', preview: 'Привет', fromMe: true },
+    unreadCount: 0,
+    isFriend: false,
+    muted: false
+  });
+  await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Написать разработчику' })).toBeNull());
+});
+
 test('the empty support chat shows the greeting and links to the help page', async () => {
   await renderDm(voiceroom);
-  expect(screen.getByText('Здравствуйте, это команда VoiceRoom')).toBeTruthy();
-  expect(screen.getByText(/Мы ответим здесь же/)).toBeTruthy();
+  expect(screen.getByText('Расскажите, что думаете')).toBeTruthy();
+  expect(screen.getByText(/Отвечу в этом чате/)).toBeTruthy();
   expect(screen.getByText('VoiceRoom никогда не просит пароли и коды.')).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Подробнее' }).getAttribute('href')).toBe(
     'https://docs.voiceroom.ru/account/support/'
@@ -875,7 +906,7 @@ test.each([false, true])(
     const global = { plugins: [pinia], provide: { [LOBBY_KEY]: lobby } };
     if (compact) render(SidebarRail, { props: { user: self, activeVoice }, global });
     else render(Sidebar, { props: { user: self, activeVoice, chatMenu: null }, global });
-    const support = screen.getAllByRole('button', { name: compact ? 'Как вам VoiceRoom?' : 'Написать нам' })[0];
+    const support = screen.getAllByRole('button', { name: 'Написать разработчику' })[0];
     const call = screen.getByRole('button', { name: compact ? 'Открыть комнату 123' : 'Выйти из голосовой комнаты' });
     expect(
       defined(support, 'support card').compareDocumentPosition(call) & Node.DOCUMENT_POSITION_FOLLOWING
