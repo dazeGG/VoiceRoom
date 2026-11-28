@@ -178,8 +178,9 @@ test('the conversation shows the person, VoiceRoom answers with the staff name, 
   expect(within(timeline).getByText('текст m1')).toBeTruthy();
   expect(within(timeline).getByText('VoiceRoom')).toBeTruthy();
   expect(within(timeline).getByRole('img', { name: 'Официальный аккаунт VoiceRoom' })).toBeTruthy();
-  // VoiceRoom's own kit avatar (its image loads in a browser; here its initial shows).
-  expect(within(timeline).getByText('V')).toBeTruthy();
+  // VoiceRoom's avatar is the still brand mark, never its picture or an initial.
+  expect(timeline.querySelector('.ui-mascot-icon--brand')).toBeTruthy();
+  expect(within(timeline).queryByText('V')).toBeNull();
   expect(within(timeline).getByText(/ответил Root/)).toBeTruthy();
   const callout = within(timeline).getByRole('note');
   expect(within(callout).getByText('Заметка для команды')).toBeTruthy();

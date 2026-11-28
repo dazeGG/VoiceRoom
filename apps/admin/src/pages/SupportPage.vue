@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, UserRound } from '@lucide/vue';
+import { Check } from '@lucide/vue';
 import { AccountBadge as OfficialMark, Field, FileAttachment, Textarea } from '@voiceroom/ui-kit/components';
 import { computed, ref, useId, watch } from 'vue';
 import {
@@ -328,10 +328,12 @@ const avatarOf = (who: {
           <Avatar v-bind="avatarOf({ ...thread.person, displayName: nameOf(thread.person) })" :size="40" />
           <span class="admin-support-chat__who">
             <h3 :id="id + '-chat'" class="admin-panel__title">{{ nameOf(thread.person) }}</h3>
-            <Button variant="plain" size="inline" @click="emit('openAccount', thread.person.id)">
-              <template #icon><UserRound aria-hidden="true" /></template>
-              @{{ thread.person.login }} · открыть аккаунт
-            </Button>
+            <span class="admin-metric-note">
+              <span class="admin-metric-mono">@{{ thread.person.login }}</span> ·
+              <Button variant="plain" size="inline" @click="emit('openAccount', thread.person.id)"
+                >открыть аккаунт</Button
+              >
+            </span>
           </span>
           <Button v-if="thread.status === 'open'" :disabled="resolving" @click="resolve">
             <template #icon><Check aria-hidden="true" /></template>
@@ -367,11 +369,13 @@ const avatarOf = (who: {
                 v-bind="avatarOf({ ...thread.person, displayName: nameOf(thread.person) })"
                 :size="32"
               />
-              <Avatar v-else v-bind="avatarOf(thread.official)" :size="32" shape="squircle" />
+              <Avatar v-else v-bind="avatarOf(thread.official)" brand :size="32" />
               <div class="admin-support-message__body">
                 <span class="admin-support-message__author">
-                  <strong>{{ entry.message.fromPerson ? nameOf(thread.person) : thread.official.displayName }}</strong>
-                  <OfficialMark v-if="!entry.message.fromPerson" badge="official" :size="16" />
+                  <strong
+                    >{{ entry.message.fromPerson ? nameOf(thread.person) : thread.official.displayName
+                    }}<OfficialMark v-if="!entry.message.fromPerson" badge="official" :size="16"
+                  /></strong>
                   <span class="admin-metric-note">
                     {{ formatWhen(entry.message.createdAt)
                     }}<template v-if="entry.message.staffName"> · ответил {{ entry.message.staffName }}</template>
@@ -412,18 +416,22 @@ const avatarOf = (who: {
             v-bind="{ ariaLabel: 'Что отправить' }"
             @change="chooseMode"
           />
-          <Field :id="id + '-draft'" :label="activeMode === 'note' ? 'Заметка' : 'Ответ'">
+          <Field :id="id + '-draft'" visually-hidden-label :label="activeMode === 'note' ? 'Заметка' : 'Ответ'">
             <Textarea
               v-model="draft"
               :maxlength="SUPPORT_TEXT_MAX_LENGTH"
               :show-count="false"
               :placeholder="placeholder"
-              :rows="3"
+              :rows="2"
             />
           </Field>
           <Callout v-if="error" tone="danger" :title="error" role="alert" />
           <div class="admin-support-composer__actions">
-            <Button type="submit" :disabled="sending || !draft.trim()">
+            <Button
+              type="submit"
+              :variant="activeMode === 'note' ? undefined : 'primary'"
+              :disabled="sending || !draft.trim()"
+            >
               {{ activeMode === 'note' ? 'Сохранить заметку' : 'Отправить' }}
             </Button>
           </div>

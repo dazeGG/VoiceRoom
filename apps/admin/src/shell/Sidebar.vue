@@ -83,7 +83,14 @@ function resizeFromKey(event: KeyboardEvent): void {
       <div class="admin-sidebar__rail-profile" :title="user.displayName"><Avatar v-bind="avatar" /></div>
     </div>
     <div ref="toggleHost" class="admin-sidebar__toggle" :class="{ 'admin-sidebar__toggle--peek': peeking }">
-      <IconButton :label="toggleLabel" :aria-controls="sidebarId" :aria-expanded="visible" @click="toggle">
+      <IconButton
+        :label="toggleLabel"
+        :aria-controls="sidebarId"
+        :aria-expanded="visible"
+        neutral-expanded
+        :size="32"
+        @click="toggle"
+      >
         <PanelLeftOpen v-if="layoutCollapsed" aria-hidden="true" />
         <PanelLeftClose v-else aria-hidden="true" />
       </IconButton>
