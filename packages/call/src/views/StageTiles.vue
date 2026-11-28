@@ -130,8 +130,8 @@ watch(
         </IconButton>
         <div ref="carousel" class="participant-carousel__viewport" @scroll="updateCarouselNav">
           <div class="participant-carousel__strip">
-            <slot key="local-tiles" name="participants" :participants="localParticipants" variant="strip" />
             <slot name="streams" />
+            <slot key="local-tiles" name="participants" :participants="localParticipants" variant="strip" />
             <slot name="participants" :participants="remoteParticipants" variant="strip" />
           </div>
         </div>
@@ -166,8 +166,8 @@ watch(
       </IconButton>
       <div ref="carousel" class="participant-carousel__viewport" @scroll="updateCarouselNav">
         <div class="participant-carousel__strip">
-          <slot key="local-tiles" name="participants" :participants="localParticipants" variant="strip" />
           <slot name="streams" />
+          <slot key="local-tiles" name="participants" :participants="localParticipants" variant="strip" />
           <slot name="participants" :participants="remoteParticipants" variant="strip" />
         </div>
       </div>
@@ -191,8 +191,9 @@ watch(
       :class="['tile-grid', { 'tile-grid--scroll': gridScrolls, 'tile-grid--empty': totalCount === 0 }]"
       aria-live="polite"
     >
-      <slot key="local-tiles" name="participants" :participants="localParticipants" variant="grid" />
+      <!-- Reading order: streams (yours first), then your tile, then everyone else. -->
       <slot name="streams" />
+      <slot key="local-tiles" name="participants" :participants="localParticipants" variant="grid" />
       <slot name="participants" :participants="remoteParticipants" variant="grid" />
     </div>
   </div>

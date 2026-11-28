@@ -6,19 +6,22 @@ import type { OriginPick } from './call-filters.ts';
 import ClientIcon from './ClientIcon.vue';
 import OriginToken from './OriginToken.vue';
 
-const props = defineProps<{ seat: Seat; pick?: OriginPick | undefined; shared?: boolean }>();
+// `part` renders only the device line or only the IP and browser tokens, for a table that keeps them in two columns.
+const props = defineProps<{ seat: Seat; pick?: OriginPick | undefined; shared?: boolean; part?: 'line' | 'codes' }>();
+const showLine = computed(() => props.part !== 'codes');
+const showCodes = computed(() => props.part !== 'line');
 const clientId = computed(() => props.seat.clientId ?? props.seat.guestId);
 const line = computed(() => [deviceLabel(props.seat), props.seat.location].filter(Boolean).join(' · '));
 const codes = computed(() => Boolean(props.seat.ipKey || clientId.value || props.pick));
 </script>
 
 <template>
-  <span v-if="line || seat.client || codes" class="admin-origin">
-    <span v-if="line || seat.client" class="admin-origin__line">
+  <span v-if="(showLine && (line || seat.client)) || (showCodes && codes)" class="admin-origin">
+    <span v-if="showLine && (line || seat.client)" class="admin-origin__line">
       <ClientIcon :client="seat.client" />
       <span v-if="line" class="admin-origin__text">{{ line }}</span>
     </span>
-    <span v-if="codes" class="admin-origin__codes">
+    <span v-if="showCodes && codes" class="admin-origin__codes">
       <OriginToken
         v-if="seat.ipKey"
         label="Ключ адреса"
