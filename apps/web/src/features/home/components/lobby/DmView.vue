@@ -2,7 +2,7 @@
 import { isOfficialAccount } from '@voiceroom/shared/official-account';
 import { badgeOf } from '@/shared/badges';
 import { t } from '@/shared/i18n';
-import { ChevronLeft, Ellipsis, User } from '@lucide/vue';
+import { ChevronLeft, User } from '@lucide/vue';
 import { computed, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import type { AuthUser } from '@/api/auth';
 import AttachmentDropOverlay from '@/shared/chat/AttachmentDropOverlay.vue';
@@ -11,7 +11,7 @@ import { AttachmentDrop } from '@/shared/chat/attachment-drop';
 import EmojiText from '@/shared/chat/EmojiText.vue';
 import { DEFAULT_FREQUENT_REACTIONS, loadFrequentReactions } from '@/shared/chat/frequent-reactions';
 import { effectivePresenceStatus, presenceStatusLabel } from '@/shared/presence';
-import { AccountBadge, Avatar, IconButton, Pressable, Splitter } from '@voiceroom/ui-kit/components';
+import { AccountBadge, Avatar, IconButton, Splitter } from '@voiceroom/ui-kit/components';
 import { useCallEntry } from '@/features/friend-call/use-call-entry';
 import CallEntryIcon from '@/features/friend-call/CallEntryIcon.vue';
 import FriendCallStage from '@/features/friend-call/FriendCallStage.vue';
@@ -21,8 +21,6 @@ import { displayNameOf } from '@/shared/utils/display-name';
 import { useLobby } from '../../model/lobby-context';
 import { useToastsStore } from '../../model/toasts.store';
 import { useDmCallHeight } from '../../model/use-dm-call-height';
-import { friendMenuTarget, type FriendMenuTarget } from '../../model/friend-menu';
-import ChatContextMenu from './ChatContextMenu.vue';
 import DmConversation from './dm/DmConversation.vue';
 import DmProfilePanel from './dm/DmProfilePanel.vue';
 
@@ -75,7 +73,6 @@ const canCall = computed(
 const stranger = computed(() => lobby.thread.contact?.isFriend === false);
 // The official VoiceRoom account has no profile, friendship, block or calls.
 const official = computed(() => isOfficialAccount({ id: peerId.value }));
-const menu = shallowRef<FriendMenuTarget | null>(null);
 const call = useCallEntry(
   () => headerPeer.value?.id,
   () => online.value
@@ -107,15 +104,6 @@ function openCall(): void {
   else void call.value.open();
 }
 
-function openMenu(event: MouseEvent): void {
-  if (!peer.value) return;
-  const muted = lobby.conversations.find((entry) => entry.peer.id === peerId.value)?.muted ?? false;
-  menu.value = friendMenuTarget(
-    event,
-    { user: peer.value, online: online.value },
-    { muted, isFriend: !stranger.value, canCall: canCall.value }
-  );
-}
 // One compose store per conversation, kept across switches so a half-written
 // message's attachments are still there on return.
 const media = computed(() => (peerId.value ? getAttachmentComposeStore('dm', peerId.value, self.id) : null));
@@ -149,14 +137,7 @@ const drop = new AttachmentDrop({
         <IconButton v-if="portrait" :label="t('Назад')" :size="44" @click="back">
           <ChevronLeft aria-hidden="true" />
         </IconButton>
-        <component
-          :is="official ? 'div' : Pressable"
-          class="dm-view__head"
-          :hoverable="official ? undefined : true"
-          :display="official ? undefined : 'flex'"
-          :disabled="official ? undefined : !peer"
-          v-on="official ? {} : { click: lobby.toggleProfile }"
-        >
+        <div class="dm-view__head">
           <Avatar
             :name="peerName"
             :src="headerPeer.avatarUrl"
@@ -193,7 +174,7 @@ const drop = new AttachmentDrop({
               }}
             </div>
           </div>
-        </component>
+        </div>
         <IconButton
           v-if="!official && call.visible && (canCall || call.mode !== 'start')"
           :label="call.label"
@@ -214,16 +195,6 @@ const drop = new AttachmentDrop({
           @click="lobby.toggleProfile"
         >
           <User aria-hidden="true" />
-        </IconButton>
-        <IconButton
-          v-if="peer"
-          :label="t('Ещё')"
-          aria-haspopup="menu"
-          :aria-expanded="Boolean(menu)"
-          :size="portrait ? 44 : 40"
-          @click="openMenu"
-        >
-          <Ellipsis aria-hidden="true" />
         </IconButton>
       </div>
 
@@ -273,6 +244,5 @@ const drop = new AttachmentDrop({
       :is-friend="lobby.thread.contact?.isFriend ?? false"
       @toast="pushToast()"
     />
-    <ChatContextMenu v-model="menu" @toast="pushToast($event)" />
   </div>
 </template>

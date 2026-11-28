@@ -51,3 +51,8 @@ test('a busy button is announced as busy, replaces its icon and ignores clicks',
   await userEvent.click(button);
   expect(onclick).toHaveBeenCalledTimes(1);
 });
+
+test('a hint is part of the button and its accessible name', () => {
+  render(Button, { props: { hint: 'Вы покинете «123»' }, slots: { default: 'Позвонить' } });
+  expect(screen.getByRole('button', { name: 'Позвонить Вы покинете «123»' })).toBeTruthy();
+});

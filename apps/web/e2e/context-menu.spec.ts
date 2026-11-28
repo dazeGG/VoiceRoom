@@ -263,8 +263,9 @@ test('a stranger can open a chat and see privacy changes in search and the conve
     await secondPage.reload();
     await peerRow.click();
     await expect(secondPage.getByText('Hello', { exact: true }).last()).toBeVisible();
-    await page.getByRole('button', { name: 'Ещё', exact: true }).click();
-    await menu.getByRole('menuitem', { name: 'Удалить переписку' }).click();
+    // The chat header has no menu; deleting the conversation lives in the profile.
+    await page.getByRole('button', { name: 'Профиль', exact: true }).click();
+    await page.getByRole('button', { name: 'Удалить переписку', exact: true }).click();
     const deletion = page.getByRole('alertdialog', { name: 'Удалить переписку?' });
     await expect(deletion).toContainText(`Все сообщения и файлы исчезнут у вас и у @${bob}.`);
     const erased = page.waitForResponse(

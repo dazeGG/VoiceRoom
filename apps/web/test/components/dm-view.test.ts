@@ -99,19 +99,18 @@ function conversation(isFriend: boolean): ConversationSummary {
   };
 }
 
-test('the DM header offers a delete confirmation and closes the deleted conversation', async () => {
+test('the profile offers a delete confirmation and closes the deleted conversation', async () => {
   const { calls } = stubFetch({ 'DELETE /api/dm/ada': { status: 204 } });
   const lobby = await renderDm(ada, [message('old-message', ada.id, 'Old message')]);
   lobby.conversations = [conversation(true)];
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Ещё' }));
-  await user.click(screen.getByRole('menuitem', { name: 'Удалить переписку' }));
+  await user.click(screen.getByRole('button', { name: 'Профиль' }));
+  await user.click(await screen.findByRole('button', { name: 'Удалить переписку' }));
   const dialog = screen.getByRole('alertdialog', { name: 'Удалить переписку?' });
   expect(dialog.textContent).toContain('Все сообщения и файлы исчезнут у вас и у @ada. Отменить это нельзя.');
   await user.click(within(dialog).getByRole('button', { name: 'Отмена' }));
   expect(calls.some(({ method }) => method === 'DELETE')).toBe(false);
-  await user.click(screen.getByRole('button', { name: 'Ещё' }));
-  await user.click(screen.getByRole('menuitem', { name: 'Удалить переписку' }));
+  await user.click(screen.getByRole('button', { name: 'Удалить переписку' }));
   await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Удалить' }));
   expect(calls).toContainEqual({ method: 'DELETE', url: '/api/dm/ada', body: undefined });
   expect(lobby.selectedFriendId).toBeNull();
@@ -129,13 +128,11 @@ test('blocking without deleting keeps the chat open and in the list', async () =
   expect(lobby.conversations.map(({ peer }) => peer.id)).toEqual(['ada']);
 });
 
-test('the interactive DM header uses the kit hover state and opens the profile with the keyboard', async () => {
+test('the DM header only names the person; the profile opens from its own button', async () => {
   const lobby = await renderDm();
-  const header = screen.getByRole('button', { name: /^Ада/ });
-  expect(header.classList.contains('ui-pressable--hoverable')).toBe(true);
-  await vi.waitFor(() => expect(document.activeElement).toBe(composer()));
-  header.focus();
-  await userEvent.setup().keyboard('{Enter}');
+  expect(screen.queryByRole('button', { name: /^Ада/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Ещё' })).toBeNull();
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Профиль' }));
   expect(lobby.thread.profileOpen).toBe(true);
 });
 
@@ -682,16 +679,8 @@ test('the official VoiceRoom chat opens without call, profile, friendship or blo
   expect(screen.queryByRole('button', { name: 'Заблокировать' })).toBeNull();
   expect(screen.queryByRole('button', { name: /Позвонить/ })).toBeNull();
   expect(screen.getByPlaceholderText('Напишите, что улучшить или что работает не так…')).toBeTruthy();
-  const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Ещё' }));
-  const menu = await screen.findByRole('menu');
-  expect(
-    within(menu)
-      .getAllByRole('menuitem')
-      .map((item) => item.getAttribute('aria-label'))
-  ).toEqual(['Отметить непрочитанным', 'Выключить уведомления', 'Удалить переписку']);
-  for (const name of ['Профиль', 'Добавить в друзья', 'Заблокировать', 'Позвонить'])
-    expect(within(menu).queryByRole('menuitem', { name })).toBeNull();
+  // The chat row's menu keeps «Отметить непрочитанным» and the rest; the header has none.
+  expect(screen.queryByRole('button', { name: 'Ещё' })).toBeNull();
 });
 
 test.each([false, true])('the shortcut opens empty support without pinning it (rail: %s)', async (compact) => {

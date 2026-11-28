@@ -25,6 +25,7 @@ const meta = {
           '- Use `md` as the default.',
           '- Use `lg` in dialogs, next to `lg` fields.',
           '- Use `xl` only for a call to action on the landing page and the start screen.',
+          '- `hint` puts a quiet note at the end of a row-like button, such as «Вы покинете «123»» on a call button; it shortens with an ellipsis before the label does.',
           '- During a request set `aria-busy="true"`, replace the icon with a spinner, keep the label in the present tense, and make the button unavailable.'
         ].join('\n')
       }
@@ -83,5 +84,6 @@ export const Join: Story = {
 
 export const Inline: Story = { args: { variant: 'plain', size: 'inline' } };
 export const Link: Story = { args: { variant: 'plain', href: '#rooms' } };
+export const WithHint: Story = { args: { variant: 'ghost', layout: 'start', fill: true, hint: 'Вы покинете «123»' } };
 export const Scrim: Story = { args: { scrim: true, pill: true } };
 export const Wrapping: Story = { args: { wrap: true, layout: 'spaced', fill: true } };

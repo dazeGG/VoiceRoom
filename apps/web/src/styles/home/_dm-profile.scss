@@ -28,7 +28,7 @@
   position: relative;
   flex: none;
   height: 88px;
-  background: color-mix(in oklch, var(--profile-cover-accent, var(--vr-surface-3)) 30%, var(--vr-surface-2));
+  background: color-mix(in oklch, var(--profile-cover-accent, var(--vr-surface-3)) 45%, var(--vr-surface-2));
 }
 
 .dm-profile .dm-profile__close {
@@ -37,7 +37,9 @@
   right: var(--space-12);
 }
 
+// Positioned after the cover, so the avatar paints over the cover's lower edge.
 .dm-profile__body {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -51,8 +53,16 @@
   justify-items: start;
 }
 
+// The avatar sits on the cover inside a ring of the panel colour.
+.dm-profile__avatar {
+  display: inline-flex;
+  padding: var(--space-4);
+  border-radius: 50%;
+  background: var(--vr-surface);
+}
+
 .dm-profile__name {
-  margin-top: var(--space-12);
+  margin-top: var(--space-8);
   color: var(--vr-text);
   font-size: 1.25rem;
   font-weight: 600;
@@ -70,11 +80,6 @@
 .dm-profile__danger {
   display: grid;
   gap: var(--space-2);
-}
-
-// Rows read left to right like a menu: icon, then the label.
-.dm-profile__action {
-  justify-content: flex-start;
 }
 
 .dm-profile__in-call {
@@ -130,31 +135,35 @@
   }
 }
 
-.dm-profile__tiles {
+.dm-profile__facts {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-8);
   margin: 0;
-}
-
-.dm-profile__tile {
-  display: flex;
-  flex-direction: column-reverse;
-  gap: var(--space-4);
-  padding: var(--space-12);
   border: 1px solid var(--vr-line);
   border-radius: var(--radius-12);
+}
+
+// One fact per row: what on the left, how much on the right, never wrapped.
+.dm-profile__fact {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-12);
+  padding: var(--space-8) var(--space-12);
+
+  & + & {
+    border-top: 1px solid var(--vr-line);
+  }
 
   dt {
-    color: var(--vr-text-muted);
-    font-size: 0.75rem;
+    color: var(--vr-text-2);
+    font-size: 0.8125rem;
   }
 
   dd {
     margin: 0;
     color: var(--vr-text);
-    font: 600 1rem / 1.2 var(--font-mono);
-    letter-spacing: -0.02em;
+    font: 600 0.8125rem / 1.3 var(--font-mono);
+    white-space: nowrap;
   }
 }
 

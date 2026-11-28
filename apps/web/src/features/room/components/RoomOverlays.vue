@@ -5,6 +5,7 @@ import {
   Separator,
   IconButton,
   Button,
+  Checkbox,
   Dialog,
   Field,
   Switch,
@@ -120,6 +121,9 @@ function keepGuestNameOpen(): void {
           @input="clearGuestNameError"
         />
       </Field>
+      <Checkbox :model-value="guestNameUi.remember" @update:model-value="guestNameUi.remember = $event === true">{{
+        t('Запомнить имя')
+      }}</Checkbox>
       <p id="guestNameError" class="guest-name-dialog__error" role="alert" aria-live="polite">
         {{ guestNameUi.error }}
       </p>
