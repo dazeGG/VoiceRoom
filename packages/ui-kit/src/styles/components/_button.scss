@@ -185,6 +185,18 @@
     color: var(--vr-accent-hover);
     text-decoration: underline;
   }
+
+  // Inline in running text: the icon flows with the words instead of taking a line.
+  .ui-button__icon {
+    display: inline-flex;
+    margin-inline-end: var(--space-4);
+    vertical-align: -0.125em;
+  }
+
+  svg {
+    width: 1em;
+    height: 1em;
+  }
 }
 
 .ui-button--fill {

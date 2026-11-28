@@ -63,3 +63,20 @@ test('a new image replaces the fallback when it loads after a failed request', a
   expect(view.container.querySelector('img')?.getAttribute('src')).toBe('/avatars/new.webp');
   expect(screen.queryByRole('img')).toBeNull();
 });
+
+test('the official account shows the still brand mark on no backdrop, never its picture or a letter', async () => {
+  const requests = mockImageLoads();
+  const { container } = render(Avatar, {
+    props: { name: 'VoiceRoom', src: '/avatars/official.webp', background: '#123456', brand: true, size: 36 }
+  });
+
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(requests.has('/avatars/official.webp')).toBe(false);
+  expect(screen.queryByText('V')).toBeNull();
+  const root = container.querySelector<HTMLElement>('.ui-avatar');
+  expect(root?.style.background).toBe('transparent');
+  const mark = container.querySelector('svg.ui-mascot-icon');
+  expect(mark?.classList.contains('ui-mascot-icon--still')).toBe(true);
+  expect(mark?.classList.contains('ui-mascot-icon--brand')).toBe(true);
+  expect(mark?.getAttribute('width')).toBe('36');
+});

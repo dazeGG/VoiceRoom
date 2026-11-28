@@ -23,7 +23,7 @@ defineSlots<{
     <slot>{{ label }}</slot>
     <small v-if="description" :id="descriptionId" class="ui-menu__description">{{ description }}</small>
   </span>
-  <span v-if="hint" :id="hintId" class="ui-menu__hint" aria-hidden="true">{{ hint }}</span>
+  <span v-if="hint" :id="hintId" class="ui-menu__hint" :title="hint" aria-hidden="true">{{ hint }}</span>
   <ChevronRight v-if="submenu" class="ui-menu__chevron" aria-hidden="true" />
   <span v-else-if="shortcut" class="ui-menu__shortcut" aria-hidden="true">{{ shortcut }}</span>
 </template>
