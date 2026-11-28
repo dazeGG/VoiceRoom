@@ -12,6 +12,8 @@ import {
   FriendRequests,
   FriendSearch,
   FriendRequestSent,
+  PairSummaryAnswer,
+  type PairSummary,
   SendFriendRequestBody,
   type IncomingRequest,
   type OutgoingRequest,
@@ -81,6 +83,11 @@ export async function cancelFriendRequest(requestId: string): Promise<void> {
 
 export async function removeFriend(userId: string): Promise<void> {
   await api.delete(`/api/friends/${encodeURIComponent(userId)}`, Done);
+}
+
+// What the two of you share, for the profile's «Вы вдвоём».
+export async function fetchPairSummary(userId: string): Promise<PairSummary> {
+  return (await api.get(`/api/friends/${encodeURIComponent(userId)}/together`, PairSummaryAnswer)).together;
 }
 
 // Blocking ends the friendship, cancels pending requests and stops direct contact.

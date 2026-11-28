@@ -7,7 +7,17 @@ import { sql } from 'kysely';
 import type pg from 'pg';
 import { kyselyOn, withTransaction, type Database, type Queryable } from '../../platform/db/kysely.ts';
 import { escapeLike } from '../../platform/db/like.ts';
-import { friendOf, lockUserPair, mapInvite, mapPublicUser, now, orderedPair } from './social-records.ts';
+import { avatarUrl } from '../../lib/avatar-url.ts';
+import {
+  between,
+  friendOf,
+  inviteKind,
+  lockUserPair,
+  mapInvite,
+  mapPublicUser,
+  now,
+  orderedPair
+} from './social-records.ts';
 import { epochMillis } from '../../platform/epoch-millis.ts';
 import { unreadCountsFor } from '../messaging/dm-thread.repository.ts';
 import { isRecord } from '@voiceroom/shared/guards';
@@ -157,5 +167,89 @@ export function createFriendshipRepository({ pool }: { pool: pg.Pool }) {
     return { status: 'removed' as const };
   }
 
-  return { getFriendIds, areFriends, listFriends, searchUsers, removeFriend };
+  // What two accounts share, for the profile's «Вы вдвоём»: since when they are friends, their 1:1 calls,
+  // the permanent rooms both are members of and, between friends only, the friends they have in common.
+  async function pairSummary(userId: string, peerId: string) {
+    const [low, high] = orderedPair(userId, peerId);
+    const friendship = await db
+      .selectFrom('friendships')
+      .select('created_at')
+      .where('user_a_id', '=', low)
+      .where('user_b_id', '=', high)
+      .executeTakeFirst();
+    const durationMs = sql<string>`coalesce((metadata#>>'{call,durationMs}')::bigint, 0)`;
+    const calls = await db
+      .selectFrom('direct_messages')
+      .select([
+        sql<string>`coalesce(sum(${durationMs}), 0)::text`.as('total'),
+        sql<string>`coalesce(max(${durationMs}), 0)::text`.as('longest')
+      ])
+      .where(between(userId, peerId))
+      .where('deleted_at', 'is', null)
+      .where(inviteKind, '=', 'voice-call')
+      .executeTakeFirstOrThrow();
+    const rooms = await db
+      .selectFrom('rooms as r')
+      .innerJoin('room_memberships as mine', (join) =>
+        join.onRef('mine.room_id', '=', 'r.id').on('mine.user_id', '=', userId)
+      )
+      .innerJoin('room_memberships as theirs', (join) =>
+        join.onRef('theirs.room_id', '=', 'r.id').on('theirs.user_id', '=', peerId)
+      )
+      .select((eb) => [
+        'r.id',
+        'r.name',
+        'r.avatar_key',
+        eb
+          .selectFrom('room_memberships as m')
+          .select(sql<string>`count(*)::text`.as('n'))
+          .whereRef('m.room_id', '=', 'r.id')
+          .as('members')
+      ])
+      .where('r.kind', '=', 'main')
+      .where('r.deleted_at', 'is', null)
+      .orderBy(sql`lower(r.name)`)
+      .limit(MAX_SHARED)
+      .execute();
+    const mine = friendOfRow('mine', userId);
+    const mutual = friendship
+      ? await db
+          .selectFrom('friendships as mine')
+          .innerJoin('friendships as theirs', (join) =>
+            join.on(sql<boolean>`${mine} = ${friendOfRow('theirs', peerId)}`)
+          )
+          .innerJoin('users as u', (join) => join.on(sql<boolean>`u.id = ${mine}`))
+          .selectAll('u')
+          .where((eb) => eb.or([eb('mine.user_a_id', '=', userId), eb('mine.user_b_id', '=', userId)]))
+          .where((eb) => eb.or([eb('theirs.user_a_id', '=', peerId), eb('theirs.user_b_id', '=', peerId)]))
+          .where('u.deleted_at', 'is', null)
+          .where('u.id', 'not in', [userId, peerId, OFFICIAL_ACCOUNT_ID])
+          .orderBy(sql`lower(coalesce(nullif(u.display_name, ''), u.login))`)
+          .execute()
+      : [];
+    return {
+      friendsSince: friendship ? epochMillis(friendship.created_at) : null,
+      callMs: Number(calls.total),
+      longestCallMs: Number(calls.longest),
+      sharedRooms: rooms.map((room) => ({
+        roomId: room.id,
+        name: room.name,
+        avatarUrl: avatarUrl(room.avatar_key),
+        members: Number(room.members ?? 0)
+      })),
+      mutualFriends: mutual.slice(0, MAX_SHARED).map(mapPublicUser),
+      mutualFriendCount: mutual.length
+    };
+  }
+
+  return { getFriendIds, areFriends, listFriends, searchUsers, removeFriend, pairSummary };
+}
+
+const MAX_SHARED = 20;
+
+// The other side of an aliased friendship row, seen from `userId`.
+function friendOfRow(alias: 'mine' | 'theirs', userId: string) {
+  const a = sql.ref(`${alias}.user_a_id`);
+  const b = sql.ref(`${alias}.user_b_id`);
+  return sql<string>`CASE WHEN ${a} = ${userId} THEN ${b} ELSE ${a} END`;
 }

@@ -267,10 +267,11 @@ const drop = new AttachmentDrop({
 
     <DmProfilePanel
       v-if="chatVisible && lobby.thread.profileOpen && peer && !official"
+      :key="peer.id"
       :peer="peer"
-      :presence="presence"
       :online="online"
-      :message-count="lobby.thread.messages.length"
+      :is-friend="lobby.thread.contact?.isFriend ?? false"
+      @toast="pushToast()"
     />
     <ChatContextMenu v-model="menu" @toast="pushToast($event)" />
   </div>

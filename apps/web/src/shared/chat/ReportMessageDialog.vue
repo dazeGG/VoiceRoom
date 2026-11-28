@@ -10,6 +10,8 @@ import { Field, Textarea, RadioGroup, Button, Dialog } from '@voiceroom/ui-kit/c
 import { fileReport, type ReportReason, type ReportTarget } from '@/api/reports';
 
 const { target } = defineProps<{ target: ReportTarget }>();
+// The same dialog reports a person from their profile; the words follow the target.
+const aboutUser = computed(() => target.kind === 'user');
 
 const emit = defineEmits<{
   close: [];
@@ -58,7 +60,14 @@ async function submit(): Promise<void> {
   try {
     const note = comment.value.trim();
     const status = await fileReport({ target, reason: reason.value, ...(note ? { comment: note } : {}) });
-    emit('reported', status === 'filed' ? t('Жалоба отправлена, спасибо') : t('Вы уже пожаловались на это сообщение'));
+    emit(
+      'reported',
+      status === 'filed'
+        ? t('Жалоба отправлена, спасибо')
+        : aboutUser.value
+          ? t('Вы уже пожаловались на этого пользователя')
+          : t('Вы уже пожаловались на это сообщение')
+    );
     emit('close');
   } catch (cause) {
     error.value = () =>
@@ -72,10 +81,17 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <Dialog open :title="t('Пожаловаться на сообщение')" :on-close="() => emit('close')" initial-focus="[role=radio]">
+  <Dialog
+    open
+    :title="aboutUser ? t('Пожаловаться на пользователя') : t('Пожаловаться на сообщение')"
+    :on-close="() => emit('close')"
+    initial-focus="[role=radio]"
+  >
     <form :id="formId" class="report-dialog" @submit.prevent="submit">
       <fieldset class="report-dialog__reasons">
-        <legend :id="reasonLabelId" class="report-dialog__label">{{ t('Что не так с сообщением?') }}</legend>
+        <legend :id="reasonLabelId" class="report-dialog__label">
+          {{ aboutUser ? t('Что не так?') : t('Что не так с сообщением?') }}
+        </legend>
         <RadioGroup v-model="selectedReason" :options="REASONS" name="report-reason" :aria-labelledby="reasonLabelId" />
       </fieldset>
 
@@ -88,7 +104,11 @@ async function submit(): Promise<void> {
       </Field>
 
       <p class="report-dialog__note">
-        {{ t('Жалобу рассмотрит администратор сервиса. Автор сообщения не узнает, кто пожаловался.') }}
+        {{
+          aboutUser
+            ? t('Жалобу рассмотрит администратор сервиса. Пользователь не узнает, кто пожаловался.')
+            : t('Жалобу рассмотрит администратор сервиса. Автор сообщения не узнает, кто пожаловался.')
+        }}
       </p>
 
       <p v-if="error" class="report-dialog__error" role="alert">{{ error }}</p>

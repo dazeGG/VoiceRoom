@@ -1,5 +1,25 @@
 /** Static app-owned whole-phrase catalogs. User data is only interpolated, never translated. */
 export const english = {
+  '{count} участник': '{count} member',
+  '{count} участника': '{count} members',
+  '{count} участников': '{count} members',
+  'Дружите {count} день': 'Friends for {count} day',
+  'Дружите {count} дня': 'Friends for {count} days',
+  'Дружите {count} дней': 'Friends for {count} days',
+  'с {date}': 'since {date}',
+  '{hours} ч': '{hours} h',
+  'вместе в звонках': 'in calls together',
+  'самый долгий созвон': 'longest call',
+  'Профиль {name}': 'Profile of {name}',
+  'и ещё {count}': 'and {count} more',
+  'Пожаловаться на пользователя': 'Report user',
+  'Что не так?': 'What is wrong?',
+  'Вы уже пожаловались на этого пользователя': 'You have already reported this user',
+  'Жалобу рассмотрит администратор сервиса. Пользователь не узнает, кто пожаловался.':
+    'A service administrator will review the report. The user will not know who reported them.',
+  'Вы вдвоём': 'The two of you',
+  'Общие комнаты': 'Shared rooms',
+  'Общие друзья': 'Mutual friends',
   'Как вам VoiceRoom?': 'How is VoiceRoom working for you?',
   'Расскажите, что улучшить или чего не хватает. Если что-то работает не так, тоже пишите.':
     'Tell us what could be better, what is missing or what is not working.',
@@ -1935,6 +1955,26 @@ export const english = {
 export type MessageKey = keyof typeof english;
 
 export const french: Record<MessageKey, string> = {
+  '{count} участник': '{count} membre',
+  '{count} участника': '{count} membres',
+  '{count} участников': '{count} membres',
+  'Дружите {count} день': 'Amis depuis {count} jour',
+  'Дружите {count} дня': 'Amis depuis {count} jours',
+  'Дружите {count} дней': 'Amis depuis {count} jours',
+  'с {date}': 'depuis le {date}',
+  '{hours} ч': '{hours} h',
+  'вместе в звонках': 'en appel ensemble',
+  'самый долгий созвон': 'appel le plus long',
+  'Профиль {name}': 'Profil de {name}',
+  'и ещё {count}': 'et {count} de plus',
+  'Пожаловаться на пользователя': 'Signaler l’utilisateur',
+  'Что не так?': 'Quel est le problème ?',
+  'Вы уже пожаловались на этого пользователя': 'Vous avez déjà signalé cet utilisateur',
+  'Жалобу рассмотрит администратор сервиса. Пользователь не узнает, кто пожаловался.':
+    'Un administrateur du service examinera le signalement. L’utilisateur ne saura pas qui l’a signalé.',
+  'Вы вдвоём': 'Vous deux',
+  'Общие комнаты': 'Salons en commun',
+  'Общие друзья': 'Amis en commun',
   'Как вам VoiceRoom?': 'Que pensez-vous de VoiceRoom ?',
   'Расскажите, что улучшить или чего не хватает. Если что-то работает не так, тоже пишите.':
     'Dites-nous ce qui pourrait être amélioré, ce qui manque ou ce qui ne fonctionne pas.',
