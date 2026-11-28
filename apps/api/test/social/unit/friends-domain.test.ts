@@ -105,14 +105,17 @@ function harness(store: Partial<FriendStore> = {}) {
   const service = createFriendsService({
     friends: () => friends,
     blockAndDelete: fake<Parameters<typeof createFriendsService>[0]['blockAndDelete']>(),
-    contactStatus: async (_userId, peerId) => ({
-      peer: publicUser(peerId),
-      canRead: true,
-      canCall: true,
-      canMessage: true,
-      isFriend: peerId === 'f1',
-      messageReason: peerId === 'blocked-peer' ? ('blocked' as const) : ('allowed' as const)
-    }),
+    contactStatus: async (_userId, peerId) =>
+      peerId === 'gone'
+        ? null
+        : {
+            peer: publicUser(peerId),
+            canRead: true,
+            canCall: true,
+            canMessage: true,
+            isFriend: peerId === 'f1',
+            messageReason: peerId === 'blocked-peer' ? ('blocked' as const) : ('allowed' as const)
+          },
     callRefusal: async () => null,
     invalidateTyping: () => {},
     ringInvitation: async () => ({ status: 'calls_closed' as const }),
@@ -562,6 +565,6 @@ test('«Вы вдвоём» is for another account the viewer may reach, never i
   const { service } = harness();
   const ok = await service.together('user-1', 'f1');
   assert.equal(ok.status, 'ok');
-  for (const peer of ['user-1', OFFICIAL_ACCOUNT_ID, 'blocked-peer'])
+  for (const peer of ['user-1', OFFICIAL_ACCOUNT_ID, 'blocked-peer', 'gone'])
     assert.deepEqual(await service.together('user-1', peer), { status: 'not_found' });
 });

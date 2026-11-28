@@ -235,7 +235,7 @@ export function createFriendshipRepository({ pool }: { pool: pg.Pool }) {
         roomId: room.id,
         name: room.name,
         avatarUrl: avatarUrl(room.avatar_key),
-        members: Number(room.members ?? 0)
+        members: Number(room.members)
       })),
       mutualFriends: mutual.slice(0, MAX_SHARED).map(mapPublicUser),
       mutualFriendCount: mutual.length
