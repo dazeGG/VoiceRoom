@@ -114,3 +114,17 @@ test('requests show one empty state and only populated groups', async () => {
   expect(screen.getByRole('button', { name: 'Отменить' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'На главную' })).toBeNull();
 });
+
+test('a friend row opens the chat with a click and the menu with a right click', async () => {
+  stubFetch({ 'GET /api/friends/requests': { body: { ok: true, incoming: [], outgoing: [] } } });
+  const { lobby } = renderPeople();
+  const openDm = vi.spyOn(lobby, 'openDm').mockResolvedValue();
+  lobby.friends = [{ user: bob, online: true, unreadCount: 0, lastMessage: null, friendsSince: 1 }];
+
+  const row = await screen.findByRole('button', { name: 'Боб' });
+  await userEvent.click(row);
+  expect(openDm).toHaveBeenCalledWith('bob');
+
+  await userEvent.pointer({ keys: '[MouseRight]', target: row });
+  expect(await screen.findByRole('menu')).toBeTruthy();
+});

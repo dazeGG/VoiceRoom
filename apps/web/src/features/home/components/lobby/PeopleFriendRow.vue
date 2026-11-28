@@ -24,7 +24,11 @@ const call = useCallEntry(
 </script>
 
 <template>
+  <!-- The row opens the chat; the login shows on hover or focus, so the names stay easy to scan. -->
   <ListItem
+    class="people-friend"
+    interactive
+    :aria-label="name"
     :avatar="{
       name,
       src: friend.user.avatarUrl,
@@ -36,9 +40,12 @@ const call = useCallEntry(
       showDot: true
     }"
     :caption="presenceStatusLabel(presence)"
+    @activate="emit('open')"
+    @contextmenu.prevent="emit('menu', $event)"
   >
     <template #title
-      ><EmojiText :text="name" /> <AccountBadge :badge="badgeOf(friend.user.id)" /> @{{ friend.user.login }}</template
+      ><EmojiText :text="name" /><AccountBadge :badge="badgeOf(friend.user.id)" />
+      <span class="people-friend__login">@{{ friend.user.login }}</span></template
     >
     <template #actions>
       <IconButton :label="t('Написать')" :size="32" @click="emit('open')"

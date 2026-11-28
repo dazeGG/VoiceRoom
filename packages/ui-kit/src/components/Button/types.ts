@@ -12,4 +12,6 @@ export interface ButtonProps {
   wrap?: boolean;
   fill?: boolean;
   busy?: boolean | undefined;
+  /** A quiet note at the end of the button, such as what pressing it also does («Вы покинете «123»»). */
+  hint?: string | undefined;
 }

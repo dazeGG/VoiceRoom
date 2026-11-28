@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { Avatar, Button, Disclosure, IconButton, ListItem } from '@voiceroom/ui-kit/components';
+import { getAvatarColor } from '@voiceroom/ui-kit/avatar-colors';
 import { iconMd } from '@voiceroom/ui-kit/icon-defaults';
-import { Ban, Bell, BellOff, Flag, Phone, UserMinus, X } from '@lucide/vue';
+import { Ban, Bell, BellOff, Flag, Phone, Trash2, UserMinus, UserPlus, X } from '@lucide/vue';
 import { computed, onMounted, ref } from 'vue';
 import type { PairSummary } from '@voiceroom/shared/contracts/social';
 import { fetchPairSummary, type PublicUser } from '@/api/friends';
@@ -15,6 +16,7 @@ import { useNotificationPreferencesStore } from '@/shared/notifications/preferen
 import { displayNameOf } from '@/shared/utils/display-name';
 import { useLobby } from '../../../model/lobby-context';
 import BlockContactDialog from '../BlockContactDialog.vue';
+import DeleteConversationDialog from '../DeleteConversationDialog.vue';
 
 // A person's profile beside your chat with them: who they are, the call and notification switches,
 // what the two of you share, and the actions that end the contact at the very bottom.
@@ -33,6 +35,9 @@ const muted = computed(() => preferences.isPeerNotificationsMuted(peer.id));
 const together = ref<PairSummary | null>(null);
 const blocking = ref(false);
 const reporting = ref(false);
+const deleting = ref(false);
+// The cover takes the person's own colour: the accent they picked, else their avatar colour.
+const coverColor = computed(() => peer.avatarAccent || getAvatarColor(peer.avatarColorKey).background);
 
 onMounted(() => {
   fetchPairSummary(peer.id)
@@ -109,25 +114,38 @@ function confirmBlock(deleteConversation: boolean): void {
   blocking.value = false;
   void lobby.blockUser(peer.id, deleteConversation);
 }
+
+function confirmDelete(): void {
+  deleting.value = false;
+  lobby.deleteConversation(peer.id).catch(() => emit('toast', t('Не удалось удалить переписку')));
+}
+
+function addFriend(): void {
+  lobby
+    .addFriendByUserId(peer.id)
+    .then(() => emit('toast', t('Заявка в друзья отправлена')))
+    .catch(() => emit('toast', t('Не удалось отправить заявку')));
+}
 </script>
 
 <template>
   <aside class="dm-profile" :aria-label="t('Профиль {name}', { name: displayNameOf(peer) })">
-    <div class="dm-profile__cover" :style="{ '--profile-cover-accent': peer.avatarAccent || undefined }">
+    <div class="dm-profile__cover" :style="{ '--profile-cover-accent': coverColor }">
       <IconButton class="dm-profile__close" :label="t('Закрыть')" :size="32" @click="lobby.closeProfile">
         <X aria-hidden="true" />
       </IconButton>
     </div>
     <div class="dm-profile__body">
       <div class="dm-profile__who">
-        <Avatar
-          :name="displayNameOf(peer)"
-          :src="peer.avatarUrl"
-          :color-key="peer.avatarColorKey"
-          :background="peer.avatarAccent || undefined"
-          :size="80"
-          ring="var(--vr-surface)"
-        />
+        <span class="dm-profile__avatar">
+          <Avatar
+            :name="displayNameOf(peer)"
+            :src="peer.avatarUrl"
+            :color-key="peer.avatarColorKey"
+            :background="peer.avatarAccent || undefined"
+            :size="80"
+          />
+        </span>
         <div class="dm-profile__name"><EmojiText :text="displayNameOf(peer)" /></div>
         <div class="dm-profile__handle">@{{ peer.login }}</div>
       </div>
@@ -139,15 +157,24 @@ function confirmBlock(deleteConversation: boolean): void {
             <Phone v-bind="iconMd" aria-hidden="true" />
             <span>{{ call.connectedCaption || t('В звонке') }}</span>
           </p>
-          <template v-else>
-            <Button variant="ghost" fill class="dm-profile__action" :disabled="call.disabled" @click="void call.open()">
-              <template #icon><CallEntryIcon :mode="call.mode" /></template>
-              {{ call.label }}
-            </Button>
-            <p v-if="call.description" class="dm-profile__hint">{{ call.description }}</p>
-          </template>
+          <Button
+            v-else
+            variant="ghost"
+            layout="start"
+            fill
+            :hint="call.description"
+            :disabled="call.disabled"
+            @click="void call.open()"
+          >
+            <template #icon><CallEntryIcon :mode="call.mode" /></template>
+            {{ call.label }}
+          </Button>
         </template>
-        <Button variant="ghost" fill class="dm-profile__action" :disabled="muteSaving" @click="toggleMute">
+        <Button v-if="!isFriend" variant="ghost" layout="start" fill @click="addFriend">
+          <template #icon><UserPlus v-bind="iconMd" aria-hidden="true" /></template>
+          {{ t('Добавить в друзья') }}
+        </Button>
+        <Button variant="ghost" layout="start" fill :disabled="muteSaving" @click="toggleMute">
           <template #icon>
             <BellOff v-if="muted" v-bind="iconMd" aria-hidden="true" />
             <Bell v-else v-bind="iconMd" aria-hidden="true" />
@@ -162,8 +189,8 @@ function confirmBlock(deleteConversation: boolean): void {
           <strong>{{ friendship.title }}</strong>
           <span>{{ friendship.since }}</span>
         </div>
-        <dl v-if="callTiles.length" class="dm-profile__tiles">
-          <div v-for="tile in callTiles" :key="tile.label" class="dm-profile__tile">
+        <dl v-if="callTiles.length" class="dm-profile__facts">
+          <div v-for="tile in callTiles" :key="tile.label" class="dm-profile__fact">
             <dt>{{ tile.label }}</dt>
             <dd>{{ tile.value }}</dd>
           </div>
@@ -176,7 +203,7 @@ function confirmBlock(deleteConversation: boolean): void {
             <ListItem
               :text="room.name"
               :caption="membersLabel(room.members)"
-              :avatar="{ name: room.name, src: room.avatarUrl }"
+              :avatar="{ name: room.name, src: room.avatarUrl, shape: 'squircle' }"
             />
           </li>
         </ul>
@@ -203,27 +230,26 @@ function confirmBlock(deleteConversation: boolean): void {
       </Disclosure>
 
       <div class="dm-profile__danger">
-        <Button
-          v-if="isFriend"
-          variant="danger-ghost"
-          fill
-          class="dm-profile__action"
-          @click="void lobby.removeFriend(peer.id)"
-        >
+        <Button variant="danger-ghost" layout="start" fill @click="deleting = true">
+          <template #icon><Trash2 v-bind="iconMd" aria-hidden="true" /></template>
+          {{ t('Удалить переписку') }}
+        </Button>
+        <Button v-if="isFriend" variant="danger-ghost" layout="start" fill @click="void lobby.removeFriend(peer.id)">
           <template #icon><UserMinus v-bind="iconMd" aria-hidden="true" /></template>
           {{ t('Удалить из друзей') }}
         </Button>
-        <Button variant="danger-ghost" fill class="dm-profile__action" @click="blocking = true">
+        <Button variant="danger-ghost" layout="start" fill @click="blocking = true">
           <template #icon><Ban v-bind="iconMd" aria-hidden="true" /></template>
           {{ t('Заблокировать') }}
         </Button>
-        <Button variant="danger-ghost" fill class="dm-profile__action" @click="reporting = true">
+        <Button variant="danger-ghost" layout="start" fill @click="reporting = true">
           <template #icon><Flag v-bind="iconMd" aria-hidden="true" /></template>
           {{ t('Пожаловаться') }}
         </Button>
       </div>
     </div>
     <BlockContactDialog v-if="blocking" :user="peer" @close="blocking = false" @confirm="confirmBlock" />
+    <DeleteConversationDialog v-if="deleting" :login="peer.login" @close="deleting = false" @confirm="confirmDelete" />
     <ReportMessageDialog
       v-if="reporting"
       :target="{ kind: 'user', userId: peer.id }"

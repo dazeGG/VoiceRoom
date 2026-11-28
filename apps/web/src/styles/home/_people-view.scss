@@ -7,6 +7,12 @@
   padding: var(--space-32) var(--space-40);
 }
 
+// The page reads as one column: names and their actions stay close on a wide window.
+.people-view__header,
+.people-view__body {
+  max-width: calc(var(--space-64) * 12);
+}
+
 .people-view__header {
   display: flex;
   align-items: center;
@@ -51,6 +57,24 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.people-friend__login {
+  margin-inline-start: var(--space-6);
+  color: var(--vr-text-muted);
+  font-weight: 400;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.people-friend:is(:hover, :focus-visible) .people-friend__login {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .people-friend__login {
+    opacity: 1;
+  }
 }
 
 .people-view__request-actions {
