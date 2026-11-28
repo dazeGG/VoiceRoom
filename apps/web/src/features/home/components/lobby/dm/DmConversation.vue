@@ -347,7 +347,7 @@ function onMenuImage(action: (image: NonNullable<typeof menuImage.value>) => voi
         "
       >
         <template #icon>
-          <Avatar :name="peerName" :src="peer?.avatarUrl" :size="48" />
+          <Avatar :name="peerName" brand :size="48" />
         </template>
       </EmptyState>
       <EmptyState
@@ -398,6 +398,7 @@ function onMenuImage(action: (image: NonNullable<typeof menuImage.value>) => voi
               :src="group.fromMe ? self.avatarUrl : peer?.avatarUrl"
               :color-key="group.fromMe ? self.avatarColorKey : peer?.avatarColorKey"
               :background="(group.fromMe ? self.avatarAccent : peer?.avatarAccent) || undefined"
+              :brand="!group.fromMe && official"
               :size="32"
             />
           </Pressable>

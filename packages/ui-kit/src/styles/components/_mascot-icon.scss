@@ -6,6 +6,11 @@
   fill: var(--vr-accent);
 }
 
+.ui-mascot-icon--brand .ui-mascot-icon__head,
+.ui-mascot-icon--brand .ui-mascot-icon__eye {
+  fill: var(--vr-brand);
+}
+
 .ui-mascot-icon--blink .ui-mascot-icon__eyes {
   transform-origin: 50px 55px;
   animation: mascot-blink 4.2s ease-in-out infinite;

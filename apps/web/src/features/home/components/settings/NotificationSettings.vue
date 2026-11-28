@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isOfficialAccount } from '@voiceroom/shared/official-account';
 import { Switch, SettingRow, SettingsGroup, Avatar } from '@voiceroom/ui-kit/components';
 import { t } from '@/shared/i18n';
 import { BellOff } from '@lucide/vue';
@@ -194,6 +195,7 @@ function toggleRoomNotifications(roomId: string): Promise<void> {
                   :src="peer.avatarUrl"
                   :color-key="peer.avatarColorKey"
                   :background="peer.avatarAccent || undefined"
+                  :brand="isOfficialAccount(peer)"
                   :size="32"
                 />
               </template>

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { Button, Dialog, Field, TextField } from '@voiceroom/ui-kit/components';
-import { Copy } from '@lucide/vue';
+import { Check, Copy } from '@lucide/vue';
 import { ref } from 'vue';
-import { iconXs } from '@voiceroom/ui-kit/icon-defaults';
+import { iconSm } from '@voiceroom/ui-kit/icon-defaults';
 import { t } from '@/shared/i18n';
 import { copyText } from '@/shared/utils/clipboard';
 import { useLobby } from '../../model/lobby-context';
@@ -64,13 +64,16 @@ async function copyLogin(): Promise<void> {
         </TextField>
       </Field>
     </form>
-    <p>
-      {{ t('Ваш логин') }} <code>@{{ login }}</code>
-      <Button variant="plain" size="inline" @click="copyLogin">
-        <template #icon><Copy v-bind="iconXs" aria-hidden="true" /></template>
-        {{ copied ? t('скопировано') : t('копировать') }}
-      </Button>
-      {{ t('— поделитесь им, чтобы вас нашли.') }}
-    </p>
+    <Field :label="t('Ваш логин')" :hint="t('Поделитесь им, чтобы вас нашли.')">
+      <TextField :model-value="login" size="lg" variant="mono" readonly>
+        <template #leading>@</template>
+        <template #action>
+          <Button variant="outline" size="lg" @click="copyLogin">
+            <template #icon><component :is="copied ? Check : Copy" v-bind="iconSm" aria-hidden="true" /></template>
+            {{ copied ? t('Скопировано') : t('Копировать') }}
+          </Button>
+        </template>
+      </TextField>
+    </Field>
   </Dialog>
 </template>

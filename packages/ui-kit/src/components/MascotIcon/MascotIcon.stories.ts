@@ -11,7 +11,8 @@ const meta = {
         component: [
           'The standalone VoiceRoom mascot for a dark surface.',
           '',
-          '- Use the original colour and choose `blink`, `look` or `scare` for the expression.',
+          '- Use the original colour and choose `blink`, `look` or `scare` for the expression, or `still` where motion would distract, as in an avatar.',
+          '- `tone: brand` keeps the VoiceRoom volt in every theme: it is the official account avatar.',
           '- Set `size` for the available space and keep any surrounding action independently labelled.'
         ].join('\n')
       }
@@ -29,3 +30,4 @@ type Story = StoryObj<typeof meta>;
 export const Blink: Story = { args: { variant: 'blink' } };
 export const Look: Story = { args: { variant: 'look' } };
 export const Scare: Story = { args: { variant: 'scare' } };
+export const Brand: Story = { args: { variant: 'still', tone: 'brand', size: 36 } };

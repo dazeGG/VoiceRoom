@@ -11,7 +11,7 @@ import { toMillis } from '../../platform/epoch-millis.ts';
 import { DomainError } from '../../platform/http/domain-error.ts';
 import { OFFICIAL_ACCOUNT_ID } from '@voiceroom/shared/official-account';
 import { cleanBadge } from '../account/user-records.ts';
-import { contactAudience, pairBlocks } from '../social/contact-facts.repository.ts';
+import { contactAudience } from '../social/contact-facts.repository.ts';
 import { canCall, type ContactFacts } from '../social/contact.policy.ts';
 import { withPairLock } from '../social/contact.service.ts';
 import {
@@ -70,6 +70,7 @@ export function createDmThreadRepository({ pool }: { pool: pg.Pool }) {
   const db = kyselyOn(pool);
   const getUnreadCounts = (userId: string) => unreadCountsFor(db, userId);
 
+  // A block keeps the chat in both lists, as the thread stays readable; only «Удалить переписку» removes it.
   async function listConversations(userId: string, limit = 200): Promise<ConversationSummary[]> {
     const low = sql<string>`least(sender_id, recipient_id)`;
     const high = sql<string>`greatest(sender_id, recipient_id)`;
@@ -78,7 +79,6 @@ export function createDmThreadRepository({ pool }: { pool: pg.Pool }) {
       .leftJoin('friendships', (join) => join.on('user_a_id', '=', low).on('user_b_id', '=', high))
       .where((eb) => eb.or([eb('sender_id', '=', userId), eb('recipient_id', '=', userId)]))
       .where('deleted_at', 'is', null)
-      .where((eb) => eb.not(eb.exists(pairBlocks(db, low, high))))
       .distinctOn([low, high])
       .select([
         'direct_messages.id as message_id',

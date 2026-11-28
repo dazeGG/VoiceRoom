@@ -28,7 +28,12 @@ test('privacy settings save choices, edit the selected list, unblock and reflect
   render(PrivacySettings);
   const messages = await screen.findByRole('radiogroup', { name: 'Кто может мне писать' });
   expect(within(messages).getByRole('radio', { name: 'Все', checked: true })).toBeTruthy();
+  expect(screen.getByText('Любой аккаунт VoiceRoom может начать с вами чат.')).toBeTruthy();
+  expect(screen.getByText('Звонить могут только ваши друзья.')).toBeTruthy();
   await userEvent.click(within(messages).getByRole('radio', { name: 'Выбранные' }));
+  expect(
+    await screen.findByText('Писать могут только аккаунты из списка, друзья тоже, только если их добавить.')
+  ).toBeTruthy();
   const form = within(await screen.findByRole('form', { name: 'Кто может мне писать' }));
   await userEvent.type(form.getByRole('textbox', { name: 'Логин' }), '@ada{Enter}');
   await screen.findByText('@ada');

@@ -15,7 +15,7 @@ import { fake, storedUser } from '../../fakes/index.ts';
 import { checked } from '../../helpers/checked.ts';
 
 test(
-  'conversation list requires login and returns the latest visible activity and unread counts by pair',
+  'conversation list requires login and returns the latest visible activity and unread counts by pair, blocked pairs included',
   {
     skip: !process.env.TEST_DATABASE_URL
   },
@@ -99,6 +99,14 @@ test(
           isFriend: true
         },
         {
+          id: 'e',
+          badge: null,
+          lastMessage: { at: Date.parse('2026-11-25T21:00Z'), fromMe: true, kind: 'text', preview: 'Blocked account' },
+          unreadCount: 0,
+          muted: false,
+          isFriend: true
+        },
+        {
           id: 'd',
           badge: null,
           lastMessage: { at: Date.parse('2026-11-25T20:00Z'), fromMe: false, kind: 'text', preview: 'Former friend' },
@@ -131,7 +139,7 @@ test(
     await direct.markRead({ userId: 'a', peerId: 'b' });
     assert.deepEqual(
       (await fetchList()).map(({ unreadCount }) => unreadCount),
-      [1, 1, 1, 0]
+      [1, 0, 1, 1, 0]
     );
   }
 );

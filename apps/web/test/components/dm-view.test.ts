@@ -118,6 +118,17 @@ test('the DM header offers a delete confirmation and closes the deleted conversa
   expect(lobby.conversations).toEqual([]);
 });
 
+test('blocking without deleting keeps the chat open and in the list', async () => {
+  const { calls } = stubFetch({ 'PUT /api/blocks/ada': { body: { ok: true, status: 'blocked' } } });
+  const lobby = await renderDm(ada, [message('old-message', ada.id, 'Old message')]);
+  lobby.conversations = [conversation(true)];
+  await lobby.blockUser(ada.id);
+  expect(calls).toContainEqual({ method: 'PUT', url: '/api/blocks/ada', body: { deleteConversation: false } });
+  expect(lobby.view).toBe('dm');
+  expect(lobby.selectedFriendId).toBe(ada.id);
+  expect(lobby.conversations.map(({ peer }) => peer.id)).toEqual(['ada']);
+});
+
 test('the interactive DM header uses the kit hover state and opens the profile with the keyboard', async () => {
   const lobby = await renderDm();
   const header = screen.getByRole('button', { name: /^Ада/ });
