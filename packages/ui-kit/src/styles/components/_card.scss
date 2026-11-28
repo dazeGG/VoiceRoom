@@ -5,3 +5,9 @@
   border-radius: var(--radius-16);
   background: var(--vr-surface);
 }
+
+.ui-card--dashed {
+  border-style: dashed;
+  border-color: var(--vr-line-strong);
+  background: transparent;
+}

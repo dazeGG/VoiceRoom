@@ -9,6 +9,14 @@ export interface ConnectionStatusView {
   stateName: 'idle' | 'connecting' | 'connected' | 'warning' | 'error';
   label: string;
   title: string;
+  /** While the voice is connected: what a warning is about, then the line measurements one per row. */
+  note?: string | undefined;
+  details?: NetworkDetail[] | undefined;
+}
+
+export interface NetworkDetail {
+  label: string;
+  value: string;
 }
 
 export function resetConnectionStatus(): void {
@@ -102,7 +110,9 @@ export function getConnectionStatusView(): ConnectionStatusView {
     return {
       label,
       stateName: level === 'bad' ? 'error' : level === 'unstable' ? 'warning' : 'connected',
-      title: [...(cause ? [CAUSE_DETAILS[cause]] : []), formatNetworkDetails(ping)].join(' · ')
+      title: [...(cause ? [CAUSE_DETAILS[cause]] : []), formatNetworkDetails(ping)].join(' · '),
+      note: cause ? CAUSE_DETAILS[cause] : undefined,
+      details: getNetworkDetails(ping)
     };
   }
 
@@ -173,6 +183,18 @@ export function formatNetworkDetails(ping: string): string {
   if (transport === 'relay') parts.push(t('через ретранслятор'));
   else if (transport === 'tcp') parts.push(t('через TCP (UDP недоступен)'));
   return parts.join(' · ');
+}
+
+export function getNetworkDetails(ping: string): NetworkDetail[] {
+  const { inboundLossPct, jitterMs, outboundLossPct, transport } = state.localNetwork;
+  const rows: NetworkDetail[] = [];
+  if (ping) rows.push({ label: t('Пинг до LiveKit'), value: ping });
+  if (outboundLossPct !== null) rows.push({ label: t('Потери от вас'), value: t('{p0}%', { p0: outboundLossPct }) });
+  if (inboundLossPct !== null) rows.push({ label: t('Потери к вам'), value: t('{p0}%', { p0: inboundLossPct }) });
+  if (jitterMs !== null) rows.push({ label: t('Джиттер'), value: t('{p0} мс', { p0: jitterMs }) });
+  if (transport === 'relay') rows.push({ label: t('Маршрут'), value: t('ретранслятор') });
+  else if (transport === 'tcp') rows.push({ label: t('Маршрут'), value: t('TCP (UDP недоступен)') });
+  return rows;
 }
 
 function formatLocalPing(): string {

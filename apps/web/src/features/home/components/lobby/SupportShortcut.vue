@@ -18,7 +18,7 @@ function openSupport(): void {
     <IconButton v-if="compact" :label="t('Как вам VoiceRoom?')" :size="40" variant="soft" @click="openSupport">
       <MessageSquare aria-hidden="true" />
     </IconButton>
-    <Card v-else class="sidebar__support">
+    <Card v-else class="sidebar__support" variant="dashed">
       <h3>{{ t('Как вам VoiceRoom?') }}</h3>
       <p>{{ t('Расскажите, что улучшить или чего не хватает. Если что-то работает не так, тоже пишите.') }}</p>
       <Button variant="soft" size="sm" @click="openSupport">{{ t('Написать нам') }}</Button>

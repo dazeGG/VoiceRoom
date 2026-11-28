@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { isOfficialAccount } from '@voiceroom/shared/official-account';
 import { AccountBadge, Avatar, Badge, ListItem } from '@voiceroom/ui-kit/components';
-import { iconSm } from '@voiceroom/ui-kit/icon-defaults';
+import { iconStroke, iconXs } from '@voiceroom/ui-kit/icon-defaults';
 import { BellOff, Phone } from '@lucide/vue';
 import { computed } from 'vue';
 import type { ConversationSummary } from '@voiceroom/shared/contracts/messages';
@@ -84,22 +84,26 @@ const preview = computed(() => {
       />
     </template>
     <template #title>
-      <EmojiText :text="name" /><AccountBadge :badge="conversation.peer.badge ?? badgeOf(conversation.peer.id)" />
-      <span
-        v-if="muted"
-        class="chat-row__muted"
-        role="img"
-        :aria-label="t('Уведомления отключены')"
-        :title="t('Уведомления отключены')"
-      >
-        <BellOff v-bind="iconSm" aria-hidden="true" />
-      </span>
-      <span v-if="inCall" role="img" :aria-label="t('В звонке')">
-        <Phone v-bind="iconSm" aria-hidden="true" />
+      <span class="chat-row__title">
+        <span class="chat-row__name"><EmojiText :text="name" /></span
+        ><AccountBadge :badge="conversation.peer.badge ?? badgeOf(conversation.peer.id)" />
+        <span
+          v-if="muted"
+          class="chat-row__muted"
+          role="img"
+          :aria-label="t('Уведомления отключены')"
+          :title="t('Уведомления отключены')"
+        >
+          <BellOff :size="14" :stroke-width="iconStroke" aria-hidden="true" />
+        </span>
       </span>
     </template>
     <template #caption>
-      <EmojiText :text="preview" />
+      <!-- A live call with this person replaces the last message, in the call's own colour. -->
+      <span v-if="inCall" class="chat-row__live">
+        <Phone v-bind="iconXs" aria-hidden="true" />{{ t('В звонке') }}
+      </span>
+      <EmojiText v-else :text="preview" />
     </template>
     <template #meta>
       <span class="chat-row__activity">

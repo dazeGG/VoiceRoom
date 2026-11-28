@@ -13,7 +13,7 @@ import {
   VideoOff
 } from '@lucide/vue';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { IconButton, Popover, Separator, Tooltip } from '@voiceroom/ui-kit/components';
+import { IconButton, Popover, Separator } from '@voiceroom/ui-kit/components';
 import { formatHotkeyKeys } from '@voiceroom/ui-kit/hotkey';
 import { HOTKEY_BINDINGS_CHANGED_EVENT, readHotkeyBinding } from '../engine/core/hotkeys';
 import type {
@@ -64,6 +64,7 @@ function readDockBindings() {
 }
 
 const bindings = ref(readDockBindings());
+const connectionOpen = ref(false);
 const microphoneShortcut = computed(() => {
   const binding = props.pushToTalk ? bindings.value.pushToTalk : bindings.value.mic;
   return binding ? formatHotkeyKeys(binding) : undefined;
@@ -250,19 +251,44 @@ onBeforeUnmount(() => window.removeEventListener(HOTKEY_BINDINGS_CHANGED_EVENT, 
 
       <Separator class="room-dock__divider" orientation="vertical" decorative />
 
-      <div class="room-dock__connection-wrap">
-        <Tooltip :text="connection.label || t('Связь')" :description="connection.title || undefined">
-          <div
+      <!-- The bars and their short label stay small; the measurements open on a click, one per row. -->
+      <Popover
+        v-model:open="connectionOpen"
+        root-class="room-dock__connection-wrap"
+        placement="top-end"
+        role="dialog"
+        :title="connection.label || t('Связь')"
+        flip
+      >
+        <template #trigger="{ open, toggle, panelId }">
+          <IconButton
             :class="['room-dock__connection', `room-dock__connection--${connection.stateName}`]"
-            role="status"
-            :aria-label="connection.label || t('Связь')"
+            variant="filled"
+            :size="44"
+            :label="connection.label || t('Связь')"
+            :aria-expanded="open"
+            :aria-controls="panelId"
+            aria-haspopup="dialog"
+            @click="toggle"
           >
             <span class="room-dock__bar" aria-hidden="true"></span>
             <span class="room-dock__bar" aria-hidden="true"></span>
             <span class="room-dock__bar" aria-hidden="true"></span>
+          </IconButton>
+        </template>
+        <template #content>
+          <div class="room-dock__network">
+            <p v-if="connection.note" class="room-dock__network-note">{{ connection.note }}</p>
+            <dl v-if="connection.details?.length" class="room-dock__network-rows">
+              <div v-for="row in connection.details" :key="row.label" class="room-dock__network-row">
+                <dt>{{ row.label }}</dt>
+                <dd>{{ row.value }}</dd>
+              </div>
+            </dl>
+            <p v-else-if="connection.title" class="room-dock__network-note">{{ connection.title }}</p>
           </div>
-        </Tooltip>
-      </div>
+        </template>
+      </Popover>
 
       <IconButton
         id="leaveButton"

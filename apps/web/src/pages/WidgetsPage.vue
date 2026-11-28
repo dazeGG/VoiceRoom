@@ -33,6 +33,7 @@ import {
   Select,
   ColorField
 } from '@voiceroom/ui-kit/components';
+import { docsUrl } from '@/shared/docs-url';
 import { copyText } from '@/shared/utils/clipboard';
 
 const config = reactive({ ...defaultWidgetConfig });
@@ -220,7 +221,7 @@ async function copyCode() {
   <main class="widget-configurator">
     <nav class="widget-configurator__nav" aria-label="Навигация">
       <a href="/app" class="widget-configurator__back"><ArrowLeft :size="16" aria-hidden="true" />VoiceRoom</a>
-      <a class="widget-configurator__back" href="https://docs.voiceroom.ru/widgets/install">Как встроить виджет</a>
+      <a class="widget-configurator__back" :href="docsUrl('/widgets/install')">Как встроить виджет</a>
       <span class="widget-configurator__badge"><ShieldCheck :size="14" aria-hidden="true" />Без аккаунта</span>
     </nav>
     <header class="widget-configurator__header">
