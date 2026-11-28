@@ -14,6 +14,7 @@ import {
   FriendRequestSent,
   FriendSearch,
   FriendSearchQuery,
+  PairSummaryAnswer,
   RingBody,
   SendFriendRequestBody
 } from '@voiceroom/shared/contracts/social';
@@ -184,6 +185,19 @@ export function registerFriendsRoutes(
       if ((await friends.unblock(user.id, id)).status === 'not_found')
         return reply.code(404).send(failure('Пользователь не заблокирован', { code: 'user_not_blocked' }));
       return { ok: true as const };
+    }
+  );
+
+  app.get(
+    '/api/friends/:userId/together',
+    { schema: { params: UserIdParams, response: answers(PairSummaryAnswer) } },
+    async (request, reply) => {
+      const user = await signedIn(request, reply);
+      if (!user) return reply;
+      const id = cleanUuid(request.params.userId);
+      const result = id ? await friends.together(user.id, id) : null;
+      if (!result || result.status === 'not_found') return reply.code(404).send(USER_NOT_FOUND);
+      return { ok: true as const, together: result.together };
     }
   );
 

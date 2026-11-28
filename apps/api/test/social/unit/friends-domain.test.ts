@@ -5,6 +5,7 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fastify, { type FastifyInstance } from 'fastify';
+import { OFFICIAL_ACCOUNT_ID } from '@voiceroom/shared/official-account';
 
 import {
   createFriendsService,
@@ -84,6 +85,9 @@ function harness(store: Partial<FriendStore> = {}) {
     async removeFriend() {
       return { status: 'removed' };
     },
+    async pairSummary() {
+      return { friendsSince: 5, callMs: 0, longestCallMs: 0, sharedRooms: [], mutualFriends: [], mutualFriendCount: 0 };
+    },
     async listBlockedUserIds() {
       return ['b1'];
     },
@@ -101,14 +105,17 @@ function harness(store: Partial<FriendStore> = {}) {
   const service = createFriendsService({
     friends: () => friends,
     blockAndDelete: fake<Parameters<typeof createFriendsService>[0]['blockAndDelete']>(),
-    contactStatus: async (_userId, peerId) => ({
-      peer: publicUser(peerId),
-      canRead: true,
-      canCall: true,
-      canMessage: true,
-      isFriend: peerId === 'f1',
-      messageReason: 'allowed'
-    }),
+    contactStatus: async (_userId, peerId) =>
+      peerId === 'gone'
+        ? null
+        : {
+            peer: publicUser(peerId),
+            canRead: true,
+            canCall: true,
+            canMessage: true,
+            isFriend: peerId === 'f1',
+            messageReason: peerId === 'blocked-peer' ? ('blocked' as const) : ('allowed' as const)
+          },
     callRefusal: async () => null,
     invalidateTyping: () => {},
     ringInvitation: async () => ({ status: 'calls_closed' as const }),
@@ -316,6 +323,17 @@ function routeApp(
     block: { status: 'applied', result: 'blocked' },
     unblock: { status: 'unblocked' },
     ring: { status: 'rung' },
+    together: {
+      status: 'ok',
+      together: {
+        friendsSince: 1,
+        callMs: 0,
+        longestCallMs: 0,
+        sharedRooms: [],
+        mutualFriends: [],
+        mutualFriendCount: 0
+      }
+    },
     ...outcomes
   });
   registerFriendsRoutes(
@@ -362,6 +380,7 @@ const ROUTES: Array<[Method, string, object?]> = [
   ['PUT', `/api/blocks/${FRIEND_ID}`],
   ['DELETE', `/api/blocks/${FRIEND_ID}`],
   ['DELETE', `/api/friends/${FRIEND_ID}`],
+  ['GET', `/api/friends/${FRIEND_ID}/together`],
   ['POST', '/api/rooms/room-1/ring', { userId: FRIEND_ID }]
 ];
 
@@ -459,6 +478,15 @@ test('social refusals keep their texts and codes', async (t) => {
       'Пользователь не заблокирован'
     ],
     ['DELETE', '/api/friends/bad', undefined, {}, 404, 'Друг не найден'],
+    ['GET', '/api/friends/bad/together', undefined, {}, 404, 'Пользователь не найден'],
+    [
+      'GET',
+      `/api/friends/${FRIEND_ID}/together`,
+      undefined,
+      { together: { status: 'not_found' } },
+      404,
+      'Пользователь не найден'
+    ],
     ['DELETE', `/api/friends/${FRIEND_ID}`, undefined, { remove: { status: 'not_found' } }, 404, 'Друг не найден'],
     ['POST', '/api/rooms/room-1/ring', {}, {}, 400, 'Invalid ring target'],
     [
@@ -531,4 +559,12 @@ test('social refusals keep their texts and codes', async (t) => {
     userId: FRIEND_ID
   });
   assert.deepEqual([tooMany.status, tooMany.retryAfter, tooMany.body.retryAfterSeconds], [429, '6', 6]);
+});
+
+test('«Вы вдвоём» is for another account the viewer may reach, never itself, VoiceRoom or across a block', async () => {
+  const { service } = harness();
+  const ok = await service.together('user-1', 'f1');
+  assert.equal(ok.status, 'ok');
+  for (const peer of ['user-1', OFFICIAL_ACCOUNT_ID, 'blocked-peer', 'gone'])
+    assert.deepEqual(await service.together('user-1', peer), { status: 'not_found' });
 });

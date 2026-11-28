@@ -101,3 +101,26 @@ export type BlockApplied = Static<typeof BlockApplied>;
 export const RingBody = Type.Object({ userId: Type.Optional(Type.String()) });
 
 export { Done };
+
+/** What two accounts share, shown in a profile's «Вы вдвоём». Mutual friends come only between friends. */
+export const PairSharedRoom = Type.Object({
+  roomId: Type.String(),
+  name: Type.String(),
+  avatarUrl: Nullable(Type.String()),
+  members: Type.Integer({ minimum: 0 })
+});
+export type PairSharedRoom = Static<typeof PairSharedRoom>;
+
+export const PairSummary = Type.Object({
+  friendsSince: Nullable(Type.Number()),
+  /** Time in 1:1 calls together, and the longest one, in milliseconds. */
+  callMs: Type.Integer({ minimum: 0 }),
+  longestCallMs: Type.Integer({ minimum: 0 }),
+  sharedRooms: Type.Array(PairSharedRoom),
+  mutualFriends: Type.Array(PublicUser),
+  mutualFriendCount: Type.Integer({ minimum: 0 })
+});
+export type PairSummary = Static<typeof PairSummary>;
+
+export const PairSummaryAnswer = Ok({ together: PairSummary });
+export type PairSummaryAnswer = Static<typeof PairSummaryAnswer>;

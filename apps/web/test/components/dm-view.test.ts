@@ -913,3 +913,49 @@ test.each([false, true])(
     ).toBeTruthy();
   }
 );
+
+test('the profile shows what the two of you share, lists collapsed, and ends with the actions that end contact', async () => {
+  const day = 86_400_000;
+  stubFetch({
+    'GET /api/friends/ada/together': {
+      body: {
+        ok: true,
+        together: {
+          friendsSince: Date.now() - 47 * day,
+          callMs: 38 * 3_600_000,
+          longestCallMs: 3 * 3_600_000 + 12 * 60_000,
+          sharedRooms: [{ roomId: 'r1', name: 'Настолки', avatarUrl: null, members: 12 }],
+          mutualFriends: [authUser({ id: 'misha', login: 'misha', displayName: 'Миша' })],
+          mutualFriendCount: 3
+        }
+      }
+    }
+  });
+  const lobby = await renderDm();
+  lobby.thread.contact = { ...allowedContact, isFriend: true };
+  lobby.thread.profileOpen = true;
+  const profile = await screen.findByRole('complementary', { name: 'Профиль Ада' });
+  const panel = within(profile);
+
+  expect(await panel.findByText('Дружите 47 дней')).toBeTruthy();
+  expect(panel.getByText('38 ч')).toBeTruthy();
+  expect(panel.getByText('3 ч 12 мин')).toBeTruthy();
+  // No presence dot: the chat header already says it.
+  expect(profile.querySelector('.ui-avatar__dot')).toBeNull();
+
+  const rooms = panel.getByRole('button', { name: /Общие комнаты/ });
+  const friends = panel.getByRole('button', { name: /Общие друзья/ });
+  expect(rooms.getAttribute('aria-expanded')).toBe('false');
+  expect(panel.queryByText('Настолки')).toBeNull();
+  await userEvent.click(rooms);
+  expect(panel.getByText('Настолки')).toBeTruthy();
+  expect(panel.getByText('12 участников')).toBeTruthy();
+  await userEvent.click(friends);
+  expect(panel.getByText('Миша')).toBeTruthy();
+  expect(panel.getByText('и ещё 2')).toBeTruthy();
+
+  const buttons = panel.getAllByRole('button').map((button) => button.textContent?.trim());
+  expect(buttons.slice(-3)).toEqual(['Удалить из друзей', 'Заблокировать', 'Пожаловаться']);
+  await userEvent.click(panel.getByRole('button', { name: 'Пожаловаться' }));
+  expect(await screen.findByRole('dialog', { name: 'Пожаловаться на пользователя' })).toBeTruthy();
+});

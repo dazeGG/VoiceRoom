@@ -8,10 +8,12 @@ import type {
   FriendLastMessage,
   IncomingRequest,
   OutgoingRequest,
+  PairSummary,
   Relationship,
   SendRequestStatus
 } from '@voiceroom/shared/contracts/social';
 import type { PublicUser } from '@voiceroom/shared/contracts/users';
+import { isOfficialAccount } from '@voiceroom/shared/official-account';
 import type { PushPayload } from '../notifications/notification-dispatch.ts';
 import { notificationActor, type SocialUser } from './social-views.ts';
 import type { callRefusal, createContactService } from './contact.service.ts';
@@ -55,6 +57,7 @@ export interface FriendStore {
     requestId: string;
   }): Promise<Status<'not_found'> | { status: 'cancelled'; addresseeId: string }>;
   removeFriend(input: { userId: string; friendId: string }): Promise<Status<'removed' | 'not_found'>>;
+  pairSummary(userId: string, peerId: string): Promise<PairSummary>;
   listBlockedUserIds(userId: string): Promise<string[]>;
   listBlockedUsers(userId: string): Promise<PublicUser[]>;
   blockUser(input: {
@@ -268,7 +271,18 @@ export function createFriendsService(deps: FriendsDeps) {
     return result.status === 'rung' ? { status: 'rung' as const } : result;
   }
 
-  return { list, search, requests, sendRequest, respond, cancel, remove, blocked, block, unblock, ring };
+  // A profile's «Вы вдвоём», for an account the viewer may see: not themselves, not the official account, not across a block.
+  async function together(
+    userId: string,
+    peerId: string
+  ): Promise<Status<'not_found'> | { status: 'ok'; together: PairSummary }> {
+    if (userId === peerId || isOfficialAccount({ id: peerId })) return { status: 'not_found' };
+    const contact = await deps.contactStatus(userId, peerId);
+    if (!contact || contact.messageReason === 'blocked') return { status: 'not_found' };
+    return { status: 'ok', together: await deps.friends().pairSummary(userId, peerId) };
+  }
+
+  return { list, search, requests, sendRequest, respond, cancel, remove, blocked, block, unblock, ring, together };
 }
 
 export type FriendsService = ReturnType<typeof createFriendsService>;

@@ -392,3 +392,80 @@ test('blocked-user projection is public-only and disappears after unblock', asyn
   assert.deepEqual(await friends.listBlockedUserIds(alice.id), []);
   assert.deepEqual(await friends.listBlockedUsers(alice.id), []);
 });
+
+test('a pair summary counts their calls, shared rooms and, between friends, mutual friends', async (t) => {
+  const { cleanup, databaseUrl, pool } = await createTestDatabase(t);
+  await runMigrations({ databaseUrl, logger: SILENT });
+  t.after(cleanup);
+  const users = createUserStore({ pool, logger: SILENT });
+  const friends = createFriendStore({ pool });
+  const db = kyselyOn(pool);
+  const [ada, bob, cid, dan, eve] = await Promise.all(
+    ['ada', 'bob', 'cid', 'dan', 'eve'].map((login) => makeUser(users, login))
+  );
+  if (!ada || !bob || !cid || !dan || !eve) throw new Error('five accounts expected');
+  const befriend = async (a: string, b: string) => {
+    const [low, high] = orderedPair(a, b);
+    await db.insertInto('friendships').values({ id: crypto.randomUUID(), user_a_id: low, user_b_id: high }).execute();
+  };
+  await befriend(ada.id, bob.id);
+  await befriend(ada.id, cid.id);
+  await befriend(bob.id, cid.id);
+  await befriend(ada.id, dan.id); // only Ada's friend
+  const call = (from: string, to: string, durationMs: number, deleted = false) =>
+    db
+      .insertInto('direct_messages')
+      .values({
+        id: crypto.randomUUID(),
+        sender_id: from,
+        recipient_id: to,
+        body: '',
+        metadata: JSON.stringify({ kind: 'voice-call', call: { durationMs } }),
+        deleted_at: deleted ? new Date() : null
+      })
+      .execute();
+  await call(ada.id, bob.id, 60_000);
+  await call(bob.id, ada.id, 3 * 60_000);
+  await call(bob.id, ada.id, 10 * 60_000, true); // deleted with the conversation
+  await call(ada.id, cid.id, 99 * 60_000); // another pair
+  await db
+    .insertInto('rooms')
+    .values([
+      { id: 'room-shared', name: 'Настолки', kind: 'main' },
+      { id: 'room-ada', name: 'Своя', kind: 'main' },
+      { id: 'room-gone', name: 'Удалённая', kind: 'main', deleted_at: new Date() }
+    ])
+    .execute();
+  const member = (roomId: string, userId: string) =>
+    db.insertInto('room_memberships').values({ id: crypto.randomUUID(), room_id: roomId, user_id: userId });
+  for (const [roomId, userId] of [
+    ['room-shared', ada.id],
+    ['room-shared', bob.id],
+    ['room-shared', eve.id],
+    ['room-ada', ada.id],
+    ['room-gone', ada.id],
+    ['room-gone', bob.id]
+  ] as const)
+    await member(roomId, userId).execute();
+
+  const pair = await friends.pairSummary(ada.id, bob.id);
+  assert.equal(typeof pair.friendsSince, 'number');
+  assert.equal(pair.callMs, 4 * 60_000);
+  assert.equal(pair.longestCallMs, 3 * 60_000);
+  assert.deepEqual(pair.sharedRooms, [{ roomId: 'room-shared', name: 'Настолки', avatarUrl: null, members: 3 }]);
+  assert.deepEqual(
+    pair.mutualFriends.map((user) => user.id),
+    [cid.id]
+  );
+  assert.equal(pair.mutualFriendCount, 1);
+
+  // Not friends: no date and no mutual friends, rooms still count.
+  const strangers = await friends.pairSummary(bob.id, eve.id);
+  assert.equal(strangers.friendsSince, null);
+  assert.deepEqual(strangers.mutualFriends, []);
+  assert.equal(strangers.mutualFriendCount, 0);
+  assert.deepEqual(
+    strangers.sharedRooms.map((room) => room.roomId),
+    ['room-shared']
+  );
+});
