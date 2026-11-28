@@ -6,7 +6,7 @@ import { createInitialRoomState } from '@voiceroom/call/engine/model/room-state'
 import StageTiles from '@/features/room/components/StageTiles.vue';
 import { participant } from '../fixtures/participant';
 
-test('my tile leads the grid and carousel while a focused peer takes the spotlight', async () => {
+test('streams lead the grid, mine first, then my tile and the others, also in the spotlight carousel', async () => {
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -15,8 +15,8 @@ test('my tile leads the grid and carousel while a focused peer takes the spotlig
     }
   );
   Object.assign(state, createInitialRoomState());
-  state.self = participant({ id: 'me', name: 'Анна', isLocal: true, joinedAt: 3 });
   state.peers.set('late', participant({ id: 'late', name: 'Борис', joinedAt: 2 }));
+  state.self = participant({ id: 'me', name: 'Анна', isLocal: true, joinedAt: 3, screen: true });
   state.peers.set('early', participant({ id: 'early', name: 'Вера', joinedAt: 1, screen: true }));
   const { container } = render(StageTiles, { global: { plugins: [createPinia()] } });
   const tileOrder = (selector: string) =>
@@ -26,8 +26,9 @@ test('my tile leads the grid and carousel while a focused peer takes the spotlig
     ]);
 
   expect(tileOrder('#tileGrid')).toEqual([
-    ['me', 'participant'],
+    ['me', 'stream'],
     ['early', 'stream'],
+    ['me', 'participant'],
     ['early', 'participant'],
     ['late', 'participant']
   ]);
@@ -36,8 +37,9 @@ test('my tile leads the grid and carousel while a focused peer takes the spotlig
 
   expect(tileOrder('.participant-focus__stage')).toEqual([['late', 'participant']]);
   expect(tileOrder('.participant-carousel__strip')).toEqual([
-    ['me', 'participant'],
+    ['me', 'stream'],
     ['early', 'stream'],
+    ['me', 'participant'],
     ['early', 'participant']
   ]);
 });

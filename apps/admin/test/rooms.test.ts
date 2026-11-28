@@ -474,6 +474,10 @@ test('each seat says its device and where from, by place and address key, never 
   expect(within(alicePeer).getByText('ip·012345')).toBeTruthy();
   expect(within(guestPeer).getByText('iOS · Safari')).toBeTruthy();
   expect(within(guestPeer).getByText('#6f1c2a')).toBeTruthy();
+  // The address and browser keys have their own column, so they line up from row to row.
+  const cellOf = (row: HTMLElement, text: string) => [...row.children].find((cell) => cell.textContent?.includes(text));
+  expect(cellOf(alicePeer, 'ip·012345')).toBeTruthy();
+  expect(cellOf(alicePeer, 'ip·012345')).not.toBe(cellOf(alicePeer, 'Windows · Москва, Россия'));
 
   await userEvent.click(await screen.findByRole('button', { name: /^Кто был в звонке/ }));
   const [, row] = within(screen.getByRole('table', { name: 'Участники звонка' })).getAllByRole('row');
