@@ -52,8 +52,9 @@ const emit = defineEmits<{ openAccount: [accountId: string] }>();
         <Pill v-if="peer.relieved" tone="info" compact>облегчённый шумодав</Pill>
       </span>
     </span>
-    <span class="admin-live__peer-origin"><Origin :seat="peer" :pick="pick" :shared="shared" /></span>
-    <span class="admin-rooms-end admin-rooms-mono">{{
+    <span class="admin-live__peer-origin"><Origin :seat="peer" part="line" /></span>
+    <span class="admin-live__peer-codes"><Origin :seat="peer" part="codes" :pick="pick" :shared="shared" /></span>
+    <span class="admin-live__peer-time admin-rooms-end admin-rooms-mono">{{
       peer.joinedAt ? (now - peer.joinedAt < 60_000 ? 'только что' : formatSince(peer.joinedAt, now)) : ''
     }}</span>
   </li>

@@ -20,7 +20,7 @@ test('the home links to the published Russian installation guide', () => {
 test('the sidebar links to the support guide and the guide explains the chat and diagnostics', () => {
   assert.match(readPage('index.html'), /href="\/account\/support"/);
   const guide = readPage('account/support/index.html');
-  for (const phrase of ['Написать нам', 'Официальный аккаунт', 'пароль', '300 записей']) {
+  for (const phrase of ['Написать разработчику', 'Отвечает разработчик', 'пароль', '300 записей']) {
     assert.ok(guide.includes(phrase));
   }
 });

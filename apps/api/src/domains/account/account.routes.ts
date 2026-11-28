@@ -9,6 +9,7 @@ import {
   AccountFailure,
   AlertIdParams,
   AppPromptSeen,
+  FeedbackCardHidden,
   CredentialsBody,
   CurrentPasswordBody,
   DeletionPreview,
@@ -404,6 +405,18 @@ export function registerAccountRoutes(root: FastifyInstance, ctx: ApiContext, de
     if (result.status === 'not_found') return reply.code(404).send(ACCOUNT_NOT_FOUND);
     return { ok: true as const, appPromptSeen: true as const };
   });
+
+  app.post(
+    '/api/auth/feedback-card/hidden',
+    { schema: { response: answers(FeedbackCardHidden) } },
+    async (request, reply) => {
+      const me = await signedIn(request, reply);
+      if (!me) return reply;
+      const result = await account.hideFeedbackCard(me.user.id);
+      if (result.status === 'not_found') return reply.code(404).send(ACCOUNT_NOT_FOUND);
+      return { ok: true as const, feedbackCardHidden: true as const };
+    }
+  );
 
   app.get('/api/auth/login-alerts', { schema: { response: answers(LoginAlerts) } }, async (request, reply) => {
     const me = await signedIn(request, reply);

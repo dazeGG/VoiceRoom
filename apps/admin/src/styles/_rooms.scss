@@ -257,7 +257,7 @@
     display: grid;
     grid-template-columns:
       minmax(calc(var(--space-64) * 3), 1.2fr) minmax(calc(var(--space-64) * 3), 1fr)
-      minmax(calc(var(--space-64) * 4), 1.4fr) calc(var(--space-64) + var(--space-20));
+      minmax(calc(var(--space-64) * 3), 1.2fr) calc(var(--space-64) * 3) calc(var(--space-64) + var(--space-40));
     align-items: center;
     gap: var(--space-12);
     padding-block: var(--space-8);
@@ -288,6 +288,11 @@
     &.admin-network--unknown {
       color: var(--vr-text-2);
     }
+  }
+
+  // The IP and browser tokens line up in their own column; the time never breaks before «мин».
+  &__peer-time {
+    white-space: nowrap;
   }
 
   &__voice-cause {

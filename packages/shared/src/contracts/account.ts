@@ -13,6 +13,8 @@ export const SelfUser = Type.Object({
   hasUsedDesktopApp: Type.Boolean(),
   /** The one-time post-registration app prompt was already shown or dismissed. */
   appPromptSeen: Type.Boolean(),
+  /** The account hid the sidebar card that invites it to write to the developer. Absent on an older API. */
+  feedbackCardHidden: Type.Optional(Type.Boolean()),
   /** Native receive rollout for this account before applying the device preference. */
   nativeVoice: Type.Optional(Type.Object({ defaultEnabled: Type.Boolean() }))
 });
@@ -84,6 +86,9 @@ export type WhatsNewSeenBody = Static<typeof WhatsNewSeenBody>;
 
 export const AppPromptSeen = Ok({ appPromptSeen: Type.Literal(true) });
 export type AppPromptSeen = Static<typeof AppPromptSeen>;
+
+export const FeedbackCardHidden = Ok({ feedbackCardHidden: Type.Literal(true) });
+export type FeedbackCardHidden = Static<typeof FeedbackCardHidden>;
 
 export const LoginAlert = Type.Object({
   id: Type.String(),

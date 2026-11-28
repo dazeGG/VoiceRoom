@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { IconButton, Splitter, type SplitterSize } from '@voiceroom/ui-kit/components';
 import { PanelLeftClose, PanelLeftOpen } from '@lucide/vue';
+import { OFFICIAL_ACCOUNT_ID } from '@voiceroom/shared/official-account';
 import { t } from '@/shared/i18n';
 import type { InboxItem } from '@voiceroom/shared/contracts/notifications';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watchEffect } from 'vue';
@@ -55,6 +56,12 @@ import type { ToastOptions } from './model/toasts.store';
 
 const lobby = useLobbyStore();
 provideLobby(lobby);
+
+// From the settings: close them and open the chat with the developer.
+function writeDeveloper(): void {
+  prompts.closeSettings();
+  void lobby.openDm(OFFICIAL_ACCOUNT_ID);
+}
 
 // Rooms shown inside the lobby see the account's friends through this.
 provideRoomSocial(lobby.roomSocial);
@@ -467,6 +474,7 @@ function roomDeleted(): void {
     :logging-out="loggingOut"
     @toast="toast"
     @logout="emit('logout')"
+    @write-developer="writeDeveloper"
   />
   <LobbyRoomSettingsDialog
     :room="previewSettingsRoom"

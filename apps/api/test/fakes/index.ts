@@ -177,6 +177,7 @@ export function storedUser(overrides: Partial<StoredUser> = {}): StoredUser {
     deletedAt: null,
     desktopAppSeenAt: null,
     appPromptSeenAt: null,
+    feedbackCardHiddenAt: null,
     ...overrides
   };
 }

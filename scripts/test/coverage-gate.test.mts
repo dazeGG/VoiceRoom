@@ -39,6 +39,7 @@ import { isRecord } from '@voiceroom/shared/guards';
 import type {
   AccountSession,
   AppPromptSeen,
+  FeedbackCardHidden,
   DeletionPreview,
   DeletionRoom,
   DeletionScheduled,
@@ -1104,6 +1105,8 @@ test('G08 web TypeScript producer measures actual auth and media decision files'
   await auth.markWhatsNewSeen();
   answer({ ok: true, appPromptSeen: true } satisfies AppPromptSeen);
   await auth.markAppPromptSeen();
+  answer({ ok: true, feedbackCardHidden: true } satisfies FeedbackCardHidden);
+  await auth.hideFeedbackCard();
   // An alert or device the contract lets through but without a valid id is
   // dropped, not shown half-empty.
   const alert = {

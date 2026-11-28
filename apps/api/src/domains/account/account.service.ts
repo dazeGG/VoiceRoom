@@ -52,6 +52,7 @@ export type AccountUserStore = Pick<
   | 'snoozeRecoveryCodesReminder'
   | 'markWhatsNewSeen'
   | 'markAppPromptSeen'
+  | 'hideFeedbackCard'
 > &
   Pick<
     SessionRepository,
@@ -315,6 +316,11 @@ export function createAccountService(deps: AccountDeps) {
     return result.status === 'seen' ? { status: 'seen' } : { status: 'not_found' };
   }
 
+  async function hideFeedbackCard(userId: string): Promise<Status<'hidden'> | NotFound> {
+    const result = await deps.users().hideFeedbackCard({ userId });
+    return result.status === 'hidden' ? { status: 'hidden' } : { status: 'not_found' };
+  }
+
   async function loginAlerts(userId: string, currentSessionPublicId: string): Promise<LoginAlertView[]> {
     return deps.users().listPendingLoginAlerts({ userId, excludeSessionPublicId: currentSessionPublicId });
   }
@@ -476,6 +482,7 @@ export function createAccountService(deps: AccountDeps) {
     whatsNew,
     markWhatsNewSeen,
     markAppPromptSeen,
+    hideFeedbackCard,
     loginAlerts,
     resolveLoginAlert,
     listSessions,

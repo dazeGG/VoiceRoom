@@ -112,6 +112,9 @@ function harness(
         ? { status: 'not_found', appPromptSeenAt: null }
         : { status: 'seen', appPromptSeenAt: 1 };
     },
+    async hideFeedbackCard({ userId }) {
+      return userId === 'gone' ? { status: 'not_found' } : { status: 'hidden' };
+    },
     async listPendingLoginAlerts() {
       return [ALERT];
     },
@@ -295,6 +298,8 @@ test('profile, password, notices and recovery codes', async () => {
   assert.equal((await service.markWhatsNewSeen('gone')).status, 'not_found');
   assert.equal((await service.markAppPromptSeen('user-1')).status, 'seen');
   assert.equal((await service.markAppPromptSeen('gone')).status, 'not_found');
+  assert.equal((await service.hideFeedbackCard('user-1')).status, 'hidden');
+  assert.equal((await service.hideFeedbackCard('gone')).status, 'not_found');
 
   assert.equal((await service.generateRecoveryCodes('gone', 'x')).status, 'not_found');
   assert.equal((await service.generateRecoveryCodes('user-1', 'wrong')).status, 'invalid_password');
@@ -439,6 +444,7 @@ function routeApp(
     whatsNew: { lastSeen: '2.8.0' },
     markWhatsNewSeen: { status: 'seen', whatsNew: { lastSeen: 'web/1.5.0' } },
     markAppPromptSeen: { status: 'seen' },
+    hideFeedbackCard: { status: 'hidden' },
     loginAlerts: [],
     resolveLoginAlert: { status: 'resolved', resolution: 'confirmed' },
     deletionPreview: { status: 'preview', preview: { graceDays: 7, rooms: [] } },
@@ -645,6 +651,7 @@ const ACCOUNT_ROUTES: Array<[Method, string, object?]> = [
   ['GET', '/api/auth/whats-new'],
   ['POST', '/api/auth/whats-new/seen'],
   ['POST', '/api/auth/app-prompt/seen'],
+  ['POST', '/api/auth/feedback-card/hidden'],
   ['GET', '/api/auth/login-alerts'],
   ['POST', '/api/auth/login-alerts/a1/confirm'],
   ['POST', '/api/auth/login-alerts/a1/deny'],
@@ -756,6 +763,7 @@ test('account refusals keep their texts', async (t) => {
     ],
     [{ revokeSession: { status: 'not_found' } }, 'DELETE', '/api/auth/sessions/x', 404, 'Сеанс не найден'],
     [{ markAppPromptSeen: { status: 'not_found' } }, 'POST', '/api/auth/app-prompt/seen', 404, 'Аккаунт не найден'],
+    [{ hideFeedbackCard: { status: 'not_found' } }, 'POST', '/api/auth/feedback-card/hidden', 404, 'Аккаунт не найден'],
     [
       { resolveLoginAlert: { status: 'not_found' } },
       'POST',

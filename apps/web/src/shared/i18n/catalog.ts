@@ -21,13 +21,13 @@ export const english = {
   'Общие комнаты': 'Shared rooms',
   'Общие друзья': 'Mutual friends',
   'Как вам VoiceRoom?': 'How is VoiceRoom working for you?',
-  'Расскажите, что улучшить или чего не хватает. Если что-то работает не так, тоже пишите.':
-    'Tell us what could be better, what is missing or what is not working.',
-  'Написать нам': 'Contact us',
-  'Официальный аккаунт': 'Official account',
-  'Здравствуйте, это команда VoiceRoom': 'Hello, we are the VoiceRoom team',
-  'Расскажите, что улучшить, чего не хватает или что работает не так. Можно приложить скриншот или диагностику. Мы ответим здесь же.':
-    'Tell us what could be better, what is missing or what is not working. You can attach a screenshot or a diagnostic report. We will reply here.',
+  'Я делаю его один и читаю каждое сообщение. Напишите, что улучшить или чего не хватает.':
+    'I build it on my own and read every message. Tell me what could be better or what is missing.',
+  'Написать разработчику': 'Write to the developer',
+  'Отвечает разработчик': 'The developer replies',
+  'Расскажите, что думаете': 'Tell me what you think',
+  'Что улучшить, чего не хватает или что работает не так. Если что-то сломалось, приложите диагностику через «+». Отвечу в этом чате.':
+    'What could be better, what is missing or what is not working. If something broke, attach a diagnostic report with «+». I will reply in this chat.',
   'Напишите, что улучшить или что работает не так…': 'Tell us what could improve or what is not working…',
   'VoiceRoom никогда не просит пароли и коды.': 'VoiceRoom never asks for passwords or codes.',
   Подробнее: 'Learn more',
@@ -1976,13 +1976,13 @@ export const french: Record<MessageKey, string> = {
   'Общие комнаты': 'Salons en commun',
   'Общие друзья': 'Amis en commun',
   'Как вам VoiceRoom?': 'Que pensez-vous de VoiceRoom ?',
-  'Расскажите, что улучшить или чего не хватает. Если что-то работает не так, тоже пишите.':
-    'Dites-nous ce qui pourrait être amélioré, ce qui manque ou ce qui ne fonctionne pas.',
-  'Написать нам': 'Nous contacter',
-  'Официальный аккаунт': 'Compte officiel',
-  'Здравствуйте, это команда VoiceRoom': 'Bonjour, nous sommes l’équipe VoiceRoom',
-  'Расскажите, что улучшить, чего не хватает или что работает не так. Можно приложить скриншот или диагностику. Мы ответим здесь же.':
-    'Dites-nous ce qui pourrait être amélioré, ce qui manque ou ce qui ne fonctionne pas. Vous pouvez joindre une capture d’écran ou un rapport de diagnostic. Nous vous répondrons ici.',
+  'Я делаю его один и читаю каждое сообщение. Напишите, что улучшить или чего не хватает.':
+    'Je le développe seul et je lis chaque message. Dites-moi ce qui pourrait être amélioré ou ce qui manque.',
+  'Написать разработчику': 'Écrire au développeur',
+  'Отвечает разработчик': 'Le développeur répond',
+  'Расскажите, что думаете': 'Dites-moi ce que vous en pensez',
+  'Что улучшить, чего не хватает или что работает не так. Если что-то сломалось, приложите диагностику через «+». Отвечу в этом чате.':
+    'Ce qui pourrait être amélioré, ce qui manque ou ce qui ne fonctionne pas. Si quelque chose est cassé, joignez un diagnostic avec «+». Je répondrai dans ce chat.',
   'Напишите, что улучшить или что работает не так…':
     'Dites-nous ce qui pourrait être amélioré ou ce qui ne fonctionne pas…',
   'VoiceRoom никогда не просит пароли и коды.': 'VoiceRoom ne demande jamais de mots de passe ni de codes.',

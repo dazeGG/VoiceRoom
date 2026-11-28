@@ -184,7 +184,7 @@ const drop = new AttachmentDrop({
               {{
                 status?.subtitle ??
                 (official
-                  ? t('Официальный аккаунт')
+                  ? t('Отвечает разработчик')
                   : call.visible && call.peerInCall
                     ? t('в звонке')
                     : stranger && peer

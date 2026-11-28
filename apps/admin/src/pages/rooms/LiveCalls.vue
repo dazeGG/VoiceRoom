@@ -106,7 +106,8 @@ const rows = computed(() =>
           </div>
           <div v-if="open.has(room.roomId)" :id="uid + '-' + room.roomId" class="admin-live__peers">
             <div class="admin-live__peers-head" aria-hidden="true">
-              <span>Кто</span><span>Голос</span><span>Откуда</span><span class="admin-rooms-end">В звонке</span>
+              <span>Кто</span><span>Голос</span><span>Откуда</span><span>Метки</span
+              ><span class="admin-rooms-end">В звонке</span>
             </div>
             <ul class="admin-live__peer-list" :aria-label="`В звонке: ${room.name}`">
               <LivePeer
