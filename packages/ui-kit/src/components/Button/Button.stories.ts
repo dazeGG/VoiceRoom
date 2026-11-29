@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
-import { MessageSquare } from '@lucide/vue';
 import StoryIcon from '../../../.storybook/StoryIcon.vue';
 
 import Button from './Button.vue';
@@ -60,10 +59,10 @@ export const Soft: Story = { args: { variant: 'soft' } };
 export const Highlight: Story = {
   args: { variant: 'highlight', size: 'sm', wrap: true, layout: 'start' },
   render: (args) => ({
-    components: { Button, MessageSquare },
+    components: { Button, StoryIcon },
     setup: () => ({ args }),
     template:
-      '<Button v-bind="args"><template #icon><MessageSquare aria-hidden="true" /></template>Написать разработчику</Button>'
+      '<Button v-bind="args"><template #icon><StoryIcon name="message-square" /></template>Написать разработчику</Button>'
   })
 };
 export const Danger: Story = { args: { variant: 'danger' } };
