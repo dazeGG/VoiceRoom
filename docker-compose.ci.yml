@@ -90,9 +90,13 @@ services:
       context: .
       target: api
     user: root
-    command: ["sh", "-c", "mkdir -p /data/media && chown node:node /data/media && chmod 0700 /data/media"]
+    command:
+      - sh
+      - -c
+      - mkdir -p /data/media /data/uploads && chown node:node /data/media /data/uploads && chmod 0700 /data/media
     volumes:
       - media:/data/media
+      - uploads:/data/uploads
 
   media-processing:
     build:

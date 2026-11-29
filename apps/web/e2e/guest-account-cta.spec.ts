@@ -187,7 +187,13 @@ test('a signed-in permanent room shows the timer by its name and keeps settings 
     buffer: Buffer.from(AVATAR_PNG, 'base64')
   });
   const crop = page.getByRole('dialog', { name: 'Аватар профиля' });
-  await crop.getByRole('button', { name: 'Готово' }).click();
+  const [uploaded] = await Promise.all([
+    page.waitForResponse(
+      (response) => response.url().endsWith('/api/auth/avatar') && response.request().method() === 'POST'
+    ),
+    crop.getByRole('button', { name: 'Готово' }).click()
+  ]);
+  expect(uploaded.status(), 'the account avatar upload succeeds').toBe(200);
   await expect(crop).toBeHidden();
   await expect(settings.getByRole('button', { name: 'Сохранить', exact: true })).toBeDisabled();
   const editAvatar = settings.getByRole('button', { name: 'Изменить аватар' });
