@@ -4,17 +4,13 @@ import { useLocalizedText, currentErrorMessage } from '@/shared/i18n/localized-t
 import { t } from '@/shared/i18n';
 import { Check } from '@lucide/vue';
 import { deriveAvatarAccent, dominantAvatarColor } from '@voiceroom/shared/avatar-accent';
-import { ref, shallowRef, watch } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
+import { ParticipantTile } from '@voiceroom/call/views';
+import { avatarInitial } from '@voiceroom/ui-kit/avatar-initial';
 import EmojiText from '@/shared/chat/EmojiText.vue';
 import { Avatar, Button, Dialog, Slider } from '@voiceroom/ui-kit/components';
 import type { AvatarCropDialogProps } from './types';
 import { context2d, type Canvas2D } from './canvas-2d';
-
-const DEFAULT_ACCENT = {
-  background: 'var(--vr-surface-3)',
-  foreground: 'var(--vr-text)',
-  shadow: 'var(--vr-shadow-popover)'
-};
 
 const props = defineProps<AvatarCropDialogProps>();
 
@@ -30,7 +26,19 @@ const dragging = ref(false);
 const dragPointerId = ref<number | null>(null);
 const lastPointerX = ref(0);
 const lastPointerY = ref(0);
-const accent = ref({ ...DEFAULT_ACCENT });
+const accent = ref(deriveAvatarAccent(null));
+const previewName = computed(() => props.name || t('Ваш профиль'));
+const previewParticipant = computed(() => ({
+  id: 'avatar-preview',
+  name: previewName.value,
+  isLocal: false,
+  muted: false,
+  deafened: false,
+  speaking: false,
+  screen: false,
+  cameraStream: null,
+  statusLabel: ''
+}));
 
 watch(
   () => [props.file, props.open] as const,
@@ -41,7 +49,7 @@ watch(
     offsetY.value = 0;
     previewUrl.value = '';
     error.value = '';
-    accent.value = { ...DEFAULT_ACCENT };
+    accent.value = deriveAvatarAccent(null);
     if (!isOpen || !nextFile) return;
     const reader = new FileReader();
     let cancelled = false;
@@ -116,8 +124,7 @@ function draw(): void {
 
 function deriveCanvasAccent(context: Canvas2D, width: number, height: number) {
   const pixels = context.getImageData(0, 0, width, height).data;
-  const dominant = dominantAvatarColor(pixels, width, height);
-  return dominant ? deriveAvatarAccent(dominant) : accent.value;
+  return deriveAvatarAccent(dominantAvatarColor(pixels, width, height));
 }
 
 function onWheel(event: WheelEvent): void {
@@ -158,18 +165,18 @@ function exportBlob(): Promise<Blob> {
       return;
     }
     const output = document.createElement('canvas');
-    output.width = 256;
-    output.height = 256;
+    output.width = props.exportSize ?? 256;
+    output.height = output.width;
     const context = context2d(output);
     if (!context) {
       reject(new Error(t('Canvas недоступен')));
       return;
     }
-    context.drawImage(canvas.value, 0, 0, 256, 256);
+    context.drawImage(canvas.value, 0, 0, output.width, output.height);
     output.toBlob(
       (blob) => (blob ? resolve(blob) : reject(new Error(t('Не удалось подготовить изображение')))),
       'image/webp',
-      0.88
+      props.exportSize === 128 ? 0.76 : 0.88
     );
   });
 }
@@ -179,7 +186,9 @@ async function save(): Promise<void> {
   saving.value = true;
   error.value = '';
   try {
-    await props.onSave(await exportBlob());
+    draw();
+    const { background } = accent.value;
+    await props.onSave(await exportBlob(), background);
   } catch (err) {
     error.value = () =>
       err instanceof Error && currentErrorMessage(err) ? currentErrorMessage(err) : t('Не удалось сохранить аватар');
@@ -240,14 +249,26 @@ async function save(): Promise<void> {
       <aside class="avatar-crop__preview" :aria-label="t('Предпросмотр')">
         <span class="avatar-crop__preview-label">{{ t('Предпросмотр') }}</span>
         <template v-if="kind === 'user'">
-          <div
-            class="avatar-crop__tile"
-            :style="{ '--preview-accent': accent.background, '--preview-shadow': accent.shadow }"
-          >
-            <Avatar :name="name" :src="previewUrl" :size="80" />
-            <strong class="avatar-crop__name"><EmojiText :text="name || t('Ваш профиль')" /></strong>
-            <span class="avatar-crop__caption">{{ t('плитка разговора') }}</span>
-          </div>
+          <figure class="avatar-crop__conversation">
+            <div class="avatar-crop__tile">
+              <ParticipantTile
+                :participant="previewParticipant"
+                :avatar="{
+                  src: previewUrl || null,
+                  initials: avatarInitial(previewName),
+                  background: accent.background,
+                  foreground: accent.foreground
+                }"
+                static-tile
+                :viewing="false"
+                :mirrored="false"
+                :screen-requesting="false"
+              >
+                <template #name><EmojiText :text="previewName" /></template>
+              </ParticipantTile>
+            </div>
+            <figcaption class="avatar-crop__caption">{{ t('плитка разговора') }}</figcaption>
+          </figure>
           <div class="avatar-crop__card">
             <Avatar :name="name" :src="previewUrl" :size="36" online show-dot ring="var(--vr-surface)" />
             <div class="avatar-crop__card-text">

@@ -26,7 +26,6 @@ import { useMobileCallUiStore } from '../mobile-call-ui.store';
 import RoomVoiceFailure from './RoomVoiceFailure.vue';
 import { useCallPageStore } from '@voiceroom/call/engine/core/call-page.store';
 import { useRoomSettingsStore } from '../room-settings.store';
-import { useRoomUiStore } from '../room-ui.store';
 import { useRoomShell } from '../shell';
 import { useRoomSocial } from '../social';
 import RoomCallTimer from './RoomCallTimer.vue';
@@ -37,7 +36,6 @@ const social = useRoomSocial();
 const session = useSessionStore();
 const shell = useRoomShell();
 const page = useCallPageStore();
-const roomUi = useRoomUiStore();
 const roomSettingsUi = useRoomSettingsStore();
 const panelToggle = useRoomPanelToggleStore();
 const participantsUi = useParticipantsUiStore();
@@ -45,6 +43,7 @@ const mobileCall = useMobileCallUiStore();
 
 const connection = computed(() => getConnectionStatusView());
 const voiceFailed = computed(() => page.screen === 'room' && roomClientState.voiceRecoveryFailed);
+const guest = computed(() => !session.user);
 
 // Heading content is derived from the reactive room state — the room client
 // populates roomClientState.room* on join/rename.
@@ -59,17 +58,17 @@ const roomAccountIds = computed(
     )
 );
 const roomUnreadCount = computed(() => panelToggle.getRoomUnreadCount());
-const chatActive = computed(() => roomUi.chatOpen && roomUi.activePanel === 'chat');
-const participantsActive = computed(() => roomUi.chatOpen && roomUi.activePanel === 'participants');
+const chatActive = computed(() => panelToggle.isRoomPanelOpen('chat'));
+const participantsActive = computed(() => panelToggle.isRoomPanelOpen('participants'));
 
-async function copyInviteLink(close: () => void): Promise<void> {
+async function copyInviteLink(close?: () => void): Promise<void> {
   try {
     await copyText(`${window.location.origin}/r/${encodeURIComponent(roomClientState.roomId)}`);
     showToast(t('Ссылка скопирована'));
   } catch {
     showToast(t('Не удалось скопировать'));
   }
-  close();
+  close?.();
 }
 
 function notifyRoomsChanged(): void {
@@ -81,7 +80,7 @@ function notifyRoomsChanged(): void {
   <Topbar
     :label="t('Новая голосовая комната')"
     reload
-    :show-language="!languageInSettings && session.loaded && !session.user"
+    :show-language="!languageInSettings && session.loaded && guest && page.screen !== 'room'"
   >
     <div class="room-topbar__heading" :aria-label="t('Комната')" :hidden="page.screen !== 'room'">
       <div class="room-topbar__heading-main">
@@ -101,7 +100,7 @@ function notifyRoomsChanged(): void {
           @rooms-changed="notifyRoomsChanged"
           @toast="showToast"
         >
-          <template v-if="roomClientState.self?.accountUserId" #inviteContent="{ close }">
+          <template v-if="!guest" #inviteContent="{ close }">
             <RoomInviteFriendList
               :friends="social.friends()"
               :room-id="roomClientState.roomId"
@@ -111,14 +110,26 @@ function notifyRoomsChanged(): void {
             />
           </template>
         </RoomMenu>
+        <RoomCallTimer />
       </div>
 
       <div class="room-topbar__heading-actions">
-        <RoomCallTimer />
-        <DropdownMenu :aria-label="t('Пригласить в комнату')">
+        <Tooltip v-if="guest" :text="t('Скопировать ссылку')" side="bottom">
+          <Button
+            variant="outline"
+            :aria-label="t('Скопировать ссылку')"
+            size="md"
+            class="room-topbar__invite-button"
+            @click="void copyInviteLink()"
+          >
+            <template #icon><Link v-bind="iconSm" aria-hidden="true" /></template>
+            <span class="room-topbar__invite-label">{{ t('Скопировать ссылку') }}</span>
+          </Button>
+        </Tooltip>
+        <DropdownMenu v-else :aria-label="t('Пригласить в комнату')">
           <template #trigger>
             <Tooltip :text="t('Пригласить')" side="bottom"
-              ><Button variant="outline" :aria-label="t('Пригласить')" size="sm" class="room-topbar__invite-button">
+              ><Button variant="outline" :aria-label="t('Пригласить')" size="md" class="room-topbar__invite-button">
                 <template #icon><UserPlus v-bind="iconSm" aria-hidden="true" /></template>
                 <span class="room-topbar__invite-label">{{ t('Пригласить') }}</span>
               </Button></Tooltip
@@ -128,7 +139,7 @@ function notifyRoomsChanged(): void {
             <MenuItem :label="t('Скопировать ссылку')" @select.prevent="void copyInviteLink(close)">
               <template #icon><Link v-bind="iconMd" aria-hidden="true" /></template>
             </MenuItem>
-            <template v-if="roomClientState.self?.accountUserId">
+            <template v-if="!guest">
               <MenuSeparator />
               <MenuLabel :text="t('Позвать друга')" />
               <RoomInviteFriendList
@@ -157,6 +168,7 @@ function notifyRoomsChanged(): void {
             <MessageSquare aria-hidden="true" />
           </IconButton>
           <IconButton
+            v-if="roomClientState.roomIsStatic"
             class="room-panel-switches__button"
             :label="t('Участники')"
             tooltip-side="bottom"

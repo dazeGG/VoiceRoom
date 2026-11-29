@@ -53,6 +53,10 @@ body.screen--room .room-topbar__heading {
   gap: var(--space-8);
 }
 
+.room-topbar__heading-main > .room-call-timer {
+  flex: none;
+}
+
 .room-topbar__heading-trigger {
   display: inline-flex;
   min-width: 60px;

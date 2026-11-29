@@ -53,7 +53,7 @@ const emit = defineEmits<{
   updateDeviceMenu: [device: CallDevice, open: boolean];
 }>();
 
-defineSlots<{ deviceSettings(props: { device: CallDevice }): unknown }>();
+defineSlots<{ deviceSettings(props: { device: CallDevice }): unknown; settings?(): unknown }>();
 
 function readDockBindings() {
   return {
@@ -250,6 +250,10 @@ onBeforeUnmount(() => window.removeEventListener(HOTKEY_BINDINGS_CHANGED_EVENT, 
       </div>
 
       <Separator class="room-dock__divider" orientation="vertical" decorative />
+      <template v-if="$slots.settings">
+        <slot name="settings" />
+        <Separator class="room-dock__divider" orientation="vertical" decorative />
+      </template>
 
       <!-- The bars and their short label stay small; the measurements open on a click, one per row. -->
       <Popover

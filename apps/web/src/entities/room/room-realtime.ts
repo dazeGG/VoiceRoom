@@ -19,6 +19,7 @@ import type { OwnedRoom } from '@/api/auth';
 import { ApiError } from '@/api/client';
 import { errorText } from '@/api/error-texts';
 import { newId } from '@/shared/new-id';
+import { readGuestAvatar, readGuestAvatarAccent } from '@/shared/appearance/guest-avatar.store';
 
 type RoomDetailHandler = (event: RealtimeEvent) => void;
 
@@ -165,7 +166,7 @@ function releaseDetailDispatch(): void {
   }
 }
 
-type VoiceJoin = { target: ClientCommands['room.join']; callId?: string };
+type VoiceJoin = { target: ClientCommands['room.join']; callId?: string; guest?: boolean };
 let activeVoiceJoin: VoiceJoin | null = null;
 let stopCallJoinOnOpen: (() => void) | undefined;
 let activeCallJoin: { requestId: string; result: 'pending' | 'joined' | ApiError; changed: EventTarget } | null = null;
@@ -385,7 +386,8 @@ export function subscribeCallAccountEvents(
 
 export function joinVoiceRoom(
   payload: { roomId: string; peerId: string; sessionToken: string; name: string },
-  callId?: string
+  callId?: string,
+  guest = false
 ): void {
   ensureReconnectRestore();
   if (callId) {
@@ -414,7 +416,7 @@ export function joinVoiceRoom(
     ...(guestId ? { guestId, clientId: guestId } : {}),
     ...(desktopVersion ? { desktopVersion } : {})
   };
-  activeVoiceJoin = { target: join };
+  activeVoiceJoin = { target: join, guest };
   beginDesktopNativeVoiceConnection();
   sendVoiceJoin(activeVoiceJoin);
 }
@@ -429,9 +431,16 @@ function sendVoiceJoin(join: VoiceJoin, requestId?: string): void {
     return;
   }
   const nativeVoicePreference = readDesktopNativeVoiceConnectionPreference();
+  const guestAvatar = join.guest ? readGuestAvatar() : '';
+  const guestAvatarAccent = guestAvatar ? readGuestAvatarAccent() : '';
   getAppRealtime().send(
     'room.join',
-    { ...join.target, ...(nativeVoicePreference && { nativeVoicePreference }) },
+    {
+      ...join.target,
+      ...(guestAvatar && { guestAvatar }),
+      ...(guestAvatarAccent && { guestAvatarAccent }),
+      ...(nativeVoicePreference && { nativeVoicePreference })
+    },
     requestId
   );
 }

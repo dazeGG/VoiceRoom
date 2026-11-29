@@ -56,6 +56,8 @@ export { syncNativeVoiceReceive } from './services/native-voice-receive';
 export { setMicrophoneVolume } from './services/microphone-service';
 export { setMicrophoneMode } from './ui/controls';
 export { syncLocalProfile } from './room/participants';
+export { getDisplayName, getRememberedGuestName } from './ui/names';
+export { publishGuestAvatar, rememberGuestName } from './room/presence';
 export { useVoiceSessionStore } from './core/voice-session.store';
 export { useScreenUiStore } from './core/screen-ui.store';
 export { useParticipantsUiStore } from './core/participants-ui.store';

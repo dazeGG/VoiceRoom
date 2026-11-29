@@ -86,7 +86,7 @@
 
 // The account settings sit on a darker sidebar (Svelte: .settings-modal without .room-settings-modal).
 .settings__body:not(.settings__body--room) .settings__nav {
-  width: 220px;
+  width: 264px;
   background: var(--vr-bg);
 }
 
@@ -381,63 +381,68 @@
 // ---- profile section (ProfileSettings) ----
 
 .settings__avatar-control {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-12);
+  align-items: center;
+}
+
+.settings__avatar-preview {
   position: relative;
   flex: none;
-  width: var(--size-56);
-  height: var(--size-56);
 }
 
 .settings__avatar-edit {
   position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--size-56);
-  height: var(--size-56);
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--vr-text);
-  cursor: pointer;
-  overflow: hidden;
+  display: grid;
+  flex: none;
+  place-items: center;
+  border-radius: var(--radius-pill);
 }
 
 .settings__avatar-overlay {
   position: absolute;
   inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  place-items: center;
   border-radius: inherit;
-  background: color-mix(in srgb, var(--vr-bg) 58%, transparent);
+  background: var(--vr-scrim);
+  color: var(--vr-text);
   opacity: 0;
-  transition: opacity 0.16s ease;
   pointer-events: none;
 }
 
-:where(.settings__avatar-edit):not(:disabled):hover .settings__avatar-overlay,
-:where(.settings__avatar-edit):not(:disabled):focus-visible .settings__avatar-overlay {
+.settings__avatar-edit:is(:hover, :focus-visible) .settings__avatar-overlay {
   opacity: 1;
 }
 
-:where(.settings__avatar-edit):focus-visible {
-  outline: var(--space-2) solid var(--vr-accent);
-  outline-offset: var(--space-2);
-}
-
-.settings__avatar-control .settings__avatar-remove {
+.settings__avatar-remove {
   position: absolute;
-  z-index: 1;
-  top: calc(-1 * var(--space-4));
-  right: calc(-1 * var(--space-4));
-  border-radius: var(--radius-pill);
-  opacity: 0;
+  inset-block-start: calc(-1 * var(--space-4));
+  inset-inline-end: calc(-1 * var(--space-4));
+  visibility: hidden;
 }
 
-.settings__avatar-control:hover .settings__avatar-remove,
-.settings__avatar-control:focus-within .settings__avatar-remove {
-  opacity: 1;
+.settings__avatar-edit:is(:hover, :focus-visible) + .settings__avatar-remove,
+.settings__avatar-remove:is(:hover, :focus-visible) {
+  visibility: visible;
+}
+
+.settings__avatar-actions {
+  margin-inline-start: auto;
+}
+
+.settings__avatar-identity {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.settings__avatar-login {
+  color: var(--vr-text-muted);
+  font-size: 0.75rem;
+  font-weight: 400;
 }
 
 // ---- appearance section (AppearanceSettings) ----

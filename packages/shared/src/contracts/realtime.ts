@@ -89,9 +89,17 @@ export type RoomRealtimeSummary = Static<typeof RoomRealtimeSummary>;
 export const VoiceTarget = Type.Object({ roomId: RoomId, peerId: PeerId, sessionToken: SessionToken });
 export type VoiceTarget = Static<typeof VoiceTarget>;
 
+export const GUEST_AVATAR_MAX_LENGTH = 24 * 1024;
+export const GUEST_AVATAR_PATTERN = '^data:image/(?:webp|png);base64,[A-Za-z0-9+/]+=*$';
+const GuestAvatar = Type.String({ pattern: GUEST_AVATAR_PATTERN, maxLength: GUEST_AVATAR_MAX_LENGTH });
+export const GUEST_AVATAR_ACCENT_PATTERN = '^#[0-9a-fA-F]{6}$';
+const GuestAvatarAccent = Type.String({ pattern: GUEST_AVATAR_ACCENT_PATTERN });
+
 /** The fields of its own peer a client may change; each one present is applied. */
 export const PeerPatch = Type.Object({
   name: Type.Optional(Type.String()),
+  guestAvatar: Type.Optional(Nullable(GuestAvatar)),
+  guestAvatarAccent: Type.Optional(Nullable(GuestAvatarAccent)),
   muted: Type.Optional(Type.Boolean()),
   deafened: Type.Optional(Type.Boolean()),
   camera: Type.Optional(Type.Boolean()),
@@ -295,6 +303,8 @@ export const ClientCommandFrames = {
     Type.Object({
       ...VoiceTarget.properties,
       name: Type.String(),
+      guestAvatar: Type.Optional(GuestAvatar),
+      guestAvatarAccent: Type.Optional(GuestAvatarAccent),
       guestId: Type.Optional(Type.String()),
       /** The desktop shell's own version, available before the first stats poll. */
       desktopVersion: Type.Optional(Type.String({ pattern: DESKTOP_VERSION_PATTERN })),

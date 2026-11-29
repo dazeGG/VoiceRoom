@@ -18,6 +18,9 @@ export interface PresencePeer {
   avatarAccent?: string | null;
   avatarColorKey?: string | null | undefined;
   avatarUrl?: string | null;
+  // Shares an in-room thumbnail without copying it into persistent chat.
+  guestAvatar?: string | null;
+  guestAvatarAccent?: string | null;
   camera?: boolean;
   /** The desktop app, a phone or a browser, from the socket that took the seat. */
   client?: ClientKind | null;
@@ -80,9 +83,9 @@ export interface LiveRoom extends StoredRoom {
 export function publicPeer(peer: PresencePeer): PublicPeer {
   const result: PublicPeer = {
     accountUserId: peer.accountUserId || '',
-    avatarAccent: peer.avatarAccent || null,
+    avatarAccent: peer.avatarAccent || (peer.guestAvatar ? peer.guestAvatarAccent : null) || null,
     avatarColorKey: peer.avatarColorKey || avatarColorForPeerId(peer.id),
-    avatarUrl: peer.avatarUrl || null,
+    avatarUrl: peer.avatarUrl || peer.guestAvatar || null,
     id: peer.id,
     serverMuted: Boolean(peer.serverMuted)
   };

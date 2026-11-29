@@ -28,6 +28,18 @@ test('the small plain button keeps its size and variant classes', () => {
   expect(button.classList.contains('ui-button--plain')).toBe(true);
 });
 
+test('a highlighted action keeps its label and activates from the keyboard', async () => {
+  const onClick = vi.fn();
+  render(Button, { props: { variant: 'highlight' }, attrs: { onClick }, slots: { default: 'Написать разработчику' } });
+  const button = screen.getByRole('button', { name: 'Написать разработчику' });
+  expect(button.classList.contains('ui-button--highlight')).toBe(true);
+  const user = userEvent.setup();
+  await user.tab();
+  expect(document.activeElement).toBe(button);
+  await user.keyboard('{Enter}');
+  expect(onClick).toHaveBeenCalledOnce();
+});
+
 test('a busy button is announced as busy, replaces its icon and ignores clicks', async () => {
   const onclick = vi.fn();
   const view = render(Button, {

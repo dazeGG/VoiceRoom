@@ -7,8 +7,8 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoomMembershipStore } from '@/entities/room/room-membership.store';
 import RoomMemberList from '@/entities/room/components/RoomMemberList.vue';
 import { useSessionStore } from '@/features/auth/session.store';
-import { cleanDisplayName } from '@/shared/utils/text';
-import { DISPLAY_NAME_STORAGE_KEY, readStorage } from '@/shared/storage';
+import { displayNameOf } from '@/shared/utils/display-name';
+import { getDisplayName } from '@voiceroom/call/engine';
 import { usePageStore } from '@/stores/page.store';
 import { getRoomIdFromPath, getStoredPeerSession } from '../adapters/web-peer-session';
 import { showToast } from '@voiceroom/call/engine/ui/toast';
@@ -25,6 +25,7 @@ const membership = useRoomMembershipStore();
 const sessionStore = useSessionStore();
 const page = usePageStore();
 const { openParticipantContextMenu } = useParticipantContextUiStore();
+defineProps<{ showParticipants: boolean }>();
 
 const roomId = ref('');
 const peerId = ref('');
@@ -59,10 +60,9 @@ onBeforeUnmount(() => {
   page.chatOpen = false;
 });
 
-// Read at send time: the guest name dialog can persist a name long after this
-// component mounted.
+// A guest may choose a name after the chat mounts, including for this visit only.
 function resolveDisplayName(): string {
-  return cleanDisplayName(readStorage(DISPLAY_NAME_STORAGE_KEY)) || t('Гость');
+  return sessionStore.user ? displayNameOf(sessionStore.user) : getDisplayName();
 }
 
 function openAuthorMenu(authorPeerId: string, event: MouseEvent): void {
@@ -90,7 +90,8 @@ function openAuthorMenu(authorPeerId: string, event: MouseEvent): void {
     root-class="room-chat-rail"
     :aria-label="t('Панель комнаты')"
     :hidden="!roomUi.chatOpen"
-    :active-tab="roomUi.activePanel === 'participants' ? 'participants' : 'chat'"
+    :active-tab="showParticipants ? roomUi.activePanel : 'chat'"
+    :show-participants="showParticipants"
     :visible="roomUi.chatOpen"
     focus-composer-on-open
     :unread="roomUi.unreadChat"
@@ -108,7 +109,7 @@ function openAuthorMenu(authorPeerId: string, event: MouseEvent): void {
     @unread-message="roomUi.incrementUnreadChat()"
     @toast="showToast"
   >
-    <template #participants>
+    <template v-if="showParticipants" #participants>
       <RoomMemberList :room-id="roomId" />
     </template>
   </RoomChatPanel>

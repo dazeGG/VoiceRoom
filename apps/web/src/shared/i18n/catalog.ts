@@ -1,6 +1,7 @@
 /** Static app-owned whole-phrase catalogs. User data is only interpolated, never translated. */
 export const english = {
   'Запомнить имя': 'Remember my name',
+  'Удалить фото': 'Remove photo',
   '{count} участник': '{count} member',
   '{count} участника': '{count} members',
   '{count} участников': '{count} members',
@@ -1957,6 +1958,7 @@ export type MessageKey = keyof typeof english;
 
 export const french: Record<MessageKey, string> = {
   'Запомнить имя': 'Se souvenir de mon nom',
+  'Удалить фото': 'Supprimer la photo',
   '{count} участник': '{count} membre',
   '{count} участника': '{count} membres',
   '{count} участников': '{count} membres',

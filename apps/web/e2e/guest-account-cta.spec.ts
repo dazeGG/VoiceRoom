@@ -2,11 +2,23 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { Me } from '@voiceroom/shared/contracts/account';
 import { RoomList } from '@voiceroom/shared/contracts/rooms';
 import { parse } from '../test/helpers/assert';
-import { PASSWORD, createPermanentRoom, registerViaUi, uniqueLogin } from './helpers';
+import { PASSWORD, boxOf, createPermanentRoom, enterRoom, registerViaUi, uniqueLogin } from './helpers';
 
-async function joinAsGuest(browser: Browser, baseURL: string | undefined, roomId: string): Promise<Page> {
+const AVATAR_PNG =
+  'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAACXBIWXMAAAPoAAAD6AG1e1JrAAAARUlEQVRYhe3XsREAMAhC0YzIOIzoVmaLpHmFvXcifE4z+3OOBeoEIcLxhsuIyoojjEYcLyApJAsoHVi+iklVsyin81wHF4vcPJcf4sTZAAAAAElFTkSuQmCC';
+
+async function joinAsGuest(
+  browser: Browser,
+  baseURL: string | undefined,
+  roomId: string,
+  preferredDockAutoHide = false
+): Promise<Page> {
   const context = await browser.newContext(baseURL ? { baseURL } : {});
   const page = await context.newPage();
+  await page.addInitScript(
+    (enabled) => localStorage.setItem('voiceroom.dockAutoHide', String(enabled)),
+    preferredDockAutoHide
+  );
   await page.goto(`/r/${roomId}`);
   // A fresh browser has no saved name, so the room always asks for one first.
   const nameInput = page.locator('#guestNameInput');
@@ -27,6 +39,183 @@ async function fillRegistration(page: Page, login: string): Promise<void> {
   await dialog.getByLabel('Повторите пароль').fill(PASSWORD);
   await dialog.getByRole('button', { name: 'Создать аккаунт', exact: true }).click();
 }
+
+test('guest dock settings are separate and the account offer moves with the stage', async ({
+  browser,
+  baseURL,
+  page
+}) => {
+  await registerViaUi(page, uniqueLogin('settingshost'));
+  const roomId = await createPermanentRoom(page, `Settings ${uniqueLogin('room')}`);
+  const guest = await joinAsGuest(browser, baseURL, roomId, true);
+  const observer = await joinAsGuest(browser, baseURL, roomId);
+  try {
+    const offer = guest.getByRole('complementary', { name: 'Создать аккаунт' });
+    await expect(offer).toBeVisible();
+    await expect(guest.getByRole('button', { name: 'Как вам VoiceRoom?' })).toHaveCount(0);
+    const description = offer.getByText('С аккаунтом она останется в списке — вернётесь без ссылки');
+    await expect(description).toBeVisible();
+    expect(
+      await description.evaluate((element) => {
+        const text = document.createRange();
+        text.selectNodeContents(element);
+        return text.getClientRects().length;
+      })
+    ).toBe(1);
+    await expect(guest.getByRole('button', { name: 'Скопировать ссылку' })).toBeVisible();
+    await expect(guest.getByRole('button', { name: 'Участники' })).toBeVisible();
+    await expect(guest.getByRole('combobox', { name: 'Язык' })).toHaveCount(0);
+
+    await guest.getByRole('button', { name: 'Настройки', exact: true }).click();
+    const settings = guest.getByRole('dialog', { name: 'Настройки', exact: true });
+    const saveName = settings.getByRole('button', { name: 'Сохранить', exact: true });
+    await expect(saveName).toBeDisabled();
+    await settings.getByRole('textbox', { name: 'Имя', exact: true }).fill('Моё гостевое имя');
+    await saveName.click();
+    await expect(saveName).toBeDisabled();
+    await expect(guest.locator('.participant--local')).toContainText('Моё гостевое имя');
+    const avatarButton = settings.getByRole('button', { name: 'Аватар профиля' });
+    await avatarButton.hover();
+    await expect(avatarButton.locator('.settings__avatar-overlay')).toHaveCSS('opacity', '1');
+    const picker = guest.waitForEvent('filechooser');
+    await avatarButton.click();
+    await expect(picker).resolves.toBeTruthy();
+    await settings.getByLabel('Аватар', { exact: true }).setInputFiles({
+      name: 'avatar.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(AVATAR_PNG, 'base64')
+    });
+    const crop = guest.getByRole('dialog', { name: 'Аватар профиля' });
+    const preview = crop.locator('.participant');
+    await expect(preview).toBeVisible();
+    await expect(preview.locator('img')).toBeVisible();
+    const accent = await preview.evaluate((element) =>
+      getComputedStyle(element).getPropertyValue('--participant-pastel')
+    );
+    expect(accent).toMatch(/^#[0-9a-f]{6}$/i);
+    await crop.getByRole('button', { name: 'Готово' }).click();
+    const remote = observer.locator('.participant').filter({ hasText: 'Моё гостевое имя' });
+    const remoteAvatar = remote.locator('img');
+    await expect(remoteAvatar).toHaveAttribute('src', /^data:image\/(?:webp|png);base64,/);
+    await expect(remote).toHaveCSS('--participant-pastel', accent);
+    await expect(settings.getByRole('button', { name: 'Удалить аватар' })).toBeVisible();
+    const removePhoto = settings.getByRole('button', { name: 'Удалить фото' });
+    const avatarBox = await boxOf(avatarButton);
+    await guest.mouse.move(avatarBox.x + avatarBox.width - 1, avatarBox.y + avatarBox.height - 1);
+    await expect(avatarButton.locator('.settings__avatar-overlay')).toHaveCSS('opacity', '0');
+    await expect(removePhoto).toBeHidden();
+    await avatarButton.hover();
+    await expect(removePhoto).toBeVisible();
+    await removePhoto.click();
+    await expect(remoteAvatar).toHaveCount(0);
+    await settings.getByRole('button', { name: 'Звук', exact: true }).click();
+    await expect(settings.getByRole('combobox', { name: 'Микрофон' })).toBeVisible();
+    await expect(settings.getByRole('switch', { name: 'Спрашивать перед переходом в другую комнату' })).toHaveCount(0);
+    await settings.getByRole('button', { name: 'Внешний вид' }).click();
+    await expect(settings.getByRole('combobox', { name: 'Язык' })).toBeVisible();
+    const autoHide = settings.getByRole('switch', { name: 'Скрывать панель звонка' });
+    await expect(autoHide).not.toBeChecked();
+    await autoHide.click();
+    await guest.keyboard.press('Escape');
+    await expect(settings).toBeHidden();
+
+    await guest.locator('.room-topbar__heading-title').click();
+    await guest.keyboard.press('Escape');
+    await guest.locator('.stage').hover();
+    const slot = guest.locator('.room-cta-slot');
+    await expect.poll(() => slot.evaluate((element) => element.getAnimations().length)).toBe(0);
+    const up = (await boxOf(offer)).y;
+    await guest.mouse.move(0, 0);
+    await expect(guest.locator('.stage__dock')).toHaveCSS('opacity', '0');
+    await expect(offer).toBeVisible();
+    await expect.poll(async () => (await boxOf(offer)).y).toBeGreaterThan(up + 60);
+    await offer.hover();
+    await expect(guest.locator('.stage__dock')).toHaveCSS('opacity', '1');
+    await expect.poll(async () => (await boxOf(offer)).y).toBeCloseTo(up, 0);
+  } finally {
+    await guest.context().close();
+    await observer.context().close();
+  }
+});
+
+test('a signed-in permanent room shows the timer by its name and keeps settings in the sidebar', async ({ page }) => {
+  const login = uniqueLogin('docksettings');
+  await registerViaUi(page, login);
+  const roomId = await createPermanentRoom(page, `Settings ${login}`);
+  await enterRoom(page, roomId);
+
+  const dock = page.locator('.stage__dock');
+  await expect(dock.getByRole('button', { name: 'Покинуть звонок' })).toBeVisible();
+  await expect(dock.getByRole('button', { name: 'Настройки', exact: true })).toHaveCount(0);
+  await expect(page.locator('.room-topbar__heading-main .room-call-timer')).toBeVisible();
+  const invite = page.getByRole('button', { name: 'Пригласить', exact: true });
+  const chatControls = page.getByRole('group', { name: 'Открыть раздел панели комнаты' });
+  expect((await boxOf(invite)).height).toBe((await boxOf(chatControls)).height);
+  await invite.click();
+  await expect(page.getByRole('menuitem', { name: 'Скопировать ссылку' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  const sidebarFeedback = page
+    .getByRole('region', { name: 'Как вам VoiceRoom?' })
+    .getByRole('button', { name: 'Написать разработчику' });
+  await expect(sidebarFeedback).toBeVisible();
+  await expect(sidebarFeedback).toHaveCSS('background-image', /linear-gradient.*conic-gradient/);
+  await expect(sidebarFeedback).toHaveCSS('animation-iteration-count', 'infinite');
+  const fill = await sidebarFeedback.evaluate((button) =>
+    getComputedStyle(button).getPropertyValue('--ui-button-highlight-fill')
+  );
+
+  await page.getByRole('button', { name: 'Открыть настройки', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Настройки', exact: true });
+  await expect(settings.getByText(`@${login}`, { exact: true })).toBeVisible();
+  await expect(settings.getByRole('textbox', { name: 'Имя', exact: true })).toHaveValue(login);
+  await expect(settings.getByRole('button', { name: 'Сохранить', exact: true })).toBeDisabled();
+
+  const feedback = settings.getByRole('button', { name: 'Написать разработчику' });
+  await expect(feedback).toBeVisible();
+  await expect(feedback).toHaveCSS('height', '32px');
+  await expect(feedback).toHaveCSS('--ui-button-highlight-fill', fill);
+  await expect(feedback).toHaveCSS('animation-name', 'ui-button-highlight');
+  await expect(feedback).toHaveCSS('animation-iteration-count', 'infinite');
+  await expect(feedback).toHaveCSS('background-image', /conic-gradient/);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(feedback).toHaveCSS('animation-name', 'none');
+
+  await settings.getByLabel('Аватар', { exact: true }).setInputFiles({
+    name: 'avatar.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(AVATAR_PNG, 'base64')
+  });
+  const crop = page.getByRole('dialog', { name: 'Аватар профиля' });
+  const [uploaded] = await Promise.all([
+    page.waitForResponse(
+      (response) => response.url().endsWith('/api/auth/avatar') && response.request().method() === 'POST'
+    ),
+    crop.getByRole('button', { name: 'Готово' }).click()
+  ]);
+  expect(uploaded.status(), 'the account avatar upload succeeds').toBe(200);
+  await expect(crop).toBeHidden();
+  await expect(settings.getByRole('button', { name: 'Сохранить', exact: true })).toBeDisabled();
+  const editAvatar = settings.getByRole('button', { name: 'Изменить аватар' });
+  const deleteAvatar = settings.getByRole('button', { name: 'Удалить аватар' });
+  const editBox = await boxOf(editAvatar);
+  const deleteBox = await boxOf(deleteAvatar);
+  expect(editBox.x + editBox.width).toBeCloseTo(deleteBox.x, 3);
+  expect(editBox.height).toBe(deleteBox.height);
+
+  await settings.getByRole('button', { name: 'Звук', exact: true }).click();
+  await expect(settings.getByRole('combobox', { name: 'Микрофон' })).toBeVisible();
+  await settings.getByRole('button', { name: 'Внешний вид' }).click();
+  await expect(settings.getByRole('combobox', { name: 'Язык' })).toBeVisible();
+  const autoHide = settings.getByRole('switch', { name: 'Скрывать панель звонка' });
+  await expect(autoHide).not.toBeChecked();
+  await autoHide.click();
+  await expect(autoHide).toBeChecked();
+  await expect(dock).toHaveCSS('opacity', '1');
+  await page.keyboard.press('Escape');
+  await expect(settings).toBeHidden();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('voiceroom.dockAutoHide'))).toBe('true');
+});
 
 test('a guest creates an account from the room and is back in the same call as that account', async ({
   browser,

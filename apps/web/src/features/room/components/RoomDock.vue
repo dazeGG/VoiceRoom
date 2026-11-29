@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, watch } from 'vue';
+import { Settings } from '@lucide/vue';
+import { IconButton } from '@voiceroom/ui-kit/components';
+import { t } from '@/shared/i18n';
 import { DeviceSettings, RoomDock, type CallDevice } from '@voiceroom/call/views';
 import { useRoomDeviceUiStore } from '@voiceroom/call/engine/core/room-device-ui.store';
 import { useScreenUiStore } from '@voiceroom/call/engine/core/screen-ui.store';
@@ -31,9 +34,13 @@ import { getConnectionStatusView } from '@voiceroom/call/engine/ui/status';
 import { createLogger, errorContext } from '@/shared/log';
 
 const log = createLogger('room:dock');
-withDefaults(defineProps<{ friendCall?: { groupLabel: string; leaveLabel: string; leave: () => void } | null }>(), {
-  friendCall: null
-});
+withDefaults(
+  defineProps<{
+    friendCall?: { groupLabel: string; leaveLabel: string; leave: () => void } | null;
+    onOpenSettings?: (() => void) | undefined;
+  }>(),
+  { friendCall: null, onOpenSettings: undefined }
+);
 const devices = useRoomDeviceUiStore();
 const screenUi = useScreenUiStore();
 
@@ -125,6 +132,11 @@ function exitScreenView(): void {
     @toggle-device-menu="toggleDeviceMenu"
     @update-device-menu="updateDeviceMenu"
   >
+    <template v-if="onOpenSettings" #settings>
+      <IconButton :label="t('Настройки')" :size="44" variant="filled" @click="onOpenSettings">
+        <Settings aria-hidden="true" />
+      </IconButton>
+    </template>
     <template #deviceSettings="{ device }">
       <DeviceSettings
         :device="device"

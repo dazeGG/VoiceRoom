@@ -449,6 +449,10 @@ function createRoomRealtimeRuntime(
     }
 
     if (Object.hasOwn(patch, 'name') && !peer.accountUserId) peer.name = cleanGuestName(patch.name);
+    if (patch.guestAvatar !== undefined && !peer.accountUserId && (room.kind ?? 'main') === 'main') {
+      peer.guestAvatar = patch.guestAvatar;
+      peer.guestAvatarAccent = patch.guestAvatar ? (patch.guestAvatarAccent ?? null) : null;
+    }
     // A moderator mute outranks the client: the participant may still mute
     // itself, but an unmute is dropped until the owner lifts the server mute.
     if (Object.hasOwn(patch, 'muted')) {

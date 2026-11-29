@@ -1,3 +1,9 @@
+@property --ui-button-highlight-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: -60deg;
+}
+
 .ui-button {
   position: relative;
   box-sizing: border-box;
@@ -122,6 +128,39 @@
 
 .ui-button--soft:hover:not(:disabled) {
   background: var(--vr-accent-soft-hover);
+}
+
+.ui-button--highlight {
+  --ui-button-highlight-fill: color-mix(in oklab, var(--vr-bg), var(--vr-accent) 18%);
+
+  background:
+    linear-gradient(var(--ui-button-highlight-fill), var(--ui-button-highlight-fill)) padding-box,
+    conic-gradient(
+        from var(--ui-button-highlight-angle, -60deg),
+        var(--vr-accent-line),
+        var(--vr-accent) 52deg,
+        var(--vr-accent-line) 104deg
+      )
+      border-box;
+  color: var(--vr-text);
+
+  &:hover:not(:disabled, [aria-disabled='true']) {
+    --ui-button-highlight-fill: color-mix(in oklab, var(--vr-bg), var(--vr-accent) 26%);
+  }
+
+  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    animation: ui-button-highlight 2.2s linear infinite;
+  }
+
+  @media (forced-colors: active) {
+    border-color: ButtonText;
+  }
+}
+
+@keyframes ui-button-highlight {
+  to {
+    --ui-button-highlight-angle: 300deg;
+  }
 }
 
 .ui-button--danger {

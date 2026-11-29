@@ -8,7 +8,7 @@ export interface IconButtonProps {
   neutralExpanded?: boolean;
   href?: string;
   label: string;
-  size?: 24 | 28 | 32 | 40 | 44 | undefined;
+  size?: 20 | 24 | 28 | 32 | 40 | 44 | undefined;
   variant?: 'default' | 'filled' | 'outline' | 'soft' | 'primary' | 'danger' | 'danger-solid' | undefined;
   tooltip?: boolean | undefined;
   tooltipSide?: TooltipProps['side'];

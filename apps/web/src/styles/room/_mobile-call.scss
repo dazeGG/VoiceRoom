@@ -138,19 +138,14 @@ body:has(.mobile-call) .topbar {
   visibility: hidden;
 }
 
-// The account offer and the screen-on hint hang under the top bar, clear of
-// the name plates, and go away with the controls.
 body:has(.mobile-call) .room-cta-slot {
-  top: calc(env(safe-area-inset-top, 0px) + 64px);
-  bottom: auto;
+  bottom: calc(max(var(--space-12), env(safe-area-inset-bottom)) + var(--space-64));
+
+  @media (prefers-reduced-motion: no-preference) {
+    transition: translate 350ms var(--ease-out);
+  }
 }
 
 body:has(.mobile-call--chrome-hidden) .room-cta-slot {
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 250ms ease;
-
-  > * {
-    pointer-events: none;
-  }
+  translate: 0 var(--space-64);
 }

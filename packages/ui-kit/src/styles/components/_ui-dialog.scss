@@ -39,6 +39,14 @@
 
 .ui-dialog--xl {
   --dialog-width: 940px;
+}
+
+.ui-dialog--xxl {
+  --dialog-width: 1080px;
+}
+
+.ui-dialog--xl,
+.ui-dialog--xxl {
   max-height: min(90dvh, calc(100dvh - var(--space-48)));
 }
 

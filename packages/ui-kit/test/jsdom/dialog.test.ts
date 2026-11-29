@@ -72,7 +72,7 @@ test('the dialog exposes its description, size and footer with the close button 
       open: true,
       title: 'Настройки',
       description: 'Настройки звонка',
-      size: 'lg',
+      size: 'xxl',
       closable: false,
       onClose: vi.fn()
     },
@@ -80,7 +80,7 @@ test('the dialog exposes its description, size and footer with the close button 
   });
 
   const dialog = await screen.findByRole('dialog', { name: 'Настройки', description: 'Настройки звонка' });
-  expect(dialog.classList.contains('ui-dialog--lg')).toBe(true);
+  expect(dialog.classList.contains('ui-dialog--xxl')).toBe(true);
   expect(dialog.contains(screen.getByRole('button', { name: 'Сохранить' }))).toBe(true);
   expect(screen.queryByRole('button', { name: 'Закрыть' })).toBeNull();
 });

@@ -12,6 +12,7 @@ import { ERROR_TEXTS } from '@/api/error-texts';
 import { fetchRoomStatus } from '@/api/rooms';
 import { preloadRuntimeConfig, resolveLiveKitUrls } from '@/platform/runtime-config';
 import type { CallTransport, CallRealtimeEvent, LiveKitCredentials } from '@voiceroom/call/engine/transport';
+import { getInstalledCallPorts } from '@voiceroom/call/engine/ports';
 
 async function requestLiveKitToken(
   input: { name: string; peerId: string; roomId: string; sessionToken: string },
@@ -102,7 +103,7 @@ export const webCallTransport: CallTransport = {
         const mapped = mapWebCallEvent(event);
         if (mapped) handler(mapped);
       }),
-    join: (...args) => joinVoiceRoom(...args),
+    join: (input, callId) => joinVoiceRoom(input, callId, getInstalledCallPorts()?.identity.current().kind === 'guest'),
     leave: (...args) => leaveVoiceRoom(...args),
     updatePeer: (...args) => updateVoicePeer(...args),
     reportPoll: (...args) => reportVoicePoll(...args),

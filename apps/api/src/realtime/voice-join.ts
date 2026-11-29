@@ -385,6 +385,7 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
       }
 
       const transport = attachVoiceTransport(connection, roomId, peerId, sessionToken);
+      const guestAvatar = !sessionUser && (room.kind ?? 'main') === 'main' ? (payload.guestAvatar ?? null) : null;
       const peer = {
         closed: false,
         replaced: false,
@@ -393,6 +394,8 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
         avatarAccent: sessionUser?.avatarAccent || null,
         avatarColorKey,
         avatarUrl: avatarUrl(sessionUser?.avatarKey),
+        guestAvatar,
+        guestAvatarAccent: guestAvatar ? (payload.guestAvatarAccent ?? null) : null,
         id: peerId,
         gateGuestPrincipalId: identityResult.identity?.id || '',
         client: connection.client,
@@ -428,7 +431,11 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
         sessionToken,
         transport
       };
-      const reconnectProfileChanged = Boolean(
+      const guestAvatarChanged =
+        previous &&
+        ((previous.guestAvatar ?? null) !== peer.guestAvatar ||
+          (previous.guestAvatarAccent ?? null) !== peer.guestAvatarAccent);
+      const accountProfileChanged = Boolean(
         previous &&
         sessionUser &&
         (previous.accountUserId !== peer.accountUserId ||
@@ -455,7 +462,7 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
         summaries?.invalidateRecipients(roomId);
         publishRoomEvent(roomId, buildServerEnvelope('room.peer.joined', { roomId, peer: publicPeer(peer) }), peerId);
         summaries?.schedule(roomId);
-      } else if (reconnectProfileChanged) {
+      } else if (guestAvatarChanged || accountProfileChanged) {
         summaries?.invalidateRecipients(roomId);
         publishRoomEvent(roomId, buildServerEnvelope('room.peer.updated', { roomId, peer: publicPeer(peer) }));
         summaries?.schedule(roomId);

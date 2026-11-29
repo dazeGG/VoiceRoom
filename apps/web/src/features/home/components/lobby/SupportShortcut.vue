@@ -44,7 +44,10 @@ function hide(): void {
       </IconButton>
       <h3>{{ t('Как вам VoiceRoom?') }}</h3>
       <p>{{ t('Я делаю его один и читаю каждое сообщение. Напишите, что улучшить или чего не хватает.') }}</p>
-      <Button variant="soft" size="sm" @click="openSupport">{{ t('Написать разработчику') }}</Button>
+      <Button variant="highlight" size="sm" wrap layout="start" @click="openSupport">
+        <template #icon><MessageSquare aria-hidden="true" /></template>
+        {{ t('Написать разработчику') }}
+      </Button>
     </Card>
   </template>
 </template>

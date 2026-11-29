@@ -54,7 +54,7 @@ import { readDesktopNativeVoicePreference, writeDesktopNativeVoicePreference } f
 import type { ToastOptions } from '../../model/toasts.store';
 import HotkeyRow from './HotkeyRow.vue';
 
-const props = defineProps<{ desktopApp: boolean; nativeVoiceDefaultEnabled?: boolean | undefined }>();
+const props = defineProps<{ desktopApp: boolean; guest?: boolean; nativeVoiceDefaultEnabled?: boolean | undefined }>();
 
 const emit = defineEmits<{ toast: [message: string, options?: ToastOptions] }>();
 
@@ -427,7 +427,7 @@ function previewNotificationSound(): void {
       </SettingsGroup>
     </div>
 
-    <SettingsGroup>
+    <SettingsGroup v-if="!guest">
       <SettingRow
         :label="t('Спрашивать перед переходом в другую комнату')"
         :description="t('Когда вы уже в голосе, VoiceRoom уточнит, прежде чем переключить звонок.')"

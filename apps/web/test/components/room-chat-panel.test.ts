@@ -71,6 +71,16 @@ const composer = () => screen.getByRole('textbox', { name: 'Написать в 
 const editor = () => screen.queryByRole('textbox', { name: 'Текст сообщения' });
 const MESSAGE_TEXT = '.room-chat-group__content *, .room-chat-group__content';
 
+test('a temporary room shows a chat heading without participant tabs', async () => {
+  stubRoom();
+  renderPanel({ showParticipants: false, chatTabId: 'chat-heading' });
+
+  expect(screen.getByRole('heading', { name: 'Чат' })).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'Чат' })).toBeTruthy();
+  expect(screen.queryByRole('tablist')).toBeNull();
+  expect(composer()).toBeTruthy();
+});
+
 test('right-clicks on the room chat author name and avatar ask for that participant menu', async () => {
   stubRoom();
   const onAuthorContextMenu = vi.fn<(peerId: string, event: MouseEvent) => void>();

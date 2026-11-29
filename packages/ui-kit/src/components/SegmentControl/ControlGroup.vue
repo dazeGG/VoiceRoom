@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import type { ControlGroupProps } from './types';
 
-defineProps<ControlGroupProps>();
+withDefaults(defineProps<ControlGroupProps>(), { variant: 'track' });
 </script>
 
 <template>
-  <div class="ui-segment" role="group" :aria-label="label">
+  <div class="ui-segment" :class="{ 'ui-segment--attached': variant === 'attached' }" role="group" :aria-label="label">
     <slot />
   </div>
 </template>
