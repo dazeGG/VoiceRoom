@@ -57,6 +57,8 @@ export const ERROR_CODES = [
 
   // Rooms, membership and moderation
   'room_not_found',
+  'room_media_unavailable',
+  'room_media_revision_conflict',
   'room_gone',
   'invalid_room',
   'room_name_required',

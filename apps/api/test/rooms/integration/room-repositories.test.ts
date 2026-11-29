@@ -127,6 +127,22 @@ test('a created room reads back; avatars change only on live static rooms', { sk
   assert.deepEqual(await store.listAvatarKeys(), []);
 });
 
+test('a main room can start in moscow and another kind stays in petersburg', { skip }, async (t) => {
+  const { store } = await setup(t);
+  const moscow = await store.createRoomWithQuota({
+    roomId: 'msk',
+    creatorIp: 'ip',
+    mediaRegion: 'moscow',
+    maxRooms: 10
+  });
+  assert.equal(moscow.status, 'created');
+  assert.equal(moscow.room?.mediaRegion, 'moscow');
+  assert.equal(moscow.room?.mediaRevision, 0);
+  const meet = await store.createRoom({ roomId: 'meeting', kind: 'meet', mediaRegion: 'moscow' });
+  assert.equal(meet.mediaRegion, 'spb');
+  assert.equal(meet.mediaRevision, 0);
+});
+
 test('room creation checks the owner, the per-owner and per-address quotas and the capacity', { skip }, async (t) => {
   const { pool, store, user } = await setup(t);
   const owner = await user('owner');

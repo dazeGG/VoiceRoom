@@ -5,7 +5,7 @@ import { RoomServiceClient, ServerError, TrackSource } from 'livekit-server-sdk'
 import type { Logger } from 'pino';
 import { LOG_EVENTS } from '../../lib/log-events.ts';
 import type { RoomSurface } from '../rooms/room-surface.policy.ts';
-import type { LiveKitConfig } from './livekit-config.ts';
+import type { LiveKitConfig, LiveKitTarget } from './livekit-config.ts';
 import { liveKitPublishSources } from './livekit-publish.policy.ts';
 
 interface ParticipantPermissionLike {
@@ -107,6 +107,7 @@ export function createLiveKitAdmin({
   config,
   roomName,
   logger,
+  resolveTarget,
   clientFactory = (livekit, requestTimeout) =>
     new RoomServiceClient(
       livekit.adminUrl,
@@ -118,25 +119,28 @@ export function createLiveKitAdmin({
   config: () => LiveKitConfig;
   roomName: (roomId: string) => string;
   logger: () => Pick<Logger, 'error'>;
+  resolveTarget?: (roomId: string) => Promise<LiveKitTarget>;
   clientFactory?: (livekit: LiveKitConfig, requestTimeout?: number) => LiveKitAdminClient;
 }) {
+  const targetFor = (roomId: string) => resolveTarget?.(roomId) ?? { ...config(), roomName: roomName(roomId) };
+
   async function removeCompanion(roomId: string, identity: string): Promise<void> {
-    const livekit = config();
+    const livekit = await targetFor(roomId);
     if (!livekit.enabled) throw new Error('LiveKit admin is unavailable');
     const client = clientFactory(livekit, NATIVE_VOICE_ADMIN_TIMEOUT_SECONDS);
     try {
-      await client.removeParticipant(roomName(roomId), identity);
+      await client.removeParticipant(livekit.roomName, identity);
     } catch (error) {
       if (!isNativeVoiceParticipantAbsent(error)) throw error;
     }
   }
 
   async function removeParticipant(roomId: string, peerId: string, strict = false): Promise<void> {
-    const livekit = config();
+    const livekit = await targetFor(roomId);
     if (!livekit.enabled) return;
     try {
       await clientFactory(livekit, strict ? CALL_ADMIN_TIMEOUT_SECONDS : undefined).removeParticipant(
-        roomName(roomId),
+        livekit.roomName,
         peerId
       );
     } catch (error) {
@@ -158,10 +162,10 @@ export function createLiveKitAdmin({
     muted: boolean,
     surface: RoomSurface = 'main'
   ): Promise<ServerMuteResult> {
-    const livekit = config();
+    const livekit = await targetFor(roomId);
     if (!livekit.enabled) return undefined;
     const service = clientFactory(livekit);
-    const room = roomName(roomId);
+    const room = livekit.roomName;
     try {
       const participant = await service.getParticipant(room, peerId);
       // Preserve unrelated grants within the ceiling and keep data publishing disabled.

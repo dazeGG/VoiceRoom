@@ -147,6 +147,12 @@ export const ERROR_TEXTS: Record<ErrorCode, string> = {
   get room_not_found() {
     return t('Комната не найдена');
   },
+  get room_media_unavailable() {
+    return t('Выбранный медиасервер временно недоступен');
+  },
+  get room_media_revision_conflict() {
+    return t('Медиасервер уже изменился. Проверьте текущий регион и повторите выбор.');
+  },
   get room_gone() {
     return t('Комната больше не существует');
   },

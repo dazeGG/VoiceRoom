@@ -1,5 +1,21 @@
 /** Static app-owned whole-phrase catalogs. User data is only interpolated, never translated. */
 export const english = {
+  'Медиасервер комнаты': 'Room media server',
+  'Медиасервер комнаты ({p0})': 'Room media server ({p0})',
+  'Регион медиасервера': 'Media server region',
+  'Текущий сервер — {p0}': 'Current server — {p0}',
+  'Голос и трансляции ненадолго переподключатся у всех участников.':
+    'Voice and streams will briefly reconnect for everyone in the room.',
+  'Все участники используют один медиасервер.': 'Everyone in the room uses the same media server.',
+  'Переключить сервер': 'Switch server',
+  'Переключаем…': 'Switching…',
+  'Не удалось переключить медиасервер': 'Could not switch the media server',
+  'Замеряем…': 'Measuring…',
+  'Выбранный медиасервер временно недоступен': 'The selected media server is temporarily unavailable',
+  'Медиасервер уже изменился. Проверьте текущий регион и повторите выбор.':
+    'The media server already changed. Check the current region and choose again.',
+  Москва: 'Moscow',
+  'Санкт-Петербург': 'Saint Petersburg',
   'Запомнить имя': 'Remember my name',
   'Удалить фото': 'Remove photo',
   '{count} участник': '{count} member',
@@ -1957,6 +1973,22 @@ export const english = {
 export type MessageKey = keyof typeof english;
 
 export const french: Record<MessageKey, string> = {
+  'Медиасервер комнаты': 'Serveur média du salon',
+  'Медиасервер комнаты ({p0})': 'Serveur média du salon ({p0})',
+  'Регион медиасервера': 'Région du serveur média',
+  'Текущий сервер — {p0}': 'Serveur actuel — {p0}',
+  'Голос и трансляции ненадолго переподключатся у всех участников.':
+    'La voix et les diffusions se reconnecteront brièvement pour tous les participants.',
+  'Все участники используют один медиасервер.': 'Tous les participants utilisent le même serveur média.',
+  'Переключить сервер': 'Changer de serveur',
+  'Переключаем…': 'Changement en cours…',
+  'Не удалось переключить медиасервер': 'Impossible de changer de serveur média',
+  'Замеряем…': 'Mesure…',
+  'Выбранный медиасервер временно недоступен': 'Le serveur média choisi est temporairement indisponible',
+  'Медиасервер уже изменился. Проверьте текущий регион и повторите выбор.':
+    'Le serveur média a déjà changé. Vérifiez la région actuelle et choisissez à nouveau.',
+  Москва: 'Moscou',
+  'Санкт-Петербург': 'Saint-Pétersbourg',
   'Запомнить имя': 'Se souvenir de mon nom',
   'Удалить фото': 'Supprimer la photo',
   '{count} участник': '{count} membre',

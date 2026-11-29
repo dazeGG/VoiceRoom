@@ -5,6 +5,7 @@
 import type { GateCredentialRepository } from './gate-credential.repository.ts';
 import { createCredentialBoundaryService } from './credential-boundary.service.ts';
 import { createLiveKitCredentialProvider } from './livekit-credential-provider.ts';
+import type { LiveKitTarget } from './livekit-config.ts';
 type LiveKitConfig = { enabled: boolean; apiKey: string; apiSecret: string; gateUrl: string };
 
 /** The boundary, or null without a 32-byte gate secret. */
@@ -25,11 +26,13 @@ export function createGateCredentialBoundary({
 export function createLiveKitProvider({
   boundary,
   livekit,
-  tokenTtlSeconds
+  tokenTtlSeconds,
+  resolveTarget
 }: {
   boundary: ReturnType<typeof createGateCredentialBoundary>;
   livekit: LiveKitConfig;
   tokenTtlSeconds: number;
+  resolveTarget?: ((roomId: string) => Promise<LiveKitTarget>) | undefined;
 }) {
   if (!boundary || !livekit.enabled) return null;
   return createLiveKitCredentialProvider({
@@ -37,6 +40,7 @@ export function createLiveKitProvider({
     apiSecret: livekit.apiSecret,
     boundary,
     gateUrl: livekit.gateUrl,
-    tokenTtlSeconds
+    tokenTtlSeconds,
+    resolveTarget
   });
 }

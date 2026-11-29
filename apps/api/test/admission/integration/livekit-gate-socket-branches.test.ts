@@ -6,6 +6,7 @@
 
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import http from 'node:http';
 import net from 'node:net';
 import test, { mock } from 'node:test';
 
@@ -65,17 +66,21 @@ const CLAIMS = {
   pType: 'guest',
   room: 'room-1'
 } satisfies GateClaims;
-const ACCESS_TOKEN = [
-  Buffer.from('{"alg":"HS256"}').toString('base64url'),
-  Buffer.from(
-    JSON.stringify({ sub: 'peer-1', nbf: Math.floor(Date.now() / 1000), video: { room: 'voice-room-room-1' } })
-  ).toString('base64url'),
-  'signature'
-].join('.');
+function accessToken(room = 'voice-room-room-1') {
+  return [
+    Buffer.from('{"alg":"HS256"}').toString('base64url'),
+    Buffer.from(JSON.stringify({ sub: 'peer-1', nbf: Math.floor(Date.now() / 1000), video: { room } })).toString(
+      'base64url'
+    ),
+    'signature'
+  ].join('.');
+}
 
 type GateError = { evt?: string; msg?: string | undefined };
 
-function createGate({ errors = new Array<GateError>() } = {}) {
+type GateOptions = NonNullable<Parameters<typeof createLiveKitAuthGateService>[0]>;
+
+function createGate({ errors = new Array<GateError>(), ...options }: GateOptions & { errors?: GateError[] } = {}) {
   const boundary = fake<CredentialBoundaryService>({
     authorizeCredential: async () => ({ ok: true as const, claims: CLAIMS }),
     assertReady: async () => true as const
@@ -87,16 +92,175 @@ function createGate({ errors = new Array<GateError>() } = {}) {
       error: (fields: GateError, msg?: string) => errors.push({ ...fields, msg }),
       warn: () => {}
     },
-    upstreamUrl: 'ws://127.0.0.1:7880'
+    upstreamUrl: 'ws://127.0.0.1:7880',
+    ...options
   });
   return service.createServer();
 }
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
-const upgradeRequest = (url = `/rtc?access_token=${ACCESS_TOKEN}&vr_gate_credential=credential`) => ({
+const upgradeRequest = (url = `/rtc?access_token=${accessToken()}&vr_gate_credential=credential`) => ({
   url,
   headers: {}
 });
+
+test('a moved room uses the trusted upstream and rejects an older admission after switching back', async () => {
+  let assignment: { region: 'spb' | 'moscow'; revision: number } = { region: 'moscow', revision: 1 };
+  const server = createGate({
+    secondaryUpstreamUrl: 'ws://moscow-media:7880',
+    lookupRoomMedia: async () => assignment
+  });
+  const upstream = new FakeSocket();
+  const current = new FakeSocket();
+  const outdated = new FakeSocket();
+  const connections: unknown[] = [];
+  const request = upgradeRequest(
+    `/rtc?access_token=${accessToken('voice-room-room-1~1')}&vr_gate_credential=credential`
+  );
+
+  await withConnect(
+    (...args: unknown[]) => {
+      connections.push(args[0]);
+      return upstream;
+    },
+    async () => {
+      server.emit('upgrade', request, current, Buffer.alloc(0));
+      await flush();
+      upstream.emit('connect');
+      await flush();
+      assert.equal(connections.length, 1);
+      assert.deepEqual(connections[0], { noDelay: true, host: 'moscow-media', port: 7880 });
+      assert.match(upstream.writes[0] ?? '', /host: moscow-media:7880/);
+
+      assignment = { region: 'spb', revision: 2 };
+      server.emit('upgrade', request, outdated, Buffer.alloc(0));
+      await flush();
+      assert.equal(connections.length, 1);
+      assert.match(outdated.writes[0] ?? '', /^HTTP\/1\.1 403 Forbidden/);
+    }
+  );
+});
+
+test('a change between gate approval and the upstream connection fences the delayed upgrade', async () => {
+  let revision = 1;
+  const server = createGate({
+    secondaryUpstreamUrl: 'ws://moscow-media:7880',
+    lookupRoomMedia: async () => ({ region: 'moscow', revision })
+  });
+  const upstream = new FakeSocket();
+  const client = new FakeSocket();
+  const request = upgradeRequest(
+    `/rtc?access_token=${accessToken('voice-room-room-1~1')}&vr_gate_credential=credential`
+  );
+
+  await withConnect(
+    () => upstream,
+    async () => {
+      server.emit('upgrade', request, client, Buffer.alloc(0));
+      await flush();
+      revision = 2;
+      upstream.emit('connect');
+      await flush();
+    }
+  );
+
+  assert.equal(client.destroyed, true);
+  assert.equal(upstream.destroyed, true);
+  assert.deepEqual(upstream.writes, []);
+});
+
+test('the HTTP validate endpoint selects the same node and fences the same generations as upgrades', async (t) => {
+  async function listen(server: http.Server): Promise<string> {
+    t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    return `127.0.0.1:${address.port}`;
+  }
+
+  const primary = await listen(http.createServer((_request, reply) => reply.end('primary')));
+  let upstreamHadCredential = true;
+  const secondary = await listen(
+    http.createServer((request, reply) => {
+      const params = new URL(request.url ?? '/', 'http://localhost').searchParams;
+      upstreamHadCredential = params.has('vr_gate_credential');
+      reply.end('secondary');
+    })
+  );
+  let assignment: { region: 'spb' | 'moscow'; revision: number } = { region: 'moscow', revision: 1 };
+  const gate = await listen(
+    createGate({
+      upstreamUrl: `ws://${primary}`,
+      secondaryUpstreamUrl: `ws://${secondary}`,
+      lookupRoomMedia: async () => assignment
+    })
+  );
+  const validate = (revision: number) =>
+    fetch(
+      `http://${gate}/rtc/v1/validate?access_token=${accessToken(`voice-room-room-1~${revision}`)}&vr_gate_credential=credential`
+    );
+  assert.equal(await (await validate(1)).text(), 'secondary');
+  assert.equal(upstreamHadCredential, false);
+  assignment = { region: 'spb', revision: 2 };
+  assert.equal((await validate(1)).status, 403);
+  assert.equal(await (await validate(2)).text(), 'primary');
+});
+
+test(
+  'a durable media-region change closes an already-established tunnel to the previous node',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const { createTestDatabase } = await import('../../db-harness.ts');
+    const db = await createTestDatabase(t);
+    await db.pool.query("INSERT INTO rooms(id,kind,empty_since) VALUES('room-1','main',now())");
+    const service = createLiveKitAuthGateService({
+      pool: db.pool,
+      boundary: fake<CredentialBoundaryService>({
+        authorizeCredential: async () => ({ ok: true, claims: CLAIMS }),
+        assertReady: async () => true
+      }),
+      upstreamUrl: 'ws://127.0.0.1:7880',
+      secondaryUpstreamUrl: 'ws://moscow-media:7880',
+      superviseWidgets: false
+    });
+    await service.start();
+    t.after(async () => {
+      await service.stop();
+      await db.cleanup();
+    });
+    const server = service.createServer();
+    const upstream = new FakeSocket();
+    const client = new FakeSocket();
+    const opened = Promise.withResolvers<void>();
+    await withConnect(
+      () => {
+        opened.resolve();
+        return upstream;
+      },
+      async () => {
+        server.emit('upgrade', upgradeRequest(), client, Buffer.alloc(0));
+        await opened.promise;
+        upstream.emit('connect');
+        const deadline = Date.now() + 4500;
+        while (!upstream.writes.length && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        assert.match(upstream.writes[0] ?? '', /host: 127\.0\.0\.1:7880/);
+        assert.equal(client.destroyed, false);
+
+        await db.pool.query("UPDATE rooms SET media_region='moscow',media_revision=1 WHERE id='room-1'");
+        while (!client.destroyed && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 30));
+        }
+        assert.equal(client.destroyed, true);
+        assert.equal(upstream.destroyed, true);
+      }
+    );
+  }
+);
 
 function withConnect(factory: () => unknown, run: () => unknown) {
   // The gate opens its upstream with net.connect; the test swaps in a fake socket.

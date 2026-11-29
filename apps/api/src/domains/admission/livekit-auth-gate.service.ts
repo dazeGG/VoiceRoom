@@ -25,14 +25,16 @@ import { createNativeVoiceRepository } from './native-voice.repository.ts';
 import { createNativeVoiceRecovery } from './native-voice-recovery.service.ts';
 import { isUuid, nativeVoiceIdentity } from '@voiceroom/shared/validation';
 import { NATIVE_VOICE_ADMIN_TIMEOUT_SECONDS, removeNativeVoiceParticipant } from './livekit-admin.ts';
-import { liveKitHttpUrl } from './livekit-config.ts';
+import { liveKitHttpUrl, type RoomMediaAssignment } from './livekit-config.ts';
 import { createNativeVoiceWatchdog, type CompanionWindow } from './native-voice-watchdog.service.ts';
 
 const DEFAULT_GATE_PATH = '/rtc';
 const VALIDATE_TIMEOUT_MS = 5_000;
+const MEDIA_ASSIGNMENT_POLL_MS = 2_000;
 
 type GateLogger = { warn(...args: unknown[]): void; error(...args: unknown[]): void };
 type GateSocket = Duplex & { writable?: boolean; writableEnded?: boolean };
+type GateMediaAssignment = RoomMediaAssignment & { roomId: string };
 type GateDecision =
   | {
       ok: true;
@@ -42,6 +44,7 @@ type GateDecision =
       call?: boolean;
       generation?: string;
       companion?: CompanionWindow;
+      media?: GateMediaAssignment;
     }
   | { ok: false; code: string; strippedPath: string };
 
@@ -131,7 +134,9 @@ function createLiveKitAuthGateService({
   pool,
   roomPrefix = DEFAULT_ROOM_PREFIX,
   roomStore,
+  lookupRoomMedia,
   secret,
+  secondaryUpstreamUrl,
   superviseWidgets = true,
   upstreamUrl = process.env.LIVEKIT_INTERNAL_URL || process.env.LIVEKIT_URL || 'ws://127.0.0.1:7880'
 }: {
@@ -143,12 +148,45 @@ function createLiveKitAuthGateService({
   pool?: pg.Pool | null;
   roomPrefix?: string;
   roomStore?: GateRoomStore | undefined;
+  lookupRoomMedia?: (roomId: string) => Promise<RoomMediaAssignment | null>;
   secret?: unknown;
+  secondaryUpstreamUrl?: string | undefined;
   superviseWidgets?: boolean;
   upstreamUrl?: string;
 } = {}) {
   const path = normalizeGatePath(gatePath);
   const upstream = cleanUpstreamUrl(upstreamUrl);
+  const secondaryUpstream = secondaryUpstreamUrl ? cleanUpstreamUrl(secondaryUpstreamUrl) : null;
+  const db = pool ? kyselyOn(pool) : null;
+  if (secondaryUpstream && !db && !lookupRoomMedia) {
+    throw new Error('The secondary LiveKit gate needs an authoritative room media lookup');
+  }
+  if (secondaryUpstream?.origin === upstream.origin) {
+    throw new Error('The secondary LiveKit upstream must differ from the primary upstream');
+  }
+
+  async function mediaForRoom(roomId: string): Promise<GateMediaAssignment | undefined> {
+    if (!secondaryUpstream) return undefined;
+    const assignment = lookupRoomMedia
+      ? await lookupRoomMedia(roomId)
+      : await db
+          ?.selectFrom('rooms')
+          .select(['media_region as region', 'media_revision as revision'])
+          .where('id', '=', roomId)
+          .where('kind', '=', 'main')
+          .where('deleted_at', 'is', null)
+          .executeTakeFirst();
+    if (!assignment) return undefined;
+    const { region, revision } = assignment;
+    if ((region !== 'spb' && region !== 'moscow') || !Number.isSafeInteger(revision) || revision < 0) {
+      throw new Error('Invalid room media assignment');
+    }
+    return { roomId, region, revision };
+  }
+
+  function upstreamFor(media?: GateMediaAssignment): URL {
+    return media?.region === 'moscow' && secondaryUpstream ? secondaryUpstream : upstream;
+  }
   // Tests that hand in their own boundary pass an empty room store.
   const store = roomStore || (pool ? createGateCredentialRepository({ db: kyselyOn(pool) }) : null);
   if (!store) throw new Error('The LiveKit auth gate needs a room store or a pool');
@@ -203,11 +241,13 @@ function createLiveKitAuthGateService({
     upstream?: net.Socket;
   };
   const pending = new Set<Pending>();
+  const mediaSockets = new Map<Pending, GateMediaAssignment>();
   function cancel(token: Pending): void {
     token.cancelled = true;
     destroySocket(token.client);
     destroySocket(token.upstream);
     pending.delete(token);
+    mediaSockets.delete(token);
   }
   function cutWidgets(): void {
     for (const token of pending) if (token.kind === 'widget') cancel(token);
@@ -219,6 +259,8 @@ function createLiveKitAuthGateService({
   const owner: WidgetRuntimeOwner | null =
     pool && superviseWidgets ? createWidgetRuntimeOwner({ pool, role: 'gate', quiesce, lost: cutWidgets }) : null;
   let timer: ReturnType<typeof setInterval> | undefined;
+  let mediaTimer: ReturnType<typeof setInterval> | undefined;
+  let mediaSweep: Promise<void> | null = null;
   let sweep: Promise<void> | null = null;
   let started = false;
   let ownerStarted = false;
@@ -240,11 +282,40 @@ function createLiveKitAuthGateService({
       });
     return sweep;
   }
+
+  function sweepMediaAssignments(): void {
+    if (!db || mediaSweep || mediaSockets.size === 0) return;
+    const sockets = [...mediaSockets];
+    const roomIds = [...new Set(sockets.map(([, assignment]) => assignment.roomId))];
+    mediaSweep = db
+      .selectFrom('rooms')
+      .select(['id', 'media_region', 'media_revision'])
+      .where('id', 'in', roomIds)
+      .where('kind', '=', 'main')
+      .where('deleted_at', 'is', null)
+      .execute()
+      .then((rows) => {
+        const current = new Map(rows.map((row) => [row.id, row]));
+        for (const [token, assignment] of sockets) {
+          const row = current.get(assignment.roomId);
+          if (row?.media_region !== assignment.region || row.media_revision !== assignment.revision) cancel(token);
+        }
+      })
+      .catch((err: unknown) => logger.warn({ err }, 'LiveKit gate could not refresh media assignments'))
+      .finally(() => {
+        mediaSweep = null;
+      });
+  }
+
   async function start(): Promise<void> {
     if (started) return;
     started = true;
     watchdog?.start();
     recovery?.start();
+    if (secondaryUpstream && db) {
+      mediaTimer = setInterval(sweepMediaAssignments, MEDIA_ASSIGNMENT_POLL_MS);
+      mediaTimer.unref();
+    }
     if (!owner) return;
     timer = setInterval(() => void sweepOwner(), 250);
     timer.unref();
@@ -252,9 +323,12 @@ function createLiveKitAuthGateService({
   }
   async function stop(): Promise<void> {
     if (timer) clearInterval(timer);
+    if (mediaTimer) clearInterval(mediaTimer);
+    for (const token of mediaSockets.keys()) cancel(token);
     recovery?.stop();
     watchdog?.stop();
     await sweep;
+    await mediaSweep;
     for (const token of pending) cancel(token);
     await owner?.stop();
   }
@@ -267,21 +341,28 @@ function createLiveKitAuthGateService({
     const { credential, strippedPath } = extractCredential(requestUrl);
     const result = await credentialBoundary.authorizeCredential(credential);
     if (!result.ok) return { ok: false, code: result.code, strippedPath };
+    const media = await mediaForRoom(result.claims.room);
     if (headers !== undefined || result.claims.companion) {
       const binding = verifyAccessTokenBinding({
         claims: result.claims,
         requestUrl,
         headers: headers ?? {},
-        roomPrefix
+        roomPrefix,
+        roomRevision: media?.revision ?? 0
       });
       if (!binding.ok) return { ok: false, code: binding.code, strippedPath };
     }
     if (result.claims.companion) {
+      if (media && (media.region !== 'spb' || media.revision !== 0)) {
+        return { ok: false, code: 'companion_unavailable', strippedPath };
+      }
       const { cid, room, peer } = result.claims;
       const window = watchdog && isUuid(cid) ? await nativeVoice?.window(result.claims) : null;
       if (window) {
         const companion = { room, identity: nativeVoiceIdentity(peer, cid), ...window };
-        if (watchdog?.allows(companion)) return { ok: true, claims: result.claims, strippedPath, companion };
+        if (watchdog?.allows(companion)) {
+          return { ok: true, claims: result.claims, strippedPath, companion, ...(media && { media }) };
+        }
       }
       return { ok: false, code: 'companion_unavailable', strippedPath };
     }
@@ -308,12 +389,14 @@ function createLiveKitAuthGateService({
       }
     }
     if (result.claims.call) return { ok: false, code: 'room_not_found', strippedPath };
-    return { ok: true, claims: result.claims, strippedPath };
+    return { ok: true, claims: result.claims, strippedPath, ...(media && { media }) };
   }
 
   async function refreshCompanion(credential: string) {
     const authorization = await credentialBoundary.authorizeCredential(credential);
     if (!authorization.ok || !nativeVoice) return null;
+    const media = await mediaForRoom(authorization.claims.room);
+    if (media && (media.region !== 'spb' || media.revision !== 0)) return null;
     return nativeVoice.window(authorization.claims);
   }
 
@@ -385,10 +468,11 @@ function createLiveKitAuthGateService({
           token.kind = decision.companion ? 'companion' : decision.widget ? 'widget' : 'main';
           if (token.kind === 'main') pending.delete(token);
           if (!isSocketWritable(socket) || token.cancelled) return;
+          const selectedUpstream = upstreamFor(decision.media);
           const upstreamSocket = net.connect({
             noDelay: true,
-            host: upstream.hostname,
-            port: Number(upstream.port || (upstream.protocol === 'wss:' ? 443 : 80))
+            host: selectedUpstream.hostname,
+            port: Number(selectedUpstream.port || 80)
           });
           token.upstream = upstreamSocket;
           let tunnelEstablished = false;
@@ -402,6 +486,18 @@ function createLiveKitAuthGateService({
                 return;
               }
               try {
+                if (decision.media) {
+                  const fresh = await authorize(request.url, request.headers);
+                  if (
+                    !fresh.ok ||
+                    fresh.media?.revision !== decision.media.revision ||
+                    fresh.media.region !== decision.media.region ||
+                    token.cancelled
+                  ) {
+                    cancel(token);
+                    return;
+                  }
+                }
                 if (decision.companion) {
                   const fresh = await authorize(request.url, request.headers);
                   if (!fresh.ok || fresh.companion?.identity !== decision.companion.identity || token.cancelled) {
@@ -451,9 +547,14 @@ function createLiveKitAuthGateService({
                   }
                 }
                 upstreamSocket.write(
-                  buildUpstreamUpgradeRequest({ request, strippedPath: decision.strippedPath, upstream })
+                  buildUpstreamUpgradeRequest({
+                    request,
+                    strippedPath: decision.strippedPath,
+                    upstream: selectedUpstream
+                  })
                 );
                 if (head?.length) upstreamSocket.write(head);
+                if (decision.media) mediaSockets.set(token, decision.media);
                 tunnelEstablished = true;
                 socket.pipe(upstreamSocket);
                 upstreamSocket.pipe(socket);
@@ -511,15 +612,16 @@ function createLiveKitAuthGateService({
           res.end('LiveKit admission is no longer valid');
           return;
         }
-        const headers: http.OutgoingHttpHeaders = { ...req.headers, host: upstream.host };
+        const selectedUpstream = upstreamFor(decision.media);
+        const headers: http.OutgoingHttpHeaders = { ...req.headers, host: selectedUpstream.host };
         delete headers['x-vr-gate-credential'];
         const upstreamRequest = http.request(
           {
             headers,
-            host: upstream.hostname,
+            host: selectedUpstream.hostname,
             method: 'GET',
             path: decision.strippedPath,
-            port: Number(upstream.port || 80),
+            port: Number(selectedUpstream.port || 80),
             timeout: VALIDATE_TIMEOUT_MS
           },
           (upstreamResponse) => {

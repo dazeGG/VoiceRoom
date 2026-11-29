@@ -74,10 +74,64 @@ export function readLiveKitGateConfig(env: Env = process.env) {
     roomPrefix: normalizeLiveKitRoomPrefix(env.LIVEKIT_ROOM_PREFIX),
     secret: env.LIVEKIT_GATE_SECRET,
     upstreamUrl: env.LIVEKIT_INTERNAL_URL || 'ws://127.0.0.1:7880',
+    secondaryUpstreamUrl: readLiveKitSecondaryConfig(env)?.url,
     port: Number(env.LIVEKIT_GATE_PORT || 3080),
     host: env.LIVEKIT_GATE_HOST || '0.0.0.0',
     superviseWidgets: readEnvBool('LIVEKIT_GATE_WIDGET_SUPERVISION', true, env)
   };
+}
+
+export function readLiveKitSecondaryConfig(env: Env = process.env) {
+  const rawUrl = (env.LIVEKIT_SECONDARY_INTERNAL_URL || '').trim();
+  const apiKey = (env.LIVEKIT_SECONDARY_API_KEY || '').trim();
+  const apiSecret = (env.LIVEKIT_SECONDARY_API_SECRET || '').trim();
+  if (!rawUrl && !apiKey && !apiSecret) return null;
+
+  const url = URL.parse(rawUrl);
+  if (url?.protocol !== 'ws:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+    throw new Error('LIVEKIT_SECONDARY_INTERNAL_URL must be an internal ws:// origin');
+  }
+  if (!apiKey || !apiSecret || apiKey === env.LIVEKIT_API_KEY?.trim() || apiSecret === env.LIVEKIT_API_SECRET?.trim()) {
+    throw new Error('The secondary LiveKit node requires its own API key and secret');
+  }
+  return { url: url.origin, apiKey, apiSecret };
+}
+
+export type LiveKitPublicProbe = { region: 'spb' | 'moscow'; stunUrl: string };
+
+function readStunUrl(raw: string | undefined, name: string): string | null {
+  const value = (raw || '').trim();
+  if (!value) return null;
+  const hierarchical = value.startsWith('stun://') ? value : value.replace(/^stun:/, 'stun://');
+  const url = URL.parse(hierarchical);
+  const port = Number(url?.port);
+  if (
+    !url ||
+    url.protocol !== 'stun:' ||
+    url.username ||
+    url.password ||
+    !url.hostname ||
+    url.search ||
+    url.hash ||
+    (url.pathname !== '' && url.pathname !== '/') ||
+    !Number.isInteger(port) ||
+    port < 1 ||
+    port > 65535
+  ) {
+    throw new Error(`${name} must be a stun: host and port`);
+  }
+  const host = url.hostname.includes(':') ? `[${url.hostname}]` : url.hostname;
+  return `stun:${host}:${port}`;
+}
+
+/** Public STUN addresses the browser uses to measure a region. Absent until configured. */
+export function readLiveKitPublicProbes(env: Env = process.env): LiveKitPublicProbe[] {
+  const probes: LiveKitPublicProbe[] = [];
+  const primary = readStunUrl(env.LIVEKIT_PUBLIC_STUN_URL, 'LIVEKIT_PUBLIC_STUN_URL');
+  if (primary) probes.push({ region: 'spb', stunUrl: primary });
+  const secondary = readStunUrl(env.LIVEKIT_SECONDARY_PUBLIC_STUN_URL, 'LIVEKIT_SECONDARY_PUBLIC_STUN_URL');
+  if (secondary && readLiveKitSecondaryConfig(env)) probes.push({ region: 'moscow', stunUrl: secondary });
+  return probes;
 }
 
 export function resolveRealtimeReconnectLeaseMs(env: Env = process.env): number {

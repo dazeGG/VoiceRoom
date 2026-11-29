@@ -2,7 +2,7 @@
 // @voiceroom/shared/contracts/rooms, which the HTTP routes register and the
 // realtime runtime sends over the socket.
 
-import type { LobbyRoom, PublicPeer, RoomRelationship } from '@voiceroom/shared/contracts/rooms';
+import type { LobbyRoom, PublicPeer, RoomMediaRegion, RoomRelationship } from '@voiceroom/shared/contracts/rooms';
 import type { ClientKind } from '@voiceroom/shared/contracts/admin';
 import { avatarUrl } from '../../lib/avatar-url.ts';
 import { avatarColorForPeerId } from './avatar-color.ts';
@@ -66,6 +66,8 @@ export interface StoredRoom {
   emptySince?: number | null;
   isStatic: boolean;
   lastMessageAt?: number | null | undefined;
+  mediaRegion?: RoomMediaRegion;
+  mediaRevision?: number;
   name: string;
   ownerId?: string | null;
   /** Absent when the listing did not say; the card then shows 'member'. */
@@ -116,6 +118,8 @@ export function publicLobbyRoom(room: StoredRoom, peerCount: number): LobbyRoom 
   };
   if (room.emptySince !== undefined) result.emptySince = room.emptySince;
   if (room.lastMessageAt !== undefined) result.lastMessageAt = room.lastMessageAt;
+  if (room.mediaRegion !== undefined) result.mediaRegion = room.mediaRegion;
+  if (room.mediaRevision !== undefined) result.mediaRevision = room.mediaRevision;
   const unread = room.unreadCount;
   if (typeof unread === 'number' && Number.isFinite(unread)) result.unreadCount = Math.max(0, unread);
   return result;

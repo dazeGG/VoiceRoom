@@ -17,7 +17,8 @@ import {
   RoomList,
   RoomPeers,
   RoomStatus,
-  RoomUnbookmarked
+  RoomUnbookmarked,
+  type RoomMediaRegion
 } from '@voiceroom/shared/contracts/rooms';
 import { cleanRoomName, normalizePeerId, normalizeRoomId, normalizeSessionToken } from '@voiceroom/shared/validation';
 import { roomCapabilities } from './room-surface.policy.ts';
@@ -75,6 +76,8 @@ export interface RoomRoutesDeps {
   ipKeyOf(ip: string): string | null;
   maxRooms: number;
   maxRoomPeers: number;
+  /** Where a new main room starts. Deployments without a second node stay in Petersburg. */
+  defaultMediaRegion?: RoomMediaRegion;
 }
 
 function parseBoolean(value: unknown): boolean {
@@ -131,7 +134,8 @@ export function registerRoomRoutes(root: FastifyInstance, ctx: ApiContext, deps:
         creatorIp: deps.ipKeyOf(clientIp) ?? '',
         isStatic,
         ownerId,
-        name: cleanRoomName(request.body.name)
+        name: cleanRoomName(request.body.name),
+        mediaRegion: deps.defaultMediaRegion ?? 'spb'
       });
       if (created.status === 'auth_required') return reply.code(401).send(STATIC_ROOM_NEEDS_LOGIN);
       if (created.status === 'quota_exceeded') {
@@ -227,6 +231,8 @@ export function registerRoomRoutes(root: FastifyInstance, ctx: ApiContext, deps:
         ...(room.emptySince === undefined ? {} : { emptySince: room.emptySince }),
         isStatic: room.isStatic,
         maxRoomPeers: deps.maxRoomPeers,
+        ...(room.mediaRegion !== undefined && { mediaRegion: room.mediaRegion }),
+        ...(room.mediaRevision !== undefined && { mediaRevision: room.mediaRevision }),
         name: room.name,
         peers: room.peers.size,
         roomId

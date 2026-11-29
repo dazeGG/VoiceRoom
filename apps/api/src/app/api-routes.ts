@@ -39,6 +39,7 @@ import { registerReportRoutes } from '../domains/reports/reports.routes.ts';
 import { registerAdminRoutes } from '../domains/admin/admin.routes.ts';
 import { registerSupportRoutes } from '../domains/support/support.routes.ts';
 import { registerRoomRoutes } from '../domains/rooms/rooms.routes.ts';
+import { registerRoomMediaRoutes, type RoomMediaRouteDeps } from '../domains/rooms/room-media.routes.ts';
 import { createStaffActorResolver, registerStaffRoutes } from '../domains/staff/staff.routes.ts';
 import { registerFriendsRoutes } from '../domains/social/friends.routes.ts';
 import { registerPrivacyRoutes } from '../domains/social/privacy.routes.ts';
@@ -97,6 +98,7 @@ export interface ApiRouteDeps {
   getRoom: RoomRouteDeps['getRoom'];
   findRoomBan: RoomRouteDeps['findRoomBan'];
   lobbyRoom: RoomRouteDeps['lobbyRoom'];
+  roomMedia: RoomMediaRouteDeps;
   presenceRooms: Map<string, { peers: Map<string, PresencePeer> }>;
   roomRuntime: FullRoomRealtimeRuntime;
   wsHandler: ReturnType<typeof createWsHandler>;
@@ -149,8 +151,10 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
     pow: deps.limits.pow,
     ipKeyOf: deps.services.ipKeyOf,
     maxRooms: deps.config.MAX_ROOMS,
-    maxRoomPeers: deps.config.MAX_ROOM_PEERS
+    maxRoomPeers: deps.config.MAX_ROOM_PEERS,
+    defaultMediaRegion: deps.roomMedia.regions.includes('moscow') ? 'moscow' : 'spb'
   });
+  registerRoomMediaRoutes(app, ctx, deps.roomMedia);
   registerPeerModerationRoutes(app, ctx, { rooms: deps.domain.rooms, moderation: deps.domain.peerModeration });
   registerRoomChatRoutes(app, ctx, deps.domain.roomChat);
   registerFriendsRoutes(app, ctx, { friends: deps.domain.friends, requestLimiter: deps.limits.friendRequests });

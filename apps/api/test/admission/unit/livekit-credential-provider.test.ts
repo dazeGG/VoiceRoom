@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { TokenVerifier } from 'livekit-server-sdk';
 
 import { Type } from 'typebox';
 import type { CredentialIssue } from '../../../src/domains/admission/credential-boundary.service.ts';
@@ -117,6 +118,58 @@ test('livekit credential provider binds the signed gate credential to the public
   assert.equal(new URL(result.admission.url).searchParams.get('vr_gate_credential'), 'signed-gate-value');
   assert.equal(typeof result.admission.token, 'string');
   assert.equal(result.admission.token.split('.').length, 3);
+});
+
+test('a moved voice room is signed with the selected node key and generation on the same public gate', async () => {
+  let credentialsIssued = 0;
+  const provider = createLiveKitCredentialProvider({
+    apiKey: 'spb-key',
+    apiSecret: 'spb-test-secret',
+    gateUrl: 'wss://gate.example',
+    boundary: {
+      async issueCredential() {
+        credentialsIssued += 1;
+        return issued('credential-1', 'gate-pass');
+      }
+    },
+    async resolveTarget(roomId) {
+      assert.equal(roomId, 'room-1');
+      return {
+        adminUrl: 'http://moscow-media:7880',
+        apiKey: 'msk-key',
+        apiSecret: 'msk-test-secret',
+        enabled: true,
+        gateSecret: 'gate-secret',
+        gateUrl: 'wss://gate.example',
+        region: 'moscow',
+        revision: 4,
+        roomName: 'voice-room-room-1~4',
+        url: 'ws://moscow-media:7880'
+      };
+    }
+  });
+  const input = {
+    roomId: 'room-1',
+    livekitRoom: 'voice-room-room-1',
+    peerId: 'peer-1',
+    principal: { principalType: 'account' as const, principalId: 'user-1' }
+  };
+  const result = await provider.issueAdmission(input);
+  assert.equal(result.status, 'issued');
+  assert.ok(result.admission);
+  assert.equal(result.admission.room, 'voice-room-room-1~4');
+  assert.equal(result.admission.url, 'wss://gate.example/?vr_gate_credential=gate-pass');
+  const token = result.admission.token;
+  assert.equal(
+    (await new TokenVerifier('msk-key', 'msk-test-secret').verify(token)).video?.room,
+    result.admission.room
+  );
+  await assert.rejects(new TokenVerifier('spb-key', 'spb-test-secret').verify(token));
+  assert.deepEqual(
+    await provider.issueAdmission({ ...input, companion: { id: 'companion', expiresAt: Date.now() + 5000 } }),
+    { status: 'unavailable', admission: null }
+  );
+  assert.equal(credentialsIssued, 1);
 });
 
 test('livekit credential provider clamps invalid token TTL to a safe minimum', async () => {

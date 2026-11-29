@@ -44,7 +44,9 @@ export type CallRealtimeEvent =
 type Member = PeerSession & { roomId: string };
 
 export interface CallTransport {
-  roomStatus(roomId: string): Promise<Pick<RoomLifecycleSummary, 'name' | 'avatarUrl' | 'isStatic'> | null>;
+  roomStatus(
+    roomId: string
+  ): Promise<Pick<RoomLifecycleSummary, 'name' | 'avatarUrl' | 'isStatic' | 'mediaRegion' | 'mediaRevision'> | null>;
   requestLiveKitToken(input: Member & { name: string }, callId?: string): Promise<LiveKitCredentials>;
   requestNativeVoiceAdmission?: (input: NativeVoiceAdmissionBody) => Promise<NativeVoiceAdmission>;
   renewNativeVoiceLease?: (input: NativeVoiceRenewalBody, signal: AbortSignal) => Promise<NativeVoiceRenewal>;
