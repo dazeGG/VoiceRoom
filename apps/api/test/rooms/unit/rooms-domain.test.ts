@@ -170,7 +170,7 @@ function roomsHarness({
   withRoomIdExists?: boolean;
 } = {}) {
   const calls: {
-    created: unknown[];
+    created: Array<Parameters<RoomsStore['createRoomWithQuota']>[0]>;
     announced: string[];
     finished: Array<{ roomId: string; avatarKey?: string | null; request?: unknown }>;
   } = { created: [], announced: [], finished: [] };
@@ -221,7 +221,7 @@ test('a new main room keeps the requested media region', async () => {
     mediaRegion: 'moscow'
   });
   assert.equal(result.status, 'created');
-  assert.equal((calls.created[0] as { mediaRegion?: string }).mediaRegion, 'moscow');
+  assert.equal(calls.created[0]?.mediaRegion, 'moscow');
 });
 
 test('creating a room skips taken ids and passes the quotas to the store', async () => {

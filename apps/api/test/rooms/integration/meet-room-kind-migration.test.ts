@@ -68,7 +68,10 @@ test(
 
     await pool.query(`DELETE FROM rooms WHERE id = 'meeting'`);
     await rollBackThrough(databaseUrl, MIGRATION);
-    await assert.rejects(rooms.createRoom({ roomId: 'rolled-back', kind: 'meet' }), /rooms_kind_check/);
+    // Newer migrations, including media_region, are undone before this one.
+    // The head repository inserts that column, so the restored check is probed
+    // with the columns the historical table still has.
+    await assert.rejects(pool.query(`INSERT INTO rooms (id, kind) VALUES ('rolled-back', 'meet')`), /rooms_kind_check/);
     const remaining = await pool.query<{ id: string; kind: string; widget_chat_enabled: boolean }>(
       `SELECT id, kind, widget_chat_enabled FROM rooms ORDER BY id`
     );
@@ -77,7 +80,7 @@ test(
       { id: 'site', kind: 'widget', widget_chat_enabled: true }
     ]);
     await assert.rejects(
-      rooms.createRoom({ roomId: 'still-fenced', kind: 'widget' }),
+      pool.query(`INSERT INTO rooms (id, kind) VALUES ('still-fenced', 'widget')`),
       /widget boundary is not activated/
     );
   }
@@ -88,9 +91,14 @@ test('rolling back cannot discard existing Meet rooms or change their surface', 
   t.after(cleanup);
   const rooms = createRoomRepository({ db: kyselyOn(pool) });
   const meeting = await rooms.createRoom({ roomId: 'meeting', kind: 'meet' });
+  assert.equal(meeting.kind, 'meet');
 
   await assert.rejects(rollBackThrough(databaseUrl, MIGRATION), /rooms_kind_check/);
-  assert.deepEqual(await rooms.getRoom(meeting.id), meeting);
-  const next = await rooms.createRoom({ roomId: 'next-meeting', kind: 'meet' });
-  assert.equal(next.kind, 'meet');
+  // The Meet down is rejected, but every newer migration has already committed
+  // its down, so the head repository no longer matches the table.
+  const persisted = await pool.query<{ id: string; kind: string }>(`SELECT id, kind FROM rooms WHERE id = 'meeting'`);
+  assert.deepEqual(persisted.rows, [{ id: 'meeting', kind: 'meet' }]);
+  await pool.query(`INSERT INTO rooms (id, kind) VALUES ('next-meeting', 'meet')`);
+  const next = await pool.query<{ kind: string }>(`SELECT kind FROM rooms WHERE id = 'next-meeting'`);
+  assert.equal(next.rows[0]?.kind, 'meet');
 });
