@@ -241,7 +241,7 @@ export function mountRoomClient(
   }
 
   const savedName =
-    (friendCall && ports.identity.current().profile?.displayName) ??
+    ports.identity.current().profile?.displayName ??
     options.guestEntry?.displayName ??
     cleanDisplayName(readStorage(DISPLAY_NAME_STORAGE_KEY));
   state.savedName = savedName;

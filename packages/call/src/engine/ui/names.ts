@@ -4,7 +4,7 @@ import { getNameStatusView, useStartUiStore } from '../core/start-ui.store';
 import { state } from '../core/room-runtime.store';
 import { showToast } from './toast';
 import { cleanDisplayName } from '../core/utils';
-import { DISPLAY_NAME_STORAGE_KEY, readStorage, removeStorage, writeStorage } from '../core/storage';
+import { DISPLAY_NAME_STORAGE_KEY, readStorage, writeStorage } from '../core/storage';
 
 let pendingGuestNamePromise: Promise<string> | null = null;
 let resolvePendingGuestName: ((name: string) => void) | null = null;
@@ -12,6 +12,10 @@ let rejectPendingGuestName: (() => void) | null = null;
 
 export function getDisplayName(): string {
   return state.savedName || t('Гость');
+}
+
+export function getRememberedGuestName(): string {
+  return cleanDisplayName(readStorage(DISPLAY_NAME_STORAGE_KEY));
 }
 
 export function saveStartName(event: Event): void {
@@ -57,7 +61,7 @@ export function clearGuestNameError(): void {
 // A guest who asked to be remembered enters with that name and is not asked again.
 export function requestGuestNameForRoom(): Promise<string> {
   if (pendingGuestNamePromise) return pendingGuestNamePromise;
-  const remembered = cleanDisplayName(readStorage(DISPLAY_NAME_STORAGE_KEY));
+  const remembered = getRememberedGuestName();
   if (remembered) {
     persistName(remembered);
     return Promise.resolve(remembered);
@@ -98,18 +102,19 @@ function setGuestNameDialogOpen(open: boolean): void {
 }
 
 export function persistName(name: string): void {
-  state.savedName = name;
-  // A name saved elsewhere (the guest name dialog) fills an empty start form.
-  if (!useStartUiStore().nameInput) useStartUiStore().nameInput = name;
   writeStorage(DISPLAY_NAME_STORAGE_KEY, name);
+  setCurrentName(name);
+}
+
+export function setCurrentName(name: string): void {
+  state.savedName = name;
+  if (!useStartUiStore().nameInput) useStartUiStore().nameInput = name;
   updateNameStatuses(name);
 }
 
-// The name for this visit only: the browser forgets it, so the next room asks again.
+// A name for this visit leaves any browser preference alone.
 function useSessionName(name: string): void {
-  state.savedName = name;
-  removeStorage(DISPLAY_NAME_STORAGE_KEY);
-  updateNameStatuses(name);
+  setCurrentName(name);
 }
 
 export function requireSavedName(currentName = state.savedName): boolean {

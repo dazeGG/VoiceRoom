@@ -45,6 +45,7 @@ const props = withDefaults(
     ariaLabel?: string;
     hidden?: boolean;
     activeTab?: 'chat' | 'participants';
+    showParticipants?: boolean;
     visible?: boolean;
     focusComposerOnOpen?: boolean;
     unread?: number;
@@ -71,6 +72,7 @@ const props = withDefaults(
     ariaLabel: '',
     hidden: false,
     activeTab: 'chat',
+    showParticipants: true,
     visible: true,
     focusComposerOnOpen: false,
     unread: 0,
@@ -313,6 +315,7 @@ const canReport = computed(() =>
     <AttachmentDropOverlay v-if="chatVisible && attachmentDrop.active" />
     <RoomPanelHeader
       :active-tab="activeTab"
+      :show-participants="showParticipants"
       :unread="unread"
       :participant-count="participantCount"
       :mobile="mobile"
@@ -335,6 +338,7 @@ const canReport = computed(() =>
         :id="chatPanelId"
         ref="bodyPanel"
         class="room-chat-panel__body"
+        :role="showParticipants ? 'tabpanel' : 'region'"
         :aria-labelledby="chatTabId"
         @scroll="scroll.onScroll(chat.loadOlder)"
       >

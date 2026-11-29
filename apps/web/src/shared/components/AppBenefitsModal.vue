@@ -3,6 +3,8 @@ import { t } from '@/shared/i18n';
 import { onMounted, ref } from 'vue';
 import { createDesktopDownload } from '@/platform/desktop-download';
 import { Button, Dialog } from '@voiceroom/ui-kit/components';
+import { Bell, Download, Keyboard, Layers, Power, X } from '@lucide/vue';
+import { iconSm } from '@voiceroom/ui-kit/icon-defaults';
 
 defineProps<{ open: boolean }>();
 
@@ -11,6 +13,7 @@ const emit = defineEmits<{ close: [] }>();
 
 const BENEFITS = [
   {
+    icon: Layers,
     get title() {
       return t('Оверлей поверх игр');
     },
@@ -19,6 +22,7 @@ const BENEFITS = [
     }
   },
   {
+    icon: Keyboard,
     get title() {
       return t('Горячие клавиши и Push-to-talk');
     },
@@ -27,6 +31,7 @@ const BENEFITS = [
     }
   },
   {
+    icon: Power,
     get title() {
       return t('Запуск вместе с системой');
     },
@@ -35,6 +40,7 @@ const BENEFITS = [
     }
   },
   {
+    icon: Bell,
     get title() {
       return t('Уведомления на рабочем столе');
     },
@@ -67,15 +73,22 @@ async function download(): Promise<void> {
   <Dialog :open="open" :title="t('VoiceRoom на компьютере')" :on-close="() => emit('close')">
     <ul class="app-benefits">
       <li v-for="benefit in BENEFITS" :key="benefit.title" class="app-benefits__item">
-        <strong class="app-benefits__title">{{ benefit.title }}</strong>
-        <span class="app-benefits__text">{{ benefit.text }}</span>
+        <component :is="benefit.icon" v-bind="iconSm" class="app-benefits__icon" aria-hidden="true" />
+        <div class="app-benefits__copy">
+          <strong class="app-benefits__title">{{ benefit.title }}</strong>
+          <span class="app-benefits__text">{{ benefit.text }}</span>
+        </div>
       </li>
     </ul>
     <div class="app-benefits__actions">
-      <Button variant="primary" type="button" :disabled="downloading" @click="download">{{
-        t('Скачать приложение')
-      }}</Button>
-      <Button variant="ghost" type="button" @click="emit('close')">{{ t('Не сейчас') }}</Button>
+      <Button variant="primary" :busy="downloading" @click="download">
+        <template #icon><Download aria-hidden="true" /></template>
+        {{ t('Скачать приложение') }}
+      </Button>
+      <Button variant="ghost" @click="emit('close')">
+        <template #icon><X aria-hidden="true" /></template>
+        {{ t('Не сейчас') }}
+      </Button>
     </div>
   </Dialog>
 </template>

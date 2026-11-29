@@ -35,6 +35,10 @@ body.screen-view--open {
     &:not(:hover):not(:has(:focus-visible)) {
       padding-block-end: var(--space-20);
 
+      > .room-cta-slot {
+        translate: 0 calc(var(--space-64) + var(--space-16));
+      }
+
       > .stage__dock {
         opacity: 0;
         transform: translateY(var(--space-12));
@@ -43,6 +47,10 @@ body.screen-view--open {
 
     @media (prefers-reduced-motion: no-preference) {
       transition: padding-block-end 220ms var(--ease-out);
+
+      > .room-cta-slot {
+        transition: translate 220ms var(--ease-out);
+      }
 
       > .stage__dock {
         transition:

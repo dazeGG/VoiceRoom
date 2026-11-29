@@ -8,6 +8,8 @@ import { nextTick, shallowReactive } from 'vue';
 import type { Participant } from '@voiceroom/call/engine/core/types';
 import { defined, instanceOf } from '../helpers/assert';
 import { participant } from '../fixtures/participant';
+import { authUser } from '../fixtures/users';
+import { useSessionStore } from '@/features/auth/session.store';
 
 const platform = vi.hoisted(() => ({ platformClass: 'mobile' }));
 const camera = vi.hoisted(() => ({ flipCamera: vi.fn(), toggleCamera: vi.fn() }));
@@ -493,10 +495,11 @@ test('alone in the call, my camera can still be turned from my own tile', async 
   expect(variantOf('me')).toBe('grid');
 });
 
-test('the room name shares the invite link through the phone', async () => {
+test('the room name shares the invite link through the phone for a signed-in user', async () => {
   const share = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal('navigator', { share });
   enterRoom(3);
+  useSessionStore(pinia).user = authUser();
   state.roomId = 'wedding';
   state.roomName = 'Свадьба';
   await mount();

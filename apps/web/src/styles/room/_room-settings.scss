@@ -55,3 +55,12 @@
     padding: var(--space-20) var(--space-16);
   }
 }
+html.platform--mobile .guest-call-settings__dock-option {
+  display: none;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .guest-call-settings__dock-option {
+    display: none;
+  }
+}

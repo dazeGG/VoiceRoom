@@ -17,6 +17,18 @@
 
 .app-benefits__item {
   display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-12);
+}
+
+.app-benefits__icon {
+  margin-top: var(--space-2);
+  color: var(--vr-accent);
+}
+
+.app-benefits__copy {
+  display: grid;
   gap: var(--space-2);
 }
 

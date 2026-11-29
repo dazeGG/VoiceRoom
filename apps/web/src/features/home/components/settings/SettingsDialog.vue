@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { NavList, NavListGroup, NavListItem, Dialog } from '@voiceroom/ui-kit/components';
+import { Button, NavList, NavListGroup, NavListItem, Dialog } from '@voiceroom/ui-kit/components';
 // The open settings. Mounted fresh on every opening, so each tab starts from
 // what is saved; only the profile edits live here, so they survive a look at
 // another tab before saving.
 import { t } from '@/shared/i18n';
 import { readDesktopRuntime } from '@/platform/desktop-system';
 import { Bell, Keyboard, Lock, LogOut, MessageSquare, Mic, Monitor, Palette, ShieldCheck, User } from '@lucide/vue';
-import { onBeforeUnmount, onMounted, reactive, type Component } from 'vue';
+import { computed, onMounted, reactive, type Component } from 'vue';
 import type { AuthUser, OwnedRoom } from '@/api/auth';
 import type { PublicUser } from '@/api/friends';
 import LegalLinks from '@/shared/components/LegalLinks.vue';
@@ -23,6 +23,7 @@ import HotkeySettings from './HotkeySettings.vue';
 import NotificationSettings from './NotificationSettings.vue';
 import PrivacySettings from './PrivacySettings.vue';
 import ProfileSettings from './ProfileSettings.vue';
+import GuestProfileSettings from './GuestProfileSettings.vue';
 import SoundSettings from './SoundSettings.vue';
 import type { SettingsTab } from './types';
 
@@ -32,6 +33,7 @@ const props = defineProps<{
   notificationRooms: OwnedRoom[];
   loggingOut: boolean;
   securityHighlight: 'recovery-codes' | 'password' | null;
+  guest?: boolean;
 }>();
 
 const tab = defineModel<SettingsTab>('tab', { default: 'profile' });
@@ -118,24 +120,33 @@ const navItems: { id: SettingsTab; label: string; icon: Component }[] = [
 
 const preferences = useNotificationPreferencesStore();
 const push = usePushNotificationsStore();
+const guestTabs: SettingsTab[] = ['profile', 'sound', 'appearance'];
+const visibleNavItems = computed(() => (props.guest ? navItems.filter(({ id }) => guestTabs.includes(id)) : navItems));
 
 const toast = (...args: [message: string, options?: ToastOptions]): void => emit('toast', ...args);
 
 onMounted(() => {
+  if (props.guest) return;
   preferences.syncNotificationPermission();
   void push.syncPushNotificationState(props.user?.id ?? null);
 });
-onBeforeUnmount(profile.dispose);
 </script>
 
 <template>
   <!-- Escape, the click beside the card, focus and the stack of dialogs opened from here belong to Dialog. -->
-  <Dialog open size="xl" trim="flush" :title="t('Настройки')" :on-close="() => emit('close')">
+  <Dialog
+    open
+    size="xxl"
+    trim="flush"
+    :title="t('Настройки')"
+    :close-disabled="profile.saving"
+    :on-close="() => emit('close')"
+  >
     <div class="settings__body">
       <NavList responsive class="settings__nav" :label="t('Разделы настроек')">
         <NavListGroup class="settings__nav-main">
           <NavListItem
-            v-for="item in navItems"
+            v-for="item in visibleNavItems"
             :key="item.id"
             :label="item.label"
             :current="tab === item.id"
@@ -144,15 +155,21 @@ onBeforeUnmount(profile.dispose);
             <template #icon><component :is="item.icon" /></template>
           </NavListItem>
         </NavListGroup>
-        <LegalLinks class="settings__nav-legal" compact new-tab />
-        <NavListItem
+        <LegalLinks v-if="!guest" class="settings__nav-legal" compact new-tab />
+        <Button
+          v-if="!guest"
           class="settings__nav-developer"
-          :label="t('Написать разработчику')"
+          variant="highlight"
+          size="sm"
+          layout="start"
+          wrap
           @click="emit('writeDeveloper')"
         >
-          <template #icon><MessageSquare /></template>
-        </NavListItem>
+          <template #icon><MessageSquare aria-hidden="true" /></template>
+          {{ t('Написать разработчику') }}
+        </Button>
         <NavListItem
+          v-if="!guest"
           class="settings__nav-logout"
           tone="danger"
           :label="loggingOut ? t('Выходим…') : t('Выйти из аккаунта')"
@@ -164,12 +181,12 @@ onBeforeUnmount(profile.dispose);
       </NavList>
 
       <div class="settings__content">
+        <GuestProfileSettings v-if="guest && tab === 'profile'" @toast="toast" />
         <ProfileSettings
-          v-if="tab === 'profile'"
+          v-else-if="tab === 'profile'"
           v-model:name="profile.name"
           :user="user"
           :draft="profile"
-          @close="emit('close')"
           @toast="toast"
         />
         <AccountSecuritySettings
@@ -182,11 +199,12 @@ onBeforeUnmount(profile.dispose);
         <PrivacySettings v-else-if="tab === 'privacy'" />
         <SoundSettings
           v-else-if="tab === 'sound'"
+          :guest="guest"
           :desktop-app="support.desktopApp"
           :native-voice-default-enabled="user?.nativeVoice?.defaultEnabled"
           @toast="toast"
         />
-        <AppearanceSettings v-else-if="tab === 'appearance'" />
+        <AppearanceSettings v-else-if="tab === 'appearance'" :guest="guest" />
         <HotkeySettings
           v-else-if="tab === 'hotkeys' && support.desktopApp"
           :global-hotkeys="support.globalHotkeys"

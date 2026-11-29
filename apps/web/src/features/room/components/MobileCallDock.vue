@@ -3,7 +3,7 @@ import { IconButton, DropdownMenu, MenuRadioGroup, MenuRadioItem } from '@voicer
 // The phone dock: four big buttons and nothing to aim at. The phone picks the
 // microphone and its own volume keys stand in for muting the sound.
 import { t } from '@/shared/i18n';
-import { Headphones, Mic, MicOff, PhoneOff, Smartphone, Video, VideoOff, Volume2 } from '@lucide/vue';
+import { Headphones, Mic, MicOff, PhoneOff, Settings, Smartphone, Video, VideoOff, Volume2 } from '@lucide/vue';
 import { computed, watch } from 'vue';
 import { handleLeaveButtonClick } from '@voiceroom/call/engine/room/room';
 import { toggleCamera } from '@voiceroom/call/engine/services/camera-service';
@@ -15,6 +15,7 @@ import { useRoomDeviceUiStore } from '@voiceroom/call/engine/core/room-device-ui
 
 type OutputKind = 'headset' | 'earpiece' | 'speaker';
 
+defineProps<{ onOpenSettings?: (() => void) | undefined }>();
 const roomDeviceUi = useRoomDeviceUiStore();
 const mobileCall = useMobileCallUiStore();
 
@@ -126,6 +127,9 @@ function pickOutput(value: string): void {
     >
       <Video v-if="cameraControls.stateName === 'on'" aria-hidden="true" />
       <VideoOff v-else aria-hidden="true" />
+    </IconButton>
+    <IconButton v-if="onOpenSettings" :label="t('Настройки')" :size="44" variant="filled" @click="onOpenSettings">
+      <Settings aria-hidden="true" />
     </IconButton>
     <IconButton
       class="mobile-call-dock__button mobile-call-dock__button--leave"

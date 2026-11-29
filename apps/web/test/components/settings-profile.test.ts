@@ -1,8 +1,11 @@
 import { fireEvent, screen } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { beforeEach, expect, test, vi } from 'vitest';
+import { defineComponent, h } from 'vue';
 import type { AuthUser } from '@/api/auth';
 import SettingsModal from '@/features/home/components/SettingsModal.vue';
+import GuestCallSettings from '@/features/home/components/settings/GuestCallSettings.vue';
+import { installWebCallPortsForTest } from '../helpers/call-ports';
 import { useSessionStore } from '@/features/auth/session.store';
 import { stubFetch } from '../fixtures/fetch.ts';
 import { installFakeWebSocket } from '../fixtures/fake-websocket.ts';
@@ -19,31 +22,30 @@ vi.mock(
 
 const saved = authUser({ displayName: 'Аня', avatarUrl: '/avatars/anya.webp' });
 
-beforeEach(() => {
-  stubOverlayDom();
-  vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:crop', revokeObjectURL: vi.fn() }));
-});
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
+beforeEach(stubOverlayDom);
 
 async function renderSettings(user: AuthUser = saved) {
   const props = {
     open: true,
     tab: 'profile' as const,
-    user,
     onClose: vi.fn(),
     onToast: vi.fn(),
     onLogout: vi.fn()
   };
-  const view = await renderWithApp(SettingsModal, { props });
+  const Host = defineComponent({
+    inheritAttrs: false,
+    setup(_, { attrs }) {
+      const session = useSessionStore();
+      return () => h(SettingsModal, { ...attrs, open: attrs.open === true, user: session.user ?? user });
+    }
+  });
+  const view = await renderWithApp(Host, { props });
   const session = useSessionStore(view.pinia);
   session.setUser(user);
   return { ...view, props, session };
 }
 
-const profileImage = () => screen.queryByRole('button', { name: 'Изменить аватар' })?.querySelector('img') ?? null;
+const profileImage = () => screen.queryByRole('dialog', { name: 'Настройки' })?.querySelector('img') ?? null;
 
 async function pickAndCrop(): Promise<void> {
   const input = instanceOf(screen.getByLabelText('Аватар'), HTMLInputElement, 'avatar input');
@@ -53,7 +55,7 @@ async function pickAndCrop(): Promise<void> {
   await userEvent.click(done);
 }
 
-test('a cropped avatar is previewed, and uploaded only when the profile is saved', async () => {
+test('confirming the crop uploads the avatar independently of the name', async () => {
   stubCanvasAndImages();
   const updated = authUser({ ...saved, avatarUrl: '/avatars/anya-2.webp' });
   const { calls } = stubFetch({ 'POST /api/auth/avatar': { body: { ok: true, user: updated } } });
@@ -61,43 +63,63 @@ test('a cropped avatar is previewed, and uploaded only when the profile is saved
 
   await pickAndCrop();
   expect(screen.queryByRole('dialog', { name: 'Аватар профиля' })).toBeNull();
-  expect(profileImage()?.getAttribute('src')).toBe('blob:crop');
-  expect(calls.filter((call) => call.url === '/api/auth/avatar')).toEqual([]);
-
-  await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+  expect(profileImage()?.getAttribute('src')).toBe('/avatars/anya-2.webp');
+  expect(screen.getByRole('button', { name: 'Сохранить' })).toHaveProperty('disabled', true);
+  expect(calls.filter((call) => call.url === '/api/auth/profile')).toEqual([]);
   const upload = calls.find((call) => call.url === '/api/auth/avatar');
   expect(upload?.method).toBe('POST');
   expect(instanceOf(upload?.body, FormData, 'upload body').get('avatar')).toBeInstanceOf(Blob);
   expect(session.user?.avatarUrl).toBe('/avatars/anya-2.webp');
   expect(props.onToast).toHaveBeenCalledWith('Изменения сохранены');
-  expect(props.onClose).toHaveBeenCalled();
+  expect(props.onClose).not.toHaveBeenCalled();
 });
 
-test('a removed avatar disappears at once and is deleted when the profile is saved', async () => {
+test('deleting the avatar saves immediately and preserves an unsaved name', async () => {
   const updated = authUser({ ...saved, avatarUrl: null });
   const { calls } = stubFetch({ 'DELETE /api/auth/avatar': { body: { ok: true, user: updated } } });
   const { props, session } = await renderSettings();
 
   expect(profileImage()?.getAttribute('src')).toBe('/avatars/anya.webp');
+  const input = screen.getByLabelText('Имя');
+  await userEvent.clear(input);
+  await userEvent.type(input, 'Черновик');
   await userEvent.click(screen.getByRole('button', { name: 'Удалить аватар' }));
   expect(profileImage()).toBeNull();
   expect(screen.queryByRole('button', { name: 'Удалить аватар' })).toBeNull();
 
-  await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
   expect(calls.map((call) => `${call.method} ${call.url}`)).toContain('DELETE /api/auth/avatar');
+  expect(calls.filter((call) => call.url === '/api/auth/profile')).toEqual([]);
   expect(session.user?.avatarUrl).toBeNull();
-  expect(props.onClose).toHaveBeenCalled();
+  expect(input).toHaveProperty('value', 'Черновик');
+  expect(props.onClose).not.toHaveBeenCalled();
 });
 
-test('a new crop after a removal uploads instead of deleting', async () => {
+test('a failed upload keeps the crop modal available for retry', async () => {
   stubCanvasAndImages();
-  const { calls } = stubFetch({ 'POST /api/auth/avatar': { body: { ok: true, user: saved } } });
+  stubFetch({ 'POST /api/auth/avatar': { status: 400, body: { ok: false, error: 'Недопустимый аватар' } } });
   await renderSettings();
 
-  await userEvent.click(screen.getByRole('button', { name: 'Удалить аватар' }));
   await pickAndCrop();
+  expect(screen.getByRole('dialog', { name: 'Аватар профиля' })).toBeTruthy();
+  expect(screen.getByRole('alert').textContent).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Готово' })).toHaveProperty('disabled', false);
+});
+
+test('the checkmark saves only the name and the profile stays open', async () => {
+  const updated = authUser({ ...saved, displayName: 'Анна' });
+  const { calls } = stubFetch({ 'POST /api/auth/profile': { body: { ok: true, user: updated } } });
+  const { props } = await renderSettings();
+
+  const input = screen.getByLabelText('Имя');
+  await userEvent.clear(input);
+  await userEvent.type(input, 'Анна');
   await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
-  expect(calls.filter((call) => call.url === '/api/auth/avatar').map((call) => call.method)).toEqual(['POST']);
+  expect(calls.find((call) => call.url === '/api/auth/profile')?.body).toEqual({ displayName: 'Анна' });
+  expect(calls.filter((call) => call.url === '/api/auth/avatar')).toEqual([]);
+  expect(profileImage()?.getAttribute('src')).toBe('/avatars/anya.webp');
+  expect(screen.getByText('Анна')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Сохранить' })).toHaveProperty('disabled', true);
+  expect(props.onClose).not.toHaveBeenCalled();
 });
 
 test('a file that is not an image, or is too large, never reaches the crop dialog', async () => {
@@ -113,22 +135,34 @@ test('a file that is not an image, or is too large, never reaches the crop dialo
   expect(screen.queryByRole('dialog', { name: 'Аватар профиля' })).toBeNull();
 });
 
-test('saving without changes just closes, and a refused save keeps the settings open', async () => {
+test('the profile checkmark is disabled without changes and a refused save keeps settings open', async () => {
   const { calls } = stubFetch({
     'POST /api/auth/profile': { status: 400, body: { ok: false, error: 'Имя занято' } }
   });
   const { props } = await renderSettings();
 
-  await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
-  expect(props.onClose).toHaveBeenCalledTimes(1);
+  const save = screen.getByRole('button', { name: 'Сохранить' });
+  expect(save).toHaveProperty('disabled', true);
+  await userEvent.click(save);
+  expect(props.onClose).not.toHaveBeenCalled();
   expect(calls.filter((call) => call.url.startsWith('/api/auth/profile'))).toEqual([]);
 
   await userEvent.clear(screen.getByLabelText('Имя'));
   await userEvent.type(screen.getByLabelText('Имя'), 'Анна');
-  await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+  expect(save).toHaveProperty('disabled', false);
+  await userEvent.keyboard('{Enter}');
   expect(calls.find((call) => call.url === '/api/auth/profile')?.body).toEqual({ displayName: 'Анна' });
-  expect(props.onClose).toHaveBeenCalledTimes(1);
+  expect(props.onClose).not.toHaveBeenCalled();
   expect(props.onToast).toHaveBeenLastCalledWith(expect.any(String));
+});
+
+test('an account without a display name starts with its current login in the name field', async () => {
+  const account = authUser({ login: 'anya', displayName: '' });
+  await renderSettings(account);
+
+  expect(screen.getByLabelText('Имя')).toHaveProperty('value', 'anya');
+  expect(screen.getByText('@anya')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Сохранить' })).toHaveProperty('disabled', true);
 });
 
 test('unsaved edits survive another tab, and reopening the settings starts from what is saved', async () => {
@@ -144,13 +178,11 @@ test('unsaved edits survive another tab, and reopening the settings starts from 
 
   await userEvent.clear(screen.getByLabelText('Имя'));
   await userEvent.type(screen.getByLabelText('Имя'), 'Черновик');
-  await userEvent.click(screen.getByRole('button', { name: 'Удалить аватар' }));
 
   await view.rerender({ ...props, tab: 'privacy' });
   expect(await screen.findByText('Заблокированных пользователей нет.')).toBeTruthy();
   await view.rerender({ ...props, tab: 'profile' });
   expect(screen.getByLabelText('Имя')).toHaveProperty('value', 'Черновик');
-  expect(profileImage()).toBeNull();
 
   await view.rerender({ ...props, open: false });
   await view.rerender({ ...props, open: true, tab: 'profile' });
@@ -167,4 +199,31 @@ test('the avatar control says whether it uploads or changes, and delete is offer
   await renderSettings();
   expect(screen.getByRole('button', { name: 'Изменить аватар' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Удалить аватар' })).toBeTruthy();
+});
+
+test('a guest edits the remembered name and keeps a cropped avatar in this browser', async () => {
+  localStorage.clear();
+  localStorage.setItem('voice-room:name', 'Алиса');
+  stubCanvasAndImages();
+  await installWebCallPortsForTest();
+  const settings = await renderWithApp(GuestCallSettings);
+  const input = settings.getByRole('textbox', { name: 'Имя' });
+  const save = settings.getByRole('button', { name: 'Сохранить' });
+  expect(input).toHaveProperty('value', 'Алиса');
+  expect(settings.getByText('Алиса')).toBeTruthy();
+  expect(save).toHaveProperty('disabled', true);
+  const user = userEvent.setup();
+  await user.clear(input);
+  await user.type(input, 'Гость Аня');
+  expect(settings.getByText('Алиса')).toBeTruthy();
+  expect(save).toHaveProperty('disabled', false);
+  await user.click(save);
+  expect(localStorage.getItem('voice-room:name')).toBe('Гость Аня');
+  expect(settings.getByText('Гость Аня')).toBeTruthy();
+  expect(save).toHaveProperty('disabled', true);
+  await pickAndCrop();
+  await vi.waitFor(() => expect(localStorage.getItem('voice-room:guest-avatar')).toMatch(/^data:image\//));
+  await user.click(settings.getByRole('button', { name: 'Удалить аватар' }));
+  expect(localStorage.getItem('voice-room:guest-avatar')).toBeNull();
+  localStorage.clear();
 });

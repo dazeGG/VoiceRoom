@@ -20,4 +20,5 @@ export interface SegmentControlProps<T extends string> {
 
 export interface ControlGroupProps {
   label: string;
+  variant?: 'track' | 'attached';
 }

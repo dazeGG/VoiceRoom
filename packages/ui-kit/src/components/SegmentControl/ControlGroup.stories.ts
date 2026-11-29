@@ -1,5 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
 import ControlGroup from './ControlGroup.vue';
+import Button from '../Button/Button.vue';
+import IconButton from '../IconButton/IconButton.vue';
+import { Trash2 } from '@lucide/vue';
 
 const meta = {
   title: 'Components/Structure/ControlGroup',
@@ -12,6 +15,7 @@ const meta = {
           'A labelled track for adjacent controls that keep their own interaction semantics.',
           '',
           '- Set `label` to name the group and place the controls in the default slot.',
+          '- Use `variant="attached"` for same-size buttons with one shared outline and no spacing between them.',
           '- Use it to group related controls such as an action and its menu trigger. Use SegmentControl for a single choice among options.'
         ].join('\n')
       }
@@ -28,3 +32,16 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 export const Default: Story = {};
+
+export const Attached: Story = {
+  args: { label: 'Аватар профиля', variant: 'attached' },
+  render: (args) => ({
+    components: { Button, ControlGroup, IconButton, Trash2 },
+    setup: () => ({ args }),
+    template: `
+      <ControlGroup v-bind="args">
+        <Button size="sm" variant="plain">Изменить аватар</Button>
+        <IconButton :size="32" variant="danger-solid" label="Удалить аватар"><Trash2 aria-hidden="true" /></IconButton>
+      </ControlGroup>`
+  })
+};

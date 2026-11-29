@@ -390,6 +390,7 @@ function roomDeleted(): void {
           :key="embeddedRoomId"
           :embedded-room-id="embeddedRoomId"
           :auto-join="autoJoinRoomId === embeddedRoomId"
+          :settings-open="prompts.settingsOpen.value"
         />
       </div>
 

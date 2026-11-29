@@ -21,6 +21,7 @@ import MobileCameraFlip from './MobileCameraFlip.vue';
 import RoomCallTimer from './RoomCallTimer.vue';
 import RoomVoiceFailure from './RoomVoiceFailure.vue';
 
+const props = defineProps<{ onOpenSettings?: (() => void) | undefined; settingsOpen?: boolean }>();
 const mobileCall = useMobileCallUiStore();
 const roomUi = useRoomUiStore();
 
@@ -32,13 +33,19 @@ const selfBigFlip = computed(
 );
 
 function restartChromeTimer(): void {
-  mobileCall.restartChromeTimer(() => roomUi.chatOpen);
+  mobileCall.restartChromeTimer(() => roomUi.chatOpen || Boolean(props.settingsOpen));
 }
 
 // The controls start hiding as soon as the call shows them, and again once a
 // menu or the chat over the call closes.
 watch(
-  [active, () => mobileCall.chromeVisible, () => roomUi.chatOpen, () => mobileCall.outputOpen],
+  [
+    active,
+    () => mobileCall.chromeVisible,
+    () => roomUi.chatOpen,
+    () => mobileCall.outputOpen,
+    () => props.settingsOpen
+  ],
   ([isActive, chromeVisible], _before, onCleanup) => {
     if (!isActive || !chromeVisible) return;
     restartChromeTimer();
@@ -86,7 +93,7 @@ onUnmounted(() => {
     <!-- Hidden controls leave the tab order and the screen reader with the picture. -->
     <div class="mobile-call__chrome" :inert="!mobileCall.chromeVisible">
       <MobileCallTopbar :duo="scene.kind === 'duo'" />
-      <MobileCallDock />
+      <MobileCallDock :on-open-settings="onOpenSettings" />
     </div>
 
     <RoomVoiceFailure v-if="roomClientState.voiceRecoveryFailed" class="mobile-call__voice-failure" />

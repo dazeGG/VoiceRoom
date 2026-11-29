@@ -71,20 +71,17 @@
   text-transform: uppercase;
 }
 
-.avatar-crop__tile {
-  display: flex;
-  min-height: 210px;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-8);
-  border-radius: var(--radius-16);
-  background: var(--preview-accent);
-  box-shadow: var(--preview-shadow);
+.avatar-crop__conversation {
+  display: grid;
+  gap: var(--space-6);
+  min-width: 0;
+  margin: 0;
 }
 
-.avatar-crop__tile .avatar-crop__name {
-  margin-top: var(--space-4);
+.avatar-crop__tile {
+  display: grid;
+  aspect-ratio: 16 / 10;
+  min-width: 0;
 }
 
 .avatar-crop__caption {

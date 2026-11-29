@@ -64,4 +64,29 @@ test('a remembered guest enters without the dialog; an unticked box keeps the na
   await fireEvent.submit(within(dialog).getByRole('textbox').closest('form') ?? dialog);
   expect(await asked).toBe('Боб');
   expect(localStorage.getItem('voice-room:name')).toBeNull();
+
+  const askedAgain = names.requestGuestNameForRoom();
+  const reopened = await screen.findByRole('dialog', { name: 'Как вас зовут?' });
+  expect(within(reopened).getByRole('checkbox', { name: 'Запомнить имя' }).getAttribute('aria-checked')).toBe('true');
+  await fireEvent.update(within(reopened).getByRole('textbox'), 'Боб');
+  await fireEvent.submit(within(reopened).getByRole('textbox').closest('form') ?? reopened);
+  expect(await askedAgain).toBe('Боб');
+  expect(localStorage.getItem('voice-room:name')).toBe('Боб');
+});
+
+test('an unremembered entry preserves a name saved in another tab while the prompt is open', async () => {
+  const view = await renderWithApp(RoomOverlays);
+  await useLocaleStore(view.pinia).select('ru');
+  await installWebCallPortsForTest();
+  const names = await import('@voiceroom/call/engine/ui/names');
+  localStorage.removeItem('voice-room:name');
+  const asked = names.requestGuestNameForRoom();
+  localStorage.setItem('voice-room:name', 'Алиса');
+  const dialog = await screen.findByRole('dialog', { name: 'Как вас зовут?' });
+  await fireEvent.update(within(dialog).getByRole('textbox'), 'Боб');
+  await fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Запомнить имя' }));
+  await fireEvent.submit(within(dialog).getByRole('textbox').closest('form') ?? dialog);
+  expect(await asked).toBe('Боб');
+  expect(localStorage.getItem('voice-room:name')).toBe('Алиса');
+  localStorage.removeItem('voice-room:name');
 });

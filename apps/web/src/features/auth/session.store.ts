@@ -4,9 +4,8 @@ import { fetchMe, type AuthUser } from '@/api/auth';
 import { clearChatDrafts, resumeChatDrafts } from '@/shared/chat/chat-drafts';
 import { clearAttachmentComposeStores } from '@/shared/chat/attachment-compose-stores';
 import { clearHistoryCache } from '@/shared/chat/history-cache';
-import { displayNameOf } from '@/shared/utils/display-name';
 import { useRoomMembershipStore } from '@/entities/room/room-membership.store';
-import { DISPLAY_NAME_STORAGE_KEY, writeStorage } from '@/shared/storage';
+import { writeStorage } from '@/shared/storage';
 
 export const AUTH_INVALIDATION_KEY = 'voice-room:auth-invalidation';
 export interface AuthContext {
@@ -49,21 +48,6 @@ export const useSessionStore = defineStore('session', () => {
     return expected;
   }
 
-  // Mirror the account name into the room's local name key so voice rooms open
-  // with the account's display name already filled in. This is not used as an
-  // auth oracle; /auth/me remains the only source for logged-in state.
-  function syncRoomName(next: AuthUser | null): void {
-    try {
-      if (next) {
-        localStorage.setItem(DISPLAY_NAME_STORAGE_KEY, displayNameOf(next));
-      } else {
-        localStorage.removeItem(DISPLAY_NAME_STORAGE_KEY);
-      }
-    } catch {
-      // Ignore storage failures (private mode, quota); the room falls back to a guest name.
-    }
-  }
-
   function context(): AuthContext {
     return { generation, userId: user.value?.id ?? null };
   }
@@ -94,7 +78,6 @@ export const useSessionStore = defineStore('session', () => {
     user.value = next;
     loaded.value = true;
     loadError.value = false;
-    syncRoomName(next);
   }
 
   // Explicit authentication may establish a different account.
@@ -146,7 +129,6 @@ export const useSessionStore = defineStore('session', () => {
     user.value = null;
     loaded.value = false;
     loadError.value = false;
-    syncRoomName(null);
   }
 
   function revalidate(): void {
@@ -197,7 +179,6 @@ export const useSessionStore = defineStore('session', () => {
     user.value = null;
     loaded.value = true;
     loadError.value = false;
-    syncRoomName(null);
   }
 
   return {

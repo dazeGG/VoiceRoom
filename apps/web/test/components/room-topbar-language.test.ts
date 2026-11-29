@@ -4,6 +4,9 @@ import userEvent from '@testing-library/user-event';
 import RoomTopbar from '@/features/room/components/RoomTopbar.vue';
 import { useSessionStore } from '@/features/auth/session.store';
 import { state as roomClientState } from '@voiceroom/call/engine/core/room-runtime.store';
+import { useCallPageStore } from '@voiceroom/call/engine/core/call-page.store';
+import { useAppearanceStore, GUEST_DOCK_AUTOHIDE_STORAGE_KEY } from '@/shared/appearance/appearance.store';
+import GuestCallSettings from '@/features/home/components/settings/GuestCallSettings.vue';
 import { participant } from '../fixtures/participant';
 import { authUser } from '../fixtures/users';
 import { renderWithApp } from '../helpers/render';
@@ -55,4 +58,26 @@ test('guests can change language, while sign-in hides the picker and sign-out re
   session.clearSession();
   await nextTick();
   expect(view.getByRole('combobox', { name: 'Langue' })).toHaveProperty('value', 'fr');
+});
+
+test('in a guest call the header hides language and the settings dialog owns both preferences', async () => {
+  const header = await renderWithApp(RoomTopbar);
+  useSessionStore(header.pinia).setUser(null);
+  useCallPageStore(header.pinia).screen = 'room';
+  await nextTick();
+  expect(header.queryByRole('combobox', { name: 'Язык' })).toBeNull();
+
+  const settings = await renderWithApp(GuestCallSettings);
+  const appearance = useAppearanceStore(settings.pinia);
+  appearance.dockAutoHide = true;
+  expect(settings.getByRole('button', { name: 'Загрузить аватар' }).textContent).toContain('Загрузить аватар');
+  expect(settings.queryByRole('button', { name: 'Выйти из аккаунта' })).toBeNull();
+  await userEvent.click(settings.getByRole('button', { name: 'Внешний вид' }));
+  expect(await settings.findByRole('combobox', { name: 'Язык' })).toBeTruthy();
+  const toggle = settings.getByRole('switch', { name: 'Скрывать панель звонка' });
+  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  await userEvent.click(toggle);
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  expect(localStorage.getItem(GUEST_DOCK_AUTOHIDE_STORAGE_KEY)).toBe('true');
+  expect(appearance.dockAutoHide).toBe(true);
 });

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { RoomStage } from '@voiceroom/call/views';
 import { computed, watchEffect } from 'vue';
+import { useSessionStore } from '@/features/auth/session.store';
 import { state as roomClientState } from '@voiceroom/call/engine/core/room-runtime.store';
 import { useCallPageStore } from '@voiceroom/call/engine/core/call-page.store';
 import { useScreenSourceUiStore } from '@voiceroom/call/engine/core/screen-source-ui.store';
@@ -10,23 +11,27 @@ import { useMobileCallUiStore } from '../mobile-call-ui.store';
 import { useDockAutoHide } from '../use-dock-auto-hide';
 import { useParticipantsUiStore } from '@voiceroom/call/engine/core/participants-ui.store';
 import RoomChat from './RoomChat.vue';
+import RoomCtaSlot from './RoomCtaSlot.vue';
 import RoomDock from './RoomDock.vue';
 import ScreenStage from './ScreenStage.vue';
 import StageTiles from './StageTiles.vue';
 
+const props = defineProps<{ onOpenSettings?: (() => void) | undefined; settingsOpen?: boolean }>();
+const session = useSessionStore();
 const page = useCallPageStore();
 const participantsUi = useParticipantsUiStore();
 const mobileCallUi = useMobileCallUiStore();
 const mobileCallActive = computed(() => mobileCallUi.isMobileCallActive());
 const portrait = usePortraitCallLayout();
 const screenSource = useScreenSourceUiStore();
-const canAutoHideDock = useDockAutoHide();
+const canAutoHideDock = useDockAutoHide(() => !session.user);
 const dockAutoHides = computed(
   () =>
     page.screen === 'room' &&
     canAutoHideDock.value &&
     !portrait.value &&
     roomClientState.joined &&
+    !props.settingsOpen &&
     !screenSource.open &&
     !roomClientState.screenStarting
 );
@@ -55,9 +60,10 @@ watchEffect(() => {
   <RoomStage :hidden="page.screen !== 'room'" :class="{ 'room-layout--dock-autohide': dockAutoHides }">
     <template #screen><ScreenStage /></template>
     <template v-if="!mobileCallActive" #tiles><StageTiles /></template>
-    <template v-if="!mobileCallActive" #dock>
-      <div class="stage__dock"><RoomDock /></div>
+    <template #dock>
+      <div v-if="!mobileCallActive" class="stage__dock"><RoomDock :on-open-settings="onOpenSettings" /></div>
+      <Teleport to="body" :disabled="!mobileCallActive"><RoomCtaSlot /></Teleport>
     </template>
-    <template #panel><RoomChat /></template>
+    <template #panel><RoomChat :show-participants="roomClientState.roomIsStatic" /></template>
   </RoomStage>
 </template>

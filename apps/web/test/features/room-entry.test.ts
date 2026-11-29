@@ -51,6 +51,7 @@ test('a missing room shows the not-found screen without checking the account', a
 });
 
 test('a signed-in account enters under its name, saves the room to its list and learns ownership', async () => {
+  localStorage.setItem('voice-room:name', 'Гость Вася');
   const app = await load({
     ...roomExists,
     '/api/auth/me': { body: { ok: true, user: authUser({ displayName: 'Аня' }) } },
@@ -62,7 +63,8 @@ test('a signed-in account enters under its name, saves the room to its list and 
 
   expect(app.page.screen).toBe('room');
   expect(app.state.roomName).toBe('Планёрка');
-  expect(localStorage.getItem('voice-room:name')).toBe('Аня');
+  expect(app.getDisplayName()).toBe('Аня');
+  expect(localStorage.getItem('voice-room:name')).toBe('Гость Вася');
   await vi.waitFor(() => expect(app.shell.roomsChanged).toHaveBeenCalledWith('abc123'));
   const { useRoomSettingsStore } = await import('@/features/room/room-settings.store');
   await vi.waitFor(() => expect(useRoomSettingsStore().isOwner).toBe(true));
@@ -103,6 +105,13 @@ test('a guest is asked for a name; an empty name is refused and a real one enter
   await expect(entering).resolves.toBe(true);
   expect(localStorage.getItem('voice-room:name')).toBe('Гость Вася');
   expect(app.guestNameUi.open).toBe(false);
+
+  const reloaded = await load({ ...roomExists, '/api/auth/me': { body: { ok: true, user: null } } });
+  const reentering = reloaded.showRoomRoute();
+  await vi.waitFor(() => expect(reloaded.page.screen).toBe('room'));
+  await expect(reentering).resolves.toBe(true);
+  expect(reloaded.guestNameUi.open).toBe(false);
+  expect(reloaded.getDisplayName()).toBe('Гость Вася');
 });
 
 test('leaving the guest name prompt cancels entry', async () => {
