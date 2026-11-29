@@ -16,9 +16,13 @@ function row(mediaRegion: string, mediaRevision: number): RoomRow {
     name: '',
     avatar_key: null,
     deleted_at: null,
+    emoji: '',
     kind: 'main',
+    metadata: null,
+    room_color_key: '',
+    room_icon_key: '',
     widget_chat_enabled: false
-  } as RoomRow;
+  };
 }
 
 test('a moscow room at revision zero is still moscow', () => {

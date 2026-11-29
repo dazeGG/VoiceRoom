@@ -426,22 +426,22 @@ const EXPECTED: Record<string, Record<string, string[]>> = {
   },
   'owner renames the room': {
     owner: [
-      'room.updated room={"avatarUrl":null,"createdAt":"<number>","isStatic":true,"name":"Frames renamed","peers":5,"relationship":"member","roomId":"<room>","emptySince":null}'
+      'room.updated room={"avatarUrl":null,"createdAt":"<number>","isStatic":true,"name":"Frames renamed","peers":5,"relationship":"member","roomId":"<room>","emptySince":null,"mediaRegion":"spb","mediaRevision":0}'
     ],
     guest: [
-      'room.updated room={"avatarUrl":null,"createdAt":"<number>","isStatic":true,"name":"Frames renamed","peers":5,"relationship":"member","roomId":"<room>","emptySince":null}'
+      'room.updated room={"avatarUrl":null,"createdAt":"<number>","isStatic":true,"name":"Frames renamed","peers":5,"relationship":"member","roomId":"<room>","emptySince":null,"mediaRegion":"spb","mediaRevision":0}'
     ],
     dual: [
-      'room.updated room={"avatarUrl":null,"createdAt":"<number>","isStatic":true,"name":"Frames renamed","peers":5,"relationship":"member","roomId":"<room>","emptySince":null}'
+      'room.updated room={"avatarUrl":null,"createdAt":"<number>","isStatic":true,"name":"Frames renamed","peers":5,"relationship":"member","roomId":"<room>","emptySince":null,"mediaRegion":"spb","mediaRevision":0}'
     ],
     kicked: [
-      'room.updated room={"avatarUrl":null,"createdAt":"<number>","isStatic":true,"name":"Frames renamed","peers":5,"relationship":"member","roomId":"<room>","emptySince":null}'
+      'room.updated room={"avatarUrl":null,"createdAt":"<number>","isStatic":true,"name":"Frames renamed","peers":5,"relationship":"member","roomId":"<room>","emptySince":null,"mediaRegion":"spb","mediaRevision":0}'
     ],
     banned: [
-      'room.updated room={"avatarUrl":null,"createdAt":"<number>","isStatic":true,"name":"Frames renamed","peers":5,"relationship":"member","roomId":"<room>","emptySince":null}'
+      'room.updated room={"avatarUrl":null,"createdAt":"<number>","isStatic":true,"name":"Frames renamed","peers":5,"relationship":"member","roomId":"<room>","emptySince":null,"mediaRegion":"spb","mediaRevision":0}'
     ],
     watcher: [
-      'room.updated room={"avatarUrl":null,"createdAt":"<number>","isStatic":true,"name":"Frames renamed","peers":5,"relationship":"member","roomId":"<room>","emptySince":null}'
+      'room.updated room={"avatarUrl":null,"createdAt":"<number>","isStatic":true,"name":"Frames renamed","peers":5,"relationship":"member","roomId":"<room>","emptySince":null,"mediaRegion":"spb","mediaRevision":0}'
     ]
   },
   'owner kicks an account': {
