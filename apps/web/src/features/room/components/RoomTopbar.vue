@@ -29,6 +29,7 @@ import { useRoomSettingsStore } from '../room-settings.store';
 import { useRoomShell } from '../shell';
 import { useRoomSocial } from '../social';
 import RoomCallTimer from './RoomCallTimer.vue';
+import RoomMediaRegionControl from './RoomMediaRegionControl.vue';
 
 defineProps<{ languageInSettings?: boolean }>();
 
@@ -179,6 +180,11 @@ function notifyRoomsChanged(): void {
             <Users aria-hidden="true" />
           </IconButton>
         </ControlGroup>
+        <RoomMediaRegionControl
+          v-if="page.screen === 'room' && roomClientState.roomId && !mobileCall.isMobileCallActive()"
+          :key="roomClientState.roomId"
+          :room-id="roomClientState.roomId"
+        />
       </div>
     </div>
 

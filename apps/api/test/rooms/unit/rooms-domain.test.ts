@@ -211,6 +211,19 @@ test('room ids use the unambiguous alphabet', () => {
   assert.match(createRoomId(), /^[abcdefghijkmnpqrstuvwxyz23456789]{10}$/);
 });
 
+test('a new main room keeps the requested media region', async () => {
+  const { calls, service } = roomsHarness();
+  const result = await service.createRoom({
+    creatorIp: '1.2.3.4',
+    isStatic: false,
+    ownerId: null,
+    name: 'n',
+    mediaRegion: 'moscow'
+  });
+  assert.equal(result.status, 'created');
+  assert.equal((calls.created[0] as { mediaRegion?: string }).mediaRegion, 'moscow');
+});
+
 test('creating a room skips taken ids and passes the quotas to the store', async () => {
   for (const withRoomIdExists of [true, false]) {
     const { calls, service } = roomsHarness({ taken: ['taken-1'], withRoomIdExists });

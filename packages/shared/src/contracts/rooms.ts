@@ -39,6 +39,30 @@ export type PublicPeer = Static<typeof PublicPeer>;
 export const RoomRelationship = Type.Union([Type.Literal('owner'), Type.Literal('bookmarked'), Type.Literal('member')]);
 export type RoomRelationship = Static<typeof RoomRelationship>;
 
+export const RoomMediaRegion = Type.Enum(['spb', 'moscow']);
+export type RoomMediaRegion = Static<typeof RoomMediaRegion>;
+
+const RoomMediaRevision = Type.Integer({ minimum: 0, maximum: 2147483647 });
+
+export const RoomMediaProbe = Type.Object({
+  region: RoomMediaRegion,
+  stunUrl: Type.String({ minLength: 1, maxLength: 200 })
+});
+export type RoomMediaProbe = Static<typeof RoomMediaProbe>;
+
+export const RoomMediaSettings = Ok({
+  roomId: Type.String(),
+  region: RoomMediaRegion,
+  revision: RoomMediaRevision,
+  canSwitch: Type.Boolean(),
+  regions: Type.Array(RoomMediaRegion),
+  probes: Type.Optional(Type.Array(RoomMediaProbe))
+});
+export type RoomMediaSettings = Static<typeof RoomMediaSettings>;
+
+export const UpdateRoomMediaRegionBody = Type.Object({ region: RoomMediaRegion, revision: RoomMediaRevision });
+export type UpdateRoomMediaRegionBody = Static<typeof UpdateRoomMediaRegionBody>;
+
 /** The lobby card: the rename answer, the room list and the room.updated event. */
 export const LobbyRoom = Type.Object({
   avatarUrl: Nullable(Type.String()),
@@ -46,6 +70,8 @@ export const LobbyRoom = Type.Object({
   emptySince: Type.Optional(Nullable(Type.Number())),
   isStatic: Type.Boolean(),
   lastMessageAt: Type.Optional(Nullable(Type.Number())),
+  mediaRegion: Type.Optional(RoomMediaRegion),
+  mediaRevision: Type.Optional(RoomMediaRevision),
   name: Type.String(),
   peers: Type.Number(),
   relationship: RoomRelationship,
@@ -115,6 +141,8 @@ export const RoomStatus = Ok({
   emptySince: Type.Optional(Nullable(Type.Number())),
   isStatic: Type.Boolean(),
   maxRoomPeers: Type.Number(),
+  mediaRegion: Type.Optional(RoomMediaRegion),
+  mediaRevision: Type.Optional(RoomMediaRevision),
   name: Type.String(),
   peers: Type.Number(),
   roomId: Type.String()

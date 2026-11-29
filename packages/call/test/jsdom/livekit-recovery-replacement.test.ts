@@ -64,6 +64,28 @@ test('a replacement connects, publishes the kept microphone and only then takes 
   expect(oldRoom.closed).toBe(true);
 });
 
+test('a newer media revision prevents a replacement from using an older admission', async () => {
+  const admission = Promise.withResolvers<{ token: string; url: string }>();
+  const requested = Promise.withResolvers<void>();
+  const { lk, oldRoom } = await inCall({
+    requestToken: () => {
+      requested.resolve();
+      return admission.promise;
+    }
+  });
+  lk.state.roomMediaRevision = 1;
+
+  const moving = lk.service.attemptFreshLiveKitReplacement({ epoch: 1, attempt: 1 });
+  await requested.promise;
+  lk.state.roomMediaRevision = 2;
+  admission.resolve({ token: 'old-token', url: 'wss://lk.example' });
+
+  await expect(moving).resolves.toMatchObject({ retryable: true });
+  expect(lk.rooms).toHaveLength(0);
+  expect(lk.state.livekitRoom).toBe(oldRoom);
+  expect(oldRoom.closed).toBe(false);
+});
+
 test('unexpected local microphone publication loss still marks the voice connection reconnecting', async () => {
   const { lk } = await inCall({ requestToken: async () => ({ token: 't', url: 'wss://lk.example' }) });
   await expect(lk.service.attemptFreshLiveKitReplacement({ epoch: 1, attempt: 1 })).resolves.toEqual({ ok: true });

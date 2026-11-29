@@ -5,9 +5,9 @@ import { Pool } from 'pg';
 import { RoomServiceClient } from 'livekit-server-sdk';
 import { readDatabaseConfig } from '../lib/config.ts';
 import { transaction } from '../platform/db/pool.ts';
+import { kyselyOn } from '../platform/db/kysely.ts';
 import { liveKitHttpUrl } from '../domains/admission/livekit-config.ts';
 import { getLiveKitRoomName, normalizeLiveKitRoomPrefix } from '../domains/admission/livekit-token-binding.mts';
-import type { RoomKind } from '../domains/rooms/room-surface.policy.ts';
 
 export interface RecoveryMedia {
   listRooms(): Promise<Array<{ name: string; numParticipants: number }>>;
@@ -87,18 +87,26 @@ export async function runWidgetRecovery({
       "SELECT count(*)::int AS count FROM livekit_gate_credentials c JOIN rooms r ON r.id=c.room_id WHERE r.kind='widget' AND c.revoked_at IS NULL AND c.expires_at>clock_timestamp()"
     );
     if (remaining.rows[0]?.count !== 0) throw new Error('credentials_not_revoked');
-    const rows = await client.query<{ id: string; kind: RoomKind }>('SELECT id,kind FROM rooms');
-    const known = new Map(rows.rows.map((row) => [getLiveKitRoomName(row.id, prefix), row.kind]));
-    const rooms = await media.listRooms();
-    if (rooms.some((room) => room.name.startsWith(prefix) && !known.has(room.name)))
-      throw new Error('unclassified_media_room');
-    const widgets = rooms.filter((room) => known.get(room.name) === 'widget');
+    async function listWidgetRooms() {
+      const rooms = await media.listRooms();
+      const rows = await kyselyOn(client).selectFrom('rooms').select(['id', 'kind', 'media_revision']).execute();
+      const known = new Map(rows.map((room) => [getLiveKitRoomName(room.id, prefix), room]));
+      return rooms.filter(({ name }) => {
+        const room = known.get(name);
+        if (room) return room.kind === 'widget';
+        if (!name.startsWith(prefix)) return false;
+
+        // A previous main-room generation can still exist during SFU retirement.
+        const generation = /^(.*)~([1-9]\d*)$/.exec(name);
+        const main = generation?.[1] ? known.get(generation[1]) : undefined;
+        if (main?.kind === 'main' && Number(generation?.[2]) <= main.media_revision) return false;
+        throw new Error('unclassified_media_room');
+      });
+    }
+    const widgets = await listWidgetRooms();
     if (command === 'recover') for (const room of widgets) await media.deleteRoom(room.name);
-    const after = await media.listRooms();
-    if (after.some((room) => room.name.startsWith(prefix) && !known.has(room.name)))
-      throw new Error('unclassified_media_room');
-    if (after.some((room) => known.get(room.name) === 'widget' && room.numParticipants !== 0))
-      throw new Error('widget_media_not_terminated');
+    const after = await listWidgetRooms();
+    if (after.some((room) => room.numParticipants !== 0)) throw new Error('widget_media_not_terminated');
     // DB occupancy is supplemental; matching live runtime ACKs are the proof of WS/lease quiescence.
     const occupancy = await client.query<{ count: number }>(
       "SELECT count(*)::int AS count FROM rooms WHERE kind='widget' AND empty_since IS NULL"

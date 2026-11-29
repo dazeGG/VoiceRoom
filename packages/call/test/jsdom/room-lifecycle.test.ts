@@ -6,11 +6,17 @@ import { installWebCallPortsForTest } from '../../../../apps/web/test/helpers/ca
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { lobbyRoom } from '../../../../apps/web/test/fixtures/answers';
+import type * as RoomRecovery from '@voiceroom/call/engine/recovery/room-recovery';
 
 const showRoomNotFound = vi.fn();
 const refreshRoomHeading = vi.fn();
+const { requestLiveKitReplacement } = vi.hoisted(() => ({ requestLiveKitReplacement: vi.fn(() => null) }));
 vi.mock('@voiceroom/call/engine/room/room', () => ({ showRoomNotFound, refreshRoomHeading }));
 vi.mock('@voiceroom/call/engine/ui/toast', () => ({ showToast: vi.fn() }));
+vi.mock('@voiceroom/call/engine/recovery/room-recovery', async (importOriginal) => ({
+  ...(await importOriginal<typeof RoomRecovery>()),
+  requestLiveKitReplacement
+}));
 
 async function load() {
   vi.resetModules();
@@ -32,6 +38,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 beforeEach(() => {
   showRoomNotFound.mockClear();
   refreshRoomHeading.mockClear();
+  requestLiveKitReplacement.mockClear();
 });
 
 test('a deleted room tells the visitor once and leaves the room screen, however often the frame arrives', async () => {
@@ -82,4 +89,21 @@ test('a room update renames the room and refreshes the heading while the room is
   await settle();
   expect(room.state).toMatchObject({ roomName: 'Планёрка', roomAvatarUrl: '/a.webp', roomIsStatic: true });
   expect(refreshRoomHeading).toHaveBeenCalledTimes(1);
+});
+
+test('a new media revision requests one replacement across HTTP and repeated realtime updates', async () => {
+  const room = await load();
+  room.state.joined = true;
+  room.applyRoomMediaRegion({ roomId: 'room-a', region: 'spb', revision: 0 });
+  expect(requestLiveKitReplacement).not.toHaveBeenCalled();
+
+  const changed = lobbyRoom({ roomId: 'room-a', mediaRegion: 'moscow', mediaRevision: 1 });
+  room.applyRoomUpdated(changed);
+  room.applyRoomUpdated(changed);
+  room.applyRoomMediaRegion({ roomId: 'room-a', region: 'moscow', revision: 1 }, true);
+  room.applyRoomUpdated(lobbyRoom({ roomId: 'room-a', mediaRegion: 'spb', mediaRevision: 0 }));
+  room.applyRoomUpdated(lobbyRoom({ roomId: 'room-b', mediaRegion: 'spb', mediaRevision: 2 }));
+
+  expect(requestLiveKitReplacement).toHaveBeenCalledTimes(1);
+  expect(room.state).toMatchObject({ roomMediaRegion: 'moscow', roomMediaRevision: 1, joined: true });
 });

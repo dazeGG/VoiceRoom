@@ -58,6 +58,44 @@ async function fixture(t: TestContext) {
 }
 
 test(
+  'recovery leaves issued main-room media generations alone and fails closed on unknown generations',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const { pool } = await fixture(t);
+    await pool.query("UPDATE rooms SET media_revision=3 WHERE id='recovery-main'");
+    const active = new Set([
+      'proof-recovery-widget',
+      'proof-recovery-main',
+      'proof-recovery-main~1',
+      'proof-recovery-main~3'
+    ]);
+    const deleted: string[] = [];
+    const media = {
+      async listRooms() {
+        return [...active].map((name) => ({ name, numParticipants: 1 }));
+      },
+      async deleteRoom(name: string) {
+        deleted.push(name);
+        active.delete(name);
+      }
+    };
+
+    await runWidgetRecovery({ pool, media, prefix: 'proof-', command: 'recover' });
+    assert.deepEqual(deleted, ['proof-recovery-widget']);
+    assert.deepEqual([...active], ['proof-recovery-main', 'proof-recovery-main~1', 'proof-recovery-main~3']);
+
+    for (const name of ['proof-recovery-main~4', 'proof-recovery-widget~1', 'proof-unknown~1']) {
+      active.add(name);
+      await assert.rejects(
+        runWidgetRecovery({ pool, media, prefix: 'proof-', command: 'verify-disabled' }),
+        /unclassified_media_room/
+      );
+      active.delete(name);
+    }
+  }
+);
+
+test(
   'failed SFU termination leaves admission disabled and widget credentials revoked without false success',
   { skip: !process.env.TEST_DATABASE_URL },
   async (t) => {

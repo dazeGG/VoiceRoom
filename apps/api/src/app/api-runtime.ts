@@ -20,7 +20,12 @@ import { createSessionResolver } from './session.ts';
 import { createServiceRegistry, type StoreOverrides } from './service-registry.ts';
 import { createRequestLog } from '../platform/http/request-log.ts';
 import { liveKitConnectSources, securityHeaders } from '../platform/http/security-headers.ts';
-import { readApiConfig, readNativeVoicePolicy, resolveCursorHmacKeys as resolveCursorHmacKeysFor } from './config.ts';
+import {
+  readApiConfig,
+  readLiveKitPublicProbes,
+  readNativeVoicePolicy,
+  resolveCursorHmacKeys as resolveCursorHmacKeysFor
+} from './config.ts';
 import { registerApiRoutes } from './api-routes.ts';
 import { createLogger, hashIp } from '../lib/logger.ts';
 import { getClientIp } from '../lib/rate-limit.ts';
@@ -70,12 +75,23 @@ export function createApiRuntime({
     disconnectModeratedPeer: (room, peer, type, options) => domain.peerEviction.disconnect(room, peer, type, options),
     liveKitGatePrincipalForPeer: (roomId, peer) => hub.liveKitGatePrincipalForPeer(roomId, peer),
     getLiveKitConfig: () => liveKit.config(),
+    resolveLiveKitTarget: (roomId) => liveKit.resolveTarget(roomId),
     roomMembershipPresenceSnapshot: (roomId) => hub.roomMembershipPresenceSnapshot(roomId),
     broadcastRoomLinkPreview: (input) => hub.linkPreviews.broadcastRoomLinkPreview(input),
     broadcastDirectLinkPreview: (input) => hub.linkPreviews.broadcastDirectLinkPreview(input)
   });
 
-  const liveKit = createLiveKit(config, env, () => getProcessLogger());
+  const liveKit = createLiveKit(
+    config,
+    env,
+    () => getProcessLogger(),
+    async (roomId) => {
+      const room = await services.getRoomStore().getRoom(roomId);
+      return room && roomAllowsSurface(room, 'main')
+        ? { region: room.mediaRegion ?? 'spb', revision: room.mediaRevision ?? 0 }
+        : null;
+    }
+  );
   const hub = createRealtimeHub({
     config,
     services,
@@ -444,6 +460,16 @@ export function createApiRuntime({
       getRoom: hub.getRoom,
       findRoomBan: hub.findRoomBan,
       lobbyRoom: hub.roomLifecycle.lobbyRoom,
+      roomMedia: {
+        regions: liveKit.regions,
+        getRoom: hub.getRoom,
+        findRoomBan: hub.findRoomBan,
+        switchRoomMediaRegion: (input) => services.getRoomStore().switchRoomMediaRegion(input),
+        announceRoomUpdate: hub.roomLifecycle.announceRoomUpdate,
+        probeRegion: liveKit.probeRegion,
+        retireRoom: liveKit.retireRoom,
+        probes: readLiveKitPublicProbes(env)
+      },
       presenceRooms: hub.presenceRooms,
       roomRuntime,
       wsHandler,

@@ -1,6 +1,7 @@
 import { getCallPorts } from '../ports';
 import type { CallTransport, LiveKitCredentials } from '../transport';
 import { state } from '../core/room-runtime.store';
+import { applyRoomMediaRegion } from '../room/lifecycle';
 
 export type { LiveKitCredentials };
 
@@ -31,6 +32,9 @@ export function rememberRoomStatus(
   state.roomName = status.name;
   state.roomAvatarUrl = status.avatarUrl ?? '';
   state.roomIsStatic = status.isStatic;
+  if (status.mediaRegion !== undefined && status.mediaRevision !== undefined) {
+    applyRoomMediaRegion({ roomId, region: status.mediaRegion, revision: status.mediaRevision });
+  }
   lastRoomCheck = { roomId, at: checkedAt };
 }
 

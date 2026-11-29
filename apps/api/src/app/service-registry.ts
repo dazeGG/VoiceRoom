@@ -12,6 +12,7 @@ import pg from 'pg';
 import { createDbPool } from '../platform/db/pool.ts';
 import { kyselyOn } from '../platform/db/kysely.ts';
 import { revokePrincipalInTransaction } from '../domains/admission/gate-credential.repository.ts';
+import type { LiveKitTarget } from '../domains/admission/livekit-config.ts';
 import { createNativeVoiceRepository } from '../domains/admission/native-voice.repository.ts';
 import { LOG_EVENTS } from '../lib/log-events.ts';
 import { createRoomStore } from './room-store.ts';
@@ -133,6 +134,7 @@ export type ServiceRegistryDeps = {
   ) => Promise<unknown>;
   liveKitGatePrincipalForPeer: (roomId: string, peer: GatePrincipalPeer) => GatePrincipal | null;
   getLiveKitConfig: () => LiveKitConfig;
+  resolveLiveKitTarget?: (roomId: string) => Promise<LiveKitTarget>;
   roomMembershipPresenceSnapshot: (roomId: string) => ReturnType<ConnectionRegistry['presenceSnapshot']>;
   broadcastRoomLinkPreview: (input: { roomId: string; messageId: string }) => Promise<unknown>;
   broadcastDirectLinkPreview: (input: { messageId: string; senderId: string; recipientId: string }) => Promise<unknown>;
@@ -327,6 +329,7 @@ export function createServiceRegistry(config: ServiceRegistryConfig, deps: Servi
     createLiveKitProvider({
       boundary: credentialBoundary.get(),
       livekit: deps.getLiveKitConfig(),
+      ...(deps.resolveLiveKitTarget && { resolveTarget: deps.resolveLiveKitTarget }),
       tokenTtlSeconds: LIVEKIT_TOKEN_TTL_SECONDS
     })
   );

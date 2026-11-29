@@ -4,6 +4,7 @@
 // talk to the SFU directly (that would bypass the auth gate).
 
 import { cleanLiveKitUrl } from '@voiceroom/shared/validation';
+import type { RoomMediaRegion } from '@voiceroom/shared/contracts/rooms';
 
 export interface LiveKitConfig {
   adminUrl: string;
@@ -14,6 +15,10 @@ export interface LiveKitConfig {
   gateUrl: string;
   url: string;
 }
+
+export type MediaRegion = RoomMediaRegion;
+export type RoomMediaAssignment = { region: MediaRegion; revision: number };
+export type LiveKitTarget = LiveKitConfig & RoomMediaAssignment & { roomName: string };
 
 export function liveKitHttpUrl(url: string): string {
   return String(url || '')

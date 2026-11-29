@@ -5,7 +5,7 @@ import { Pressable } from '@voiceroom/ui-kit/components';
 // themselves. Opening someone's screen hands the page back to the room stage.
 import { t } from '@/shared/i18n';
 import { MicOff } from '@lucide/vue';
-import { computed, onMounted, onUnmounted, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { state as roomClientState } from '@voiceroom/call/engine/core/room-runtime.store';
 import { isMicrophoneShownMuted } from '@voiceroom/call/engine/core/microphone-mute';
 import { useMobileCallUiStore } from '@/features/room/mobile-call-ui.store';
@@ -24,6 +24,7 @@ import RoomVoiceFailure from './RoomVoiceFailure.vue';
 const props = defineProps<{ onOpenSettings?: (() => void) | undefined; settingsOpen?: boolean }>();
 const mobileCall = useMobileCallUiStore();
 const roomUi = useRoomUiStore();
+const mediaSettingsOpen = ref(false);
 
 const active = computed(() => mobileCall.isMobileCallActive());
 const scene = computed(() => mobileCall.getMobileCallScene());
@@ -33,7 +34,7 @@ const selfBigFlip = computed(
 );
 
 function restartChromeTimer(): void {
-  mobileCall.restartChromeTimer(() => roomUi.chatOpen || Boolean(props.settingsOpen));
+  mobileCall.restartChromeTimer(() => roomUi.chatOpen || Boolean(props.settingsOpen) || mediaSettingsOpen.value);
 }
 
 // The controls start hiding as soon as the call shows them, and again once a
@@ -44,9 +45,11 @@ watch(
     () => mobileCall.chromeVisible,
     () => roomUi.chatOpen,
     () => mobileCall.outputOpen,
-    () => props.settingsOpen
+    () => props.settingsOpen,
+    mediaSettingsOpen
   ],
   ([isActive, chromeVisible], _before, onCleanup) => {
+    if (!isActive) mediaSettingsOpen.value = false;
     if (!isActive || !chromeVisible) return;
     restartChromeTimer();
     onCleanup(mobileCall.stopChromeTimer);
@@ -92,7 +95,7 @@ onUnmounted(() => {
 
     <!-- Hidden controls leave the tab order and the screen reader with the picture. -->
     <div class="mobile-call__chrome" :inert="!mobileCall.chromeVisible">
-      <MobileCallTopbar :duo="scene.kind === 'duo'" />
+      <MobileCallTopbar :duo="scene.kind === 'duo'" @media-settings-open-change="mediaSettingsOpen = $event" />
       <MobileCallDock :on-open-settings="onOpenSettings" />
     </div>
 

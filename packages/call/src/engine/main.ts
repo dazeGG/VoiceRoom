@@ -214,6 +214,8 @@ export function mountRoomClient(
   state.callId = friendCall?.callId;
   state.callE2eeInitiator = friendCall?.initiator ?? false;
   state.callE2ee = null;
+  state.roomMediaRegion = null;
+  state.roomMediaRevision = null;
   setCallPeerTakesRed(null);
   state.roomRoute = options.roomRoute ?? Boolean(mountedRoomId);
   state.missingRoomLabel = options.missingRoomLabel ?? '';

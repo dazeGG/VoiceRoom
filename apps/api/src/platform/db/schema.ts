@@ -579,6 +579,8 @@ export interface Rooms {
   id: string;
   is_static: Generated<boolean>;
   kind: Generated<string>;
+  media_region: Generated<string>;
+  media_revision: Generated<number>;
   metadata: Generated<Json>;
   name: Generated<string>;
   owner_id: string | null;

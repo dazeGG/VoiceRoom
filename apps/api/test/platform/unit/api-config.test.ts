@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_REALTIME_RECONNECT_LEASE_MS,
   readApiConfig,
+  readLiveKitPublicProbes,
   readMessageDeliveryWorkerConfig,
   readNotificationDeliveryWorkerConfig,
   readRuStorePushConfig,
@@ -94,6 +95,29 @@ test('the LiveKit room prefix is read once and names rooms for the admin calls',
   assert.equal(readApiConfig({ LIVEKIT_ROOM_PREFIX: 'a b/c-' }).LIVEKIT_ROOM_PREFIX, 'a-b-c-');
   const liveKit = createLiveKit(readApiConfig({ LIVEKIT_ROOM_PREFIX: 'vr-' }), {}, () => ({ error() {} }));
   assert.equal(liveKit.roomName('room-1'), 'vr-room-1');
+});
+
+test('public stun probes are optional and stay stun:host:port', () => {
+  assert.deepEqual(readLiveKitPublicProbes({}), []);
+  assert.deepEqual(readLiveKitPublicProbes({ LIVEKIT_PUBLIC_STUN_URL: 'stun://203.0.113.10:7882' }), [
+    { region: 'spb', stunUrl: 'stun:203.0.113.10:7882' }
+  ]);
+  assert.deepEqual(
+    readLiveKitPublicProbes({
+      LIVEKIT_PUBLIC_STUN_URL: 'stun:203.0.113.10:7882',
+      LIVEKIT_SECONDARY_PUBLIC_STUN_URL: 'stun://198.51.100.8:7882',
+      LIVEKIT_SECONDARY_INTERNAL_URL: 'ws://10.0.0.8:7880',
+      LIVEKIT_SECONDARY_API_KEY: 'moscow-key',
+      LIVEKIT_SECONDARY_API_SECRET: 'moscow-secret',
+      LIVEKIT_API_KEY: 'spb-key',
+      LIVEKIT_API_SECRET: 'spb-secret'
+    }),
+    [
+      { region: 'spb', stunUrl: 'stun:203.0.113.10:7882' },
+      { region: 'moscow', stunUrl: 'stun:198.51.100.8:7882' }
+    ]
+  );
+  assert.throws(() => readLiveKitPublicProbes({ LIVEKIT_PUBLIC_STUN_URL: 'https://203.0.113.10:7882' }), /stun/);
 });
 
 test('the reconnect lease', () => {

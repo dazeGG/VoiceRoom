@@ -246,6 +246,7 @@ export async function attemptFreshLiveKitReplacement({
   const roomId = state.roomId;
   const peerId = state.peerId;
   const sessionToken = state.sessionToken;
+  const mediaRevision = state.roomMediaRevision;
   const microphoneIntentRevision = getMicrophoneIntentRevision();
   const screenTrackIds =
     screenStream
@@ -259,6 +260,7 @@ export async function attemptFreshLiveKitReplacement({
     state.roomId === roomId &&
     state.peerId === peerId &&
     state.sessionToken === sessionToken &&
+    state.roomMediaRevision === mediaRevision &&
     state.localStream === microphoneStream &&
     state.localScreenStream === screenStream &&
     (state.localScreenStream

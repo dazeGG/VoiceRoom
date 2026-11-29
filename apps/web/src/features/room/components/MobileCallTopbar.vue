@@ -15,12 +15,13 @@ import { copyText } from '@/shared/utils/clipboard';
 import EmojiText from '@/shared/chat/EmojiText.vue';
 import type { CallSnapshot } from '@voiceroom/shared/contracts/rings';
 import RoomCallTimer from './RoomCallTimer.vue';
+import RoomMediaRegionControl from './RoomMediaRegionControl.vue';
 
 defineProps<{
   duo?: boolean;
   friendCall?: { peer: CallSnapshot['caller']; subtitle: string; timed: boolean };
 }>();
-const emit = defineEmits<{ back: []; messages: [] }>();
+const emit = defineEmits<{ back: []; messages: []; 'media-settings-open-change': [open: boolean] }>();
 
 const mobileCall = useMobileCallUiStore();
 const participantsUi = useParticipantsUiStore();
@@ -157,6 +158,13 @@ function handleInviteClick(): void {
       >
         <Users aria-hidden="true" />
       </IconButton>
+      <RoomMediaRegionControl
+        v-if="roomClientState.roomId"
+        :key="roomClientState.roomId"
+        :room-id="roomClientState.roomId"
+        :size="44"
+        @open-change="emit('media-settings-open-change', $event)"
+      />
     </ControlGroup>
   </header>
 </template>

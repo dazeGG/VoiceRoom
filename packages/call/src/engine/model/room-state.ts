@@ -82,6 +82,8 @@ export function createInitialRoomState(): AppState {
     callE2ee: null,
     moderationReason: '',
     roomAvatarUrl: '',
+    roomMediaRegion: null,
+    roomMediaRevision: null,
     roomName: '',
     roomIsStatic: false,
     roomRoute: false,
