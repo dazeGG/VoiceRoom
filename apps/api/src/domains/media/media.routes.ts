@@ -1,5 +1,5 @@
 /// <reference types="@fastify/multipart" />
-// Image attachments over HTTP: reserve a slot, upload its bytes (multipart or
+// Chat attachments over HTTP: reserve a slot, upload its bytes (multipart or
 // a raw body), poll its processing, retry or delete it, and read a variant of
 // a visible attachment. Every refusal carries the media service's code.
 
@@ -10,6 +10,7 @@ import {
   AttachmentAnswer,
   AttachmentVariantParams,
   AttachmentVariantQuery,
+  CHAT_FILE_MAX_BYTES,
   CreateAttachmentBody
 } from '@voiceroom/shared/contracts/media';
 import { isUuid } from '@voiceroom/shared/validation';
@@ -17,9 +18,11 @@ import type { ApiContext } from '../../app/context.ts';
 import { failure, optionalJsonBody } from '../../platform/http/http-kit.ts';
 import type { MediaService, PublicAttachment } from './media.service.ts';
 import { openedMediaHeaders, type OpenedMedia } from './media-visibility.service.ts';
+import { MAX_UPLOAD_BYTES } from './image-input.policy.ts';
 
 export interface MediaRoutesDeps {
   media: MediaService;
+  filesEnabled?: boolean;
   /** Opens a variant the viewer may see; without it the variant route is not served. */
   visibility?: {
     open(input: { attachmentId: string; variant: unknown; viewerId: string }): Promise<OpenedMedia>;
@@ -42,6 +45,7 @@ export function registerMediaRoutes(root: FastifyInstance, ctx: ApiContext, deps
   // A failure the services do not classify answers with the domain's own code.
   const config = { errorFallback: 'media_error' as const };
   const { media } = deps;
+  const maxMultipartBytes = deps.filesEnabled ? CHAT_FILE_MAX_BYTES : MAX_UPLOAD_BYTES;
 
   async function signedIn(request: FastifyRequest, reply: FastifyReply): Promise<string | null> {
     const userId = (await ctx.resolveSession(request.raw))?.user?.id;
@@ -78,10 +82,19 @@ export function registerMediaRoutes(root: FastifyInstance, ctx: ApiContext, deps
     async (request, reply) => {
       const ownerId = await signedIn(request, reply);
       if (!ownerId) return reply;
-      const { context, clientRequestId, bytes, kind } = request.body;
+      const { context, clientRequestId, bytes, kind, name, mimeType } = request.body;
       return answer(
         reply,
-        () => media.createSlot({ ownerId, context, clientRequestId, bytes, ...(kind !== undefined && { kind }) }),
+        () =>
+          media.createSlot({
+            ownerId,
+            context,
+            clientRequestId,
+            bytes,
+            ...(kind !== undefined && { kind }),
+            ...(name !== undefined && { name }),
+            ...(mimeType !== undefined && { mimeType })
+          }),
         201
       );
     }
@@ -100,7 +113,8 @@ export function registerMediaRoutes(root: FastifyInstance, ctx: ApiContext, deps
         let mimeType = String(request.headers['content-type'] || '').split(';')[0] ?? '';
         let originalName: string | undefined;
         if (mimeType.startsWith('multipart/')) {
-          const part = await request.file();
+          // Let bounded storage see one extra byte so it can reject an oversized upload.
+          const part = await request.file({ limits: { fileSize: maxMultipartBytes + 1 } });
           stream = part?.file;
           mimeType = part?.mimetype || '';
           originalName = part?.filename;
@@ -149,7 +163,7 @@ export function registerMediaRoutes(root: FastifyInstance, ctx: ApiContext, deps
   const { visibility } = deps;
   if (!visibility) return;
   // The image or file itself is binary, so the route has no response schema.
-  // `file` is the diagnostics file, always sent as a download.
+  // The `file` variant is always sent as a download.
   app.get(
     '/api/media/attachments/:id/:variant',
     {

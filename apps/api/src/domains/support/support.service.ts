@@ -10,6 +10,7 @@
 import type pg from 'pg';
 import { OFFICIAL_ACCOUNT_ID, OFFICIAL_ACCOUNT_NAME } from '@voiceroom/shared/official-account';
 import type {
+  SupportAttachment,
   SupportCounts,
   SupportMessage,
   SupportNote,
@@ -63,9 +64,12 @@ export interface SupportDeps {
 
 const officialId = OFFICIAL_ACCOUNT_ID;
 
-/** Where the admin app opens an image, or downloads the diagnostics file, of a support conversation. */
-export function supportAttachmentUrl(attachmentId: string, kind: 'image' | 'diagnostics' = 'image'): string {
-  const variant = kind === 'diagnostics' ? 'file' : 'preview';
+/** Where the admin app opens a support attachment. */
+export function supportAttachmentUrl(
+  attachmentId: string,
+  kind: NonNullable<SupportAttachment['kind']> = 'image'
+): string {
+  const variant = kind === 'image' ? 'preview' : 'file';
   return `/api/admin/support/attachments/${encodeURIComponent(attachmentId)}/${variant}`;
 }
 
@@ -93,8 +97,9 @@ function supportMessage(message: DirectMessage, userId: string, staffName: strin
         mimeType: attachment.mimeType,
         width: attachment.width,
         height: attachment.height,
+        name: attachment.name ?? null,
         url: attachment.url ? supportAttachmentUrl(attachment.id, kind) : null,
-        ...(kind === 'diagnostics' && { kind, name: attachment.name ?? null, bytes: attachment.bytes })
+        ...(kind !== 'image' && { kind, bytes: attachment.bytes })
       };
     }),
     staffName: message.senderId === userId ? null : staffName

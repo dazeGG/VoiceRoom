@@ -51,8 +51,10 @@ const time = computed(() => {
 });
 const preview = computed(() => {
   const { lastMessage } = conversation;
-  const text =
-    lastMessage.kind === 'call' ? t('Звонок') : lastMessage.kind === 'attachment' ? t('Вложение') : lastMessage.preview;
+  let text = lastMessage.preview;
+  if (lastMessage.fileName) text = t('Файл: {name}', { name: lastMessage.fileName });
+  else if (lastMessage.kind === 'call') text = t('Звонок');
+  else if (lastMessage.kind === 'attachment') text = t('Вложение');
   return lastMessage.fromMe ? t('Вы: {p0}', { p0: text }) : text;
 });
 </script>

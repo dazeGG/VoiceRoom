@@ -1,10 +1,10 @@
-// Dropping images onto a chat: the surface counts nested drag enters so the
+// Dropping files onto a chat: the surface counts nested drag enters so the
 // overlay stays up while the pointer crosses child elements, and a drop hands
-// the images to the conversation's compose store.
+// the files to the conversation's compose store.
 
 import { t } from '@/shared/i18n';
 import { markRaw, ref } from 'vue';
-import { dataTransferHasImages, imageFilesFromDataTransfer, type AttachmentComposeStore } from './attachment-compose';
+import { dataTransferHasFiles, filesFromDataTransfer, type AttachmentComposeStore } from './attachment-compose';
 
 export class AttachmentDrop {
   /** Nested drag enters over the surface; above zero the overlay shows. */
@@ -32,7 +32,8 @@ export class AttachmentDrop {
   }
 
   #accepts(event: DragEvent): boolean {
-    return Boolean(this.#media()) && dataTransferHasImages(event.dataTransfer);
+    const media = this.#media();
+    return !!media && dataTransferHasFiles(event.dataTransfer, media.chatFiles);
   }
 
   enter = (event: DragEvent): void => {
@@ -54,16 +55,20 @@ export class AttachmentDrop {
   };
 
   drop = async (event: DragEvent): Promise<void> => {
+    this.depth = 0;
     const media = this.#media();
     if (!media) return;
-    const files = imageFilesFromDataTransfer(event.dataTransfer);
+    const files = filesFromDataTransfer(event.dataTransfer, media.chatFiles);
     if (!files.length) return;
     event.preventDefault();
-    this.depth = 0;
     try {
       await media.addFiles(files);
     } catch (cause) {
-      this.#onError(cause instanceof Error ? cause.message : t('Не удалось загрузить изображение'));
+      this.#onError(
+        cause instanceof Error
+          ? cause.message
+          : t(media.chatFiles ? 'Не удалось загрузить файл' : 'Не удалось загрузить изображение')
+      );
     }
   };
 }

@@ -5,11 +5,13 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fastify from 'fastify';
+import fastifyMultipart from '@fastify/multipart';
 
 import type { Failure } from '@voiceroom/shared/contracts/http';
 import type { AttachmentAnswer, AttachmentDraft } from '@voiceroom/shared/contracts/media';
 import type { ApiContext } from '../../../src/app/context.ts';
 import { registerMediaRoutes } from '../../../src/domains/media/media.routes.ts';
+import { MAX_UPLOAD_BYTES } from '../../../src/domains/media/image-input.policy.ts';
 import type { MediaService } from '../../../src/domains/media/media.service.ts';
 import { AJV_OPTIONS, registerHttpKit } from '../../../src/platform/http/http-kit.ts';
 import { fake, spy, storedUser } from '../../fakes/index.ts';
@@ -36,6 +38,7 @@ function mediaApp(t: TestContext, media: MediaService, { signedIn = true }: { si
   const app = fastify({ ajv: AJV_OPTIONS });
   t.after(() => app.close());
   registerHttpKit(app, { securityHeaders: () => ({}), recordRequest() {}, logRequest() {}, logHandlerFailure() {} });
+  void app.register(fastifyMultipart, { limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, parts: 2 } });
   app.addContentTypeParser('application/octet-stream', (_request, payload, done) => done(null, payload));
   registerMediaRoutes(
     app,
@@ -92,7 +95,7 @@ test('a slot always belongs to the signed-in account, whatever the body says', a
 });
 
 test('owner operations answer the draft, and refusals keep their status and code', async (t) => {
-  const refused = Object.assign(new Error('Image exceeds 10 MiB'), { statusCode: 413, code: 'media_too_large' });
+  const refused = Object.assign(new Error('Image exceeds 20 MiB'), { statusCode: 413, code: 'media_too_large' });
   const app = mediaApp(
     t,
     fake<MediaService>({
@@ -119,7 +122,7 @@ test('owner operations answer the draft, and refusals keep their status and code
     headers: { 'content-type': 'application/octet-stream' },
     payload: 'bytes'
   });
-  assert.deepEqual(upload.json(), { ok: false, error: 'Image exceeds 10 MiB', code: 'media_too_large' });
+  assert.deepEqual(upload.json(), { ok: false, error: 'Image exceeds 20 MiB', code: 'media_too_large' });
   const crashed = await app.inject({ method: 'POST', url: '/api/media/attachments', payload: {} });
   assert.deepEqual(
     [crashed.statusCode, crashed.json()],
@@ -136,4 +139,39 @@ test('every media route needs a session', async (t) => {
   ] as const) {
     assert.equal((await anonymous.inject({ method, url })).statusCode, 401, url);
   }
+});
+
+test('multipart hands the service the full 20 MiB and a byte past the limit for rejection', async (t) => {
+  const seen: number[] = [];
+  const app = mediaApp(
+    t,
+    fake<MediaService>({
+      async upload({ stream }) {
+        let bytes = 0;
+        assert.ok(stream);
+        for await (const chunk of stream) {
+          assert.ok(Buffer.isBuffer(chunk));
+          bytes += chunk.length;
+        }
+        seen.push(bytes);
+        return draft();
+      }
+    })
+  );
+  for (const bytes of [MAX_UPLOAD_BYTES, MAX_UPLOAD_BYTES + 2]) {
+    const response = await app.inject({
+      method: 'PUT',
+      url: `/api/media/attachments/${ID}/content`,
+      headers: { 'content-type': 'multipart/form-data; boundary=image-boundary' },
+      payload: Buffer.concat([
+        Buffer.from(
+          '--image-boundary\r\nContent-Disposition: form-data; name="file"; filename="photo.jpg"\r\nContent-Type: image/jpeg\r\n\r\n'
+        ),
+        Buffer.alloc(bytes),
+        Buffer.from('\r\n--image-boundary--\r\n')
+      ])
+    });
+    assert.equal(response.statusCode, 200);
+  }
+  assert.deepEqual(seen, [MAX_UPLOAD_BYTES, MAX_UPLOAD_BYTES + 1]);
 });

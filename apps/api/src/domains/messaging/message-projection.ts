@@ -1,10 +1,9 @@
 // What a stored message carries when it leaves the API: its attachments
 // (public fields only) and, for a reply, the quoted message preview.
 
-import type { AttachmentContext, AttachmentState } from '@voiceroom/shared/contracts/media';
+import type { AttachmentContext, AttachmentKind, AttachmentState } from '@voiceroom/shared/contracts/media';
 import type { Attachment, ReplyPreview } from '@voiceroom/shared/contracts/messages';
-import { isRecord } from '@voiceroom/shared/guards';
-import { attachmentFileName } from '../media/attachment.policy.ts';
+import { attachmentFileName, attachmentKind } from '../media/attachment.policy.ts';
 
 type Context = 'room' | 'dm';
 
@@ -18,6 +17,7 @@ export interface StoredAttachment {
   width?: number | null;
   height?: number | null;
   state: AttachmentState;
+  metadata?: unknown;
   [key: string]: unknown;
 }
 
@@ -36,22 +36,17 @@ export interface MessageProjectionDeps {
   } | null;
 }
 
-/** Where a ready attachment opens: an image's preview, or the diagnostics file's download. */
-export function attachmentUrl(attachment: Pick<StoredAttachment, 'id' | 'state'>, file: boolean): string | null {
+/** Where a ready attachment opens: an image's preview or a file's download. */
+function attachmentUrl(attachment: Pick<StoredAttachment, 'id' | 'state'>, kind: AttachmentKind): string | null {
   if (attachment.state !== 'ready') return null;
-  return `/api/media/attachments/${encodeURIComponent(attachment.id)}/${file ? 'file' : 'preview'}`;
-}
-
-/** The diagnostics file's name when the attachment is one, else null. */
-export function storedFileName(attachment: StoredAttachment): string | null {
-  return isRecord(attachment.metadata) ? attachmentFileName({ metadata: attachment.metadata }) : null;
+  return `/api/media/attachments/${encodeURIComponent(attachment.id)}/${kind === 'image' ? 'preview' : 'file'}`;
 }
 
 // Never the owner or storage keys: an attachment is visible to everyone who
-// can read the message. A diagnostics file also carries its name, so the
-// client can show the file row.
+// can read the message.
 export function publicAttachment(attachment: StoredAttachment): Attachment {
-  const name = storedFileName(attachment);
+  const kind = attachmentKind(attachment);
+  const name = attachmentFileName(attachment);
   return {
     id: attachment.id,
     context: attachment.context,
@@ -61,8 +56,8 @@ export function publicAttachment(attachment: StoredAttachment): Attachment {
     width: attachment.width ?? null,
     height: attachment.height ?? null,
     state: attachment.state,
-    url: attachmentUrl(attachment, name !== null),
-    kind: name === null ? 'image' : 'diagnostics',
+    url: attachmentUrl(attachment, kind),
+    kind,
     name
   };
 }

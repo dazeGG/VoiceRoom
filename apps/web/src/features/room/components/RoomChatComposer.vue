@@ -19,7 +19,7 @@ import AttachmentComposer from '@/shared/chat/AttachmentComposer.vue';
 import AttachmentUploadControl from '@/shared/chat/AttachmentUploadControl.vue';
 import type { AttachmentComposeStore } from '@/shared/chat/attachment-compose';
 import type { ChatDraft } from '@/shared/chat/use-chat-draft';
-import { pasteImages, sendOrEditLast } from '@/shared/chat/composer-input';
+import { pasteAttachments, sendOrEditLast } from '@/shared/chat/composer-input';
 import type { ComposerHandle } from '@/shared/chat/composer-handle';
 import ComposerEmojiPicker from '@/shared/chat/ComposerEmojiPicker.vue';
 import EmojiComposer from '@/shared/chat/EmojiComposer.vue';
@@ -115,8 +115,8 @@ async function submit(event?: SubmitEvent): Promise<void> {
   const message = text.value;
   const withMedia = Boolean(props.media?.canSend);
   if (!message.trim() && !withMedia) return;
-  // Images still uploading would be left behind.
-  if (props.media?.drafts.length && !props.media.canSend) return;
+  // An image-to-file fallback may still be reserving its new slot.
+  if ((props.media?.chatFiles && props.media.busy) || (props.media?.drafts.length && !props.media.canSend)) return;
 
   const mentionContent = mentions.selected.length ? mentions.toContent(message) : undefined;
   emit('send', {
@@ -158,7 +158,7 @@ function onKeydown(event: KeyboardEvent): void {
 }
 
 const onPaste = (event: ClipboardEvent): Promise<void> =>
-  pasteImages(props.media, event, (message) => emit('toast', message, { variant: 'error' }));
+  pasteAttachments(props.media, event, (message) => emit('toast', message, { variant: 'error' }));
 </script>
 
 <template>
@@ -213,7 +213,7 @@ const onPaste = (event: ClipboardEvent): Promise<void> =>
           class="room-chat-composer__send"
           type="submit"
           :label="t('Отправить')"
-          :disabled="!(text.trim() || media?.canSend)"
+          :disabled="(media?.chatFiles && media.busy) || !(text.trim() || media?.canSend)"
           :size="32"
           variant="primary"
         >

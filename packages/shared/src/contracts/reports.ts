@@ -54,7 +54,15 @@ export const AdminReport = Type.Object({
      * by an older API.
      */
     attachments: Type.Optional(
-      Type.Array(Type.Object({ id: Type.String(), mimeType: Type.String(), name: Nullable(Type.String()) }))
+      Type.Array(
+        Type.Object({
+          id: Type.String(),
+          mimeType: Type.String(),
+          name: Nullable(Type.String()),
+          kind: Type.Optional(Type.Literal('file')),
+          bytes: Type.Optional(Type.Number())
+        })
+      )
     )
   })
 });

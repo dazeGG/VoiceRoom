@@ -16,7 +16,8 @@ export const SelfUser = Type.Object({
   /** The account hid the sidebar card that invites it to write to the developer. Absent on an older API. */
   feedbackCardHidden: Type.Optional(Type.Boolean()),
   /** Native receive rollout for this account before applying the device preference. */
-  nativeVoice: Type.Optional(Type.Object({ defaultEnabled: Type.Boolean() }))
+  nativeVoice: Type.Optional(Type.Object({ defaultEnabled: Type.Boolean() })),
+  chatFiles: Type.Optional(Type.Boolean())
 });
 export type SelfUser = Static<typeof SelfUser>;
 

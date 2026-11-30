@@ -203,6 +203,15 @@ test('an empty chat list opens the new chat dialog', async () => {
   expect(screen.getByRole('dialog', { name: 'Новый чат' })).toBeTruthy();
 });
 
+test('the last-message preview names a chat file without the sending capability', async () => {
+  const entry = chat(bob, 1);
+  entry.lastMessage = { ...entry.lastMessage, kind: 'attachment', preview: '', fileName: 'archive.zip' };
+  stubLobby({ 'GET /api/dm/conversations': { body: { ok: true, conversations: [entry] } } });
+  await renderLobby();
+  const row = await screen.findByRole('button', { name: 'Боб' });
+  expect(within(row).getByText('Файл: archive.zip')).toBeTruthy();
+});
+
 test('the chat context menu marks the conversation read and updates the unread badge', async () => {
   let unreadCount = 2;
   const { calls } = stubLobby({

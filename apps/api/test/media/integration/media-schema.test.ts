@@ -9,7 +9,7 @@ import test from 'node:test';
 import { runMigrations } from '../../../src/lib/migrate.ts';
 import { createAttachmentRepository } from '../../../src/domains/media/attachment.repository.ts';
 import { createTestDatabase } from '../../db-harness.ts';
-import { rollbackCountThrough } from '../../migration-steps.ts';
+import { rollBackThrough, rollbackCountThrough } from '../../migration-steps.ts';
 import { Type } from 'typebox';
 import { Nullable } from '@voiceroom/shared/contracts/http';
 import { defined } from '../../helpers/assert-defined.ts';
@@ -232,7 +232,7 @@ test(
         [id, state, bytes]
       );
     await assert.rejects(insert(crypto.randomUUID(), 'unknown', 1));
-    await assert.rejects(insert(crypto.randomUUID(), 'uploading', 10 * 1024 * 1024 + 1));
+    await assert.rejects(insert(crypto.randomUUID(), 'uploading', 20 * 1024 * 1024 + 1));
     const id = crypto.randomUUID();
     await insert(id);
     await assert.rejects(pool.query(`UPDATE message_attachments SET state='ready' WHERE id=$1`, [id]));
@@ -247,5 +247,54 @@ test(
       client.release();
     }
     assert.equal((await queryRow(pool, CountRow, `SELECT count(*)::int count FROM message_attachments`)).count, 1);
+  }
+);
+
+test(
+  'chat image migration widens both checks and rolls back without deleting existing rows',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const { databaseUrl, pool, cleanup } = await createTestDatabase(t);
+    t.after(cleanup);
+    const migration = '20261201120000_expand_chat_image_inputs';
+    const steps = await rollBackThrough(databaseUrl, migration);
+    await pool.query(
+      "INSERT INTO users(id,login,display_name,password_hash) VALUES ('img-owner','img-owner','Owner','x')"
+    );
+    const repository = createAttachmentRepository({ pool });
+    const reserve = (bytes: number) =>
+      repository.createDraft({ ownerId: 'img-owner', context: 'room', reservedBytes: bytes });
+    const upload = (id: string, mimeType: string) =>
+      repository.markUploaded(id, { mimeType, bytes: 20 * 1024 * 1024, width: 2, height: 2, originalStorageKey: id });
+
+    const unaffected = defined(await reserve(10 * 1024 * 1024), 'legacy image draft');
+    await assert.rejects(reserve(20 * 1024 * 1024), { code: '23514' });
+    await runMigrations({ databaseUrl, logger: SILENT });
+    // Keep the migration under test at the head even after later migrations are added.
+    for (let step = 1; step < steps; step += 1) {
+      await runMigrations({ databaseUrl, direction: 'down', logger: SILENT });
+    }
+    for (const mimeType of ['image/gif', 'image/avif', 'image/tiff']) {
+      const draft = defined(await reserve(20 * 1024 * 1024), `${mimeType} draft`);
+      assert.equal((await upload(draft.id, mimeType))?.mimeType, mimeType);
+    }
+    await assert.rejects(
+      pool.query("UPDATE message_attachments SET mime_type = 'image/bmp' WHERE mime_type = 'image/tiff'"),
+      {
+        code: '23514',
+        constraint: 'message_attachments_mime_check'
+      }
+    );
+
+    // The previous checks cannot represent these uploads. The failed down is
+    // transactional and preserves them. Remove test data, then verify a clean down.
+    await assert.rejects(runMigrations({ databaseUrl, direction: 'down', logger: SILENT, noLock: true }), {
+      code: '23514'
+    });
+    assert.equal((await queryRow(pool, CountRow, 'SELECT count(*)::int count FROM message_attachments')).count, 4);
+    await pool.query('DELETE FROM message_attachments WHERE id <> $1', [unaffected.id]);
+    await runMigrations({ databaseUrl, direction: 'down', logger: SILENT });
+    await assert.rejects(reserve(20 * 1024 * 1024), { code: '23514' });
+    assert.equal((await repository.findById(unaffected.id))?.reservedBytes, 10 * 1024 * 1024);
   }
 );

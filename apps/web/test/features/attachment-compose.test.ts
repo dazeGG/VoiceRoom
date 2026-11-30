@@ -5,6 +5,10 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { useSessionStore } from '@/features/auth/session.store';
 import { clearAttachmentComposeStores, getAttachmentComposeStore } from '@/shared/chat/attachment-compose-stores';
+import { AttachmentDrop } from '@/shared/chat/attachment-drop';
+import { pasteAttachments } from '@/shared/chat/composer-input';
+import { ApiError } from '@/api/client';
+import { CHAT_FILE_MAX_BYTES } from '@voiceroom/shared/contracts/media';
 import { OFFICIAL_ACCOUNT_ID } from '@voiceroom/shared/official-account';
 import { authUser } from '../fixtures/users';
 
@@ -26,7 +30,7 @@ vi.mock('@/api/attachments', () => ({
 }));
 
 const api = await import('@/api/attachments');
-const { AttachmentComposeStore, dataTransferHasImages, imageFilesFromDataTransfer } =
+const { AttachmentComposeStore, dataTransferHasFiles, filesFromDataTransfer } =
   await import('@/shared/chat/attachment-compose');
 
 const image = (name = 'a.png', type = 'image/png', size = 100) => new File([new Uint8Array(size)], name, { type });
@@ -45,22 +49,205 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-test('JPEG, PNG and WebP up to 10 MB are accepted; anything else is refused', async () => {
+const REQUIREMENTS = 'Поддерживаются JPEG, PNG, WebP, GIF, AVIF и TIFF размером до 20 МБ';
+
+test('supported images up to 20 MiB are accepted and oversized or unsupported images are refused', async () => {
   const store = new AttachmentComposeStore('dm', 'peer-1');
-  await store.addFiles([image('a.png'), image('b.webp', 'image/webp')]);
-  expect(store.drafts.map((draft) => draft.state)).toEqual(['ready', 'ready']);
+  const bytes = 20 * 1024 * 1024;
+  await store.addFiles([image('a.png', 'image/png', bytes), image('b.tiff', 'image/tiff'), image('c.AVIF', '')]);
+  expect(store.drafts.map((draft) => draft.state)).toEqual(['ready', 'ready', 'ready']);
   expect(store.canSend).toBe(true);
 
-  await expect(store.addFiles([image('c.gif', 'image/gif')])).rejects.toThrow(
-    'Поддерживаются JPEG, PNG и WebP размером до 10 МБ'
+  await expect(store.addFiles([image('d.png', 'image/png', bytes + 1)])).rejects.toThrow(REQUIREMENTS);
+  await expect(store.addFiles([image('d.png', 'text/plain')])).rejects.toThrow(REQUIREMENTS);
+  await expect(store.addFiles([image('d.bmp', 'image/bmp')])).rejects.toThrow(REQUIREMENTS);
+  await expect(store.addFiles([image('d.BMP', '')])).rejects.toThrow(REQUIREMENTS);
+  expect(api.uploadAttachmentContent).toHaveBeenCalledTimes(3);
+});
+
+function transfer(files: File[]): DataTransfer {
+  vi.stubGlobal('DataTransfer', class {});
+  return Object.assign(new DataTransfer(), {
+    files,
+    items: files.map((file) => ({ kind: 'file', type: file.type, getAsFile: () => file })),
+    types: ['Files']
+  });
+}
+
+test.each(['paste', 'drop'])('%s uploads GIF and AVIF (including when AVIF has no MIME type)', async (method) => {
+  const store = new AttachmentComposeStore('room', 'room-1');
+  const onError = vi.fn();
+  const typelessAvif = image('c.avif', '');
+  const files = [image('a.gif', 'image/gif'), image('b.avif', 'image/avif'), typelessAvif];
+  const data = transfer(files);
+  vi.stubGlobal('ClipboardEvent', class extends Event {});
+  vi.stubGlobal('DragEvent', class extends Event {});
+
+  if (method === 'paste') {
+    // Clipboard implementations can expose files through items only.
+    const clipboardData = Object.assign(data, { files: [] });
+    await pasteAttachments(
+      store,
+      Object.assign(new ClipboardEvent('paste', { cancelable: true }), { clipboardData }),
+      onError
+    );
+  } else {
+    const drop = new AttachmentDrop({ media: () => store, onError });
+    const event = (type: string, dataTransfer: DataTransfer) =>
+      Object.assign(new DragEvent(type, { cancelable: true }), { dataTransfer });
+    drop.enter(event('dragenter', Object.assign(transfer([typelessAvif]), { files: [] })));
+    expect(drop.active).toBe(true);
+    await drop.drop(event('drop', data));
+    expect(drop.active).toBe(false);
+  }
+
+  expect(onError).not.toHaveBeenCalled();
+  expect(vi.mocked(api.uploadAttachmentContent).mock.calls.map(([, file]) => file)).toEqual(files);
+  expect(store.readyIds).toEqual(['att-1', 'att-2', 'att-3']);
+});
+
+test.each([
+  ['a.heic', 'image/heic'],
+  ['a.bmp', 'image/bmp'],
+  ['a.svg', 'image/svg+xml']
+])('%s is refused on paste and drop with the new message', async (name, type) => {
+  const store = new AttachmentComposeStore('room', 'room-1');
+  const onError = vi.fn<(message: string) => void>();
+  const data = transfer([image(name, type)]);
+  vi.stubGlobal('ClipboardEvent', class extends Event {});
+  vi.stubGlobal('DragEvent', class extends Event {});
+  await pasteAttachments(
+    store,
+    Object.assign(new ClipboardEvent('paste', { cancelable: true }), { clipboardData: data }),
+    onError
   );
-  await expect(store.addFiles([image('d.png', 'image/png', 11 * 1024 * 1024)])).rejects.toThrow();
+  await new AttachmentDrop({ media: () => store, onError }).drop(
+    Object.assign(new DragEvent('drop', { cancelable: true }), { dataTransfer: data })
+  );
+  expect(onError.mock.calls).toEqual([[REQUIREMENTS], [REQUIREMENTS]]);
+  expect(api.createAttachmentSlot).not.toHaveBeenCalled();
 });
 
 test('at most four images are attached', async () => {
   const store = new AttachmentComposeStore('dm', 'peer-1');
   await store.addFiles([image('1.png'), image('2.png'), image('3.png'), image('4.png'), image('5.png')]);
   expect(store.drafts).toHaveLength(4);
+});
+
+test('enabled chat reserves images, ordinary files and HEIF under one four-attachment cap', async () => {
+  const store = new AttachmentComposeStore('dm', 'peer-1', undefined, true);
+  await store.addDiagnostics(async () => report);
+  const heif = image('phone.HEIF', 'image/jpeg');
+  const zip = image('archive.zip', 'application/zip');
+  await store.addFiles([image(), zip, heif, image('extra.png')]);
+  expect(store.drafts.map((draft) => [draft.kind, draft.previewUrl])).toEqual([
+    ['diagnostics', null],
+    ['image', 'blob:preview'],
+    ['file', null],
+    ['file', null]
+  ]);
+  expect(api.createAttachmentSlot).toHaveBeenNthCalledWith(
+    3,
+    expect.objectContaining({ kind: 'file', name: zip.name, mimeType: zip.type, bytes: zip.size }),
+    expect.any(AbortSignal)
+  );
+  expect(api.createAttachmentSlot).toHaveBeenCalledTimes(4);
+  store.chatFiles = false;
+  expect(store.readyIds).toEqual(['att-1', 'att-2']);
+});
+
+test.each(['media_type_unsupported', 'media_invalid_image', 'media_pixel_limit', 'media_too_large'])(
+  'an image rejected with %s uploads as a file using the same bytes and one draft',
+  async (code) => {
+    const store = new AttachmentComposeStore('room', 'room-a', undefined, true);
+    const file = image();
+    vi.mocked(api.uploadAttachmentContent).mockRejectedValueOnce(new ApiError('Rejected image', 415, { code }));
+    await store.addFiles([file]);
+    expect(api.deleteAttachment).toHaveBeenCalledWith('att-1', expect.any(AbortSignal));
+    expect(vi.mocked(api.uploadAttachmentContent).mock.calls.map(([id, bytes]) => [id, bytes])).toEqual([
+      ['att-1', file],
+      ['att-2', file]
+    ]);
+    expect(store.drafts).toMatchObject([{ id: 'att-2', kind: 'file', state: 'ready' }]);
+    expect(store.lastError).toBeNull();
+  }
+);
+
+test('a failed image processing status can trigger fallback after the upload is accepted', async () => {
+  const store = new AttachmentComposeStore('room', 'room-a', undefined, true);
+  const file = image();
+  const uploaded = { ...(await api.getAttachmentStatus('att-1')), context: 'room' as const };
+  vi.mocked(api.uploadAttachmentContent).mockResolvedValueOnce({ ...uploaded, state: 'processing' });
+  vi.mocked(api.getAttachmentStatus).mockResolvedValueOnce({
+    ...uploaded,
+    state: 'failed',
+    failureCode: 'media_invalid_image'
+  });
+  vi.useFakeTimers();
+  try {
+    const operation = store.addFiles([file]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await operation;
+    expect(store.drafts).toMatchObject([{ id: 'att-2', kind: 'file', state: 'ready' }]);
+    expect(store.drafts[0]?.file).toBe(file);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('the file size limit accepts an oversized image as a file and rejects anything above 25 MiB', async () => {
+  const store = new AttachmentComposeStore('dm', 'peer-1', undefined, true);
+  await store.addFiles([image('large.jpg', 'image/jpeg', CHAT_FILE_MAX_BYTES)]);
+  expect(store.drafts).toMatchObject([{ kind: 'file', state: 'ready' }]);
+  await expect(store.addFiles([image('large.zip', 'application/zip', CHAT_FILE_MAX_BYTES + 1)])).rejects.toThrow(
+    'Файл больше 25 МБ'
+  );
+  expect(api.createAttachmentSlot).toHaveBeenCalledTimes(1);
+});
+
+test('paste and drop accept ordinary files only when enabled', async () => {
+  const store = new AttachmentComposeStore('dm', 'peer-1');
+  const zip = image('archive.zip', 'application/zip');
+  const onError = vi.fn();
+  vi.stubGlobal('ClipboardEvent', class extends Event {});
+  vi.stubGlobal('DragEvent', class extends Event {});
+  const data = transfer([zip]);
+  const paste = () => Object.assign(new ClipboardEvent('paste', { cancelable: true }), { clipboardData: data });
+  const drag = (name: string) => Object.assign(new DragEvent(name, { cancelable: true }), { dataTransfer: data });
+  const drop = new AttachmentDrop({ media: () => store, onError });
+
+  const disabledPaste = paste();
+  await pasteAttachments(store, disabledPaste, onError);
+  drop.enter(drag('dragenter'));
+  expect(drop.active).toBe(false);
+  await drop.drop(drag('drop'));
+  expect(disabledPaste.defaultPrevented).toBe(false);
+  expect(api.createAttachmentSlot).not.toHaveBeenCalled();
+
+  store.chatFiles = true;
+  const enabledPaste = paste();
+  await pasteAttachments(store, enabledPaste, onError);
+  expect(enabledPaste.defaultPrevented).toBe(true);
+  drop.enter(drag('dragenter'));
+  expect(drop.active).toBe(true);
+  await drop.drop(drag('drop'));
+  expect(store.drafts.map((draft) => draft.kind)).toEqual(['file', 'file']);
+  expect(onError).not.toHaveBeenCalled();
+});
+
+test('a failed file upload keeps its draft and retries the original file with a new slot', async () => {
+  const store = new AttachmentComposeStore('room', 'room-a', undefined, true);
+  const file = image('archive.zip', 'application/zip');
+  uploads.set('att-1', 'fail');
+  await store.addFiles([file]);
+  expect(store.drafts).toMatchObject([{ id: 'att-1', kind: 'file', state: 'failed' }]);
+  const [failed] = store.drafts;
+  if (!failed) throw new Error('Missing failed draft');
+  await store.retry(failed);
+  expect(api.deleteAttachment).toHaveBeenCalledWith('att-1', expect.any(AbortSignal));
+  expect(api.retryAttachment).not.toHaveBeenCalled();
+  expect(store.drafts).toMatchObject([{ id: 'att-2', kind: 'file', state: 'ready' }]);
+  expect(store.drafts[0]?.file).toBe(file);
 });
 
 test('a failed upload removes its draft, deletes the slot and reports the error', async () => {
@@ -103,15 +290,16 @@ test('drag and drop recognises image files only', () => {
     items: [{ kind: 'file', type: 'image/png' }],
     types: ['Files']
   });
-  expect(imageFilesFromDataTransfer(data).map((file) => file.name)).toEqual(['a.png']);
-  expect(dataTransferHasImages(data)).toBe(true);
+  expect(filesFromDataTransfer(data, false).map((file) => file.name)).toEqual(['a.png']);
+  expect(dataTransferHasFiles(data, false)).toBe(true);
   expect(
-    dataTransferHasImages(
+    dataTransferHasFiles(
       Object.assign(new DataTransfer(), {
         files: [],
         items: [{ kind: 'string', type: 'text/plain' }],
         types: ['text/plain']
-      })
+      }),
+      false
     )
   ).toBe(false);
 });
@@ -135,7 +323,8 @@ test('a generated report is reserved as diagnostics, stays out of the image prev
     'att-1',
     report,
     expect.any(Function),
-    expect.any(AbortSignal)
+    expect.any(AbortSignal),
+    'diagnostics'
   );
   expect(store.drafts[0]).toMatchObject({ kind: 'diagnostics', state: 'ready', previewUrl: null });
   expect(store.readyIds).toEqual(['att-1']);

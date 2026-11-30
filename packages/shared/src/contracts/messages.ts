@@ -23,12 +23,12 @@ export const MessageContent = Type.Object({
 });
 export type MessageContent = Static<typeof MessageContent>;
 
-/** The most images one message carries. */
+/** The most attachments one message carries. */
 export const MAX_ATTACHMENTS = 4;
 
 /**
  * A file on a message: public fields only. `url` is set once it is ready: an
- * image's preview, or the diagnostics file's download.
+ * image's preview or a file's download.
  */
 export const Attachment = Type.Object({
   id: Type.String(),
@@ -42,7 +42,7 @@ export const Attachment = Type.Object({
   url: Nullable(Type.String()),
   /** Absent from servers before 1.6.0, where every attachment is an image. */
   kind: Type.Optional(AttachmentKind),
-  /** The diagnostics file's name; null for an image. */
+  /** The stored file name; null for an image. */
   name: Type.Optional(Nullable(Type.String()))
 });
 export type Attachment = Static<typeof Attachment>;
@@ -211,6 +211,8 @@ export const ConversationSummary = Type.Object({
   lastMessage: Type.Object({
     preview: Type.String(),
     kind: Type.Union([Type.Literal('text'), Type.Literal('call'), Type.Literal('attachment')]),
+    /** The first live chat file on an attachment-only message, if it has one. */
+    fileName: Type.Optional(Type.String()),
     at: Type.Number(),
     fromMe: Type.Boolean()
   }),

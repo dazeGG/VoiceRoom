@@ -32,7 +32,14 @@ function snapshotAttachments(value: Json): SnapshotAttachment[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((item): SnapshotAttachment[] => {
     if (!isRecord(item) || typeof item.id !== 'string' || typeof item.mimeType !== 'string') return [];
-    return [{ id: item.id, mimeType: item.mimeType, name: typeof item.name === 'string' ? item.name : null }];
+    return [
+      {
+        id: item.id,
+        mimeType: item.mimeType,
+        name: typeof item.name === 'string' ? item.name : null,
+        ...(item.kind === 'file' && { kind: 'file', ...(typeof item.bytes === 'number' && { bytes: item.bytes }) })
+      }
+    ];
   });
 }
 
@@ -75,7 +82,8 @@ export function createReportRepository({ pool }: { pool: pg.Pool }) {
           'text', body, 'senderId', sender_id, 'createdAt', created_at,
           'attachments', coalesce((
             select jsonb_agg(jsonb_build_object('id', a.id, 'mimeType', a.mime_type,
-              'name', a.metadata->>'originalName') order by a.attachment_order)
+              'name', a.metadata->>'originalName', 'kind', a.metadata->>'kind', 'bytes', a.original_bytes)
+              order by a.attachment_order)
             from message_attachments a where a.direct_message_id = direct_messages.id
           ), '[]'::jsonb)
         )`.as('snapshot')

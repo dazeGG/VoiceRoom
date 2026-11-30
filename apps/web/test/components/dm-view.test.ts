@@ -136,6 +136,43 @@ test('the DM header only names the person; the profile opens from its own button
   expect(lobby.thread.profileOpen).toBe(true);
 });
 
+test('an account without the sending capability can see a file-only direct message', async () => {
+  const file: Attachment = {
+    id: 'att-1',
+    context: 'dm',
+    order: 0,
+    kind: 'file',
+    name: 'archive.zip',
+    mimeType: 'application/zip',
+    bytes: 1000,
+    width: null,
+    height: null,
+    state: 'ready',
+    url: '/api/media/attachments/att-1/file'
+  };
+  stubFetch({ 'GET /api/reactions/dm/ada?ids=file-message': { body: { ok: true, messages: {} } } });
+  useSessionStore(pinia).setUser(self);
+  await renderDm(ada, [message('file-message', ada.id, '', { attachments: [file] })]);
+
+  expect(screen.getByTitle('archive.zip')).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Скачать файл' }).getAttribute('href')).toBe(file.url);
+});
+
+test('the outbox counts attachments without the sending capability', async () => {
+  const lobby = await renderDm();
+  lobby.outboxFor(ada.id).items = [
+    {
+      localId: 'm1',
+      state: 'failed',
+      error: 'Ошибка',
+      payload: { text: '', attachmentIds: ['att-1'], replyTo: undefined }
+    }
+  ];
+
+  const outbox = await screen.findByRole('list', { name: 'Неотправленные сообщения' });
+  expect(within(outbox).getByText('Вложений: 1')).toBeTruthy();
+});
+
 test.each([true, false])('chat row menu offers deletion and block confirmation (friend: %s)', async (isFriend) => {
   const { calls } = stubFetch({ 'PUT /api/blocks/ada': { body: { ok: true, status: 'blocked' } } });
   const lobby = useLobbyStore(pinia);

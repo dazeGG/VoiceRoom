@@ -111,6 +111,7 @@ export type ServiceRegistryConfig = {
   MEDIA_STORAGE_DIR?: string;
   /** Uploads pause below this much free space; defaults to 2 GiB. */
   MEDIA_MIN_FREE_BYTES?: number;
+  CHAT_FILES_ENABLED?: boolean;
 };
 
 // What the registry needs from the realtime layer.
@@ -404,6 +405,7 @@ export function createServiceRegistry(config: ServiceRegistryConfig, deps: Servi
       pool,
       storageDir: MEDIA_STORAGE_DIR,
       minFreeBytes: MEDIA_MIN_FREE_BYTES,
+      filesEnabled: config.CHAT_FILES_ENABLED ?? false,
       isBanned: (input) => activeBans.require().isBanned(input)
     })
   );

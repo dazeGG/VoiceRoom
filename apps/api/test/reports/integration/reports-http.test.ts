@@ -190,6 +190,7 @@ test('a report reaches the platform administrator, who removes the message or di
 
   // A new open report captures the DM as it was when reported.
   const attachmentId = 'e023cd93-1b2e-4ec3-9144-a60844c862c1';
+  const fileId = 'f023cd93-1b2e-4ec3-9144-a60844c862c1';
   await pool.query(
     `INSERT INTO message_attachments (id, owner_id, context, state, mime_type, original_bytes, processed_bytes,
       preview_bytes, width, height, original_storage_key, processed_storage_key, preview_storage_key,
@@ -197,6 +198,13 @@ test('a report reaches the platform administrator, who removes the message or di
     VALUES ($1, $2, 'dm', 'ready', 'image/jpeg', 10, 8, 4, 2, 2, 'original', 'processed', 'preview',
       now(), now(), 'dm-1', 0, '{"originalName":"evidence.jpg"}')`,
     [attachmentId, bobId]
+  );
+  await pool.query(
+    `INSERT INTO message_attachments (id, owner_id, context, state, mime_type, original_bytes, original_storage_key,
+      ready_at, bound_at, direct_message_id, attachment_order, metadata)
+    VALUES ($1, $2, 'dm', 'ready', 'application/zip', 42, 'zip/original', now(), now(), 'dm-1', 1,
+      '{"kind":"file","originalName":"evidence.zip"}')`,
+    [fileId, bobId]
   );
   assert.equal((await report(alice, { kind: 'direct_message', messageId: 'dm-1' }, 'abuse')).status, 201);
   // The rollback build (api/v1.5.0) files reports with its own insert shape,
@@ -222,7 +230,10 @@ test('a report reaches the platform administrator, who removes the message or di
   assert.ok(retained && retainedLegacy);
   assert.deepEqual(retained.target, { ...captured.target, deleted: true });
   assert.equal(retained.target.text, 'грубость');
-  assert.deepEqual(retained.target.attachments, [{ id: attachmentId, mimeType: 'image/jpeg', name: 'evidence.jpg' }]);
+  assert.deepEqual(retained.target.attachments, [
+    { id: attachmentId, mimeType: 'image/jpeg', name: 'evidence.jpg' },
+    { id: fileId, mimeType: 'application/zip', name: 'evidence.zip', kind: 'file', bytes: 42 }
+  ]);
   assert.deepEqual(retainedLegacy.target, { ...legacy.target, deleted: true });
   assert.equal(retainedLegacy.target.text, 'старый клиент');
   assert.equal(retainedLegacy.target.authorUserId, bobId);

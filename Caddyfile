@@ -29,11 +29,15 @@ import /etc/caddy/sites.d/*.caddy
 (voice_web_headers) {
   encode zstd gzip
 
+  # The site policy is generated with this build's LiveKit origin. The API
+  # supplies its own sandbox policy for chat file downloads.
+  @web_page_policy not path /api/media/attachments/*/file
+  header @web_page_policy {
+    import /etc/caddy/csp.caddy
+  }
+
   header {
     Strict-Transport-Security "max-age=31536000; includeSubDomains"
-    # The full policy (the policy of this exact build, connect-src narrowed
-    # to LIVEKIT_DOMAIN) is generated when the image is built.
-    import /etc/caddy/csp.caddy
     Cross-Origin-Opener-Policy "same-origin"
     X-Frame-Options "DENY"
     X-Content-Type-Options "nosniff"
@@ -370,12 +374,17 @@ import /etc/caddy/domains.d/*.caddy
 {$SITE_SCHEME}{$ADMIN_DOMAIN} {
   encode zstd gzip
 
-  # Deferred so they replace what the API sends: its main-site policy would
-  # otherwise stand next to this one and block the admin pages' inline styles.
+  # Replace the main-site policy so the admin pages' inline styles work.
+  # Preserve the API's sandbox policy on support downloads.
+  @admin_page_policy not path /api/admin/support/attachments/*/file
+  header @admin_page_policy {
+    defer
+    import {$ADMIN_POLICY:/etc/caddy/admin-csp.caddy}
+  }
+
   header {
     defer
     Strict-Transport-Security "max-age=31536000; includeSubDomains"
-    import {$ADMIN_POLICY:/etc/caddy/admin-csp.caddy}
     Cross-Origin-Opener-Policy "same-origin"
     X-Frame-Options "DENY"
     X-Content-Type-Options "nosniff"

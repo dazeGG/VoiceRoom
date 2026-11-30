@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Pressable } from '@voiceroom/ui-kit/components';
+import { FileAttachment, Pressable } from '@voiceroom/ui-kit/components';
 import { Flag, UserRound } from '@lucide/vue';
 import { computed, ref, useId, watch } from 'vue';
 import type { AdminReport } from '@voiceroom/shared/contracts/reports';
@@ -162,8 +162,17 @@ async function decide(action: 'remove_message' | 'dismiss'): Promise<void> {
             aria-label="Вложения"
           >
             <li v-for="attachment in current.latest.target.attachments" :key="attachment.id">
-              {{ attachment.name || 'Без имени' }}
-              <span class="admin-metric-mono">{{ attachment.mimeType }}</span>
+              <FileAttachment
+                v-if="attachment.kind === 'file'"
+                kind="file"
+                :name="attachment.name || 'Без имени'"
+                :bytes="attachment.bytes ?? null"
+                :mime-type="attachment.mimeType"
+              />
+              <template v-else>
+                {{ attachment.name || 'Без имени' }}
+                <span class="admin-metric-mono">{{ attachment.mimeType }}</span>
+              </template>
             </li>
           </ul>
         </div>

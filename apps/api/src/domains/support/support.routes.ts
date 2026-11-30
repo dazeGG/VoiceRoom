@@ -161,7 +161,7 @@ export function registerSupportRoutes(root: FastifyInstance, _ctx: ApiContext, d
     }
   );
 
-  // The image or the diagnostics file is binary, so the route has no response schema.
+  // The attachment is binary, so the route has no response schema.
   app.get(
     '/api/admin/support/attachments/:id/:variant',
     { schema: { params: SupportAttachmentParams } },

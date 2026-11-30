@@ -141,5 +141,19 @@ test(
       (await fetchList()).map(({ unreadCount }) => unreadCount),
       [1, 0, 1, 1, 0]
     );
+
+    await pool.query(`
+      INSERT INTO message_attachments (id, owner_id, context, state, mime_type, original_bytes, original_storage_key,
+        ready_at, bound_at, direct_message_id, attachment_order, metadata)
+      VALUES ('8f1c2d3e-4b5a-4c6d-8e9f-a0b1c2d3e4f5', 'f', 'dm', 'ready', 'application/zip', 10, 'zip/original',
+        now(), now(), 'm08', 1, '{"kind":"file","originalName":"archive.zip"}')
+    `);
+    assert.deepEqual((await fetchList())[0]?.lastMessage, {
+      at: Date.parse('2026-11-25T22:00Z'),
+      fromMe: false,
+      kind: 'attachment',
+      preview: '',
+      fileName: 'archive.zip'
+    });
   }
 );

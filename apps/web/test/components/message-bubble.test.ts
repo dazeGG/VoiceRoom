@@ -5,6 +5,7 @@ import { fireEvent, screen } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { cleanup } from '@testing-library/vue';
 import { expect, test, vi } from 'vitest';
+import type { Attachment } from '@voiceroom/shared/contracts/messages';
 import { createReactionStore } from '@/shared/chat/reaction-store';
 import { renderWithApp } from '../helpers/render.ts';
 import { messageBubbleHarness } from './MessageBubbleHarness.ts';
@@ -35,6 +36,7 @@ type BubbleOptions = {
   menuOpen?: boolean;
   mentionsMe?: boolean;
   cardText?: string;
+  attachments?: Attachment[];
 };
 
 async function renderBubble(options: BubbleOptions = {}) {
@@ -44,7 +46,7 @@ async function renderBubble(options: BubbleOptions = {}) {
   const handlers = { onMenu: vi.fn(), onReply: vi.fn(), onCopy: vi.fn() };
   const view = await renderWithApp(
     messageBubbleHarness({
-      message,
+      message: { ...message, attachments: options.attachments ?? message.attachments },
       variant: options.variant ?? 'chat-msg',
       reactions,
       userId: 'userId' in options ? options.userId : 'u1',
@@ -95,6 +97,59 @@ test('a direct message shows its pictures above its text in the direct-chat layo
   expect([...row.classList]).toEqual(['message-bubble', 'message-bubble--dm', 'message-bubble--first']);
   expect(row.firstElementChild?.className).toBe('message-bubble__body message-bubble__body--dm');
   expect(partOrder(row)).toEqual(['reply-preview', 'attachment-mosaic', 'chat-msg-content', 'reaction-summary']);
+});
+
+const file = (name: string): Attachment => ({
+  ...picture,
+  id: name,
+  kind: 'file',
+  name,
+  mimeType: 'application/octet-stream',
+  width: null,
+  height: null,
+  url: '/api/media/attachments/' + name + '/file'
+});
+
+test('a plain file downloads directly and a risky file offers a cancel-first confirmation alongside the images', async () => {
+  const zip = file('archive.zip');
+  const executable = file('setup.exe');
+  await renderBubble({ attachments: [picture, zip, executable] });
+  expect(screen.getByRole('button', { name: 'Открыть изображение 1 из 1' })).toBeTruthy();
+  expect(screen.getByTitle('archive.zip').textContent).toBe('archive.zip');
+  const plain = screen.getByRole('link', { name: 'Скачать файл' });
+  expect(plain.getAttribute('href')).toBe(zip.url);
+  expect(plain.getAttribute('download')).toBe(zip.name);
+  document.addEventListener('click', (event) => event.preventDefault(), { once: true });
+  await fireEvent.click(plain);
+  expect(screen.queryByRole('dialog')).toBeNull();
+
+  const user = userEvent.setup();
+  const risky = screen.getByRole('button', { name: 'Скачать файл' });
+  expect(risky.getAttribute('aria-description')).toBe(executable.name);
+  await user.click(risky);
+  const warning = await screen.findByRole('dialog', { name: 'Скачать файл' });
+  expect(warning.textContent).toContain('Скачивайте, только если доверяете отправителю.');
+  expect(document.activeElement?.textContent?.trim()).toBe('Отмена');
+  const confirmedDownload = screen.getByRole('link', { name: 'Скачать' });
+  expect(confirmedDownload.getAttribute('href')).toBe(executable.url);
+  expect(confirmedDownload.getAttribute('download')).toBe(executable.name);
+  await user.click(screen.getByRole('button', { name: 'Отмена' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await user.click(risky);
+  document.addEventListener('click', (event) => event.preventDefault(), { once: true });
+  await fireEvent.click(await screen.findByRole('link', { name: 'Скачать' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('a file renders alongside images and diagnostics without the sending capability', async () => {
+  const zip = file('archive.zip');
+  const diagnostics = { ...file('voiceroom-diagnostics-2026-11-28-1421.txt'), kind: 'diagnostics' as const };
+  await renderBubble({ attachments: [picture, zip, diagnostics] });
+  expect(screen.getByRole('button', { name: 'Открыть изображение 1 из 1' })).toBeTruthy();
+  expect(screen.getAllByRole('link', { name: 'Скачать файл' }).map((link) => link.getAttribute('download'))).toEqual([
+    zip.name,
+    diagnostics.name
+  ]);
 });
 
 test('a guest sees reactions but gets no reaction picker in the hover actions', async () => {
