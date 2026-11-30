@@ -251,7 +251,7 @@ test('a guest edits the remembered name and keeps a cropped avatar in this brows
   const preview = within(settings.getByRole('region', { name: 'Так вас видят в комнате' }));
   expect(input).toHaveProperty('value', 'Алиса');
   expect(settings.getByText('гость')).toBeTruthy();
-  expect(settings.getByText('Имя и аватар хранятся только в этом браузере.')).toBeTruthy();
+  expect(settings.queryByText('Имя и аватар хранятся только в этом браузере.')).toBeNull();
   expect(preview.getByRole('heading', { name: /^Алиса/ })).toBeTruthy();
   expect(save).toHaveProperty('disabled', true);
   const user = userEvent.setup();

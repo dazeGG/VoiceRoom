@@ -36,16 +36,19 @@ function readAssignment(room: StoredRoom): Assignment {
   return { region: room.mediaRegion ?? 'spb', revision: room.mediaRevision ?? 0 };
 }
 
+/**
+ * A persistent room switches only for its owner. A temporary room has no
+ * owner, so any peer connected to it may switch, guests included (they create
+ * most temporary rooms). An account peer must be signed in as that account.
+ */
 function maySwitch(room: LiveRoom, userId: string | null, headers: IncomingHttpHeaders): boolean {
-  if (!userId) return false;
-  if (room.isStatic) return room.ownerId === userId;
+  if (room.isStatic) return Boolean(userId) && room.ownerId === userId;
   const peerId = normalizePeerId(headers['x-vr-peer-id']);
   const sessionToken = normalizeSessionToken(headers['x-vr-session-token']);
   if (!peerId || !sessionToken) return false;
   const peer = room.peers.get(peerId);
-  return Boolean(
-    peer?.transport?.connection && peer.accountUserId === userId && tokensMatch(peer.sessionToken, sessionToken)
-  );
+  if (!peer?.transport?.connection || !tokensMatch(peer.sessionToken, sessionToken)) return false;
+  return peer.accountUserId ? peer.accountUserId === userId : true;
 }
 
 export function registerRoomMediaRoutes(root: FastifyInstance, ctx: ApiContext, deps: RoomMediaRouteDeps): void {
@@ -94,7 +97,7 @@ export function registerRoomMediaRoutes(root: FastifyInstance, ctx: ApiContext, 
       const userId = (await ctx.resolveSession(request.raw))?.user?.id ?? null;
       if (await deps.findRoomBan(roomId, userId, ctx.clientIp(request.raw)))
         return reply.code(403).send(roomBanned(roomId));
-      if (!userId || !maySwitch(room, userId, request.headers)) return reply.code(403).send(forbidden);
+      if (!maySwitch(room, userId, request.headers)) return reply.code(403).send(forbidden);
 
       const { region, revision } = request.body;
       const current = readAssignment(room);
@@ -104,7 +107,8 @@ export function registerRoomMediaRoutes(root: FastifyInstance, ctx: ApiContext, 
       const roomLimit = cooldown.status(roomId);
       if (!roomLimit.allowed)
         return reply.code(429).header('Retry-After', String(roomLimit.retryAfterSeconds)).send(limited);
-      const userLimit = deps.switchLimit.check(userId);
+      // Guests have no account to count against, so their limit follows the address.
+      const userLimit = deps.switchLimit.check(userId ?? `ip:${ctx.clientIp(request.raw)}`);
       if (!userLimit.allowed)
         return reply.code(429).header('Retry-After', String(userLimit.retryAfterSeconds)).send(limited);
       try {

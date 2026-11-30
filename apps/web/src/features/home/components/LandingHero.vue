@@ -26,7 +26,7 @@ const emit = defineEmits<{ createTemp: []; join: [] }>();
     </p>
 
     <div class="landing-hero__cta-row">
-      <Button variant="primary" size="xl" :disabled="creatingTemp" @click="emit('createTemp')">
+      <Button variant="primary" size="lg" :disabled="creatingTemp" @click="emit('createTemp')">
         <Spinner v-if="creatingTemp" aria-hidden="true" /> {{ t('Создать комнату') }}
         <ArrowRight v-bind="iconMd" aria-hidden="true" />
       </Button>

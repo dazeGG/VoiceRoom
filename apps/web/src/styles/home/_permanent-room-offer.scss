@@ -1,0 +1,43 @@
+// The returning-guest offer: what a permanent room gives, one row per point.
+.permanent-room-offer {
+  display: grid;
+  gap: var(--space-16);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.permanent-room-offer__point {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-12);
+}
+
+.permanent-room-offer__icon {
+  display: grid;
+  width: var(--size-40);
+  height: var(--size-40);
+  flex: none;
+  place-items: center;
+  border-radius: var(--radius-12);
+  background: color-mix(in oklch, var(--vr-accent), transparent 86%);
+  color: var(--vr-accent);
+}
+
+.permanent-room-offer__copy {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding-top: var(--space-2);
+}
+
+.permanent-room-offer__title {
+  color: var(--vr-text);
+  font: 600 0.875rem / 1.3 var(--font-ui);
+}
+
+.permanent-room-offer__text {
+  color: var(--vr-text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}

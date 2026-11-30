@@ -2,7 +2,7 @@
 // offered an account with a permanent room before making yet another one. A
 // first visit, or a second room the same day, goes straight to the room.
 
-import { screen } from '@testing-library/vue';
+import { screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { useSessionStore } from '@/features/auth/session.store';
@@ -93,8 +93,17 @@ test('a guest back on another day is asked first and can go on without an accoun
   const { calls } = stubFetch(createRoute);
   await clickCreate();
 
-  expect(await screen.findByRole('dialog', { name: 'Снова нужна комната?' })).toBeTruthy();
+  const offer = await screen.findByRole('dialog', { name: 'Снова нужна комната?' });
   expect(roomCalls(calls)).toEqual([]);
+  const points = within(within(offer).getByRole('list', { name: 'Что даёт постоянная комната' })).getAllByRole(
+    'listitem'
+  );
+  expect(points.map((point) => point.textContent)).toEqual([
+    'Одна ссылка навсегдаОтправьте её друзьям один раз.',
+    'Друзьям не нужен аккаунтОни заходят по ссылке без регистрации.',
+    'Комната остаётсяОна не удаляется, когда все выходят.'
+  ]);
+  expect(document.activeElement).toBe(within(offer).getByRole('button', { name: 'Создать аккаунт' }));
 
   await userEvent.click(screen.getByRole('button', { name: 'Продолжить без аккаунта' }));
   await vi.waitFor(() => expect(location.href).toBe('/r/tmp123'));
