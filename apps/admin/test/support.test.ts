@@ -502,7 +502,7 @@ test('support displays a downloadable diagnostics row next to ordinary images', 
     }
   });
   renderAsStaff(SupportPage, {}, 'superadmin');
-  expect(await screen.findByText(name)).toBeTruthy();
+  expect((await screen.findByTitle(name)).closest('.admin-support-message__file')).toBeTruthy();
   expect(screen.getByText('Диагностика · 18 КБ')).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Скачать файл' }).getAttribute('href')).toBe(url);
   expect(screen.getByRole('img', { name: 'Изображение из переписки' }).getAttribute('src')).toBe('/preview');
@@ -538,6 +538,7 @@ test('support renders a chat file as a download rather than an image', async () 
   expect(within(region).getByTitle(name).textContent).toBe(name);
   expect(within(region).getByText('2 КБ')).toBeTruthy();
   const download = within(region).getByRole('link', { name: 'Скачать файл' });
+  expect(download.closest('.admin-support-message__file')).toBeTruthy();
   expect(download.getAttribute('href')).toBe(url);
   expect(download.getAttribute('download')).toBe(name);
   expect(within(region).queryByAltText('Изображение из переписки')).toBeNull();

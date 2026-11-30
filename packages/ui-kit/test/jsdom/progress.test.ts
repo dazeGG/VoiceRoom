@@ -9,6 +9,12 @@ test('determinate progress exposes its value and name', () => {
   expect(screen.getByText('64%')).toBeTruthy();
 });
 
+test('a bar without visible text still exposes the label and current value', () => {
+  render(Progress, { props: { label: 'Загрузка файла', value: 64, hideLabel: true, hidePercent: true } });
+  expect(screen.getByRole('progressbar', { name: 'Загрузка файла' }).getAttribute('aria-valuenow')).toBe('64');
+  expect(screen.queryByText('64%')).toBeNull();
+});
+
 test('indeterminate progress has a name without a current value', () => {
   render(Progress, { props: { label: 'Подключение к экрану' } });
   expect(screen.getByRole('progressbar', { name: 'Подключение к экрану' }).hasAttribute('aria-valuenow')).toBe(false);

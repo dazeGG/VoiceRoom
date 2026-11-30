@@ -1,7 +1,12 @@
-import { fireEvent, render, screen } from '@testing-library/vue';
+import { fireEvent, render, screen, within } from '@testing-library/vue';
 import { describe, expect, it, vi } from 'vitest';
 import { FileAttachment } from '../../src/components';
-import story, { ChatFile, Ready, Uploading } from '../../src/components/FileAttachment/FileAttachment.stories';
+import story, {
+  ChatFile,
+  DraftTile,
+  Ready,
+  Uploading
+} from '../../src/components/FileAttachment/FileAttachment.stories';
 
 const { name } = story.args;
 
@@ -10,6 +15,7 @@ describe('FileAttachment', () => {
     render(FileAttachment, { props: { ...story.args, ...Ready.args } });
     expect(screen.getByText(name).getAttribute('title')).toBe(name);
     expect(screen.getByText('Диагностика · 18 КБ')).toBeTruthy();
+    expect(screen.queryByRole('group')).toBeNull();
     const link = screen.getByRole('link', { name: 'Скачать файл' });
     expect(link.getAttribute('href')).toBe('/example-diagnostics.txt');
     expect(link.getAttribute('download')).toBe(name);
@@ -35,6 +41,30 @@ describe('FileAttachment', () => {
     expect(link.getAttribute('download')).toBe(fullName);
     expect(link.getAttribute('aria-description')).toBe(fullName);
     expect(filename.closest('.ui-file-attachment')?.querySelector('svg.lucide-file-archive')).toBeTruthy();
+  });
+
+  it('shows the type icon and uppercase extension in a draft tile named after the full file', () => {
+    const { name: fullName } = ChatFile.args;
+    render(FileAttachment, { props: { ...ChatFile.args, ...DraftTile.args } });
+    const tile = screen.getByRole('group', { name: fullName });
+    expect(tile.querySelector('svg.lucide-file-archive')).toBeTruthy();
+    expect(within(tile).getByText('ZIP')).toBeTruthy();
+    const filename = within(tile).getByTitle(fullName);
+    expect(filename.textContent).toBe(fullName);
+    expect(filename.querySelector('.ui-file-attachment__stem')?.textContent).toBe(
+      'quarterly-report-with-very-long-name'
+    );
+    expect(filename.querySelector('.ui-file-attachment__extension')?.textContent).toBe('.zip');
+    expect(within(tile).queryByText('2,5 МБ')).toBeNull();
+  });
+
+  it('can preserve the extension in a diagnostics row with the same caption and download', () => {
+    render(FileAttachment, { props: { ...story.args, ...Ready.args, preserveExtension: true } });
+    const filename = screen.getByTitle(name);
+    expect(filename.textContent).toBe(name);
+    expect(filename.querySelector('.ui-file-attachment__extension')?.textContent).toBe('.txt');
+    expect(screen.getByText('Диагностика · 18 КБ')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Скачать файл' }).getAttribute('download')).toBe(name);
   });
 
   it('delegates an intercepted download to the caller without exposing a link', async () => {

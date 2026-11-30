@@ -100,3 +100,13 @@
     width: min(560px, 100%);
   }
 }
+
+.message-bubble__body:has(> .message-bubble__file) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.message-bubble__file {
+  width: calc(var(--space-64) * 5);
+  max-width: 100%;
+  justify-self: start;
+}

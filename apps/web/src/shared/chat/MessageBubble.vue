@@ -111,6 +111,8 @@ function downloadHandler(file: Attachment): (() => void) | undefined {
         <template v-for="file in files" :key="file.id">
           <FileAttachment
             v-if="file.kind === 'file' || (file.name && file.bytes !== null)"
+            class="message-bubble__file"
+            preserve-extension
             :kind="file.kind === 'file' ? 'file' : 'diagnostics'"
             :name="file.name || t('Файл')"
             :bytes="file.bytes"

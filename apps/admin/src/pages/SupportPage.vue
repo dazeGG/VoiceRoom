@@ -382,19 +382,25 @@ const avatarOf = (who: {
                   </span>
                 </span>
                 <p v-if="entry.message.body" class="admin-support-message__text">{{ entry.message.body }}</p>
-                <div v-if="entry.message.attachments.length" class="admin-support-message__images">
+                <div v-if="entry.message.attachments.length" class="admin-support-message__attachments">
                   <template v-for="attachment in entry.message.attachments" :key="attachment.id">
-                    <FileAttachment
+                    <div
                       v-if="
                         attachment.kind === 'file' ||
                         (attachment.kind === 'diagnostics' && attachment.name && typeof attachment.bytes === 'number')
                       "
-                      :kind="attachment.kind === 'file' ? 'file' : 'diagnostics'"
-                      :name="attachment.name || 'Файл'"
-                      :bytes="attachment.bytes ?? null"
-                      :mime-type="attachment.mimeType"
-                      :url="attachment.url"
-                    />
+                      class="admin-support-message__file-row"
+                    >
+                      <FileAttachment
+                        class="admin-support-message__file"
+                        preserve-extension
+                        :kind="attachment.kind === 'file' ? 'file' : 'diagnostics'"
+                        :name="attachment.name || 'Файл'"
+                        :bytes="attachment.bytes ?? null"
+                        :mime-type="attachment.mimeType"
+                        :url="attachment.url"
+                      />
+                    </div>
                     <img
                       v-else-if="attachment.url && (attachment.kind ?? 'image') === 'image'"
                       class="admin-support-message__image"

@@ -901,7 +901,7 @@ test.each(['send', 'switch accounts'])('the support composer can %s with a diagn
   finishUpload?.();
   const draft = await screen.findByRole('link', { name: 'Скачать файл' });
   expect(draft.getAttribute('href')).toBe(fileUrl);
-  expect(screen.getByText(name)).toBeTruthy();
+  expect(screen.getByRole('group', { name })).toBeTruthy();
   expect(uploaded).toHaveBeenCalledWith('PUT', '/api/media/attachments/' + id + '/content');
   expect(calls.find((call) => call.url === '/api/media/attachments')?.body).toMatchObject({ kind: 'diagnostics' });
 
