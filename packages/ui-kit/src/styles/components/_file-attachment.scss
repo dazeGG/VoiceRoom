@@ -40,6 +40,21 @@
     font-weight: 500;
   }
 
+  &__name--split {
+    display: flex;
+  }
+
+  &__stem,
+  &__extension {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &__extension {
+    flex-shrink: 0;
+    max-inline-size: 50%;
+  }
+
   &__caption {
     color: var(--vr-text-muted);
     font-size: 12px;

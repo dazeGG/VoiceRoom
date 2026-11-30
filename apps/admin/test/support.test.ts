@@ -507,3 +507,38 @@ test('support displays a downloadable diagnostics row next to ordinary images', 
   expect(screen.getByRole('link', { name: 'Скачать файл' }).getAttribute('href')).toBe(url);
   expect(screen.getByRole('img', { name: 'Изображение из переписки' }).getAttribute('src')).toBe('/preview');
 });
+
+test('support renders a chat file as a download rather than an image', async () => {
+  const name = 'archive.zip';
+  const url = '/api/admin/support/attachments/archive/file';
+  routes({
+    'GET /api/admin/support/threads/u-kira': {
+      body: threadOf('u-kira', 'Кира', {
+        messages: [
+          message('with-file', {
+            attachments: [
+              {
+                id: 'archive',
+                kind: 'file',
+                mimeType: 'application/zip',
+                name,
+                bytes: 2048,
+                url,
+                width: null,
+                height: null
+              }
+            ]
+          })
+        ]
+      })
+    }
+  });
+  renderAsStaff(SupportPage, {}, 'superadmin');
+  const region = await conversation('Кира');
+  expect(within(region).getByTitle(name).textContent).toBe(name);
+  expect(within(region).getByText('2 КБ')).toBeTruthy();
+  const download = within(region).getByRole('link', { name: 'Скачать файл' });
+  expect(download.getAttribute('href')).toBe(url);
+  expect(download.getAttribute('download')).toBe(name);
+  expect(within(region).queryByAltText('Изображение из переписки')).toBeNull();
+});

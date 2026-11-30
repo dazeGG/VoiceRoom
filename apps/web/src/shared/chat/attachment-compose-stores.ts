@@ -10,14 +10,16 @@ const stores = shallowRef(new Map<string, AttachmentComposeStore>());
 export function getAttachmentComposeStore(
   context: AttachmentContext,
   contextId: string,
-  ownerId?: string
+  ownerId?: string,
+  chatFiles = false
 ): AttachmentComposeStore {
   const key = JSON.stringify([ownerId, context, contextId]);
   let store = stores.value.get(key);
   if (!store) {
-    store = new AttachmentComposeStore(context, contextId, ownerId);
+    store = new AttachmentComposeStore(context, contextId, ownerId, chatFiles);
     stores.value.set(key, store);
   }
+  store.chatFiles = chatFiles;
   return store;
 }
 

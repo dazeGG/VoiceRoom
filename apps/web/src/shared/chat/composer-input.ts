@@ -2,7 +2,7 @@
 // and a paste in the same way.
 
 import { t } from '@/shared/i18n';
-import { imageFilesFromClipboard, type AttachmentComposeStore } from './attachment-compose';
+import { filesFromClipboard, type AttachmentComposeStore } from './attachment-compose';
 
 /** Enter sends (Shift+Enter breaks the line); ArrowUp in an empty field edits the last own message, like Discord. */
 export function sendOrEditLast(
@@ -20,19 +20,23 @@ export function sendOrEditLast(
   if (event.key === 'ArrowUp' && composer.empty && composer.editLast()) event.preventDefault();
 }
 
-/** Pasted images join the message's attachments; anything else pastes as text. */
-export async function pasteImages(
+/** Accepted pasted files join the message; regular text continues to paste normally. */
+export async function pasteAttachments(
   media: AttachmentComposeStore | null,
   event: ClipboardEvent,
   onError: (message: string) => void
 ): Promise<void> {
   if (!media) return;
-  const files = imageFilesFromClipboard(event);
+  const files = filesFromClipboard(event, media.chatFiles);
   if (!files.length) return;
   event.preventDefault();
   try {
     await media.addFiles(files);
   } catch (cause) {
-    onError(cause instanceof Error ? cause.message : t('Не удалось вставить изображение'));
+    onError(
+      cause instanceof Error
+        ? cause.message
+        : t(media.chatFiles ? 'Не удалось вставить файл' : 'Не удалось вставить изображение')
+    );
   }
 }

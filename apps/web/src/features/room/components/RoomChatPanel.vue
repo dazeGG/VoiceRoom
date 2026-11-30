@@ -128,7 +128,9 @@ const { timeline, scroll, reactions, outbox, isOwnMessage, typingLabel } = chat;
 // stage, so it closes with a cross instead of collapsing to the right.
 const mobile = ref(false);
 const media = computed<AttachmentComposeStore | null>(() =>
-  props.roomId ? getAttachmentComposeStore('room', props.roomId, sessionStore.user?.id) : null
+  props.roomId
+    ? getAttachmentComposeStore('room', props.roomId, sessionStore.user?.id, sessionStore.user?.chatFiles)
+    : null
 );
 const quickReactions = ref<string[]>([...DEFAULT_FREQUENT_REACTIONS]);
 const draft = useChatDraft({ type: 'room', id: props.roomId });
@@ -312,7 +314,7 @@ const canReport = computed(() =>
     @dragleave="attachmentDrop.leave"
     @drop="attachmentDrop.drop"
   >
-    <AttachmentDropOverlay v-if="chatVisible && attachmentDrop.active" />
+    <AttachmentDropOverlay v-if="chatVisible && attachmentDrop.active" :chat-files="media?.chatFiles" />
     <RoomPanelHeader
       :active-tab="activeTab"
       :show-participants="showParticipants"
@@ -387,6 +389,7 @@ const canReport = computed(() =>
         </p>
         <OutgoingMessages
           :items="outbox.items"
+          :chat-files="sessionStore.user?.chatFiles"
           :text-of="(outgoing: OutgoingRoomMessage) => outgoing.text"
           :attachments-of="(outgoing: OutgoingRoomMessage) => outgoing.attachmentIds?.length ?? 0"
           @retry="(localId: string) => outbox.retry(localId)"

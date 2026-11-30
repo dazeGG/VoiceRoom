@@ -19,6 +19,8 @@ export async function createAttachmentSlot(
     clientRequestId: string;
     bytes: number;
     kind?: AttachmentKind;
+    name?: string;
+    mimeType?: string;
   },
   signal?: AbortSignal
 ): Promise<AttachmentDraft> {
@@ -26,7 +28,7 @@ export async function createAttachmentSlot(
     await api.post('/api/media/attachments', AttachmentAnswer, input, {
       bodySchema: CreateAttachmentBody,
       signal,
-      fallback: t(UPLOAD_FAILED)
+      fallback: t(input.kind === 'file' ? 'Не удалось загрузить файл' : UPLOAD_FAILED)
     })
   ).attachment;
 }
@@ -45,7 +47,8 @@ export async function uploadAttachmentContent(
   id: string,
   file: File,
   onProgress: (ratio: number) => void = () => {},
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  kind?: AttachmentKind
 ): Promise<AttachmentDraft> {
   signal?.throwIfAborted();
   const url = `${path(id)}/content`;
@@ -69,7 +72,11 @@ export async function uploadAttachmentContent(
     }
   ).finally(() => signal?.removeEventListener('abort', abort));
   if (status < 200 || status >= 300 || !payload) {
-    throw new ApiError(failureMessage(payload, t(UPLOAD_FAILED)), status, payload ?? {});
+    throw new ApiError(
+      failureMessage(payload, t(kind === 'file' ? 'Не удалось загрузить файл' : UPLOAD_FAILED)),
+      status,
+      payload ?? {}
+    );
   }
   const { attachment } = checkedAnswer(AttachmentAnswer, payload, status, url);
   onProgress(1);

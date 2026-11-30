@@ -26,7 +26,9 @@ function draftSource(draft: Draft, variant: 'preview' | 'processed' = 'preview')
 // The moment you most want a closer look at a pasted screenshot is before you
 // send it, so a pending image opens in the same viewer a sent one does.
 const viewable = computed(() =>
-  store.drafts.filter((draft) => draft.kind !== 'diagnostics' && (Boolean(draft.previewUrl) || draft.state === 'ready'))
+  store.drafts.filter(
+    (draft) => (draft.kind ?? 'image') === 'image' && (Boolean(draft.previewUrl) || draft.state === 'ready')
+  )
 );
 const items = computed(() =>
   viewable.value.map((draft) => ({ src: draftSource(draft, 'processed'), alt: draft.file?.name || t('Изображение') }))
@@ -45,18 +47,33 @@ function view(draft: Draft): void {
         v-for="(draft, index) in store.drafts"
         :key="draft.id"
         :class="
-          draft.kind === 'diagnostics'
+          draft.kind === 'diagnostics' || draft.kind === 'file'
             ? 'attachment-composer__file'
             : ['attachment-composer__draft', `attachment-composer__draft--${draft.error ? 'failed' : draft.state}`]
         "
       >
-        <template v-if="draft.kind === 'diagnostics'">
+        <template v-if="draft.kind === 'diagnostics' || draft.kind === 'file'">
           <FileAttachment
-            :name="draft.name ?? draft.file?.name ?? t('Диагностика')"
-            :bytes="draft.bytes ?? draft.file?.size ?? 0"
-            :url="draft.state === 'ready' ? attachmentVariantUrl(draft.id, 'file') : undefined"
+            :kind="draft.kind"
+            :name="draft.name ?? draft.file?.name ?? t(draft.kind === 'file' ? 'Файл' : 'Диагностика')"
+            :bytes="draft.bytes ?? draft.file?.size ?? (draft.kind === 'file' ? null : 0)"
+            :mime-type="draft.mimeType ?? draft.file?.type"
+            :url="
+              draft.kind === 'diagnostics' && draft.state === 'ready'
+                ? attachmentVariantUrl(draft.id, 'file')
+                : undefined
+            "
           >
             <template #actions>
+              <IconButton
+                v-if="draft.kind === 'file' && draft.state === 'failed' && draft.file"
+                :label="t('Повторить загрузку')"
+                :aria-description="draft.error || t('Не удалось загрузить файл')"
+                :disabled="disabled || store.busy"
+                @click="void store.retry(draft)"
+              >
+                <RotateCcw aria-hidden="true" />
+              </IconButton>
               <IconButton :label="t('Удалить файл')" :disabled="disabled || store.busy" @click="remove(draft)">
                 <X aria-hidden="true" />
               </IconButton>
@@ -65,7 +82,7 @@ function view(draft: Draft): void {
           <Progress
             v-if="draft.state !== 'ready'"
             hide-label
-            :label="t('Загрузка диагностики')"
+            :label="t(draft.kind === 'file' ? 'Загрузка файла' : 'Загрузка диагностики')"
             :value="Math.round(draft.progress * 100)"
             :error="Boolean(draft.error) || draft.state === 'failed'"
           />

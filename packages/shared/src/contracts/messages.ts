@@ -211,6 +211,8 @@ export const ConversationSummary = Type.Object({
   lastMessage: Type.Object({
     preview: Type.String(),
     kind: Type.Union([Type.Literal('text'), Type.Literal('call'), Type.Literal('attachment')]),
+    /** The first live chat file on an attachment-only message, if it has one. */
+    fileName: Type.Optional(Type.String()),
     at: Type.Number(),
     fromMe: Type.Boolean()
   }),

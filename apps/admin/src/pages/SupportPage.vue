@@ -386,14 +386,17 @@ const avatarOf = (who: {
                   <template v-for="attachment in entry.message.attachments" :key="attachment.id">
                     <FileAttachment
                       v-if="
-                        attachment.kind === 'diagnostics' && attachment.name && typeof attachment.bytes === 'number'
+                        attachment.kind === 'file' ||
+                        (attachment.kind === 'diagnostics' && attachment.name && typeof attachment.bytes === 'number')
                       "
-                      :name="attachment.name"
-                      :bytes="attachment.bytes"
+                      :kind="attachment.kind === 'file' ? 'file' : 'diagnostics'"
+                      :name="attachment.name || 'Файл'"
+                      :bytes="attachment.bytes ?? null"
+                      :mime-type="attachment.mimeType"
                       :url="attachment.url"
                     />
                     <img
-                      v-else-if="attachment.url && attachment.kind !== 'diagnostics'"
+                      v-else-if="attachment.url && (attachment.kind ?? 'image') === 'image'"
                       class="admin-support-message__image"
                       :src="attachment.url"
                       :width="attachment.width ?? undefined"

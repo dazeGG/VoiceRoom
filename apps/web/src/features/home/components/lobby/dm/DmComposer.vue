@@ -12,7 +12,7 @@ import AttachmentComposer from '@/shared/chat/AttachmentComposer.vue';
 import AttachmentUploadControl from '@/shared/chat/AttachmentUploadControl.vue';
 import type { AttachmentComposeStore } from '@/shared/chat/attachment-compose';
 import type { ComposerHandle } from '@/shared/chat/composer-handle';
-import { pasteImages, sendOrEditLast } from '@/shared/chat/composer-input';
+import { pasteAttachments, sendOrEditLast } from '@/shared/chat/composer-input';
 import ComposerEmojiPicker from '@/shared/chat/ComposerEmojiPicker.vue';
 import EmojiComposer from '@/shared/chat/EmojiComposer.vue';
 import ReplyTargetBar from '@/shared/chat/ReplyTargetBar.vue';
@@ -84,7 +84,7 @@ onBeforeUnmount(() => {
 async function submit(): Promise<void> {
   const text = draftText.value;
   if (!text.trim() && !media?.canSend) return;
-  // Images still uploading would be left behind.
+  // Attachments still uploading would be left behind.
   if (media?.busy || (media?.drafts.length && !media.canSend)) return;
   lobby.outboxFor(conversation.id).enqueue({
     text,
@@ -105,7 +105,7 @@ function onKeydown(event: KeyboardEvent): void {
 }
 
 const onPaste = (event: ClipboardEvent): Promise<void> =>
-  pasteImages(media, event, (message) => pushToast(message, { variant: 'error' }));
+  pasteAttachments(media, event, (message) => pushToast(message, { variant: 'error' }));
 
 // The field remembers its caret while the picker has focus, so the emoji
 // lands where the person was writing, and the field takes focus back and

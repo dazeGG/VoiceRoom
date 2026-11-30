@@ -102,6 +102,7 @@ const profileLabel = computed(() =>
         v-for="message in group.messages"
         :key="message.id"
         :message="message"
+        :chat-files="session.user?.chatFiles"
         :text="message.text"
         variant="chat-msg"
         :maxlength="MAX_ROOM_MESSAGE_LENGTH"

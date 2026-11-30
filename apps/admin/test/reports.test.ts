@@ -173,7 +173,8 @@ test('a DM report shows the attachments captured with it after the message is go
             deleted: true,
             attachments: [
               { id: 'a1', mimeType: 'image/jpeg', name: 'photo.jpg' },
-              { id: 'a2', mimeType: 'application/pdf', name: null }
+              { id: 'a2', mimeType: 'application/pdf', name: null },
+              { id: 'a3', mimeType: 'application/zip', name: 'evidence.zip', kind: 'file', bytes: 42 }
             ]
           })
         ]
@@ -187,10 +188,13 @@ test('a DM report shows the attachments captured with it after the message is go
     { name: 'Вложения' }
   );
   const items = within(attachments).getAllByRole('listitem');
-  expect(items.map((item) => item.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+  expect(items.slice(0, 2).map((item) => item.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
     'photo.jpg image/jpeg',
     'Без имени application/pdf'
   ]);
+  expect(within(attachments).getByTitle('evidence.zip').textContent).toBe('evidence.zip');
+  expect(within(attachments).getByText('42 Б')).toBeTruthy();
+  expect(within(attachments).queryByRole('link', { name: 'Скачать файл' })).toBeNull();
 });
 
 test('a refused decision leaves the report in place and says why', async () => {

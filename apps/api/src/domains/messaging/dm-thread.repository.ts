@@ -150,7 +150,18 @@ export function createDmThreadRepository({ pool }: { pool: pg.Pool }) {
               .whereRef('direct_message_id', '=', 'latest.message_id')
               .where('deleted_at', 'is', null)
           )
-          .as('has_attachment')
+          .as('has_attachment'),
+        eb
+          .selectFrom('message_attachments')
+          .select(sql<string>`metadata->>'originalName'`.as('name'))
+          .whereRef('direct_message_id', '=', 'latest.message_id')
+          .where('latest.body', '=', '')
+          .where('state', '=', 'ready')
+          .where('deleted_at', 'is', null)
+          .where(sql<string>`metadata->>'kind'`, '=', 'file')
+          .orderBy('attachment_order')
+          .limit(1)
+          .as('file_name')
       ])
       .orderBy('latest.message_at', 'desc')
       .orderBy('latest.message_id', 'desc')
@@ -162,6 +173,7 @@ export function createDmThreadRepository({ pool }: { pool: pg.Pool }) {
       lastMessage: {
         preview: row.body,
         kind: row.kind === 'voice-call' ? 'call' : !row.body && row.has_attachment ? 'attachment' : 'text',
+        ...(row.file_name && { fileName: row.file_name }),
         at: toMillis(row.message_at),
         fromMe: row.sender_id === userId
       },
