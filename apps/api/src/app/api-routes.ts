@@ -65,7 +65,6 @@ export interface ApiRouteDeps {
     | 'SESSION_COOKIE_SECURE'
     | 'ANDROID_MIN_VERSION'
     | 'VOICE_CALLS_ENABLED'
-    | 'CHAT_FILES_ENABLED'
   >;
   services: ReturnType<typeof createServiceRegistry>;
   domain: {
@@ -177,7 +176,6 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
   registerAccountRoutes(app, ctx, {
     account: deps.domain.account,
     nativeVoiceCapability: deps.domain.nativeVoice.accountCapability,
-    chatFiles: deps.config.CHAT_FILES_ENABLED,
     limiter: deps.limits.auth,
     sessionCookie: deps.sessionCookies.issue,
     clearedSessionCookie: deps.sessionCookies.clear,
@@ -256,7 +254,6 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
   });
   registerSupportRoutes(app, ctx, { support: deps.domain.support, staffUserId });
   registerMediaRoutes(app, ctx, {
-    filesEnabled: deps.config.CHAT_FILES_ENABLED,
     media: database.media.service,
     visibility: database.media.visibility
   });

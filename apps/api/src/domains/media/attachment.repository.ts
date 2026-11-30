@@ -117,13 +117,7 @@ function attachmentFromRow(row: AttachmentRow): Attachment {
   });
 }
 
-function createAttachmentRepository({
-  pool: base,
-  filesEnabled = false
-}: {
-  pool: AttachmentPool;
-  filesEnabled?: boolean;
-}) {
+function createAttachmentRepository({ pool: base }: { pool: AttachmentPool }) {
   const on = (client: Client): Database => kyselyOn(client && typeof client.query === 'function' ? client : base);
   const rows = (query: Promise<AttachmentRow[]>) => query.then((found) => found.map(attachmentFromRow));
   const row = (query: Promise<AttachmentRow | undefined>) => query.then(mapAttachment);
@@ -447,7 +441,6 @@ function createAttachmentRepository({
         WHERE attachment.owner_id = ${ownerId} AND attachment.context = ${context}
           AND attachment.state = 'ready' AND attachment.bound_at IS NULL
           AND (${allowDiagnostics} OR (attachment.metadata->>'kind') IS DISTINCT FROM 'diagnostics')
-          AND (${filesEnabled} OR (attachment.metadata->>'kind') IS DISTINCT FROM 'file')
         FOR UPDATE OF attachment
       )
       UPDATE message_attachments AS attachment

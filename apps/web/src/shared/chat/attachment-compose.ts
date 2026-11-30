@@ -21,12 +21,7 @@ import {
 } from '../../api/attachments';
 import { newId } from '../new-id';
 import { readStorage, removeStorage, writeStorage } from '../storage';
-import {
-  MAX_IMAGE_ATTACHMENT_BYTES,
-  imageAttachmentRequirements,
-  isSupportedImage,
-  mayBeImage
-} from './image-attachment';
+import { MAX_IMAGE_ATTACHMENT_BYTES, isSupportedImage } from './image-attachment';
 
 export interface ComposeDraft extends AttachmentDraft {
   file: File | null;
@@ -53,7 +48,6 @@ function disposePreview(draft: ComposeDraft): void {
 export class AttachmentComposeStore {
   readonly #drafts = ref<ComposeDraft[]>([]);
   readonly #busy = ref(false);
-  readonly #chatFiles = ref(false);
   readonly #lastError = ref<string | null | (() => string)>(null);
   readonly #lifetime = new AbortController();
 
@@ -62,11 +56,9 @@ export class AttachmentComposeStore {
   constructor(
     readonly context: AttachmentContext,
     readonly contextId: string,
-    readonly ownerId?: string,
-    chatFiles = false
+    readonly ownerId?: string
   ) {
     markRaw(this);
-    this.#chatFiles.value = chatFiles;
     const scope = ownerId ? `account:${ownerId}:` : '';
     this.storageKey = `voice-room:attachment-drafts:${scope}${context}:${contextId}`;
     try {
@@ -91,17 +83,6 @@ export class AttachmentComposeStore {
   set busy(value: boolean) {
     this.#busy.value = value;
   }
-  get chatFiles(): boolean {
-    return this.#chatFiles.value;
-  }
-  set chatFiles(value: boolean) {
-    const disabled = this.#chatFiles.value && !value;
-    this.#chatFiles.value = value;
-    if (disabled) {
-      this.drafts = this.drafts.filter((draft) => draft.kind !== 'file');
-      this.persist();
-    }
-  }
   get lastError(): string | null {
     return typeof this.#lastError.value === 'function' ? this.#lastError.value() : this.#lastError.value;
   }
@@ -124,8 +105,7 @@ export class AttachmentComposeStore {
       const candidates = Array.from(files).slice(0, Math.max(0, MAX_ATTACHMENTS - this.drafts.length));
       for (const file of candidates) {
         const image = isSupportedImage(file) && file.size > 0 && file.size <= MAX_IMAGE_ATTACHMENT_BYTES;
-        if (!this.chatFiles && !image) throw new Error(imageAttachmentRequirements());
-        const kind = image && !(this.chatFiles && isHeif(file)) ? 'image' : 'file';
+        const kind = image && !isHeif(file) ? 'image' : 'file';
         if (kind === 'file' && file.size < 1) throw new Error(t('Файл пуст'));
         if (kind === 'file' && file.size > CHAT_FILE_MAX_BYTES) throw new Error(t('Файл больше 25 МБ'));
         await this.upload(file, kind);
@@ -171,10 +151,6 @@ export class AttachmentComposeStore {
         signal
       );
       if (signal.aborted) return;
-      if (kind === 'file' && !this.chatFiles) {
-        await deleteAttachment(slot.id, signal).catch(() => {});
-        return;
-      }
       this.drafts.push({
         ...slot,
         kind,
@@ -225,7 +201,7 @@ export class AttachmentComposeStore {
   }
 
   private canFallBack(file: File, kind: AttachmentKind, code: string | null): boolean {
-    return this.chatFiles && kind === 'image' && file.size <= CHAT_FILE_MAX_BYTES && imageFallbackCodes.has(code ?? '');
+    return kind === 'image' && file.size <= CHAT_FILE_MAX_BYTES && imageFallbackCodes.has(code ?? '');
   }
 
   async waitUntilTerminal(draft: ComposeDraft): Promise<void> {
@@ -243,10 +219,7 @@ export class AttachmentComposeStore {
     const statuses = await Promise.all(ids.slice(0, MAX_ATTACHMENTS).map((id) => getAttachmentStatus(id, signal)));
     if (signal.aborted) return;
     this.drafts = statuses
-      .filter(
-        (draft) =>
-          draft.context === this.context && draft.state !== 'deleted' && (this.chatFiles || draft.kind !== 'file')
-      )
+      .filter((draft) => draft.context === this.context && draft.state !== 'deleted')
       .map((draft) => ({
         ...draft,
         file: null,
@@ -274,7 +247,7 @@ export class AttachmentComposeStore {
     const signal = this.#lifetime.signal;
     if (signal.aborted) return;
     if (draft.kind === 'file') {
-      if (!draft.file || !this.chatFiles || this.busy) return;
+      if (!draft.file || this.busy) return;
       this.busy = true;
       this.lastError = null;
       try {
@@ -332,31 +305,22 @@ export class AttachmentComposeStore {
   }
 }
 
-export function filesFromClipboard(event: ClipboardEvent, chatFiles: boolean): File[] {
+export function filesFromClipboard(event: ClipboardEvent): File[] {
   const data = event.clipboardData;
   if (!data) return [];
-  const files = filesFromDataTransfer(data, chatFiles);
+  const files = filesFromDataTransfer(data);
   if (files.length) return files;
   return Array.from(data.items)
-    .filter((item) => item.kind === 'file' && (chatFiles || mayBeImage(item.type)))
+    .filter((item) => item.kind === 'file')
     .map((item) => item.getAsFile())
-    .filter((file): file is File => file !== null && (chatFiles || isImageCandidate(file)));
+    .filter((file): file is File => file !== null);
 }
 
-function isImageCandidate(file: File): boolean {
-  // Route unsupported image MIME types to the composer so it can explain the refusal.
-  return file.type ? mayBeImage(file.type) : isSupportedImage(file);
+export function filesFromDataTransfer(data: DataTransfer | null): File[] {
+  return data ? Array.from(data.files) : [];
 }
 
-export function filesFromDataTransfer(data: DataTransfer | null, chatFiles: boolean): File[] {
-  if (!data) return [];
-  const files = Array.from(data.files);
-  return chatFiles ? files : files.filter(isImageCandidate);
-}
-
-export function dataTransferHasFiles(data: DataTransfer | null, chatFiles: boolean): boolean {
+export function dataTransferHasFiles(data: DataTransfer | null): boolean {
   if (!data) return false;
-  const fileItems = Array.from(data.items).filter((item) => item.kind === 'file');
-  if (fileItems.some((item) => chatFiles || mayBeImage(item.type))) return true;
-  return fileItems.length === 0 && Array.from(data.types).includes('Files');
+  return Array.from(data.items).some((item) => item.kind === 'file') || Array.from(data.types).includes('Files');
 }

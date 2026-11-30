@@ -27,16 +27,12 @@ export async function pasteAttachments(
   onError: (message: string) => void
 ): Promise<void> {
   if (!media) return;
-  const files = filesFromClipboard(event, media.chatFiles);
+  const files = filesFromClipboard(event);
   if (!files.length) return;
   event.preventDefault();
   try {
     await media.addFiles(files);
   } catch (cause) {
-    onError(
-      cause instanceof Error
-        ? cause.message
-        : t(media.chatFiles ? 'Не удалось вставить файл' : 'Не удалось вставить изображение')
-    );
+    onError(cause instanceof Error ? cause.message : t('Не удалось вставить файл'));
   }
 }

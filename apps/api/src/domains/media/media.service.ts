@@ -83,7 +83,6 @@ function createMediaService({
   storage: files,
   maxUploadBytes = MAX_UPLOAD_BYTES,
   maxInputPixels = MAX_INPUT_PIXELS,
-  filesEnabled = false,
   isRoomAttachmentAllowed = async () => false
 }: {
   attachmentRepository: Pick<
@@ -103,7 +102,6 @@ function createMediaService({
   storage: Pick<MediaStorage, 'openRead' | 'save' | 'removeAttachment'>;
   maxUploadBytes?: number;
   maxInputPixels?: number;
-  filesEnabled?: boolean;
   isRoomAttachmentAllowed?: (messageId: string) => Promise<boolean>;
 }) {
   async function owned(id: string, ownerId: string, client?: Client): Promise<Attachment> {
@@ -144,7 +142,7 @@ function createMediaService({
     if (typeof clientRequestId !== 'string' || !clientRequestId.trim()) {
       throw new DomainError('media_request_id_required', 400, 'Client request id is required');
     }
-    if (kind !== 'image' && kind !== 'diagnostics' && !(kind === 'file' && filesEnabled))
+    if (kind !== 'image' && kind !== 'diagnostics' && kind !== 'file')
       throw new DomainError('media_type_unsupported', 415, 'This attachment type is unavailable');
     // The diagnostics file goes only into a direct message (to VoiceRoom).
     if (kind === 'diagnostics' && context !== 'dm')
@@ -304,10 +302,6 @@ function createMediaService({
       if (attachment.internalState !== 'uploading') {
         body.resume?.();
         throw new DomainError('media_state_conflict', 409, 'Attachment cannot be uploaded in its current state');
-      }
-      if (kind === 'file' && !filesEnabled) {
-        body.resume?.();
-        throw new DomainError('media_type_unsupported', 415, 'Chat files are unavailable');
       }
       if (kind !== 'image') return acceptFile(attachment, body, mimeType, originalName, client);
       try {

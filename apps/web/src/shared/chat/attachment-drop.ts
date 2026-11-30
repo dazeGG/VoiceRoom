@@ -32,8 +32,7 @@ export class AttachmentDrop {
   }
 
   #accepts(event: DragEvent): boolean {
-    const media = this.#media();
-    return !!media && dataTransferHasFiles(event.dataTransfer, media.chatFiles);
+    return !!this.#media() && dataTransferHasFiles(event.dataTransfer);
   }
 
   enter = (event: DragEvent): void => {
@@ -58,17 +57,13 @@ export class AttachmentDrop {
     this.depth = 0;
     const media = this.#media();
     if (!media) return;
-    const files = filesFromDataTransfer(event.dataTransfer, media.chatFiles);
+    const files = filesFromDataTransfer(event.dataTransfer);
     if (!files.length) return;
     event.preventDefault();
     try {
       await media.addFiles(files);
     } catch (cause) {
-      this.#onError(
-        cause instanceof Error
-          ? cause.message
-          : t(media.chatFiles ? 'Не удалось загрузить файл' : 'Не удалось загрузить изображение')
-      );
+      this.#onError(cause instanceof Error ? cause.message : t('Не удалось загрузить файл'));
     }
   };
 }

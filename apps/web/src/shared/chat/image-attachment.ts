@@ -22,7 +22,3 @@ export function isSupportedImage(file: File): boolean {
   const dot = file.name.lastIndexOf('.');
   return dot >= 0 && extensions.has(file.name.slice(dot).toLowerCase());
 }
-
-export function mayBeImage(type: string): boolean {
-  return imageFormats.has(type) || type.startsWith('image/') || type === '';
-}

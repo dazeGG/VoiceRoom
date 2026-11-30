@@ -11,7 +11,7 @@ import { attachment, fake, fakeDb } from '../../fakes/index.ts';
 const ID = '123e4567-e89b-42d3-a456-426614174000';
 const input = { ownerId: 'owner', context: 'dm', clientRequestId: 'r', kind: 'file', bytes: 6 };
 
-function harness(filesEnabled: boolean, savedBytes = input.bytes) {
+function harness(savedBytes = input.bytes) {
   const draft = attachment({
     id: ID,
     state: 'pending',
@@ -22,7 +22,6 @@ function harness(filesEnabled: boolean, savedBytes = input.bytes) {
   const removed: string[] = [];
   const failed: unknown[] = [];
   const service = createMediaService({
-    filesEnabled,
     attachmentRepository: fake<AttachmentRepository>({
       findById: async () => draft,
       withAttachmentLock: async (_id, operation) => operation(fakeDb()),
@@ -68,9 +67,8 @@ function harness(filesEnabled: boolean, savedBytes = input.bytes) {
   return { service, upload, failed, removed };
 }
 
-test('file slots require the feature flag and have a 25 MiB limit', async () => {
-  await assert.rejects(harness(false).service.createSlot(input), { code: 'media_type_unsupported', statusCode: 415 });
-  const { service } = harness(true);
+test('file slots have a 25 MiB limit', async () => {
+  const { service } = harness();
   assert.equal((await service.createSlot({ ...input, bytes: CHAT_FILE_MAX_BYTES }))?.kind, 'file');
   await assert.rejects(service.createSlot({ ...input, bytes: CHAT_FILE_MAX_BYTES + 1 }), {
     code: 'media_too_large',
@@ -80,7 +78,7 @@ test('file slots require the feature flag and have a 25 MiB limit', async () => 
 });
 
 test('files keep a safe basename and a validated display MIME type', async () => {
-  const { upload } = harness(true);
+  const { upload } = harness();
   const sanitized = await upload(`C:\\users\\me\\ \0${'x'.repeat(300)}\u202e\u2066.pdf `, ' Application/PDF ');
   assert.deepEqual(
     [sanitized?.name, sanitized?.mimeType, sanitized?.state],
@@ -97,7 +95,7 @@ test('empty or larger than reserved chat files fail and their stored bytes are r
     [0, 'media_size_invalid'],
     [input.bytes + 1, 'media_size_mismatch']
   ] as const) {
-    const { upload, failed, removed } = harness(true, bytes);
+    const { upload, failed, removed } = harness(bytes);
     await assert.rejects(upload('archive.zip'), { code, statusCode: 413 });
     assert.deepEqual(failed, [code]);
     assert.deepEqual(removed, [ID]);

@@ -106,9 +106,7 @@ function openCall(): void {
 
 // One compose store per conversation, kept across switches so a half-written
 // message's attachments are still there on return.
-const media = computed(() =>
-  peerId.value ? getAttachmentComposeStore('dm', peerId.value, self.id, self.chatFiles) : null
-);
+const media = computed(() => (peerId.value ? getAttachmentComposeStore('dm', peerId.value, self.id) : null));
 
 onMounted(() => {
   void loadFrequentReactions('chat', self.id).then((emoji) => {
@@ -133,7 +131,7 @@ const drop = new AttachmentDrop({
     @dragleave="drop.leave"
     @drop="chatVisible && canCompose && drop.drop($event)"
   >
-    <AttachmentDropOverlay v-if="chatVisible && canCompose && drop.active" :chat-files="media?.chatFiles" />
+    <AttachmentDropOverlay v-if="chatVisible && canCompose && drop.active" />
     <div class="dm-view__col">
       <div v-if="headerPeer" v-show="!mobileStage" class="dm-view__header">
         <IconButton v-if="portrait" :label="t('Назад')" :size="44" @click="back">

@@ -18,7 +18,6 @@ export interface MediaModuleDeps {
   pool: pg.Pool;
   storageDir: string;
   minFreeBytes: number;
-  filesEnabled: boolean;
   isBanned: (input: { roomId: string; userId: string }) => Promise<boolean>;
 }
 
@@ -30,7 +29,7 @@ export function createMediaModule(deps: MediaModuleDeps) {
     minFreeBytes: deps.minFreeBytes,
     onSnapshot: recordMediaPressure
   });
-  const attachments = createAttachmentRepository({ pool, filesEnabled: deps.filesEnabled });
+  const attachments = createAttachmentRepository({ pool });
   const jobs = createMediaJobRepository({ pool });
   const quotaRepository = createMediaQuotaRepository({ attachmentRepository: attachments, pool });
   const quota = createMediaQuotaService({ attachmentRepository: attachments, quotaRepository });
@@ -41,7 +40,6 @@ export function createMediaModule(deps: MediaModuleDeps) {
     pressureService: pressure,
     quotaService: quota,
     storage,
-    filesEnabled: deps.filesEnabled,
     isRoomAttachmentAllowed: access.isMainRoomMessage
   });
   const visibility = createMediaVisibilityService({
