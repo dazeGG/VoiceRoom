@@ -4,7 +4,7 @@
 import { screen } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import type { Pinia } from 'pinia';
-import { beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import NotificationSettings from '@/features/home/components/settings/NotificationSettings.vue';
 import { usePushNotificationsStore } from '@/features/home/model/push-notifications.store';
 import type { SettingsSupport } from '@/features/home/model/settings-support';
@@ -38,53 +38,81 @@ beforeEach(() => {
   localStorage.clear();
 });
 
-async function renderTab(setup: (pinia: Pinia) => void = () => {}) {
+afterEach(() => {
+  Reflect.deleteProperty(navigator, 'serviceWorker');
+});
+
+function stubPushBrowser() {
+  const subscription = {
+    endpoint: 'https://push.example/subscription',
+    toJSON: () => ({ endpoint: 'https://push.example/subscription' })
+  };
+  const pushManager = {
+    getSubscription: vi.fn(async () => null),
+    subscribe: vi.fn(async () => subscription)
+  };
+  Object.defineProperty(navigator, 'serviceWorker', {
+    configurable: true,
+    value: { register: vi.fn(async () => ({ pushManager })) }
+  });
+  vi.stubGlobal('PushManager', class {});
+  return pushManager;
+}
+
+async function renderTab(setup: (pinia: Pinia) => Promise<void> = async () => {}, support = browserTab) {
   const onToast = vi.fn();
   const { pinia } = await renderWithApp(NotificationSettings, {
-    props: { support: browserTab, users: [], rooms: [], onToast }
+    props: { support, users: [], rooms: [], onToast }
   });
   useNotificationPreferencesStore(pinia).syncNotificationPermission();
-  setup(pinia);
+  await setup(pinia);
   return onToast;
 }
 
 test('permission is asked only when the switch is pressed, and a grant turns it on quietly', async () => {
-  stubFetch({ 'GET /api/blocks': { body: { ok: true, blocked: [], users: [] } } });
+  stubFetch({
+    'GET /api/push/config': { body: { enabled: true, vapidPublicKey: 'BAAA' } },
+    'POST /api/push/subscriptions': { body: { ok: true } }
+  });
+  const pushManager = stubPushBrowser();
   const requestPermission = stubNotification('granted');
-  const onToast = await renderTab();
+  const onToast = await renderTab((pinia) => usePushNotificationsStore(pinia).syncPushNotificationState('user'));
 
-  const toggle = screen.getByRole('switch', { name: 'Push этого браузера' });
+  const toggle = await screen.findByRole('switch', { name: 'Push этого браузера' });
+  const privateText = screen.getByRole('switch', { name: 'Приватный текст уведомлений' });
   expect(toggle.getAttribute('aria-checked')).toBe('false');
-  expect(screen.getByText(/Запрос выполняется только по вашему действию/)).toBeTruthy();
+  expect(screen.getByText('Сообщения и звонки приходят, даже когда вкладка закрыта.')).toBeTruthy();
+  expect(privateText).toHaveProperty('disabled', true);
   expect(requestPermission).not.toHaveBeenCalled();
 
   await userEvent.click(toggle);
   expect(requestPermission).toHaveBeenCalledOnce();
+  expect(pushManager.subscribe).toHaveBeenCalledOnce();
   await vi.waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+  expect(privateText).toHaveProperty('disabled', false);
   expect(onToast).not.toHaveBeenCalled();
 });
 
-test('a refused permission says where to change it', async () => {
+test('a refused foreground notification permission says where to change it', async () => {
   stubFetch({ 'GET /api/blocks': { body: { ok: true, blocked: [], users: [] } } });
   stubNotification('denied');
-  const onToast = await renderTab();
+  const onToast = await renderTab(undefined, { ...browserTab, desktopApp: true });
 
-  await userEvent.click(screen.getByRole('switch', { name: 'Push этого браузера' }));
+  await userEvent.click(screen.getByRole('switch', { name: 'Уведомления приложения' }));
   await vi.waitFor(() => expect(onToast).toHaveBeenCalledWith('Разрешите уведомления в настройках браузера'));
 });
 
-test('push that the server does not offer is reported as an error', async () => {
-  stubFetch({
-    'GET /api/blocks': { body: { ok: true, blocked: [], users: [] } },
-    'GET /api/push/config': { body: { ok: true, enabled: false, vapidPublicKey: '' } }
-  });
-  stubNotification('granted');
-  const onToast = await renderTab((pinia) => {
-    usePushNotificationsStore(pinia).supported = true;
-  });
+test('a server without push hides both delivery settings and keeps the notification targets', async () => {
+  const { calls } = stubFetch({ 'GET /api/push/config': { body: { enabled: false, vapidPublicKey: '' } } });
+  stubPushBrowser();
+  const requestPermission = stubNotification('granted');
+  const onToast = await renderTab((pinia) => usePushNotificationsStore(pinia).syncPushNotificationState('user'));
 
-  await userEvent.click(screen.getByRole('switch', { name: 'Push этого браузера' }));
-  await vi.waitFor(() =>
-    expect(onToast).toHaveBeenCalledWith('Push-уведомления не настроены на сервере', { variant: 'error' })
-  );
+  expect(calls.some(({ url }) => url === '/api/push/config')).toBe(true);
+  expect(screen.queryByRole('switch', { name: 'Push этого браузера' })).toBeNull();
+  expect(screen.queryByRole('switch', { name: 'Приватный текст уведомлений' })).toBeNull();
+  expect(screen.getByRole('region', { name: 'Пользователи' })).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'Комнаты' })).toBeTruthy();
+  expect(requestPermission).not.toHaveBeenCalled();
+  expect(onToast).not.toHaveBeenCalled();
 });

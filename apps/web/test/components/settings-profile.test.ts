@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/vue';
+import { fireEvent, screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { defineComponent, h } from 'vue';
@@ -20,7 +20,11 @@ vi.mock(
   async () => (await import('../helpers/fake-canvas.ts')).fakeCanvas2d
 );
 
-const saved = authUser({ displayName: 'Аня', avatarUrl: '/avatars/anya.webp' });
+const saved = authUser({
+  displayName: 'Аня',
+  avatarUrl: '/avatars/anya.webp',
+  createdAt: Date.UTC(2026, 10, 15)
+});
 
 beforeEach(stubOverlayDom);
 
@@ -46,6 +50,28 @@ async function renderSettings(user: AuthUser = saved) {
 }
 
 const profileImage = () => screen.queryByRole('dialog', { name: 'Настройки' })?.querySelector('img') ?? null;
+const profilePreview = () => within(screen.getByRole('region', { name: 'Так вас видят другие' }));
+
+test('the read-only profile preview shows the saved name and when the account joined', async () => {
+  await renderSettings();
+
+  const preview = profilePreview();
+  expect(preview.getByText('Аня')).toBeTruthy();
+  expect(preview.getByText('В VoiceRoom с ноября 2026')).toBeTruthy();
+  expect(preview.queryByRole('button')).toBeNull();
+  expect(screen.getAllByText('В VoiceRoom с ноября 2026')).toHaveLength(1);
+});
+
+test('copying the profile handle reports success inline', async () => {
+  const { props } = await renderSettings(authUser({ login: 'anya' }));
+  const user = userEvent.setup();
+
+  await user.click(screen.getByRole('button', { name: 'Скопировать логин' }));
+
+  expect(await navigator.clipboard.readText()).toBe('@anya');
+  expect(await screen.findByText('Скопировано')).toBeTruthy();
+  expect(props.onToast).not.toHaveBeenCalled();
+});
 
 async function pickAndCrop(): Promise<void> {
   const input = instanceOf(screen.getByLabelText('Аватар'), HTMLInputElement, 'avatar input');
@@ -117,7 +143,7 @@ test('the checkmark saves only the name and the profile stays open', async () =>
   expect(calls.find((call) => call.url === '/api/auth/profile')?.body).toEqual({ displayName: 'Анна' });
   expect(calls.filter((call) => call.url === '/api/auth/avatar')).toEqual([]);
   expect(profileImage()?.getAttribute('src')).toBe('/avatars/anya.webp');
-  expect(screen.getByText('Анна')).toBeTruthy();
+  expect(profilePreview().getByText('Анна')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Сохранить' })).toHaveProperty('disabled', true);
   expect(props.onClose).not.toHaveBeenCalled();
 });
@@ -161,7 +187,7 @@ test('an account without a display name starts with its current login in the nam
   await renderSettings(account);
 
   expect(screen.getByLabelText('Имя')).toHaveProperty('value', 'anya');
-  expect(screen.getByText('@anya')).toBeTruthy();
+  expect(profilePreview().getByText('@anya')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Сохранить' })).toHaveProperty('disabled', true);
 });
 
@@ -197,8 +223,21 @@ test('the avatar control says whether it uploads or changes, and delete is offer
   first.unmount();
 
   await renderSettings();
-  expect(screen.getByRole('button', { name: 'Изменить аватар' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Сменить аватар' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Удалить аватар' })).toBeTruthy();
+});
+
+test('guests see legal links and only guest settings actions', async () => {
+  await installWebCallPortsForTest();
+  await renderWithApp(GuestCallSettings);
+
+  const settings = within(screen.getByRole('dialog', { name: 'Настройки' }));
+  const legal = within(settings.getByRole('navigation', { name: 'Правовая информация' }));
+  for (const name of ['Пользовательское соглашение', 'Политика обработки персональных данных', 'Лицензии']) {
+    expect(legal.getByRole('link', { name }).getAttribute('target')).toBe('_blank');
+  }
+  expect(settings.queryByRole('button', { name: 'Написать разработчику' })).toBeNull();
+  expect(settings.queryByRole('button', { name: 'Выйти' })).toBeNull();
 });
 
 test('a guest edits the remembered name and keeps a cropped avatar in this browser', async () => {
@@ -209,17 +248,20 @@ test('a guest edits the remembered name and keeps a cropped avatar in this brows
   const settings = await renderWithApp(GuestCallSettings);
   const input = settings.getByRole('textbox', { name: 'Имя' });
   const save = settings.getByRole('button', { name: 'Сохранить' });
+  const preview = within(settings.getByRole('region', { name: 'Так вас видят в комнате' }));
   expect(input).toHaveProperty('value', 'Алиса');
-  expect(settings.getByText('Алиса')).toBeTruthy();
+  expect(settings.getByText('гость')).toBeTruthy();
+  expect(settings.getByText('Имя и аватар хранятся только в этом браузере.')).toBeTruthy();
+  expect(preview.getByRole('heading', { name: /^Алиса/ })).toBeTruthy();
   expect(save).toHaveProperty('disabled', true);
   const user = userEvent.setup();
   await user.clear(input);
   await user.type(input, 'Гость Аня');
-  expect(settings.getByText('Алиса')).toBeTruthy();
+  expect(preview.getByRole('heading', { name: /^Алиса/ })).toBeTruthy();
   expect(save).toHaveProperty('disabled', false);
   await user.click(save);
   expect(localStorage.getItem('voice-room:name')).toBe('Гость Аня');
-  expect(settings.getByText('Гость Аня')).toBeTruthy();
+  expect(preview.getByRole('heading', { name: /^Гость Аня/ })).toBeTruthy();
   expect(save).toHaveProperty('disabled', true);
   await pickAndCrop();
   await vi.waitFor(() => expect(localStorage.getItem('voice-room:guest-avatar')).toMatch(/^data:image\//));

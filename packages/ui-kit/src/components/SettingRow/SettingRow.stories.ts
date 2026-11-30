@@ -15,6 +15,7 @@ const meta = {
           '',
           '- Use `label` and `description` for text, or the title and description slots for structured content.',
           '- Put the named control in the `control` slot and use `leading` for a leading icon or preview.',
+          '- Rows have 12px vertical padding and align the control to the right.',
           '- Use `stacked` when the control needs the full row width.'
         ].join('\n')
       }

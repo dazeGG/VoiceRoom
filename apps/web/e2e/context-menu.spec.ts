@@ -233,7 +233,7 @@ test('a stranger can open a chat and see privacy changes in search and the conve
       (response) => response.request().method() === 'PUT' && response.url().endsWith('/api/privacy')
     );
     await secondPage
-      .getByRole('radiogroup', { name: 'Кто может мне писать' })
+      .getByRole('radiogroup', { name: 'Писать мне' })
       .getByRole('radio', { name: 'Только друзья' })
       .click();
     expect((await save).ok()).toBe(true);

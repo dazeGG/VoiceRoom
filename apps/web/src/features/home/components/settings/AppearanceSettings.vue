@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { Card, RadioGroup, RadioGroupItem, SettingRow, SettingsGroup, Switch } from '@voiceroom/ui-kit/components';
+import {
+  MascotIcon,
+  RadioGroup,
+  RadioGroupItem,
+  SettingRow,
+  SettingsGroup,
+  Switch
+} from '@voiceroom/ui-kit/components';
 // The colour theme: a card per theme with a small preview painted in that
 // theme's own colours; picking one applies it to the whole app at once.
 import { t } from '@/shared/i18n';
@@ -23,7 +30,7 @@ function setTheme(value: string | null): void {
 
 <template>
   <div class="settings__appearance">
-    <Card><LanguageControl /></Card>
+    <LanguageControl />
     <SettingsGroup :heading="t('Тема')">
       <RadioGroup
         variant="card"
@@ -41,7 +48,7 @@ function setTheme(value: string | null): void {
             <template #preview>
               <span :class="['settings__theme-preview', `theme--${option.id}`]" aria-hidden="true">
                 <span class="settings__theme-side">
-                  <span class="settings__theme-mark"></span>
+                  <MascotIcon variant="still" :size="20" />
                   <span class="settings__theme-line"></span>
                   <span class="settings__theme-line settings__theme-line--short"></span>
                 </span>

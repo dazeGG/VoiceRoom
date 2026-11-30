@@ -19,7 +19,12 @@ const { profileCardUi } = cardUi;
 
 const busy = ref(false);
 
-const person = computed(() => profileCardUi.person);
+const friend = computed(() => social.friends().find((entry) => entry.user.id === profileCardUi.person?.userId));
+const person = computed(() => {
+  const current = profileCardUi.person;
+  const account = session.user?.id === current?.userId ? session.user : friend.value?.user;
+  return current && { ...current, createdAt: current.createdAt ?? account?.createdAt ?? null };
+});
 const anchor = computed(() =>
   profileCardUi.restoreFocus
     ? profileCardUi.restoreFocus
@@ -32,10 +37,7 @@ const relationship = computed<ProfileCardRelationship>(() => {
   if (current?.userId && current.userId === session.user?.id) return 'self';
   return current?.userId ? social.relationship(current.userId) : 'unavailable';
 });
-const friendsSince = computed(() => {
-  const userId = person.value?.userId;
-  return userId ? (social.friends().find((entry) => entry.user.id === userId)?.friendsSince ?? null) : null;
-});
+const friendsSince = computed(() => friend.value?.friendsSince ?? null);
 
 // Every action closes the card first: the result shows up in the list or the
 // DM view behind it, and leaving a stale card open would contradict it.

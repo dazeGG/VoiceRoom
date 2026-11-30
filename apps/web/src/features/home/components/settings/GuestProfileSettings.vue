@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { SettingRow, SettingsGroup } from '@voiceroom/ui-kit/components';
+import { SettingsGroup } from '@voiceroom/ui-kit/components';
 import { getDisplayName, getRememberedGuestName, publishGuestAvatar, rememberGuestName } from '@voiceroom/call/engine';
+import { ParticipantTile } from '@voiceroom/call/views';
+import { getAvatarPresentation } from '@voiceroom/ui/avatar-presentation';
 import { t } from '@/shared/i18n';
+import EmojiText from '@/shared/chat/EmojiText.vue';
 import { cleanDisplayName } from '@/shared/utils/text';
 import { AvatarCropDialog } from '@/shared/components/AvatarCropDialog';
-import { useGuestAvatarStore, validGuestAvatar } from '@/shared/appearance/guest-avatar.store';
+import { readGuestAvatarAccent, useGuestAvatarStore, validGuestAvatar } from '@/shared/appearance/guest-avatar.store';
 import { avatarFileError } from '../../model/use-profile-draft';
 import SettingsAvatar from './SettingsAvatar.vue';
 import SettingsName from './SettingsName.vue';
@@ -15,6 +18,26 @@ const avatar = useGuestAvatarStore();
 const savedName = ref(getRememberedGuestName());
 const currentName = getDisplayName();
 const profileName = computed(() => savedName.value || currentName);
+const previewParticipant = computed(() => ({
+  id: 'guest-profile-preview',
+  name: profileName.value,
+  isLocal: false,
+  muted: false,
+  deafened: false,
+  speaking: false,
+  screen: false,
+  cameraStream: null,
+  statusLabel: ''
+}));
+const previewAvatar = computed(() =>
+  getAvatarPresentation({
+    name: profileName.value,
+    isLocal: false,
+    avatarColorKey: '',
+    avatarUrl: avatar.avatar,
+    avatarAccent: avatar.avatar ? readGuestAvatarAccent() : undefined
+  })
+);
 const name = ref(profileName.value);
 const cleanName = computed(() => cleanDisplayName(name.value));
 const savingName = ref(false);
@@ -70,18 +93,31 @@ async function saveName(): Promise<void> {
 </script>
 
 <template>
-  <SettingsGroup>
-    <SettingRow>
-      <template #title>
-        <SettingsAvatar :name="profileName" :src="avatar.avatar || null" @files="pickAvatar" @remove="removeAvatar" />
-      </template>
-    </SettingRow>
-    <SettingRow>
-      <template #title>
-        <SettingsName v-model="name" :can-save="canSaveName" :saving="savingName" @save="saveName" />
-      </template>
-    </SettingRow>
-  </SettingsGroup>
+  <div class="settings__profile">
+    <div class="settings__profile-form">
+      <SettingsAvatar
+        :name="profileName"
+        :src="avatar.avatar || null"
+        guest
+        @files="pickAvatar"
+        @remove="removeAvatar"
+      />
+      <SettingsName v-model="name" :can-save="canSaveName" :saving="savingName" @save="saveName" />
+    </div>
+    <SettingsGroup :heading="t('Так вас видят в комнате')">
+      <ParticipantTile
+        class="settings__profile-tile"
+        :participant="previewParticipant"
+        :avatar="previewAvatar"
+        static-tile
+        :viewing="false"
+        :mirrored="false"
+        :screen-requesting="false"
+      >
+        <template #name><EmojiText :text="profileName" /></template>
+      </ParticipantTile>
+    </SettingsGroup>
+  </div>
   <AvatarCropDialog
     :open="cropFile !== null"
     :file="cropFile"

@@ -14,7 +14,6 @@
 //   .settings-save                  -> .settings__save
 //   .settings-cancel                -> .settings__cancel
 //   .settings-sound                 -> .settings__sound
-//   .settings-sound-devices         -> .settings__sound-devices
 //   .settings-gate-body             -> .settings__gate-body
 //   .settings-gate-fill             -> .settings__gate-fill
 //   .settings-gate-hint             -> .settings__gate-hint
@@ -24,7 +23,6 @@
 //   .settings-hotkey-label          -> .settings__hotkey-label
 //   .settings-hotkey-description    -> .settings__hotkey-description
 //   .settings-hotkey-window-note    -> .settings__hotkey-window-note
-//   .settings-notification-ignore   -> .settings__notification-ignore
 //   .settings-notification-dependent -> .settings__notification-dependent
 //   .settings-notification-targets  -> .settings__notification-targets
 //   .settings-notification-empty    -> .settings__notification-empty
@@ -115,6 +113,10 @@
   overflow-y: auto;
 }
 
+.settings__body:not(.settings__body--room) .settings__content {
+  container: settings-content / inline-size;
+}
+
 // ---- profile section ----
 
 .settings__password-fields {
@@ -143,16 +145,8 @@
 .settings__sound {
   display: flex;
   flex-direction: column;
-  gap: var(--space-24);
+  gap: var(--space-32);
   width: 100%;
-  min-width: 0;
-  max-width: 100%;
-}
-
-.settings__sound-devices {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: var(--space-16);
   min-width: 0;
   max-width: 100%;
 }
@@ -161,6 +155,7 @@
 // mic-level meter. Off parks the threshold at the floor («Выкл») and greys the
 // meter out.
 .settings__gate-body {
+  margin-inline-start: auto;
   transition: opacity 0.2s ease;
 }
 
@@ -245,25 +240,12 @@
   line-height: 1.45;
 }
 
-.settings__notification-ignore {
-  display: grid;
-  gap: var(--space-16);
-  padding-top: var(--space-2);
-}
-
-.settings__privacy-controls,
 .settings__privacy-form {
   display: grid;
   gap: var(--space-8);
-}
-
-.settings__privacy-form {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
-}
-
-.settings__notification-ignore > div:first-child .settings__section-title {
-  margin-bottom: 0;
+  margin-block: var(--space-8);
 }
 
 .settings__notification-dependent {
@@ -280,15 +262,13 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   align-items: start;
   gap: var(--space-16);
+  margin-block-start: var(--space-16);
 }
 
 .settings__notification-empty {
-  padding: var(--space-12);
-  border: 1px dashed var(--vr-line);
-  border-radius: var(--radius-12);
+  padding-block: var(--space-12);
   color: var(--vr-text-muted);
-  font-size: 0.75rem;
-  text-align: center;
+  font-size: 0.8125rem;
 }
 
 // Desktop overlay: the last window before VoiceRoom, offered as a game.
@@ -302,7 +282,6 @@
 }
 
 @include below(820px) {
-  .settings__sound-devices,
   .settings__notification-targets,
   .settings__password-fields {
     grid-template-columns: 1fr;
@@ -364,6 +343,11 @@
     grid-row: 3;
   }
 
+  .settings__body:not(.settings__body--room) .settings__nav-legal:last-child {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
   .settings__nav-legal {
     display: flex;
     flex-direction: row;
@@ -380,11 +364,35 @@
 
 // ---- profile section (ProfileSettings) ----
 
+.settings__profile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 272px;
+  align-items: start;
+  gap: var(--space-32);
+}
+
+@container settings-content (inline-size < 560px) {
+  .settings__profile {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.settings__profile-form {
+  display: grid;
+  align-content: start;
+  gap: var(--space-32);
+  min-width: 0;
+}
+
+.settings__profile-tile {
+  pointer-events: none;
+}
+
 .settings__avatar-control {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-12);
   align-items: center;
+  gap: var(--space-12) var(--space-20);
 }
 
 .settings__avatar-preview {
@@ -428,28 +436,47 @@
   visibility: visible;
 }
 
-.settings__avatar-actions {
-  margin-inline-start: auto;
-}
-
 .settings__avatar-identity {
   display: grid;
+  flex: 1 1 12ch;
   gap: var(--space-2);
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
+.settings__avatar-name-row,
+.settings__avatar-handle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.settings__avatar-name {
+  margin: 0;
+  font: 600 1.5rem / 1.25 var(--font-ui);
+}
+
 .settings__avatar-login {
   color: var(--vr-text-muted);
-  font-size: 0.75rem;
-  font-weight: 400;
+  font: 400 0.8125rem var(--font-mono);
+}
+
+.settings__profile-caption {
+  margin: 0;
+  color: var(--vr-text-muted);
+  font-size: 0.8125rem;
+}
+
+.settings__profile-caption:empty {
+  position: absolute;
 }
 
 // ---- appearance section (AppearanceSettings) ----
 
 .settings__appearance {
   display: grid;
-  gap: var(--space-12);
+  gap: var(--space-32);
 }
 
 .settings__theme-preview {
@@ -466,13 +493,6 @@
   width: 38%;
   padding: var(--space-12) var(--space-8);
   background: var(--vr-surface);
-}
-
-.settings__theme-mark {
-  width: var(--size-16);
-  height: var(--size-16);
-  background: var(--vr-accent);
-  mask: url('/voiceroom-mascot.svg') center / contain no-repeat;
 }
 
 .settings__theme-line {
@@ -520,6 +540,18 @@
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  text-align: end;
+}
+
+.settings__sound-field {
+  inline-size: min(300px, 100cqi);
+}
+
+.settings__sound-control {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--size-44);
+  align-items: center;
+  gap: var(--space-12);
 }
 
 .settings__sound-actions {
@@ -577,10 +609,7 @@
   align-items: center;
   gap: var(--space-12);
   min-height: var(--size-56);
-  padding: var(--space-8) var(--space-8) var(--space-8) var(--space-12);
-  border: 1px solid color-mix(in oklch, var(--vr-text-3), transparent 84%);
-  border-radius: var(--radius-16);
-  background: color-mix(in oklch, var(--vr-surface-3), transparent 45%);
+  padding-block: var(--space-12);
 }
 
 .settings__overlay-window-text {

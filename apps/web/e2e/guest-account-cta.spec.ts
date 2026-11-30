@@ -200,7 +200,7 @@ test('a signed-in permanent room shows the timer by its name and keeps settings 
   expect(uploaded.status(), 'the account avatar upload succeeds').toBe(200);
   await expect(crop).toBeHidden();
   await expect(settings.getByRole('button', { name: 'Сохранить', exact: true })).toBeDisabled();
-  const editAvatar = settings.getByRole('button', { name: 'Изменить аватар' });
+  const editAvatar = settings.getByRole('button', { name: 'Сменить аватар' });
   const deleteAvatar = settings.getByRole('button', { name: 'Удалить аватар' });
   const editBox = await boxOf(editAvatar);
   const deleteBox = await boxOf(deleteAvatar);

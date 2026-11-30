@@ -17,6 +17,15 @@ export function dayMonthYear(at: number): string {
   return new Intl.DateTimeFormat(localeTag(getLocale()), { day: 'numeric', month: 'long', year: 'numeric' }).format(at);
 }
 
+/** 'ноября 2026', keeping the inflected month for a membership date. */
+export function monthYear(at: number): string {
+  return new Intl.DateTimeFormat(localeTag(getLocale()), { day: 'numeric', month: 'long', year: 'numeric' })
+    .formatToParts(at)
+    .filter(({ type }) => type === 'month' || type === 'year')
+    .map(({ value }) => value)
+    .join(' ');
+}
+
 /** '15 окт. 2026 г., 14:30' */
 export function dateTime(at: number): string {
   return new Intl.DateTimeFormat(localeTag(getLocale()), { dateStyle: 'medium', timeStyle: 'short' }).format(at);

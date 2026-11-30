@@ -158,7 +158,7 @@ async function endOtherSessions(): Promise<void> {
 
 <template>
   <div class="account-security">
-    <SettingsGroup :heading="t('Пароль')">
+    <SettingsGroup :heading="t('Пароль')" :description="t('После смены пароля завершатся все сеансы, включая этот.')">
       <form class="account-security__password" @submit.prevent="submitPasswordChange">
         <div class="settings__password-fields">
           <Field :label="t('Текущий пароль')">
@@ -182,7 +182,6 @@ async function endOtherSessions(): Promise<void> {
           </Field>
         </div>
         <div class="account-security__password-foot">
-          <div class="settings__gate-hint">{{ t('После смены пароля завершатся все сеансы, включая этот.') }}</div>
           <Button
             variant="primary"
             class="settings__save account-security__action"
@@ -290,7 +289,7 @@ async function endOtherSessions(): Promise<void> {
         "
       >
         <template #control>
-          <Button variant="ghost" size="sm" class="settings__unblock-button" @click="deleteDialogOpen = true">
+          <Button variant="danger-ghost" size="sm" @click="deleteDialogOpen = true">
             {{ t('Удалить аккаунт') }}
           </Button>
         </template>
