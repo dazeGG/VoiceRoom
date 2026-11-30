@@ -121,7 +121,7 @@ export function createDomainServices(deps: DomainServiceDeps) {
     announcePeerUpdated: (room, peer) =>
       hub.presence.publish(
         room.id,
-        buildServerEnvelope('room.peer.updated', { roomId: room.id, peer: publicPeer(peer) })
+        buildServerEnvelope('room.peer.updated', { roomId: room.id, peer: publicPeer(peer, room.id) })
       ),
     maxBans: config.MAX_ROOM_BANS,
     logger: () => deps.logger()

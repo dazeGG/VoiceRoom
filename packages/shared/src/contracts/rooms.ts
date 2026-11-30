@@ -13,6 +13,10 @@ export const RoomFailure = Type.Object({
 });
 export type RoomFailure = Static<typeof RoomFailure>;
 
+export const RoomPeerAvatarParams = Type.Object({ roomId: Type.String(), peerId: Type.String() });
+export const RoomPeerAvatarQuery = Type.Object({ v: Type.Optional(Type.String()) });
+export const RoomPeerAvatarImage = Type.Unsafe<Uint8Array>({ type: 'string', format: 'binary' });
+
 /** Someone in a room, as everyone else there sees them. */
 export const PublicPeer = Type.Object({
   /** The account behind the peer, '' for a guest. */

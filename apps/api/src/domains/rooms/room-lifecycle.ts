@@ -77,7 +77,7 @@ export function createRoomLifecycle(deps: RoomLifecycleDeps) {
         peer.avatarAccent = user.avatarAccent || null;
         peer.avatarColorKey = user.avatarColorKey || peer.avatarColorKey;
         peer.avatarUrl = url;
-        presence.publish(roomId, buildServerEnvelope('room.peer.updated', { roomId, peer: publicPeer(peer) }));
+        presence.publish(roomId, buildServerEnvelope('room.peer.updated', { roomId, peer: publicPeer(peer, roomId) }));
         deps.runtime()?.scheduleSummaryBroadcast(roomId);
       }
     }

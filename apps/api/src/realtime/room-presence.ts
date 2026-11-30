@@ -173,7 +173,10 @@ export function createRoomPresence(deps: RoomPresenceDeps) {
 
   function publishClearedScreenViewers(target: PresenceRoom, ownerPeerId: string): void {
     for (const viewer of clearViewedScreenPeerReferences(target, ownerPeerId)) {
-      publish(target.id, buildServerEnvelope('room.peer.updated', { roomId: target.id, peer: publicPeer(viewer) }));
+      publish(
+        target.id,
+        buildServerEnvelope('room.peer.updated', { roomId: target.id, peer: publicPeer(viewer, target.id) })
+      );
     }
   }
 

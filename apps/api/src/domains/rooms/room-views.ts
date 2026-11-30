@@ -6,6 +6,7 @@ import type { LobbyRoom, PublicPeer, RoomMediaRegion, RoomRelationship } from '@
 import type { ClientKind } from '@voiceroom/shared/contracts/admin';
 import { avatarUrl } from '../../lib/avatar-url.ts';
 import { avatarColorForPeerId } from './avatar-color.ts';
+import type { GuestAvatar } from './guest-avatar.policy.ts';
 import { failure, type Failure } from '../../platform/http/http-kit.ts';
 import type { WsConnection } from '../../realtime/registry.ts';
 import type { PeerVoice } from '../../realtime/voice-track.ts';
@@ -18,9 +19,8 @@ export interface PresencePeer {
   avatarAccent?: string | null;
   avatarColorKey?: string | null | undefined;
   avatarUrl?: string | null;
-  // Shares an in-room thumbnail without copying it into persistent chat.
-  guestAvatar?: string | null;
-  guestAvatarAccent?: string | null;
+  // The thumbnail lives only as long as the presence peer.
+  guestAvatar?: GuestAvatar | null;
   camera?: boolean;
   /** The desktop app, a phone or a browser, from the socket that took the seat. */
   client?: ClientKind | null;
@@ -82,12 +82,15 @@ export interface LiveRoom extends StoredRoom {
   updatedAt: number;
 }
 
-export function publicPeer(peer: PresencePeer): PublicPeer {
+export function publicPeer(peer: PresencePeer, roomId: string): PublicPeer {
+  const guestAvatar = peer.accountUserId ? null : peer.guestAvatar;
   const result: PublicPeer = {
     accountUserId: peer.accountUserId || '',
-    avatarAccent: peer.avatarAccent || (peer.guestAvatar ? peer.guestAvatarAccent : null) || null,
+    avatarAccent: peer.avatarAccent || guestAvatar?.accent || null,
     avatarColorKey: peer.avatarColorKey || avatarColorForPeerId(peer.id),
-    avatarUrl: peer.avatarUrl || peer.guestAvatar || null,
+    avatarUrl: guestAvatar
+      ? `/api/rooms/${encodeURIComponent(roomId)}/peers/${encodeURIComponent(peer.id)}/avatar?v=${guestAvatar.version}`
+      : peer.avatarUrl || null,
     id: peer.id,
     serverMuted: Boolean(peer.serverMuted)
   };

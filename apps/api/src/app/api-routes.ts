@@ -38,6 +38,7 @@ import { registerCallFeedbackRoutes } from '../domains/feedback/call-feedback.ro
 import { registerReportRoutes } from '../domains/reports/reports.routes.ts';
 import { registerAdminRoutes } from '../domains/admin/admin.routes.ts';
 import { registerSupportRoutes } from '../domains/support/support.routes.ts';
+import { registerGuestAvatarRoutes } from '../domains/rooms/guest-avatar.routes.ts';
 import { registerRoomRoutes } from '../domains/rooms/rooms.routes.ts';
 import { registerRoomMediaRoutes, type RoomMediaRouteDeps } from '../domains/rooms/room-media.routes.ts';
 import { createStaffActorResolver, registerStaffRoutes } from '../domains/staff/staff.routes.ts';
@@ -155,6 +156,9 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
     defaultMediaRegion: deps.roomMedia.regions.includes('moscow') ? 'moscow' : 'spb'
   });
   registerRoomMediaRoutes(app, ctx, deps.roomMedia);
+  registerGuestAvatarRoutes(app, ctx, {
+    findPeer: (roomId, peerId) => deps.presenceRooms.get(roomId)?.peers.get(peerId)
+  });
   registerPeerModerationRoutes(app, ctx, { rooms: deps.domain.rooms, moderation: deps.domain.peerModeration });
   registerRoomChatRoutes(app, ctx, deps.domain.roomChat);
   registerFriendsRoutes(app, ctx, { friends: deps.domain.friends, requestLimiter: deps.limits.friendRequests });

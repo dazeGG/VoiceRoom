@@ -85,21 +85,24 @@ function liveRoom(overrides: Partial<LiveRoom> = {}, peers: PresencePeer[] = [])
 test('room views keep the shapes the web client mirrors', () => {
   assert.equal(avatarUrl(null), null);
   assert.equal(avatarUrl('room/a b.webp'), '/api/avatars/room%2Fa%20b.webp');
-  const peer = publicPeer({
-    id: 'peer0001',
-    name: 'A',
-    serverMuted: true,
-    sessionToken: 'secret',
-    ip: '10.0.0.1'
-  });
+  const peer = publicPeer(
+    {
+      id: 'peer0001',
+      name: 'A',
+      serverMuted: true,
+      sessionToken: 'secret',
+      ip: '10.0.0.1'
+    },
+    'room-1'
+  );
   assert.equal(peer.accountUserId, '');
   assert.equal(peer.serverMuted, true);
-  assert.equal(publicPeer({ id: 'p' }).serverMuted, false);
+  assert.equal(publicPeer({ id: 'p' }, 'room-1').serverMuted, false);
   assert.equal(peer.avatarAccent, null);
   assert.ok(peer.avatarColorKey);
   assert.equal('sessionToken' in peer, false);
   assert.equal('ip' in peer, false);
-  assert.equal(publicPeer({ id: 'p', avatarColorKey: 'blue' }).avatarColorKey, 'blue');
+  assert.equal(publicPeer({ id: 'p', avatarColorKey: 'blue' }, 'room-1').avatarColorKey, 'blue');
 
   const base = { id: 'room-1', createdAt: 1, emptySince: null, isStatic: true, name: 'Room', avatarKey: 'k' };
   assert.deepEqual(publicLobbyRoom(base, 2), {

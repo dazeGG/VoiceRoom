@@ -96,7 +96,11 @@ test('guest dock settings are separate and the account offer moves with the stag
     await crop.getByRole('button', { name: 'Готово' }).click();
     const remote = observer.locator('.participant').filter({ hasText: 'Моё гостевое имя' });
     const remoteAvatar = remote.locator('img');
-    await expect(remoteAvatar).toHaveAttribute('src', /^data:image\/(?:webp|png);base64,/);
+    await expect(remoteAvatar).toHaveAttribute(
+      'src',
+      new RegExp(`^/api/rooms/${roomId}/peers/[\\w-]+/avatar\\?v=[a-f0-9]{24}$`)
+    );
+    await expect(remoteAvatar).toBeVisible();
     await expect(remote).toHaveCSS('--participant-pastel', accent);
     await expect(settings.getByRole('button', { name: 'Удалить аватар' })).toBeVisible();
     const removePhoto = settings.getByRole('button', { name: 'Удалить фото' });

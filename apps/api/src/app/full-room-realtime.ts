@@ -44,7 +44,7 @@ export function createFullRoomRealtime(
     for (const room of rooms) {
       if (room.kind === 'call') continue;
       const presence = presenceRooms.get(room.id);
-      const peers = presence ? Array.from(presence.peers.values()).map(deps.publicPeer) : [];
+      const peers = presence ? Array.from(presence.peers.values(), (peer) => deps.publicPeer(peer, room.id)) : [];
       const unreadCount = Number.isFinite(room.unreadCount)
         ? room.unreadCount
         : await summaries.unreadCount(room.id, userId);
