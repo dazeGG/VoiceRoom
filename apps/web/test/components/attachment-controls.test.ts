@@ -84,10 +84,12 @@ test('a failed diagnostics draft can be removed without an image or a download',
   ];
   const remove = vi.spyOn(store, 'remove').mockResolvedValue(undefined);
   render(AttachmentComposer, { props: { store } });
-  expect(screen.getByText('Диагностика', { exact: true })).toBeTruthy();
-  expect(screen.queryByRole('link', { name: 'Скачать файл' })).toBeNull();
-  expect(screen.getByRole('progressbar', { name: 'Загрузка диагностики' })).toBeTruthy();
-  await userEvent.click(screen.getByRole('button', { name: 'Удалить файл' }));
+  const tile = screen.getByRole('listitem');
+  expect(tile.classList.contains('attachment-composer__draft')).toBe(true);
+  expect(within(tile).getByRole('group', { name: 'Диагностика' })).toBeTruthy();
+  expect(within(tile).queryByRole('link', { name: 'Скачать файл' })).toBeNull();
+  expect(within(tile).getByRole('progressbar', { name: 'Загрузка диагностики' })).toBeTruthy();
+  await userEvent.click(within(tile).getByRole('button', { name: 'Удалить файл' }));
   expect(remove).toHaveBeenCalledWith(expect.objectContaining({ id: 'diagnostics' }));
 });
 
@@ -139,19 +141,32 @@ test('the file menu picks several files of any type while the photo option remai
   expect(addFiles).toHaveBeenCalledWith(files);
 });
 
-test('a failed file draft shows its upload status and offers retry and removal', async () => {
+test('a failed file and an image share one tile list in draft order with the same controls', async () => {
   const store = new AttachmentComposeStore('dm', 'file-controls');
   const file = new File(['archive'], 'archive.zip', { type: 'application/zip' });
   const failed = draft('archive', { kind: 'file', state: 'failed', file, error: 'Offline', progress: 0.4 });
-  store.drafts = [failed];
+  store.drafts = [failed, draft('photo')];
   const remove = vi.spyOn(store, 'remove').mockResolvedValue(undefined);
   const retry = vi.spyOn(store, 'retry').mockResolvedValue(undefined);
   render(AttachmentComposer, { props: { store } });
-  expect(screen.getByTitle(file.name).textContent).toBe(file.name);
-  expect(screen.getByRole('progressbar', { name: 'Загрузка файла' }).getAttribute('aria-valuenow')).toBe('40');
-  expect(screen.queryByRole('img')).toBeNull();
-  await userEvent.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Удалить файл' }));
+  const list = within(screen.getByRole('region', { name: 'Вложения к сообщению' })).getByRole('list');
+  const tiles = within(list).getAllByRole('listitem');
+  expect(tiles).toHaveLength(2);
+  const [fileTile, photoTile] = tiles;
+  if (!fileTile || !photoTile) throw new Error('Missing draft tiles');
+  expect(tiles.every((tile) => tile.classList.contains('attachment-composer__draft'))).toBe(true);
+  expect(within(fileTile).getByRole('group', { name: file.name })).toBeTruthy();
+  expect(within(photoTile).getByRole('img', { name: 'Изображение 2' })).toBeTruthy();
+  const progress = within(fileTile).getByRole('progressbar', { name: 'Загрузка файла' });
+  const retryButton = within(fileTile).getByRole('button', { name: 'Повторить загрузку' });
+  const removeButton = within(fileTile).getByRole('button', { name: 'Удалить файл' });
+  expect(progress.getAttribute('aria-valuenow')).toBe('40');
+  expect(progress.closest('.attachment-composer__loading')).toBeTruthy();
+  expect(retryButton.classList.contains('attachment-composer__retry')).toBe(true);
+  expect(removeButton.classList.contains('attachment-composer__remove')).toBe(true);
+  const user = userEvent.setup();
+  await user.click(retryButton);
+  await user.click(removeButton);
   expect(retry).toHaveBeenCalledWith(failed);
   expect(remove).toHaveBeenCalledWith(failed);
 });

@@ -9,7 +9,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'A file or diagnostic report in chat. The file variant keeps the extension visible and chooses an icon from the file type. Supply a download URL when ready, an onDownload handler to confirm a download, or use the actions slot for draft actions.'
+          'A file or diagnostic report in chat. The file variant keeps the extension visible and chooses an icon from the file type. Use preserveExtension to show the suffix in a diagnostics row. Use the tile layout inside a square preview in a composer. Supply a download URL when ready, an onDownload handler to confirm a download, or use the actions slot for draft actions.'
       }
     }
   },
@@ -30,3 +30,14 @@ export const ChatFile = {
     url: '/example.zip'
   }
 } satisfies Story;
+
+export const DraftTile: Story = {
+  args: { ...ChatFile.args, layout: 'tile', url: null },
+  render: (args) => ({
+    components: { FileAttachment },
+    setup: () => ({ args }),
+    template: `<div style="inline-size: calc(var(--size-56) + var(--space-16)); aspect-ratio: 1; border: 1px solid var(--vr-line-strong); border-radius: var(--radius-12); background: var(--vr-bg)">
+      <FileAttachment v-bind="args" />
+    </div>`
+  })
+};

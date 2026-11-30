@@ -10,12 +10,15 @@ const props = withDefaults(
     bytes: number | null;
     url?: string | null | undefined;
     kind?: 'diagnostics' | 'file';
+    layout?: 'row' | 'tile';
+    preserveExtension?: boolean;
     mimeType?: string | null | undefined;
     onDownload?: (() => void) | undefined;
   }>(),
-  { kind: 'diagnostics', url: null, mimeType: null, onDownload: undefined }
+  { kind: 'diagnostics', layout: 'row', url: null, mimeType: null, onDownload: undefined }
 );
 
+const tile = computed(() => props.layout === 'tile');
 const caption = computed(() => {
   const { bytes, kind } = props;
   if (kind === 'diagnostics' && bytes !== null) {
@@ -55,22 +58,32 @@ const fileIcon = computed(() => {
 </script>
 
 <template>
-  <div class="ui-file-attachment">
+  <div
+    class="ui-file-attachment"
+    :class="{ 'ui-file-attachment--tile': tile }"
+    :role="tile ? 'group' : undefined"
+    :aria-label="tile ? name : undefined"
+  >
     <span class="ui-file-attachment__icon" aria-hidden="true"><component :is="fileIcon" /></span>
-    <span class="ui-file-attachment__text">
-      <span v-if="kind === 'file'" class="ui-file-attachment__name ui-file-attachment__name--split" :title="name"
+    <span class="ui-file-attachment__text" :aria-hidden="tile || undefined">
+      <span v-if="tile && extension" class="ui-file-attachment__type">{{ extension.slice(1).toUpperCase() }}</span>
+      <span
+        v-if="tile || kind === 'file' || preserveExtension"
+        class="ui-file-attachment__name ui-file-attachment__name--split"
+        :title="name"
         ><span class="ui-file-attachment__stem">{{ name.slice(0, extensionStart) }}</span
         ><span class="ui-file-attachment__extension">{{ extension }}</span></span
       >
       <span v-else class="ui-file-attachment__name" :title="name">{{ name }}</span>
-      <span class="ui-file-attachment__caption">{{ caption }}</span>
+      <span v-if="!tile" class="ui-file-attachment__caption">{{ caption }}</span>
     </span>
     <IconButton
       v-if="url"
+      :class="{ 'ui-file-attachment__tile-download': tile }"
       v-bind="onDownload ? {} : { href: url, download: name }"
       :label="t('Скачать файл')"
       :aria-description="kind === 'file' ? name : undefined"
-      :size="32"
+      :size="tile ? 24 : 32"
       @click="onDownload?.()"
     >
       <Download aria-hidden="true" />

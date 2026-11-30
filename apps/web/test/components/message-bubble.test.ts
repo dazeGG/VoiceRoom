@@ -152,6 +152,15 @@ test('a file renders alongside images and diagnostics without the sending capabi
   ]);
 });
 
+test.each(['chat-msg', 'dm-msg'] as const)('a %s bubble uses the fixed-width row for each file', async (variant) => {
+  const zip = file('archive.zip');
+  const diagnostics = { ...file('voiceroom-diagnostics-2026-11-28-1421.txt'), kind: 'diagnostics' as const };
+  const { row } = await renderBubble({ variant, attachments: [zip, diagnostics] });
+  const rows = [...row.querySelectorAll('.message-bubble__file')];
+  expect(rows).toHaveLength(2);
+  expect(rows.map((item) => item.querySelector('a')?.getAttribute('download'))).toEqual([zip.name, diagnostics.name]);
+});
+
 test('a guest sees reactions but gets no reaction picker in the hover actions', async () => {
   await renderBubble({ userId: undefined });
 

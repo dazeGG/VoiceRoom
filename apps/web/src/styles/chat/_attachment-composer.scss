@@ -1,4 +1,4 @@
-// Pending images above the text row (shared/chat/AttachmentComposer.vue). A
+// Pending attachments above the text row (shared/chat/AttachmentComposer.vue). A
 // pending image is a button so it can be opened for a closer look; it keeps
 // the tile's shape so the row still reads as a strip of thumbnails. The
 // bordered host row (.attachment-compose) is in _attachment.scss.
@@ -57,11 +57,6 @@
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.attachment-composer__file {
-  flex: 1 1 100%;
-  min-width: 0;
 }
 
 .attachment-composer__draft {

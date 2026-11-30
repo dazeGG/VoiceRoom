@@ -13,6 +13,7 @@ const meta = {
           '',
           '- Use a track of 4 or 8.',
           '- Put the label and the monospace percent above the bar.',
+          '- Hide both texts when the bar sits over a small preview. The progress bar keeps its accessible name and value.',
           '- On error, paint the bar `--vr-danger` and offer «Повторить» (Retry).',
           '- Use the indeterminate appearance when there is no percent.'
         ].join('\n')
@@ -31,4 +32,5 @@ export const Complete: Story = { args: { value: 100 } };
 export const Indeterminate: Story = { args: { label: 'Подключение к экрану', value: null } };
 export const Error: Story = { args: { label: 'Не удалось загрузить изображение', error: true } };
 export const HiddenLabel: Story = { args: { hideLabel: true } };
+export const BarOnly: Story = { args: { hideLabel: true, hidePercent: true } };
 export const DecorativeTrack: Story = { args: { label: '', variant: 'track' } };

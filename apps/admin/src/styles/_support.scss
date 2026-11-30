@@ -92,10 +92,20 @@
     white-space: pre-wrap;
   }
 
-  &__images {
+  &__attachments {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-8);
+  }
+
+  &__file-row {
+    flex: 0 0 100%;
+    min-width: 0;
+  }
+
+  &__file {
+    width: calc(var(--space-64) * 5);
+    max-width: 100%;
   }
 
   &__image {

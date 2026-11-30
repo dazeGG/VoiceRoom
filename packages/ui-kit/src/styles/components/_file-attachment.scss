@@ -59,4 +59,52 @@
     color: var(--vr-text-muted);
     font-size: 12px;
   }
+
+  &--tile {
+    position: relative;
+    box-sizing: border-box;
+    inline-size: 100%;
+    block-size: 100%;
+    min-block-size: 0;
+    flex-direction: column;
+    justify-content: center;
+    gap: var(--space-2);
+    padding: var(--space-4) var(--space-4) var(--space-16);
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+
+    .ui-file-attachment__icon {
+      inline-size: var(--size-20);
+      block-size: var(--size-20);
+      background: transparent;
+    }
+
+    .ui-file-attachment__text {
+      flex: none;
+      justify-items: center;
+      inline-size: 100%;
+    }
+
+    .ui-file-attachment__name,
+    .ui-file-attachment__type {
+      max-inline-size: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 11px;
+      line-height: var(--space-12);
+    }
+
+    .ui-file-attachment__type {
+      color: var(--vr-text-muted);
+      font-weight: 500;
+    }
+
+    .ui-file-attachment__tile-download {
+      position: absolute;
+      inset-block-start: 0;
+      inset-inline-start: 0;
+    }
+  }
 }
