@@ -1,9 +1,10 @@
-import { t } from '../shared/i18n/runtime.ts';
 // What the user reads for each failure code the API sends. The API's own
 // `error` text is only a fallback for a code this build does not know yet (a
 // newer server), so every refusal reads the same wherever the web shows it.
 
 import { isErrorCode, type ErrorCode } from '@voiceroom/shared/contracts/errors';
+import { imageAttachmentRequirements } from '../shared/chat/image-attachment.ts';
+import { t } from '../shared/i18n/runtime.ts';
 
 const TRY_LATER = 'Слишком много попыток, попробуйте позже';
 const UNAVAILABLE = 'Сервис временно недоступен, попробуйте позже';
@@ -512,13 +513,13 @@ export const ERROR_TEXTS: Record<ErrorCode, string> = {
     return t(IMAGE_FAILED);
   },
   get media_too_large() {
-    return t('Изображение больше 10 МБ');
+    return t('Изображение больше 20 МБ');
   },
   get media_type_mismatch() {
-    return t('Поддерживаются JPEG, PNG и WebP');
+    return imageAttachmentRequirements();
   },
   get media_type_unsupported() {
-    return t('Поддерживаются JPEG, PNG и WebP');
+    return imageAttachmentRequirements();
   },
   get avatar_field_required() {
     return t('Выберите изображение');

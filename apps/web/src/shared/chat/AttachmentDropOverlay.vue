@@ -8,6 +8,6 @@ import { iconLg } from '@voiceroom/ui-kit/icon-defaults';
   <div class="attachment-drop-overlay" role="status" aria-live="polite">
     <span class="attachment-drop-overlay__icon"><ImagePlus v-bind="iconLg" aria-hidden="true" /></span>
     <strong class="attachment-drop-overlay__title">{{ t('Перетащите фото сюда') }}</strong>
-    <span class="attachment-drop-overlay__hint">{{ t('JPEG, PNG или WebP до 10 МБ') }}</span>
+    <span class="attachment-drop-overlay__hint">{{ t('Изображения до 20 МБ') }}</span>
   </div>
 </template>

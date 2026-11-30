@@ -4,6 +4,7 @@ import { t } from '@/shared/i18n';
 import { FileText, Image as ImageIcon, Plus } from '@lucide/vue';
 import { iconSm } from '@voiceroom/ui-kit/icon-defaults';
 import type { AttachmentComposeStore } from './attachment-compose';
+import { IMAGE_ATTACHMENT_ACCEPT } from './image-attachment';
 
 const {
   store,
@@ -50,7 +51,7 @@ async function addSelectedFiles(files: File[]): Promise<void> {
     v-slot="{ choose }"
     class="attachment-upload"
     variant="trigger"
-    accept="image/jpeg,image/png,image/webp"
+    :accept="IMAGE_ATTACHMENT_ACCEPT"
     multiple
     :disabled="disabled || store.busy || store.drafts.length >= 4"
     :validate-accept="false"

@@ -52,7 +52,7 @@ import { createActivityTracker } from '../domains/account/activity.service.ts';
 import { createProductSampler } from '../domains/ops/product-snapshot.service.ts';
 import { createSystemSampler } from '../domains/ops/system-snapshot.service.ts';
 import { staffToken } from '../domains/staff/staff.routes.ts';
-import { MAX_UPLOAD_BYTES } from '../domains/media/media.service.ts';
+import { MAX_UPLOAD_BYTES } from '../domains/media/image-input.policy.ts';
 
 // The process logger is pino until an app hands over its Fastify logger.
 type Logger = FastifyBaseLogger;

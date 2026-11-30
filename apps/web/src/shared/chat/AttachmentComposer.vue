@@ -18,8 +18,9 @@ function remove(draft: Draft): void {
   void store.remove(draft);
 }
 
-function draftSource(draft: Draft): string {
-  return draft.previewUrl || attachmentVariantUrl(draft.id, 'preview');
+function draftSource(draft: Draft, variant: 'preview' | 'processed' = 'preview'): string {
+  if (draft.state !== 'ready' && draft.previewUrl) return draft.previewUrl;
+  return attachmentVariantUrl(draft.id, variant);
 }
 
 // The moment you most want a closer look at a pasted screenshot is before you
@@ -28,7 +29,7 @@ const viewable = computed(() =>
   store.drafts.filter((draft) => draft.kind !== 'diagnostics' && (Boolean(draft.previewUrl) || draft.state === 'ready'))
 );
 const items = computed(() =>
-  viewable.value.map((draft) => ({ src: draftSource(draft), alt: draft.file?.name || t('Изображение') }))
+  viewable.value.map((draft) => ({ src: draftSource(draft, 'processed'), alt: draft.file?.name || t('Изображение') }))
 );
 
 function view(draft: Draft): void {

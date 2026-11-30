@@ -1,5 +1,4 @@
 import type pg from 'pg';
-import sharp from 'sharp';
 import { isDiagnosticsReport } from '@voiceroom/shared/contracts/diagnostics';
 import {
   DIAGNOSTICS_FILE_NAME_PATTERN,
@@ -17,23 +16,24 @@ import type { MediaPressureService } from './media-pressure.service.ts';
 import type { MediaQuotaService } from './media-quota.service.ts';
 import { chunkBuffer, type ByteChunks, type MediaStorage } from './storage.ts';
 import { attachmentFileName, isDiagnosticsAttachment, ownsAttachment } from './attachment.policy.ts';
-
-const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
-const MAX_INPUT_PIXELS = 40 * 1024 * 1024;
-const FORMAT_MIME: Readonly<Record<string, string>> = Object.freeze({
-  jpeg: 'image/jpeg',
-  png: 'image/png',
-  webp: 'image/webp'
-});
-const PNG_END = Buffer.from('0000000049454e44ae426082', 'hex');
+import {
+  IMAGE_MIME,
+  MAX_INPUT_PIXELS,
+  MAX_UPLOAD_BYTES,
+  detectExactContainer,
+  imagePageCount,
+  matchesImageContainer,
+  openImage
+} from './image-input.policy.ts';
 
 type Client = Pick<pg.PoolClient, 'query'> | null | undefined;
-type ImageMetadata = Awaited<ReturnType<ReturnType<typeof sharp>['metadata']>>;
 type UploadStream = ByteChunks & { resume?: () => unknown };
 
 export type PublicAttachment = Readonly<AttachmentDraft>;
 
 const fileTooLarge = () => new DomainError('media_too_large', 413, 'The diagnostics file exceeds 512 KiB');
+const imageTooLarge = () =>
+  new DomainError('media_too_large', 413, `Image exceeds ${MAX_UPLOAD_BYTES / (1024 * 1024)} MiB`);
 const invalidDiagnostics = (message: string) => new DomainError('media_diagnostics_invalid', 400, message);
 const strictUtf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
@@ -55,11 +55,7 @@ function publicAttachment(attachment: Attachment | null | undefined): PublicAtta
   });
 }
 
-async function readBounded(
-  stream: ByteChunks,
-  maxBytes: number,
-  tooLarge = () => new DomainError('media_too_large', 413, 'Image exceeds 10 MiB')
-): Promise<Buffer> {
+async function readBounded(stream: ByteChunks, maxBytes: number, tooLarge = imageTooLarge): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let bytes = 0;
   for await (const chunk of stream) {
@@ -69,32 +65,6 @@ async function readBounded(
     chunks.push(value);
   }
   return Buffer.concat(chunks, bytes);
-}
-
-function detectExactContainer(buffer: Buffer): '' | 'jpeg' | 'png' | 'webp' {
-  if (
-    buffer.length >= 4 &&
-    buffer[0] === 0xff &&
-    buffer[1] === 0xd8 &&
-    buffer[2] === 0xff &&
-    buffer.at(-2) === 0xff &&
-    buffer.at(-1) === 0xd9
-  )
-    return 'jpeg';
-  if (
-    buffer.length >= 20 &&
-    buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) &&
-    buffer.subarray(-PNG_END.length).equals(PNG_END)
-  )
-    return 'png';
-  if (
-    buffer.length >= 12 &&
-    buffer.toString('ascii', 0, 4) === 'RIFF' &&
-    buffer.toString('ascii', 8, 12) === 'WEBP' &&
-    buffer.readUInt32LE(4) + 8 === buffer.length
-  )
-    return 'webp';
-  return '';
 }
 
 function createMediaService({
@@ -167,7 +137,7 @@ function createMediaService({
     // The diagnostics file goes only into a direct message (to VoiceRoom).
     if (diagnostics && context !== 'dm') throw invalidDiagnostics('The diagnostics file belongs in a direct message');
     if (diagnostics && Number(bytes) > DIAGNOSTICS_MAX_BYTES) throw fileTooLarge();
-    if (Number(bytes) > maxUploadBytes) throw new DomainError('media_too_large', 413, 'Image exceeds 10 MiB');
+    if (Number(bytes) > maxUploadBytes) throw imageTooLarge();
     const attachment = await quotas.reserve({
       ownerId,
       context,
@@ -186,30 +156,26 @@ function createMediaService({
     const buffer = await readBounded(opened.stream, maxUploadBytes);
     const container = detectExactContainer(buffer);
     if (!container) throw new DomainError('media_invalid_image', 400, 'Invalid or unsafe image container');
-    let metadata: ImageMetadata;
     try {
-      const image = sharp(buffer, {
-        failOn: 'warning',
-        limitInputPixels: maxInputPixels,
-        sequentialRead: true
-      });
-      metadata = await image.metadata();
+      const image = openImage(buffer, maxInputPixels);
+      const metadata = await image.metadata();
+      if (!matchesImageContainer(container, metadata))
+        throw new DomainError('media_type_unsupported', 415, 'Image does not match a supported raster format');
+      const mimeType = IMAGE_MIME[container];
+      if (claimedMimeType && claimedMimeType !== 'application/octet-stream' && claimedMimeType !== mimeType) {
+        throw new DomainError('media_type_mismatch', 415, 'Image content does not match its MIME type');
+      }
+      const width = metadata.width;
+      const height = metadata.pageHeight ?? metadata.height;
+      if (width * height * imagePageCount(container, metadata) > maxInputPixels) {
+        throw new DomainError('media_pixel_limit', 413, 'Image dimensions exceed the safe limit');
+      }
       await image.clone().resize(1, 1, { fit: 'inside' }).toBuffer();
+      return { height, mimeType, width };
     } catch (cause) {
+      if (cause instanceof DomainError) throw cause;
       throw new DomainError('media_invalid_image', 400, 'Invalid or unsafe image', { cause });
     }
-    const mimeType = metadata.format ? FORMAT_MIME[metadata.format] : undefined;
-    if (!mimeType || metadata.format !== container)
-      throw new DomainError('media_type_unsupported', 415, 'Only JPEG, PNG, and WebP images are supported');
-    if (claimedMimeType && claimedMimeType !== 'application/octet-stream' && claimedMimeType !== mimeType) {
-      throw new DomainError('media_type_mismatch', 415, 'Image content does not match its MIME type');
-    }
-    const width = Number(metadata.width);
-    const height = Number(metadata.height);
-    if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width * height > maxInputPixels) {
-      throw new DomainError('media_pixel_limit', 413, 'Image dimensions exceed the safe limit');
-    }
-    return { height, mimeType, width };
   }
 
   // Only the versioned UTF-8 report is accepted, before making the file ready.
@@ -321,7 +287,7 @@ function createMediaService({
         await files.removeAttachment(id).catch(() => {});
         if (code === 'MEDIA_TOO_LARGE') {
           await attachments.markFailed(id, 'media_too_large', client).catch(() => {});
-          throw new DomainError('media_too_large', 413, 'Image exceeds 10 MiB');
+          throw imageTooLarge();
         }
         await attachments.markFailed(id, code || 'media_invalid_image', client).catch(() => {});
         throw error;
@@ -357,4 +323,4 @@ function createMediaService({
 
 export type MediaService = ReturnType<typeof createMediaService>;
 
-export { MAX_UPLOAD_BYTES, createMediaService, detectExactContainer };
+export { MAX_INPUT_PIXELS, MAX_UPLOAD_BYTES, createMediaService, detectExactContainer };

@@ -54,12 +54,12 @@ export class AttachmentDrop {
   };
 
   drop = async (event: DragEvent): Promise<void> => {
+    this.depth = 0;
     const media = this.#media();
     if (!media) return;
     const files = imageFilesFromDataTransfer(event.dataTransfer);
     if (!files.length) return;
     event.preventDefault();
-    this.depth = 0;
     try {
       await media.addFiles(files);
     } catch (cause) {

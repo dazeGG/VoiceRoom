@@ -7,6 +7,7 @@ import { kyselyOn, type Database, type DatabaseTransaction } from '../../platfor
 import { DomainError } from '../../platform/http/domain-error.ts';
 import type { MessageAttachments } from '../../platform/db/schema.ts';
 import { isArray, isRecord } from '@voiceroom/shared/guards';
+import { IMAGE_MIME } from './image-input.policy.ts';
 
 type QueryClient = Pick<pg.PoolClient, 'query'>;
 type AttachmentPool = QueryClient & Connectable;
@@ -61,7 +62,7 @@ const CONTEXTS = new Set<string>(['room', 'dm']);
 const STATES: ReadonlySet<string> = new Set<AttachmentState>(['uploading', 'processing', 'ready', 'failed', 'deleted']);
 // The table's CHECK constraints keep both columns to these values.
 const isState = (value: string): value is AttachmentState => STATES.has(value);
-const IMAGE_MIME_TYPES = new Set<unknown>(['image/jpeg', 'image/png', 'image/webp']);
+const IMAGE_MIME_TYPES = new Set<string>(Object.values(IMAGE_MIME));
 // Uploads that never finished, failures, and ready files nobody sent.
 const CLEANUP_CANDIDATE_PREDICATE = sql<boolean>`(
   (state = 'uploading' AND updated_at <= current_timestamp - interval '1 hour') OR

@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { useSessionStore } from '@/features/auth/session.store';
 import { clearAttachmentComposeStores, getAttachmentComposeStore } from '@/shared/chat/attachment-compose-stores';
+import { AttachmentDrop } from '@/shared/chat/attachment-drop';
+import { pasteImages } from '@/shared/chat/composer-input';
 import { OFFICIAL_ACCOUNT_ID } from '@voiceroom/shared/official-account';
 import { authUser } from '../fixtures/users';
 
@@ -45,16 +47,83 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-test('JPEG, PNG and WebP up to 10 MB are accepted; anything else is refused', async () => {
+const REQUIREMENTS = 'Поддерживаются JPEG, PNG, WebP, GIF, AVIF и TIFF размером до 20 МБ';
+
+test('supported images up to 20 MiB are accepted and oversized or unsupported images are refused', async () => {
   const store = new AttachmentComposeStore('dm', 'peer-1');
-  await store.addFiles([image('a.png'), image('b.webp', 'image/webp')]);
-  expect(store.drafts.map((draft) => draft.state)).toEqual(['ready', 'ready']);
+  const bytes = 20 * 1024 * 1024;
+  await store.addFiles([image('a.png', 'image/png', bytes), image('b.tiff', 'image/tiff'), image('c.AVIF', '')]);
+  expect(store.drafts.map((draft) => draft.state)).toEqual(['ready', 'ready', 'ready']);
   expect(store.canSend).toBe(true);
 
-  await expect(store.addFiles([image('c.gif', 'image/gif')])).rejects.toThrow(
-    'Поддерживаются JPEG, PNG и WebP размером до 10 МБ'
+  await expect(store.addFiles([image('d.png', 'image/png', bytes + 1)])).rejects.toThrow(REQUIREMENTS);
+  await expect(store.addFiles([image('d.png', 'text/plain')])).rejects.toThrow(REQUIREMENTS);
+  await expect(store.addFiles([image('d.bmp', 'image/bmp')])).rejects.toThrow(REQUIREMENTS);
+  await expect(store.addFiles([image('d.BMP', '')])).rejects.toThrow(REQUIREMENTS);
+  expect(api.uploadAttachmentContent).toHaveBeenCalledTimes(3);
+});
+
+function transfer(files: File[]): DataTransfer {
+  vi.stubGlobal('DataTransfer', class {});
+  return Object.assign(new DataTransfer(), {
+    files,
+    items: files.map((file) => ({ kind: 'file', type: file.type, getAsFile: () => file })),
+    types: ['Files']
+  });
+}
+
+test.each(['paste', 'drop'])('%s uploads GIF and AVIF (including when AVIF has no MIME type)', async (method) => {
+  const store = new AttachmentComposeStore('room', 'room-1');
+  const onError = vi.fn();
+  const typelessAvif = image('c.avif', '');
+  const files = [image('a.gif', 'image/gif'), image('b.avif', 'image/avif'), typelessAvif];
+  const data = transfer(files);
+  vi.stubGlobal('ClipboardEvent', class extends Event {});
+  vi.stubGlobal('DragEvent', class extends Event {});
+
+  if (method === 'paste') {
+    // Clipboard implementations can expose files through items only.
+    const clipboardData = Object.assign(data, { files: [] });
+    await pasteImages(
+      store,
+      Object.assign(new ClipboardEvent('paste', { cancelable: true }), { clipboardData }),
+      onError
+    );
+  } else {
+    const drop = new AttachmentDrop({ media: () => store, onError });
+    const event = (type: string, dataTransfer: DataTransfer) =>
+      Object.assign(new DragEvent(type, { cancelable: true }), { dataTransfer });
+    drop.enter(event('dragenter', Object.assign(transfer([typelessAvif]), { files: [] })));
+    expect(drop.active).toBe(true);
+    await drop.drop(event('drop', data));
+    expect(drop.active).toBe(false);
+  }
+
+  expect(onError).not.toHaveBeenCalled();
+  expect(vi.mocked(api.uploadAttachmentContent).mock.calls.map(([, file]) => file)).toEqual(files);
+  expect(store.readyIds).toEqual(['att-1', 'att-2', 'att-3']);
+});
+
+test.each([
+  ['a.heic', 'image/heic'],
+  ['a.bmp', 'image/bmp'],
+  ['a.svg', 'image/svg+xml']
+])('%s is refused on paste and drop with the new message', async (name, type) => {
+  const store = new AttachmentComposeStore('room', 'room-1');
+  const onError = vi.fn<(message: string) => void>();
+  const data = transfer([image(name, type)]);
+  vi.stubGlobal('ClipboardEvent', class extends Event {});
+  vi.stubGlobal('DragEvent', class extends Event {});
+  await pasteImages(
+    store,
+    Object.assign(new ClipboardEvent('paste', { cancelable: true }), { clipboardData: data }),
+    onError
   );
-  await expect(store.addFiles([image('d.png', 'image/png', 11 * 1024 * 1024)])).rejects.toThrow();
+  await new AttachmentDrop({ media: () => store, onError }).drop(
+    Object.assign(new DragEvent('drop', { cancelable: true }), { dataTransfer: data })
+  );
+  expect(onError.mock.calls).toEqual([[REQUIREMENTS], [REQUIREMENTS]]);
+  expect(api.createAttachmentSlot).not.toHaveBeenCalled();
 });
 
 test('at most four images are attached', async () => {

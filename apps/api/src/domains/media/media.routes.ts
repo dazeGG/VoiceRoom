@@ -17,6 +17,7 @@ import type { ApiContext } from '../../app/context.ts';
 import { failure, optionalJsonBody } from '../../platform/http/http-kit.ts';
 import type { MediaService, PublicAttachment } from './media.service.ts';
 import { openedMediaHeaders, type OpenedMedia } from './media-visibility.service.ts';
+import { MAX_UPLOAD_BYTES } from './image-input.policy.ts';
 
 export interface MediaRoutesDeps {
   media: MediaService;
@@ -100,7 +101,8 @@ export function registerMediaRoutes(root: FastifyInstance, ctx: ApiContext, deps
         let mimeType = String(request.headers['content-type'] || '').split(';')[0] ?? '';
         let originalName: string | undefined;
         if (mimeType.startsWith('multipart/')) {
-          const part = await request.file();
+          // Let bounded storage see one extra byte so a truncated upload cannot pass as a valid image.
+          const part = await request.file({ limits: { fileSize: MAX_UPLOAD_BYTES + 1 } });
           stream = part?.file;
           mimeType = part?.mimetype || '';
           originalName = part?.filename;

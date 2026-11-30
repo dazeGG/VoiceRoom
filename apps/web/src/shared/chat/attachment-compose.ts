@@ -14,6 +14,12 @@ import {
 } from '../../api/attachments';
 import { newId } from '../new-id';
 import { readStorage, removeStorage, writeStorage } from '../storage';
+import {
+  MAX_IMAGE_ATTACHMENT_BYTES,
+  imageAttachmentRequirements,
+  isSupportedImage,
+  mayBeImage
+} from './image-attachment';
 
 export interface ComposeDraft extends AttachmentDraft {
   file: File | null;
@@ -21,8 +27,6 @@ export interface ComposeDraft extends AttachmentDraft {
   progress: number;
   error: string | null;
 }
-
-const allowedTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 function disposePreview(draft: ComposeDraft): void {
   if (draft.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(draft.previewUrl);
@@ -85,8 +89,8 @@ export class AttachmentComposeStore {
     this.lastError = null;
     const candidates = Array.from(files).slice(0, Math.max(0, 4 - this.drafts.length));
     for (const file of candidates) {
-      if (!allowedTypes.has(file.type) || file.size < 1 || file.size > 10 * 1024 * 1024) {
-        throw new Error(t('Поддерживаются JPEG, PNG и WebP размером до 10 МБ'));
+      if (!isSupportedImage(file) || file.size < 1 || file.size > MAX_IMAGE_ATTACHMENT_BYTES) {
+        throw new Error(imageAttachmentRequirements());
       }
       await this.upload(file);
     }
@@ -254,22 +258,27 @@ export class AttachmentComposeStore {
 export function imageFilesFromClipboard(event: ClipboardEvent): File[] {
   const data = event.clipboardData;
   if (!data) return [];
-  const files = Array.from(data.files).filter((file) => file.type.startsWith('image/'));
+  const files = imageFilesFromDataTransfer(data);
   if (files.length) return files;
   return Array.from(data.items)
-    .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+    .filter((item) => item.kind === 'file' && mayBeImage(item.type))
     .map((item) => item.getAsFile())
-    .filter((file): file is File => file !== null);
+    .filter((file): file is File => file !== null && isImageCandidate(file));
+}
+
+function isImageCandidate(file: File): boolean {
+  // Route unsupported image MIME types to the composer so it can explain the refusal.
+  return file.type ? mayBeImage(file.type) : isSupportedImage(file);
 }
 
 export function imageFilesFromDataTransfer(data: DataTransfer | null): File[] {
   if (!data) return [];
-  return Array.from(data.files).filter((file) => allowedTypes.has(file.type));
+  return Array.from(data.files).filter(isImageCandidate);
 }
 
 export function dataTransferHasImages(data: DataTransfer | null): boolean {
   if (!data) return false;
   const fileItems = Array.from(data.items).filter((item) => item.kind === 'file');
-  if (fileItems.some((item) => allowedTypes.has(item.type))) return true;
+  if (fileItems.some((item) => mayBeImage(item.type))) return true;
   return fileItems.length === 0 && Array.from(data.types).includes('Files');
 }

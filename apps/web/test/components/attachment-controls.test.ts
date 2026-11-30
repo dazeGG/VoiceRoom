@@ -28,16 +28,22 @@ function draft(id: string, overrides: Partial<ComposeDraft> = {}): ComposeDraft 
 test('photos still open and offer retry and removal as their state changes', async () => {
   const store = new AttachmentComposeStore('dm', 'photo-controls');
   store.drafts = [
-    draft('photo-ready', { previewUrl: '/preview' }),
+    draft('photo-ready', { mimeType: 'image/tiff', previewUrl: 'blob:local-tiff' }),
     draft('photo-failed', { state: 'failed', error: 'Offline' }),
     draft('photo-processing', { state: 'processing' })
   ];
   const remove = vi.spyOn(store, 'remove').mockResolvedValue(undefined);
   const retry = vi.spyOn(store, 'retry').mockResolvedValue(undefined);
   render(AttachmentComposer, { props: { store } });
+  expect(screen.getByRole('img', { name: 'Изображение 1' }).getAttribute('src')).toBe(
+    '/api/media/attachments/photo-ready/preview'
+  );
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Открыть изображение 1' }));
   const viewer = await screen.findByRole('dialog');
+  expect(within(viewer).getByAltText('Изображение').getAttribute('src')).toBe(
+    '/api/media/attachments/photo-ready/processed'
+  );
   await user.click(within(viewer).getByRole('button', { name: 'Закрыть просмотр' }));
   expect(screen.getByRole('progressbar', { name: 'Обработка изображения' })).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
@@ -109,10 +115,10 @@ test('the photo menu forwards selected files and shows an error if the upload fa
   const input = view.container.querySelector('input[type="file"]');
   if (!(input instanceof HTMLInputElement)) throw new Error('Missing image file input');
   const user = userEvent.setup();
-  const photo = new File(['image'], 'photo.png', { type: 'image/png' });
+  const photos = [new File(['image'], 'animation.gif', { type: 'image/gif' }), new File(['image'], 'photo.avif')];
   await user.click(screen.getByRole('button', { name: 'Добавить вложение' }));
   await user.click(screen.getByRole('menuitem', { name: 'Загрузить фото' }));
-  await user.upload(input, photo);
-  expect(addFiles).toHaveBeenCalledWith([photo]);
+  await user.upload(input, photos);
+  expect(addFiles).toHaveBeenCalledWith(photos);
   expect(onError).toHaveBeenCalledWith('Network unavailable');
 });

@@ -1,6 +1,14 @@
 import type pg from 'pg';
 import crypto from 'node:crypto';
 import sharp from 'sharp';
+import {
+  MAX_INPUT_PIXELS,
+  MAX_UPLOAD_BYTES,
+  detectExactContainer,
+  imagePageCount,
+  matchesImageContainer,
+  openImage
+} from '../domains/media/image-input.policy.ts';
 import { MediaJobFenceError } from '../domains/media/media-job.repository.ts';
 import type { MediaJob, MediaJobRepository } from '../domains/media/media-job.repository.ts';
 import type { MediaPressureService } from '../domains/media/media-pressure.service.ts';
@@ -20,18 +28,24 @@ type WorkerLogger = {
 };
 
 const DEFAULTS = Object.freeze({ batchSize: 10, concurrency: 2, leaseMs: 120_000, maxAttempts: 5, timeoutMs: 30_000 });
+const PROCESSED_EDGE = 2048;
+const PREVIEW_EDGE = 512;
+const RESIZE = { fit: 'inside', withoutEnlargement: true } as const;
 
 function retryDelay(attempts: number): number {
   return Math.min(15 * 60 * 1000, 5_000 * 2 ** Math.max(0, attempts - 1));
 }
 
-function timeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+function timeout<T>(operation: (signal: AbortSignal) => Promise<T>, timeoutMs: number): Promise<T> {
+  const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([
-    promise,
+    operation(controller.signal),
     new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
-        reject(Object.assign(new Error('Media processing timed out'), { code: 'media_processing_timeout' }));
+        const error = Object.assign(new Error('Media processing timed out'), { code: 'media_processing_timeout' });
+        reject(error);
+        controller.abort(error);
       }, timeoutMs);
       timer.unref?.();
     })
@@ -51,31 +65,64 @@ function delay(milliseconds: number, signal?: AbortSignal): Promise<void> {
 }
 
 async function transform(
-  stream: AsyncIterable<Buffer | Uint8Array, unknown, unknown>
+  stream: AsyncIterable<Buffer | Uint8Array, unknown, unknown>,
+  signal: AbortSignal
 ): Promise<{ preview: Buffer; processed: Buffer }> {
   const chunks: Buffer[] = [];
   let bytes = 0;
   for await (const chunk of stream) {
+    signal.throwIfAborted();
     const value = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     bytes += value.length;
-    if (bytes > 10 * 1024 * 1024) throw new Error('Media source exceeds the processing limit');
+    if (bytes > MAX_UPLOAD_BYTES) throw new Error('Media source exceeds the processing limit');
     chunks.push(value);
   }
-  const input = sharp(Buffer.concat(chunks, bytes), {
-    failOn: 'warning',
-    limitInputPixels: 40 * 1024 * 1024,
-    sequentialRead: true
-  }).rotate();
+  const buffer = Buffer.concat(chunks, bytes);
+  const container = detectExactContainer(buffer);
+  if (!container) throw new Error('Media source is not a supported raster image');
+  const firstPage = openImage(buffer, MAX_INPUT_PIXELS);
+  const metadata = await firstPage.metadata();
+  if (!matchesImageContainer(container, metadata)) throw new Error('Media source does not match its container');
+  const pages = imagePageCount(container, metadata);
+  const animated = pages > 1;
+  const timing = animated ? { delay: metadata.delay, loop: metadata.loop } : {};
+  const processedOptions = { quality: 86, effort: 4, ...timing };
+  const previewOptions = { quality: 78, effort: 4, ...timing };
+  // Sharp stacks frames vertically: the 64 Mi-pixel cap covers all frames
+  // together (640 × 480 at 30 fps for 5 seconds uses 46,080,000 pixels).
+  const image = animated ? openImage(buffer, MAX_INPUT_PIXELS, { animated: true }) : firstPage;
+  if (animated && (metadata.orientation ?? 1) > 1) {
+    await image.metadata(); // Check the full stack's pixel budget before opening pages separately.
+    // Orient one frame at a time: rotating a stacked image can fail or reverse frame order.
+    const processedFrames: Buffer[] = [];
+    const previewFrames: Buffer[] = [];
+    for (let page = 0; page < pages; page++) {
+      signal.throwIfAborted();
+      const frame = openImage(buffer, MAX_INPUT_PIXELS, { page });
+      const oriented = await frame.rotate().resize(PROCESSED_EDGE, PROCESSED_EDGE, RESIZE).png().toBuffer();
+      processedFrames.push(oriented);
+      previewFrames.push(await sharp(oriented).resize(PREVIEW_EDGE, PREVIEW_EDGE, RESIZE).png().toBuffer());
+    }
+    signal.throwIfAborted();
+    // Resize each frame before joining so Sharp retains the frame boundaries.
+    const [processed, preview] = await Promise.all([
+      sharp(processedFrames, { join: { animated: true } })
+        .webp(processedOptions)
+        .toBuffer(),
+      sharp(previewFrames, { join: { animated: true } })
+        .webp(previewOptions)
+        .toBuffer()
+    ]);
+    return { preview, processed };
+  }
+  signal.throwIfAborted();
+  const input = image.rotate();
   const processedPromise = input
     .clone()
-    .resize(2048, 2048, { fit: 'inside', withoutEnlargement: true })
-    .webp({ quality: 86, effort: 4 })
+    .resize(PROCESSED_EDGE, PROCESSED_EDGE, RESIZE)
+    .webp(processedOptions)
     .toBuffer();
-  const previewPromise = input
-    .clone()
-    .resize(512, 512, { fit: 'inside', withoutEnlargement: true })
-    .webp({ quality: 78, effort: 4 })
-    .toBuffer();
+  const previewPromise = input.clone().resize(PREVIEW_EDGE, PREVIEW_EDGE, RESIZE).webp(previewOptions).toBuffer();
   const [processed, preview] = await Promise.all([processedPromise, previewPromise]);
   return { preview, processed };
 }
@@ -125,7 +172,7 @@ function createMediaProcessingWorker({
         return;
       }
       const source = await storage.openRead(job.attachmentId, 'original');
-      const output = await timeout(transform(source.stream), timeoutMs);
+      const output = await timeout((signal) => transform(source.stream, signal), timeoutMs);
       const processed = await storage.save(job.attachmentId, 'processed', output.processed);
       const preview = await storage.save(job.attachmentId, 'preview', output.preview);
       await jobRepository.completeProcessing(job.id, {
