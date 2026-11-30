@@ -236,7 +236,7 @@ export function createDirectMessagesService(deps: DirectMessagesDeps) {
                 messageId: inserted.id,
                 attachmentIds,
                 // The diagnostics file goes to VoiceRoom and nowhere else.
-                allowFiles: recipientId === deps.officialAccountId
+                allowDiagnostics: recipientId === deps.officialAccountId
               },
               client
             )

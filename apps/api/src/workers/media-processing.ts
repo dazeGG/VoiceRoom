@@ -1,6 +1,7 @@
 import type pg from 'pg';
 import crypto from 'node:crypto';
 import sharp from 'sharp';
+import { attachmentKind } from '../domains/media/attachment.policy.ts';
 import {
   MAX_INPUT_PIXELS,
   MAX_UPLOAD_BYTES,
@@ -167,7 +168,7 @@ function createMediaProcessingWorker({
       );
       heartbeat.unref?.();
       const attachment = await attachmentRepository.findById(job.attachmentId);
-      if (!attachment || attachment.internalState !== 'processing') {
+      if (!attachment || attachment.internalState !== 'processing' || attachmentKind(attachment) !== 'image') {
         await jobRepository.complete(job.id, { workerId, fencingToken: job.fencingToken });
         return;
       }

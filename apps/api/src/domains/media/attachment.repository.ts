@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import { sql, type Selectable } from 'kysely';
 import type pg from 'pg';
-import { DIAGNOSTICS_MIME_TYPE } from '@voiceroom/shared/contracts/media';
 import type { Connectable } from '../../platform/db/connectable.ts';
 import { kyselyOn, type Database, type DatabaseTransaction } from '../../platform/db/kysely.ts';
 import { DomainError } from '../../platform/http/domain-error.ts';
@@ -118,7 +117,13 @@ function attachmentFromRow(row: AttachmentRow): Attachment {
   });
 }
 
-function createAttachmentRepository({ pool: base }: { pool: AttachmentPool }) {
+function createAttachmentRepository({
+  pool: base,
+  filesEnabled = false
+}: {
+  pool: AttachmentPool;
+  filesEnabled?: boolean;
+}) {
   const on = (client: Client): Database => kyselyOn(client && typeof client.query === 'function' ? client : base);
   const rows = (query: Promise<AttachmentRow[]>) => query.then((found) => found.map(attachmentFromRow));
   const row = (query: Promise<AttachmentRow | undefined>) => query.then(mapAttachment);
@@ -252,12 +257,22 @@ function createAttachmentRepository({ pool: base }: { pool: AttachmentPool }) {
     );
   }
 
-  // A diagnostics file has nothing to process: it is accepted and made ready in
+  // A file has nothing to process: it is accepted and made ready in
   // the caller's transaction (the state trigger allows only uploading →
   // processing → ready), so it never waits for the media worker.
   async function markFileReady(
     id: string,
-    { bytes, originalStorageKey, originalName }: { bytes: number; originalStorageKey: string; originalName: string },
+    {
+      bytes,
+      originalStorageKey,
+      originalName,
+      mimeType
+    }: {
+      bytes: number;
+      originalStorageKey: string;
+      originalName: string;
+      mimeType: string;
+    },
     trx: DatabaseTransaction
   ): Promise<Attachment | null> {
     const key = requiredText(originalStorageKey, 'original storage key', 512);
@@ -266,7 +281,7 @@ function createAttachmentRepository({ pool: base }: { pool: AttachmentPool }) {
       .updateTable('message_attachments')
       .set({
         state: 'processing',
-        mime_type: DIAGNOSTICS_MIME_TYPE,
+        mime_type: mimeType,
         original_bytes: bytes,
         width: null,
         height: null,
@@ -377,21 +392,20 @@ function createAttachmentRepository({ pool: base }: { pool: AttachmentPool }) {
   }
 
   // Binds every requested ready draft of the owner to one message, in the
-  // requested order, or none of them. A diagnostics file binds only where the
-  // caller allows files (a conversation with the official account).
+  // requested order, or none of them. Diagnostics and chat files have separate gates.
   async function bindReady(
     {
       ownerId,
       context,
       messageId,
       attachmentIds,
-      allowFiles = false
+      allowDiagnostics = false
     }: {
       ownerId: string;
       context: string;
       messageId: string;
       attachmentIds: unknown;
-      allowFiles?: boolean;
+      allowDiagnostics?: boolean;
     },
     client?: Client
   ): Promise<Attachment[]> {
@@ -405,7 +419,7 @@ function createAttachmentRepository({ pool: base }: { pool: AttachmentPool }) {
     if (ids.length !== attachmentIds.length) throw new TypeError('Attachment ids must be strings');
     const messageColumn = context === 'room' ? 'room_message_id' : context === 'dm' ? 'direct_message_id' : null;
     if (!messageColumn) throw new TypeError('Invalid attachment context');
-    if (!allowFiles) {
+    if (!allowDiagnostics) {
       const file = await on(client)
         .selectFrom('message_attachments')
         .select('id')
@@ -432,7 +446,8 @@ function createAttachmentRepository({ pool: base }: { pool: AttachmentPool }) {
         JOIN requested ON requested.id = attachment.id
         WHERE attachment.owner_id = ${ownerId} AND attachment.context = ${context}
           AND attachment.state = 'ready' AND attachment.bound_at IS NULL
-          AND (${allowFiles} OR attachment.mime_type <> ${DIAGNOSTICS_MIME_TYPE})
+          AND (${allowDiagnostics} OR (attachment.metadata->>'kind') IS DISTINCT FROM 'diagnostics')
+          AND (${filesEnabled} OR (attachment.metadata->>'kind') IS DISTINCT FROM 'file')
         FOR UPDATE OF attachment
       )
       UPDATE message_attachments AS attachment
@@ -562,6 +577,8 @@ function createAttachmentRepository({ pool: base }: { pool: AttachmentPool }) {
         .selectFrom('message_attachments as attachment')
         .selectAll('attachment')
         .where('attachment.state', '=', 'processing')
+        .where(sql<boolean>`(attachment.metadata->>'kind') IS DISTINCT FROM 'file'`)
+        .where(sql<boolean>`(attachment.metadata->>'kind') IS DISTINCT FROM 'diagnostics'`)
         .where((eb) =>
           eb.not(
             eb.exists(

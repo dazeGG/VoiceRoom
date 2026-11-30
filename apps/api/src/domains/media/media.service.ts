@@ -1,6 +1,7 @@
 import type pg from 'pg';
 import { isDiagnosticsReport } from '@voiceroom/shared/contracts/diagnostics';
 import {
+  CHAT_FILE_MAX_BYTES,
   DIAGNOSTICS_FILE_NAME_PATTERN,
   DIAGNOSTICS_MAX_BYTES,
   DIAGNOSTICS_MIME_TYPE,
@@ -15,7 +16,13 @@ import type { MediaJobRepository } from './media-job.repository.ts';
 import type { MediaPressureService } from './media-pressure.service.ts';
 import type { MediaQuotaService } from './media-quota.service.ts';
 import { chunkBuffer, type ByteChunks, type MediaStorage } from './storage.ts';
-import { attachmentFileName, isDiagnosticsAttachment, ownsAttachment } from './attachment.policy.ts';
+import {
+  attachmentFileName,
+  attachmentKind,
+  chatFileMimeType,
+  chatFileName,
+  ownsAttachment
+} from './attachment.policy.ts';
 import {
   IMAGE_MIME,
   MAX_INPUT_PIXELS,
@@ -31,7 +38,8 @@ type UploadStream = ByteChunks & { resume?: () => unknown };
 
 export type PublicAttachment = Readonly<AttachmentDraft>;
 
-const fileTooLarge = () => new DomainError('media_too_large', 413, 'The diagnostics file exceeds 512 KiB');
+const diagnosticsTooLarge = () => new DomainError('media_too_large', 413, 'The diagnostics file exceeds 512 KiB');
+const chatFileTooLarge = () => new DomainError('media_too_large', 413, 'Chat file exceeds 25 MiB');
 const imageTooLarge = () =>
   new DomainError('media_too_large', 413, `Image exceeds ${MAX_UPLOAD_BYTES / (1024 * 1024)} MiB`);
 const invalidDiagnostics = (message: string) => new DomainError('media_diagnostics_invalid', 400, message);
@@ -50,7 +58,7 @@ function publicAttachment(attachment: Attachment | null | undefined): PublicAtta
     failureCode: attachment.failureCode,
     createdAt: epochMillis(attachment.createdAt),
     updatedAt: epochMillis(attachment.updatedAt),
-    kind: isDiagnosticsAttachment(attachment) ? 'diagnostics' : 'image',
+    kind: attachmentKind(attachment),
     name: attachmentFileName(attachment)
   });
 }
@@ -75,6 +83,7 @@ function createMediaService({
   storage: files,
   maxUploadBytes = MAX_UPLOAD_BYTES,
   maxInputPixels = MAX_INPUT_PIXELS,
+  filesEnabled = false,
   isRoomAttachmentAllowed = async () => false
 }: {
   attachmentRepository: Pick<
@@ -94,6 +103,7 @@ function createMediaService({
   storage: Pick<MediaStorage, 'openRead' | 'save' | 'removeAttachment'>;
   maxUploadBytes?: number;
   maxInputPixels?: number;
+  filesEnabled?: boolean;
   isRoomAttachmentAllowed?: (messageId: string) => Promise<boolean>;
 }) {
   async function owned(id: string, ownerId: string, client?: Client): Promise<Attachment> {
@@ -116,14 +126,17 @@ function createMediaService({
     context,
     clientRequestId,
     bytes,
-    kind
+    kind = 'image',
+    name,
+    mimeType
   }: {
     ownerId: string;
     context?: unknown;
     clientRequestId?: unknown;
     bytes?: unknown;
-    /** `diagnostics` for the diagnostics file; otherwise absent or `image`. */
     kind?: unknown;
+    name?: string | undefined;
+    mimeType?: string | undefined;
   }): Promise<PublicAttachment | null> {
     await pressureService.assertAcceptingUploads();
     if (context !== 'room' && context !== 'dm')
@@ -131,20 +144,32 @@ function createMediaService({
     if (typeof clientRequestId !== 'string' || !clientRequestId.trim()) {
       throw new DomainError('media_request_id_required', 400, 'Client request id is required');
     }
-    if (kind !== undefined && kind !== 'image' && kind !== 'diagnostics')
-      throw new DomainError('media_type_unsupported', 415, 'Only images and the diagnostics file are supported');
-    const diagnostics = kind === 'diagnostics';
+    if (kind !== 'image' && kind !== 'diagnostics' && !(kind === 'file' && filesEnabled))
+      throw new DomainError('media_type_unsupported', 415, 'This attachment type is unavailable');
     // The diagnostics file goes only into a direct message (to VoiceRoom).
-    if (diagnostics && context !== 'dm') throw invalidDiagnostics('The diagnostics file belongs in a direct message');
-    if (diagnostics && Number(bytes) > DIAGNOSTICS_MAX_BYTES) throw fileTooLarge();
-    if (Number(bytes) > maxUploadBytes) throw imageTooLarge();
+    if (kind === 'diagnostics' && context !== 'dm')
+      throw invalidDiagnostics('The diagnostics file belongs in a direct message');
+    if (kind === 'diagnostics' && Number(bytes) > DIAGNOSTICS_MAX_BYTES) throw diagnosticsTooLarge();
+    if (kind === 'file' && Number(bytes) > CHAT_FILE_MAX_BYTES) throw chatFileTooLarge();
+    if (kind === 'image' && Number(bytes) > maxUploadBytes) throw imageTooLarge();
     const attachment = await quotas.reserve({
       ownerId,
       context,
       clientRequestId: clientRequestId.trim(),
       bytes,
-      metadata: diagnostics ? { kind: 'diagnostics' } : {}
+      metadata:
+        kind === 'image'
+          ? {}
+          : {
+              kind,
+              ...(kind === 'file' && name !== undefined && { originalName: chatFileName(name) }),
+              ...(kind === 'file' && mimeType !== undefined && { claimedMimeType: chatFileMimeType(mimeType) })
+            }
     });
+    const reservedKind = attachment && attachmentKind(attachment);
+    if (reservedKind && (kind === 'file' || reservedKind === 'file') && reservedKind !== kind) {
+      throw new DomainError('media_state_conflict', 409, 'Attachment request was already used for a different kind');
+    }
     return publicAttachment(attachment);
   }
 
@@ -178,7 +203,25 @@ function createMediaService({
     }
   }
 
-  // Only the versioned UTF-8 report is accepted, before making the file ready.
+  async function validateDiagnostics(id: string, mimeType: string | undefined, originalName: string | undefined) {
+    const claimed = (mimeType ?? '').split(';')[0]?.trim().toLowerCase();
+    if (claimed !== DIAGNOSTICS_MIME_TYPE) throw invalidDiagnostics('The diagnostics file must be plain text');
+    const name = originalName?.split(/[\\/]/).at(-1)?.trim() ?? '';
+    if (!DIAGNOSTICS_FILE_NAME_PATTERN.test(name)) throw invalidDiagnostics('Unexpected diagnostics file name');
+    const opened = await files.openRead(id, 'original');
+    const content = await readBounded(opened.stream, DIAGNOSTICS_MAX_BYTES, diagnosticsTooLarge);
+    let report: string;
+    try {
+      report = strictUtf8.decode(content);
+    } catch (cause) {
+      throw new DomainError('media_diagnostics_invalid', 400, 'The diagnostics file is not UTF-8 text', { cause });
+    }
+    if (!isDiagnosticsReport(report))
+      throw invalidDiagnostics('The file does not match the VoiceRoom diagnostics format');
+    return name;
+  }
+
+  // Both file kinds become ready in one transaction. Only diagnostics need content validation.
   async function acceptFile(
     attachment: Attachment,
     body: UploadStream,
@@ -187,32 +230,31 @@ function createMediaService({
     client: pg.PoolClient
   ): Promise<PublicAttachment | null> {
     const { id } = attachment;
+    const diagnostics = attachmentKind(attachment) === 'diagnostics';
+    const maxBytes = diagnostics ? DIAGNOSTICS_MAX_BYTES : CHAT_FILE_MAX_BYTES;
     try {
-      const saved = await files.save(id, 'original', body, { maxBytes: DIAGNOSTICS_MAX_BYTES });
-      if (saved.bytes === 0) throw invalidDiagnostics('The diagnostics file is empty');
+      const saved = await files.save(id, 'original', body, { maxBytes });
+      if (saved.bytes === 0) {
+        throw diagnostics
+          ? invalidDiagnostics('The diagnostics file is empty')
+          : new DomainError('media_size_invalid', 413, 'The chat file is empty');
+      }
       if (attachment.reservedBytes && saved.bytes > attachment.reservedBytes) {
         throw new DomainError('media_size_mismatch', 413, 'The file exceeds its reserved size');
       }
-      const claimed = (mimeType ?? '').split(';')[0]?.trim().toLowerCase();
-      if (claimed !== DIAGNOSTICS_MIME_TYPE) throw invalidDiagnostics('The diagnostics file must be plain text');
-      const name = originalName?.split(/[\\/]/).at(-1)?.trim() ?? '';
-      if (!DIAGNOSTICS_FILE_NAME_PATTERN.test(name)) throw invalidDiagnostics('Unexpected diagnostics file name');
-      const opened = await files.openRead(id, 'original');
-      const content = await readBounded(opened.stream, DIAGNOSTICS_MAX_BYTES, fileTooLarge);
-      let report: string;
-      try {
-        report = strictUtf8.decode(content);
-      } catch (cause) {
-        throw new DomainError('media_diagnostics_invalid', 400, 'The diagnostics file is not UTF-8 text', { cause });
-      }
-      if (!isDiagnosticsReport(report))
-        throw invalidDiagnostics('The file does not match the VoiceRoom diagnostics format');
+      const name = diagnostics
+        ? await validateDiagnostics(id, mimeType, originalName)
+        : (attachmentFileName(attachment) ?? chatFileName(originalName));
+      const claimed = attachment.metadata.claimedMimeType;
+      const type = diagnostics
+        ? DIAGNOSTICS_MIME_TYPE
+        : chatFileMimeType(typeof claimed === 'string' ? claimed : mimeType);
 
       // The advisory lock holds a dedicated connection outside a transaction.
       const ready = await withTransaction(kyselyOn(client), async (tx) => {
         const accepted = await attachments.markFileReady(
           id,
-          { bytes: saved.bytes, originalStorageKey: saved.key, originalName: name },
+          { bytes: saved.bytes, originalStorageKey: saved.key, originalName: name, mimeType: type },
           tx
         );
         if (!accepted) throw new DomainError('media_state_conflict', 409, 'Attachment upload was superseded');
@@ -223,9 +265,15 @@ function createMediaService({
       const code = codeOf(error);
       await files.removeAttachment(id).catch(() => {});
       await attachments
-        .markFailed(id, code === 'MEDIA_TOO_LARGE' ? 'media_too_large' : code || 'media_diagnostics_invalid', client)
+        .markFailed(
+          id,
+          code === 'MEDIA_TOO_LARGE'
+            ? 'media_too_large'
+            : code || (diagnostics ? 'media_diagnostics_invalid' : 'media_error'),
+          client
+        )
         .catch(() => {});
-      if (code === 'MEDIA_TOO_LARGE') throw fileTooLarge();
+      if (code === 'MEDIA_TOO_LARGE') throw diagnostics ? diagnosticsTooLarge() : chatFileTooLarge();
       throw error;
     }
   }
@@ -244,10 +292,11 @@ function createMediaService({
     originalName?: string | undefined;
   }): Promise<PublicAttachment | null> {
     await pressureService.assertAcceptingUploads();
-    if (!stream) throw new DomainError('media_body_required', 400, 'Image body is required');
+    if (!stream) throw new DomainError('media_body_required', 400, 'Attachment body is required');
     const body = stream;
     return attachments.withAttachmentLock(id, async (client) => {
       const attachment = await owned(id, ownerId, client);
+      const kind = attachmentKind(attachment);
       if (attachment.internalState === 'processing' || attachment.state === 'ready') {
         body.resume?.();
         return publicAttachment(attachment);
@@ -256,7 +305,11 @@ function createMediaService({
         body.resume?.();
         throw new DomainError('media_state_conflict', 409, 'Attachment cannot be uploaded in its current state');
       }
-      if (isDiagnosticsAttachment(attachment)) return acceptFile(attachment, body, mimeType, originalName, client);
+      if (kind === 'file' && !filesEnabled) {
+        body.resume?.();
+        throw new DomainError('media_type_unsupported', 415, 'Chat files are unavailable');
+      }
+      if (kind !== 'image') return acceptFile(attachment, body, mimeType, originalName, client);
       try {
         const saved = await files.save(id, 'original', body, { maxBytes: maxUploadBytes });
         if (attachment.reservedBytes && saved.bytes > attachment.reservedBytes) {
@@ -310,7 +363,11 @@ function createMediaService({
   async function retry({ id, ownerId }: { id: string; ownerId: string }): Promise<PublicAttachment | null> {
     await pressureService.assertAcceptingUploads();
     const attachment = await owned(id, ownerId);
-    if (attachment.internalState !== 'failed' || !attachment.storageKeys.original) {
+    if (
+      attachmentKind(attachment) !== 'image' ||
+      attachment.internalState !== 'failed' ||
+      !attachment.storageKeys.original
+    ) {
       throw new DomainError('media_retry_unavailable', 409, 'Attachment cannot be retried');
     }
     const updated = await attachments.retryProcessing(id);

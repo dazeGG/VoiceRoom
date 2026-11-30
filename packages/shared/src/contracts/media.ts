@@ -2,10 +2,8 @@
 // uploaded, the server processes them, and the message then binds the ready
 // attachment. The files themselves are served as binary.
 //
-// Images are the ordinary kind. The one other kind is the diagnostics file a
-// person attaches in the VoiceRoom chat: a plain-text report that is never
-// processed, is bound only into a conversation with the official account and
-// is always served as a download.
+// Chat files and the diagnostics report are stored as originals and served
+// as downloads. The report can only be sent to the official account.
 
 import { Type, type Static } from 'typebox';
 import { Nullable, Ok } from './http.ts';
@@ -22,8 +20,24 @@ export const AttachmentState = Type.Union([
 ]);
 export type AttachmentState = Static<typeof AttachmentState>;
 
-export const AttachmentKind = Type.Union([Type.Literal('image'), Type.Literal('diagnostics')]);
+export const AttachmentKind = Type.Union([Type.Literal('image'), Type.Literal('diagnostics'), Type.Literal('file')]);
 export type AttachmentKind = Static<typeof AttachmentKind>;
+
+export const CHAT_FILE_MAX_BYTES = 25 * 1024 * 1024;
+
+const RISKY_FILE_EXTENSIONS = new Set(
+  'exe scr com pif bat cmd msi msix msp appx appxbundle ps1 psm1 vbs vbe js jse wsf wsh hta cpl lnk url reg jar dll sys app dmg pkg command sh run desktop apk iso img vhd vhdx'.split(
+    ' '
+  )
+);
+
+/** Whether the file's last extension identifies an executable, script or disk image. */
+export function isRiskyFileName(name: string): boolean {
+  // Windows may discard trailing dots and spaces when saving a file.
+  const normalized = name.replace(/[ .]+$/u, '');
+  const dot = normalized.lastIndexOf('.');
+  return dot >= 0 && RISKY_FILE_EXTENSIONS.has(normalized.slice(dot + 1).toLowerCase());
+}
 
 /** The diagnostics file: plain text, at most 512 KiB, named by the moment it was built. */
 export const DIAGNOSTICS_MIME_TYPE = 'text/plain';
@@ -52,7 +66,7 @@ export const AttachmentDraft = Type.Object({
   updatedAt: Nullable(Type.Number()),
   /** Absent from servers before 1.6.0, which take images only. */
   kind: Type.Optional(AttachmentKind),
-  /** The diagnostics file's name; null for an image. */
+  /** The stored file name; null for an image or a file without a name yet. */
   name: Type.Optional(Nullable(Type.String()))
 });
 export type AttachmentDraft = Static<typeof AttachmentDraft>;
@@ -65,8 +79,12 @@ export const CreateAttachmentBody = Type.Object({
   context: Type.Optional(Type.String()),
   clientRequestId: Type.Optional(Type.String()),
   bytes: Type.Optional(Type.Number()),
-  /** `diagnostics` reserves a slot for the diagnostics file; without it the slot is for an image. */
-  kind: Type.Optional(Type.String())
+  /** `file` reserves a chat file, `diagnostics` a report. Defaults to `image`. */
+  kind: Type.Optional(Type.String()),
+  /** The original file name, supplied by the browser. */
+  name: Type.Optional(Type.String()),
+  /** The browser's claimed MIME type, for display only. */
+  mimeType: Type.Optional(Type.String())
 });
 
 export const AttachmentVariantParams = Type.Object({ id: Type.String(), variant: Type.String() });

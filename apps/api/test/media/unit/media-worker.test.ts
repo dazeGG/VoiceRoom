@@ -89,6 +89,28 @@ test('G77-A02 fencing loss cannot publish ready/failed state and processing owns
   assert.ok(observedAge >= 19_000);
 });
 
+test('a stale processing job for a chat file is retired without touching its bytes', async () => {
+  const completed: string[] = [];
+  const job = mediaJob({ id: 'job', attachmentId: 'file' });
+  const worker = createMediaProcessingWorker({
+    pressureService: { canClaimWork: async () => true },
+    attachmentRepository: fake<AttachmentRepository>({
+      findById: async () => attachment({ internalState: 'processing', metadata: { kind: 'file' } })
+    }),
+    storage: fake<MediaStorage>({ openRead: async () => assert.fail('A chat file must not be processed') }),
+    jobRepository: fake<MediaJobRepository>({
+      oldestPendingAgeMs: async () => 0,
+      claimBatch: async () => [job],
+      complete: async (id) => {
+        completed.push(id);
+        return job;
+      }
+    })
+  });
+  assert.equal(await worker.runOnce(), 1);
+  assert.deepEqual(completed, ['job']);
+});
+
 async function processUpload(original: Buffer) {
   const saved: Record<string, Buffer> = {};
   let completed: Record<string, unknown> | null = null;

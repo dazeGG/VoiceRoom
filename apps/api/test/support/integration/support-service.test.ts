@@ -212,8 +212,15 @@ test('a thread is listed, read for staff only, answered as VoiceRoom, noted and 
     ]
   );
   assert.deepEqual(read.messages[1]?.attachments, [
-    { id: 'att-1', mimeType: 'image/webp', width: 4, height: 3, url: '/api/admin/support/attachments/att-1/preview' },
-    { id: 'att-2', mimeType: 'image/webp', width: null, height: null, url: null }
+    {
+      id: 'att-1',
+      mimeType: 'image/webp',
+      width: 4,
+      height: 3,
+      name: null,
+      url: '/api/admin/support/attachments/att-1/preview'
+    },
+    { id: 'att-2', mimeType: 'image/webp', width: null, height: null, name: null, url: null }
   ]);
   // Reading the thread has no side effect; marking it read does, for staff only.
   assert.deepEqual(await lab.support.unread(STAFF), { status: 'counted', openUnread: 2 });

@@ -257,7 +257,7 @@ test(
     const { databaseUrl, pool, cleanup } = await createTestDatabase(t);
     t.after(cleanup);
     const migration = '20261201120000_expand_chat_image_inputs';
-    await rollBackThrough(databaseUrl, migration);
+    const steps = await rollBackThrough(databaseUrl, migration);
     await pool.query(
       "INSERT INTO users(id,login,display_name,password_hash) VALUES ('img-owner','img-owner','Owner','x')"
     );
@@ -270,6 +270,10 @@ test(
     const unaffected = defined(await reserve(10 * 1024 * 1024), 'legacy image draft');
     await assert.rejects(reserve(20 * 1024 * 1024), { code: '23514' });
     await runMigrations({ databaseUrl, logger: SILENT });
+    // Keep the migration under test at the head even after later migrations are added.
+    for (let step = 1; step < steps; step += 1) {
+      await runMigrations({ databaseUrl, direction: 'down', logger: SILENT });
+    }
     for (const mimeType of ['image/gif', 'image/avif', 'image/tiff']) {
       const draft = defined(await reserve(20 * 1024 * 1024), `${mimeType} draft`);
       assert.equal((await upload(draft.id, mimeType))?.mimeType, mimeType);
@@ -289,7 +293,7 @@ test(
     });
     assert.equal((await queryRow(pool, CountRow, 'SELECT count(*)::int count FROM message_attachments')).count, 4);
     await pool.query('DELETE FROM message_attachments WHERE id <> $1', [unaffected.id]);
-    await rollBackThrough(databaseUrl, migration);
+    await runMigrations({ databaseUrl, direction: 'down', logger: SILENT });
     await assert.rejects(reserve(20 * 1024 * 1024), { code: '23514' });
     assert.equal((await repository.findById(unaffected.id))?.reservedBytes, 10 * 1024 * 1024);
   }

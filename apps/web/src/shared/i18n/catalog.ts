@@ -338,7 +338,7 @@ export const english = {
   'Изображение слишком большое': 'Image is too large',
   'Слишком много загрузок, попробуйте позже': 'Too many downloads, try again later',
   'Повторить загрузку нельзя, прикрепите изображение заново': 'Upload cannot be repeated, please re-attach the image',
-  'Изображение больше 20 МБ': 'Image larger than 20 MB',
+  'Файл превышает допустимый размер': 'The file exceeds the size limit',
   'Выберите изображение': 'Select image',
   'Аватар должен быть не больше 5 МБ': 'Avatar must be no more than 5 MB',
   'Сообщение не найдено или уже удалено': 'Message not found or already deleted',
@@ -2366,7 +2366,7 @@ export const french: Record<MessageKey, string> = {
   'Слишком много загрузок, попробуйте позже': 'Trop de téléchargements, réessayez plus tard',
   'Повторить загрузку нельзя, прикрепите изображение заново':
     "Le téléchargement ne peut pas être répété, veuillez rattacher l'image",
-  'Изображение больше 20 МБ': 'Image supérieure à 20 Mo',
+  'Файл превышает допустимый размер': 'Le fichier dépasse la taille maximale',
   'Выберите изображение': "Sélectionnez l'image",
   'Аватар должен быть не больше 5 МБ': "L'avatar ne doit pas dépasser 5 Mo",
   'Сообщение не найдено или уже удалено': 'Message introuvable ou déjà supprimé',

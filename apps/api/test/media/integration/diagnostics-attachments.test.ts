@@ -482,7 +482,8 @@ test(
     const original = {
       bytes: content.length,
       originalStorageKey: `${draft.id}/original`,
-      originalName: NAME
+      originalName: NAME,
+      mimeType: 'text/plain'
     };
     await assert.rejects(
       withTransaction(db, async (tx) => {

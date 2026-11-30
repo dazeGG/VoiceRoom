@@ -513,7 +513,7 @@ export const ERROR_TEXTS: Record<ErrorCode, string> = {
     return t(IMAGE_FAILED);
   },
   get media_too_large() {
-    return t('Изображение больше 20 МБ');
+    return t('Файл превышает допустимый размер');
   },
   get media_type_mismatch() {
     return imageAttachmentRequirements();

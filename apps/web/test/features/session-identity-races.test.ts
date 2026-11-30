@@ -67,6 +67,16 @@ function transition(kind: string) {
   }
 }
 
+test('a profile update preserves the chat files capability from the session', () => {
+  const session = useSessionStore();
+  session.setUser({ ...A, chatFiles: true });
+  const context = session.context();
+  expect(session.commitProfile(context, { ...A, displayName: 'Renamed' })).toBe(true);
+  expect(session.user?.chatFiles).toBe(true);
+  expect(session.commitProfile(context, { ...A, chatFiles: false })).toBe(true);
+  expect(session.user?.chatFiles).toBe(false);
+});
+
 for (const kind of ['switch', 'logout', 'invalidation']) {
   test(`old session refresh after ${kind} cannot restore identity or clear a newer inflight`, async () => {
     const session = useSessionStore();

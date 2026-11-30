@@ -5,9 +5,12 @@ import {
   AttachmentDraft,
   DIAGNOSTICS_FILE_NAME_PATTERN,
   DIAGNOSTICS_MAX_BYTES,
-  diagnosticsFileName
+  diagnosticsFileName,
+  isRiskyFileName
 } from '../src/contracts/media.ts';
-import { Attachment } from '../src/contracts/messages.ts';
+import { Attachment, DirectMessageAnswer } from '../src/contracts/messages.ts';
+import { SupportAttachment } from '../src/contracts/support.ts';
+import { parseServerFrame } from '../src/realtime.ts';
 
 test('the diagnostics file is named by its local date and minute', () => {
   const name = diagnosticsFileName(new Date(2026, 10, 27, 14, 2, 59));
@@ -61,7 +64,7 @@ test('an attachment from a 1.5.0 server, without kind and name, still matches', 
   );
 });
 
-test('a diagnostics attachment carries its kind and name, and no other kind is accepted', () => {
+test('a diagnostics attachment carries its kind and name', () => {
   const file = {
     ...image,
     mimeType: 'text/plain',
@@ -72,4 +75,48 @@ test('a diagnostics attachment carries its kind and name, and no other kind is a
   };
   assert.ok(Value.Check(Attachment, file));
   assert.equal(Value.Check(Attachment, { ...file, kind: 'video' }), false);
+});
+
+test('files validate in message answers, realtime events and the support inbox', () => {
+  const file = {
+    ...image,
+    kind: 'file',
+    name: 'Документ.pdf',
+    mimeType: 'application/pdf',
+    width: null,
+    height: null,
+    url: '/api/media/attachments/a/file'
+  };
+  const message = {
+    id: 'm',
+    senderId: 's',
+    recipientId: 'r',
+    body: '',
+    createdAt: 1,
+    editedAt: null,
+    readAt: null,
+    invite: null,
+    attachments: [file, { ...image, kind: 'image', name: null }]
+  };
+  assert.ok(Value.Check(Attachment, file));
+  assert.ok(Value.Check(SupportAttachment, file));
+  assert.ok(Value.Check(DirectMessageAnswer, { ok: true, message }));
+  assert.ok(parseServerFrame({ type: 'dm.message', payload: { message } }).ok);
+});
+
+test('the download warning uses the last extension, ignoring case', () => {
+  for (const name of [
+    'photo.jpg.EXE',
+    'installer.MSIX',
+    'shortcut.lnk',
+    'tool.sh',
+    'Disk.dmg',
+    'boot.vhdx',
+    'installer.exe. '
+  ]) {
+    assert.ok(isRiskyFileName(name), name);
+  }
+  for (const name of ['README', 'archive.zip', 'invoice.pdf', 'exe', 'example.exe.txt']) {
+    assert.equal(isRiskyFileName(name), false, name);
+  }
 });

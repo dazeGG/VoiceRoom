@@ -80,7 +80,7 @@ export const SupportUnread = Ok({ openUnread: Type.Number() });
 export type SupportUnread = Static<typeof SupportUnread>;
 
 /**
- * An image or the person's diagnostics file; `url` opens the image or downloads
+ * An image or file; `url` opens the image or downloads
  * the file through the support route, null while it is not ready.
  */
 export const SupportAttachment = Type.Object({
@@ -89,7 +89,7 @@ export const SupportAttachment = Type.Object({
   mimeType: Nullable(Type.String()),
   width: Nullable(Type.Number()),
   height: Nullable(Type.Number()),
-  /** The diagnostics file's name and size; null for an image. */
+  /** The stored file name; null or absent for an image. */
   name: Type.Optional(Nullable(Type.String())),
   bytes: Type.Optional(Nullable(Type.Number())),
   url: Nullable(Type.String())
