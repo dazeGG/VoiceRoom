@@ -11,6 +11,7 @@ import {
 } from '@voiceroom/shared/contracts/rooms';
 import { normalizePeerId, normalizeRoomId, normalizeSessionToken } from '@voiceroom/shared/validation';
 import type { ApiContext } from '../../app/context.ts';
+import { createFailureLimiter, type RateCheck } from '../../lib/rate-limit.ts';
 import { tokensMatch } from '../../platform/crypto/tokens-match.ts';
 import { failure } from '../../platform/http/http-kit.ts';
 import type { RoomRepository } from './room.repository.ts';
@@ -21,6 +22,7 @@ type Assignment = Pick<RoomMediaSettings, 'region' | 'revision'>;
 
 export interface RoomMediaRouteDeps {
   regions: readonly RoomMediaRegion[];
+  switchLimit: RateCheck;
   getRoom(roomId: string): Promise<LiveRoom | null>;
   findRoomBan(roomId: string, userId: string | null, ip: string): Promise<unknown>;
   switchRoomMediaRegion(input: Parameters<RoomRepository['switchRoomMediaRegion']>[0]): Promise<StoredRoom | null>;
@@ -35,15 +37,14 @@ function readAssignment(room: StoredRoom): Assignment {
 }
 
 function maySwitch(room: LiveRoom, userId: string | null, headers: IncomingHttpHeaders): boolean {
-  if (room.isStatic) return Boolean(userId && room.ownerId === userId);
+  if (!userId) return false;
+  if (room.isStatic) return room.ownerId === userId;
   const peerId = normalizePeerId(headers['x-vr-peer-id']);
   const sessionToken = normalizeSessionToken(headers['x-vr-session-token']);
   if (!peerId || !sessionToken) return false;
   const peer = room.peers.get(peerId);
   return Boolean(
-    peer?.transport?.connection &&
-    (!peer.accountUserId || peer.accountUserId === userId) &&
-    tokensMatch(peer.sessionToken, sessionToken)
+    peer?.transport?.connection && peer.accountUserId === userId && tokensMatch(peer.sessionToken, sessionToken)
   );
 }
 
@@ -57,6 +58,9 @@ export function registerRoomMediaRoutes(root: FastifyInstance, ctx: ApiContext, 
   const forbidden = failure('Недостаточно прав', { code: 'forbidden' });
   const unavailable = failure('Голосовой сервер недоступен', { code: 'room_media_unavailable' });
   const conflict = failure('Голосовой сервер уже изменился', { code: 'room_media_revision_conflict' });
+  const limited = failure('Слишком много переключений голосового сервера', { code: 'room_media_switch_cooldown' });
+  const cooldown = createFailureLimiter({ limit: 1, windowMs: 30_000 });
+  const switching = new Set<string>();
 
   function settings(room: StoredRoom, canSwitch: boolean): RoomMediaSettings {
     return {
@@ -90,13 +94,19 @@ export function registerRoomMediaRoutes(root: FastifyInstance, ctx: ApiContext, 
       const userId = (await ctx.resolveSession(request.raw))?.user?.id ?? null;
       if (await deps.findRoomBan(roomId, userId, ctx.clientIp(request.raw)))
         return reply.code(403).send(roomBanned(roomId));
-      if (!maySwitch(room, userId, request.headers)) return reply.code(403).send(forbidden);
+      if (!userId || !maySwitch(room, userId, request.headers)) return reply.code(403).send(forbidden);
 
       const { region, revision } = request.body;
       const current = readAssignment(room);
       if (deps.regions.length < 2 || !deps.regions.includes(region)) return reply.code(503).send(unavailable);
       if (current.revision !== revision) return reply.code(409).send(conflict);
       if (current.region === region) return settings(room, true);
+      const roomLimit = cooldown.status(roomId);
+      if (!roomLimit.allowed)
+        return reply.code(429).header('Retry-After', String(roomLimit.retryAfterSeconds)).send(limited);
+      const userLimit = deps.switchLimit.check(userId);
+      if (!userLimit.allowed)
+        return reply.code(429).header('Retry-After', String(userLimit.retryAfterSeconds)).send(limited);
       try {
         await deps.probeRegion(region);
       } catch (err) {
@@ -107,12 +117,23 @@ export function registerRoomMediaRoutes(root: FastifyInstance, ctx: ApiContext, 
       const fresh = await deps.getRoom(roomId);
       if (!fresh || !roomAllowsSurface(fresh, 'main')) return reply.code(404).send(notFound);
       if (!maySwitch(fresh, userId, request.headers)) return reply.code(403).send(forbidden);
-      const updated = await deps.switchRoomMediaRegion({
-        roomId,
-        region,
-        revision,
-        ownerId: fresh.isStatic ? userId : null
-      });
+      const freshLimit = cooldown.status(roomId);
+      if (!freshLimit.allowed)
+        return reply.code(429).header('Retry-After', String(freshLimit.retryAfterSeconds)).send(limited);
+      if (switching.has(roomId)) return reply.code(409).send(conflict);
+      switching.add(roomId);
+      let updated: StoredRoom | null;
+      try {
+        updated = await deps.switchRoomMediaRegion({
+          roomId,
+          region,
+          revision,
+          ownerId: fresh.isStatic ? userId : null
+        });
+        if (updated) cooldown.recordFailure(roomId);
+      } finally {
+        switching.delete(roomId);
+      }
       if (!updated) return reply.code(409).send(conflict);
 
       deps.announceRoomUpdate(roomId, updated);

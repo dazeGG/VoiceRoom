@@ -5,7 +5,7 @@ import { isLiveKitOnlyIdentity, nativeVoiceIdentity } from '@voiceroom/shared/va
 import type { RoomSurface } from '../rooms/room-surface.policy.ts';
 import type { CompanionCredential, CredentialIssue } from './credential-boundary.service.ts';
 import type { GatePrincipal } from './gate-principal.ts';
-import type { LiveKitTarget } from './livekit-config.ts';
+import type { LiveKitTarget, RoomMediaAssignment } from './livekit-config.ts';
 import { liveKitPublishSources } from './livekit-publish.policy.ts';
 import { NATIVE_VOICE_LEASE_ATTRIBUTE } from './livekit-token-binding.mts';
 
@@ -60,6 +60,7 @@ function createLiveKitCredentialProvider({
     canPublishMicrophone = true,
     canPublishScreen = true,
     companion,
+    companionMedia,
     call,
     e2ee
   }: {
@@ -72,6 +73,7 @@ function createLiveKitCredentialProvider({
     canPublishMicrophone?: boolean;
     canPublishScreen?: boolean;
     companion?: CompanionCredential;
+    companionMedia?: RoomMediaAssignment;
     call?: true;
     /** A call client that agrees its E2EE key over participant attributes; only a call may ask. */
     e2ee?: true;
@@ -92,7 +94,11 @@ function createLiveKitCredentialProvider({
       return { status: 'unavailable', admission: null };
     }
     const target = surface === 'main' && !call ? await resolveTarget?.(roomId) : undefined;
-    if (target && (!target.enabled || (companion && (target.region !== 'spb' || target.revision !== 0)))) {
+    if (
+      (target && !target.enabled) ||
+      (companionMedia &&
+        (companionMedia.region !== (target?.region ?? 'spb') || companionMedia.revision !== (target?.revision ?? 0)))
+    ) {
       return { status: 'unavailable', admission: null };
     }
     const liveRoom = target?.roomName ?? livekitRoom;
@@ -152,8 +158,13 @@ function createLiveKitCredentialProvider({
   async function refreshCompanionToken(input: CompanionTokenInput): Promise<string | null> {
     if (!apiKey || !apiSecret) return null;
     const target = await resolveTarget?.(input.roomId);
-    if (target && (!target.enabled || target.region !== 'spb' || target.revision !== 0)) return null;
-    return signCompanion(apiKey, apiSecret, input, SLIDING_COMPANION_TOKEN_TTL_SECONDS);
+    if (target && (!target.enabled || target.roomName !== input.livekitRoom)) return null;
+    return signCompanion(
+      target?.apiKey ?? apiKey,
+      target?.apiSecret ?? apiSecret,
+      input,
+      SLIDING_COMPANION_TOKEN_TTL_SECONDS
+    );
   }
 
   return Object.freeze({ issueAdmission, refreshCompanionToken });

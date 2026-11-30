@@ -23,6 +23,14 @@ const body: NativeVoiceAdmissionBody = {
   generation: 'a'.repeat(32)
 };
 const auth = { accountId: 'account', authSessionHash: 'hash', ip: '127.0.0.1' };
+const reservedLease = (lease: Parameters<NativeVoiceRepository['reserve']>[0]): NativeVoiceLease => ({
+  ...lease,
+  media_region: 'moscow',
+  media_revision: 3,
+  cleanup_exhausted_at: null,
+  valid_until: null,
+  retired_at: null
+});
 
 for (const [failure, expected, reserves, issues] of [
   ['already banned', 'banned', 0, 0],
@@ -37,12 +45,12 @@ for (const [failure, expected, reserves, issues] of [
     let issueCalls = 0;
     const reserved: Array<Parameters<NativeVoiceRepository['reserve']>[0]> = [];
     const retired: NativeVoiceLease[] = [];
-    const removed: Array<[string, string]> = [];
+    const removed: Array<Parameters<Parameters<typeof createNativeVoiceService>[0]['removeParticipant']>> = [];
     const repository = fake<NativeVoiceRepository>({
       async reserve(lease) {
         reserved.push(lease);
         if (failure === 'stale after reservation') currentGeneration = 'b'.repeat(32);
-        return true;
+        return reservedLease(lease);
       },
       async retire(lease) {
         retired.push(lease);
@@ -87,8 +95,8 @@ for (const [failure, expected, reserves, issues] of [
       mainRoom: async () => true,
       banned: async () => banned,
       roomName: (room) => `vr-${room}`,
-      async removeParticipant(room, identity) {
-        removed.push([room, identity]);
+      async removeParticipant(...input) {
+        removed.push(input);
       },
       publish: () => assert.fail('A refused companion must never be published'),
       logger: recordingLogger,
@@ -110,7 +118,11 @@ for (const [failure, expected, reserves, issues] of [
     );
     assert.deepEqual(
       removed,
-      reserved.map((lease) => [body.roomId, nativeVoiceIdentity(body.peerId, lease.id)])
+      reserved.map((lease) => [
+        body.roomId,
+        nativeVoiceIdentity(body.peerId, lease.id),
+        { region: 'moscow', revision: 3 }
+      ])
     );
   });
 }
@@ -196,7 +208,7 @@ test('renewal rechecks the roster around the durable write and retires a lease t
   const permitWrite = Promise.withResolvers<void>();
   const retired = Promise.withResolvers<string>();
   const repo = fake<NativeVoiceRepository>({
-    reserve: async () => true,
+    reserve: async (lease) => reservedLease(lease),
     activate: async () => {},
     async renew(_id, expiresAt) {
       writeStarted.resolve();
@@ -224,7 +236,10 @@ test('renewal rechecks the roster around the durable write and retires a lease t
                 url: 'wss://gate'
               }
             }),
-            refreshCompanionToken: async () => (tokenAvailable ? 'refreshed' : null)
+            refreshCompanionToken: async ({ livekitRoom }) => {
+              assert.equal(livekitRoom, 'vr-room');
+              return tokenAvailable ? 'refreshed' : null;
+            }
           }
         : null,
     rosterPeer: () => ({

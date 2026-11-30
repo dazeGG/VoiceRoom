@@ -16,6 +16,7 @@ export function createRateLimits(config: ApiConfig) {
       ttlMs: config.ROOM_CREATE_POW_TTL_MS
     }),
     roomCreate: limiter(config.ROOM_CREATE_RATE_LIMIT, config.ROOM_CREATE_RATE_WINDOW_MS),
+    roomMediaSwitch: limiter(6, 10 * 60_000),
     roomChat: limiter(config.ROOM_CHAT_RATE_LIMIT, config.ROOM_CHAT_RATE_WINDOW_MS),
     ring: limiter(config.RING_RATE_LIMIT, config.RING_RATE_WINDOW_MS),
     auth: limiter(config.AUTH_RATE_LIMIT, config.AUTH_RATE_WINDOW_MS),

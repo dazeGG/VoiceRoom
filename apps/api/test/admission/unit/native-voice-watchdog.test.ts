@@ -3,15 +3,16 @@ import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import {
   createNativeVoiceWatchdog,
+  type CompanionWindow,
   MAX_NATIVE_VOICE_WATCHES
 } from '../../../src/domains/admission/native-voice-watchdog.service.ts';
 
 test('the watchdog cuts a live tunnel when a refresh returns a deadline that has passed', async (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: 1_000 });
-  const removed: string[] = [];
+  const removed: unknown[] = [];
   const watchdog = createNativeVoiceWatchdog({
-    async remove(_room, identity) {
-      removed.push(identity);
+    async remove(room, identity, media) {
+      removed.push({ room, identity, media });
     },
     report(error) {
       assert.fail(String(error));
@@ -19,7 +20,12 @@ test('the watchdog cuts a live tunnel when a refresh returns a deadline that has
   });
   watchdog.start();
   t.after(() => watchdog.stop());
-  const window = { room: 'room', identity: 'native-peer#voice.lease', deadline: 6_000, expiresAt: 61_000 };
+  const participant = {
+    room: 'room',
+    identity: 'native-peer#voice.lease',
+    media: { region: 'moscow', revision: 2 }
+  } as const;
+  const window = { ...participant, deadline: 6_000, expiresAt: 61_000 };
   let closed = false;
   assert.ok(
     watchdog.track(
@@ -33,17 +39,17 @@ test('the watchdog cuts a live tunnel when a refresh returns a deadline that has
   t.mock.timers.tick(1_000);
   await setImmediate();
   assert.ok(closed);
-  assert.deepEqual(removed, [window.identity]);
+  assert.deepEqual(removed, [participant]);
   assert.equal(watchdog.allows(window), false);
 
   // Recovery can find this participant again before the original drain finishes.
   // It must not start a second removal or reset the pending drain.
   t.mock.timers.tick(1_000);
   assert.ok(watchdog.recover(window, undefined, async () => null));
-  assert.deepEqual(removed, [window.identity]);
+  assert.deepEqual(removed, [participant]);
   t.mock.timers.tick(6_000);
   await setImmediate();
-  assert.deepEqual(removed, [window.identity, window.identity]);
+  assert.deepEqual(removed, [participant, participant]);
 });
 
 test('the gate caps watch count, concurrent removals and time spent retrying', async (t) => {
@@ -62,13 +68,14 @@ test('the gate caps watch count, concurrent removals and time spent retrying', a
   });
   watchdog.start();
   t.after(() => watchdog.stop());
+  const media: CompanionWindow['media'] = { region: 'spb', revision: 0 };
   for (let index = 0; index < MAX_NATIVE_VOICE_WATCHES; index += 1) {
     assert.equal(
-      watchdog.recover({ room: 'room', identity: `peer#voice.${index}` }, undefined, async () => null),
+      watchdog.recover({ room: 'room', identity: `peer#voice.${index}`, media }, undefined, async () => null),
       true
     );
   }
-  const overflow = { room: 'room', identity: 'overflow#voice.pending' };
+  const overflow = { room: 'room', identity: 'overflow#voice.pending', media };
   assert.equal(
     watchdog.recover(overflow, undefined, async () => null),
     false

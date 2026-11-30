@@ -67,6 +67,7 @@ export function readNativeVoicePolicy(env: Env, maxRoomPeers: number) {
 }
 
 export function readLiveKitGateConfig(env: Env = process.env) {
+  const secondary = readLiveKitSecondaryConfig(env);
   return {
     apiKey: (env.LIVEKIT_API_KEY || '').trim(),
     apiSecret: (env.LIVEKIT_API_SECRET || '').trim(),
@@ -74,7 +75,9 @@ export function readLiveKitGateConfig(env: Env = process.env) {
     roomPrefix: normalizeLiveKitRoomPrefix(env.LIVEKIT_ROOM_PREFIX),
     secret: env.LIVEKIT_GATE_SECRET,
     upstreamUrl: env.LIVEKIT_INTERNAL_URL || 'ws://127.0.0.1:7880',
-    secondaryUpstreamUrl: readLiveKitSecondaryConfig(env)?.url,
+    secondaryUpstreamUrl: secondary?.url,
+    secondaryApiKey: secondary?.apiKey,
+    secondaryApiSecret: secondary?.apiSecret,
     port: Number(env.LIVEKIT_GATE_PORT || 3080),
     host: env.LIVEKIT_GATE_HOST || '0.0.0.0',
     superviseWidgets: readEnvBool('LIVEKIT_GATE_WIDGET_SUPERVISION', true, env)

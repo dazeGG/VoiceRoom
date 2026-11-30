@@ -12,6 +12,7 @@ export const english = {
   'Не удалось переключить медиасервер': 'Could not switch the media server',
   'Замеряем…': 'Measuring…',
   'Выбранный медиасервер временно недоступен': 'The selected media server is temporarily unavailable',
+  'Слишком много переключений медиасервера. Попробуйте позже.': 'Too many media server switches. Try again later.',
   'Медиасервер уже изменился. Проверьте текущий регион и повторите выбор.':
     'The media server already changed. Check the current region and choose again.',
   Москва: 'Moscow',
@@ -1985,6 +1986,8 @@ export const french: Record<MessageKey, string> = {
   'Не удалось переключить медиасервер': 'Impossible de changer de serveur média',
   'Замеряем…': 'Mesure…',
   'Выбранный медиасервер временно недоступен': 'Le serveur média choisi est temporairement indisponible',
+  'Слишком много переключений медиасервера. Попробуйте позже.':
+    'Trop de changements de serveur média. Réessayez plus tard.',
   'Медиасервер уже изменился. Проверьте текущий регион и повторите выбор.':
     'Le serveur média a déjà changé. Vérifiez la région actuelle et choisissez à nouveau.',
   Москва: 'Moscou',

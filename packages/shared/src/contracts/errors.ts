@@ -59,6 +59,7 @@ export const ERROR_CODES = [
   'room_not_found',
   'room_media_unavailable',
   'room_media_revision_conflict',
+  'room_media_switch_cooldown',
   'room_gone',
   'invalid_room',
   'room_name_required',

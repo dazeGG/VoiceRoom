@@ -309,6 +309,8 @@ export interface NativeVoiceLeases {
   expires_at: Timestamp;
   generation: string;
   id: string;
+  media_region: Generated<string>;
+  media_revision: Generated<number>;
   peer_id: string;
   retired_at: Timestamp | null;
   room_id: string;

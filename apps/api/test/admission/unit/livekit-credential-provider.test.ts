@@ -122,6 +122,7 @@ test('livekit credential provider binds the signed gate credential to the public
 
 test('a moved voice room is signed with the selected node key and generation on the same public gate', async () => {
   let credentialsIssued = 0;
+  let revision = 4;
   const provider = createLiveKitCredentialProvider({
     apiKey: 'spb-key',
     apiSecret: 'spb-test-secret',
@@ -142,8 +143,8 @@ test('a moved voice room is signed with the selected node key and generation on 
         gateSecret: 'gate-secret',
         gateUrl: 'wss://gate.example',
         region: 'moscow',
-        revision: 4,
-        roomName: 'voice-room-room-1~4',
+        revision,
+        roomName: `voice-room-room-1~${revision}`,
         url: 'ws://moscow-media:7880'
       };
     }
@@ -165,11 +166,22 @@ test('a moved voice room is signed with the selected node key and generation on 
     result.admission.room
   );
   await assert.rejects(new TokenVerifier('spb-key', 'spb-test-secret').verify(token));
-  assert.deepEqual(
-    await provider.issueAdmission({ ...input, companion: { id: 'companion', expiresAt: Date.now() + 5000 } }),
-    { status: 'unavailable', admission: null }
-  );
-  assert.equal(credentialsIssued, 1);
+  const companion = { id: 'companion', expiresAt: Date.now() + 5_000, sliding: true };
+  const lease = await provider.issueAdmission({ ...input, companion, companionMedia: { region: 'moscow', revision } });
+  assert.equal(lease.status, 'issued');
+  const verifier = new TokenVerifier('msk-key', 'msk-test-secret');
+  const claims = await verifier.verify(lease.admission.token);
+  assert.equal(claims.sub, 'peer-1#voice.companion');
+  assert.equal(claims.video?.room, 'voice-room-room-1~4');
+  assert.equal(claims.video?.canPublish, false);
+  await assert.rejects(new TokenVerifier('spb-key', 'spb-test-secret').verify(lease.admission.token));
+  const admitted = { ...input, id: companion.id, livekitRoom: lease.admission.room };
+  const refreshed = await provider.refreshCompanionToken(admitted);
+  assert.ok(refreshed);
+  assert.equal((await verifier.verify(refreshed)).video?.room, lease.admission.room);
+  revision += 1;
+  assert.equal(await provider.refreshCompanionToken(admitted), null);
+  assert.equal(credentialsIssued, 2);
 });
 
 test('livekit credential provider clamps invalid token TTL to a safe minimum', async () => {

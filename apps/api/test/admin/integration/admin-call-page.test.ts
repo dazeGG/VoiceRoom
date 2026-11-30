@@ -497,7 +497,8 @@ test('over HTTP a call is for staff only, and an unknown one is not found', { sk
       events: [
         { at: start + 1, kind: 'relieved_ns' },
         { at: start + 2, kind: 'relief', reliefKind: 'screen', outcome: 'failed' },
-        { at: start + 3, kind: 'native_fallback', reason: 'helper_fault' }
+        { at: start + 3, kind: 'native_fallback', reason: 'helper_fault' },
+        { at: start + 4, kind: 'native_fallback', reason: 'renewal_unreachable' }
       ]
     }
   ]);
@@ -541,13 +542,11 @@ test('over HTTP a call is for staff only, and an unknown one is not found', { sk
   assert.equal(native.status, 200);
   assert.equal(native.body.call.stays[0]?.minutes?.[0]?.receiveEngine, 'native');
   assert.deepEqual(
-    native.body.events?.find((event) => event.kind === 'native_fallback'),
-    {
-      at: start + 3,
-      stayId: callId,
-      kind: 'native_fallback',
-      nativeFallback: 'helper_fault'
-    }
+    native.body.events?.filter((event) => event.kind === 'native_fallback'),
+    [
+      { at: start + 3, stayId: callId, kind: 'native_fallback', nativeFallback: 'helper_fault' },
+      { at: start + 4, stayId: callId, kind: 'native_fallback' }
+    ]
   );
 
   const missing = await request(

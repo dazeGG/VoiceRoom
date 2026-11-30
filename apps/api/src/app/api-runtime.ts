@@ -462,6 +462,7 @@ export function createApiRuntime({
       lobbyRoom: hub.roomLifecycle.lobbyRoom,
       roomMedia: {
         regions: liveKit.regions,
+        switchLimit: limits.roomMediaSwitch,
         getRoom: hub.getRoom,
         findRoomBan: hub.findRoomBan,
         switchRoomMediaRegion: (input) => services.getRoomStore().switchRoomMediaRegion(input),
