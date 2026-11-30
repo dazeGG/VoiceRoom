@@ -4,6 +4,8 @@ export type SelectOption = {
   value: string;
   label: string;
   lang?: string;
+  disabled?: boolean | undefined;
+  description?: string | undefined;
 };
 
 export type SelectSize = 'sm' | 'md' | 'lg';
@@ -16,6 +18,7 @@ export type SelectProps = {
   name?: string | undefined;
   options?: readonly SelectOption[] | undefined;
   label?: string | undefined;
+  panelLabel?: string | undefined;
   disabled?: boolean | undefined;
   placement?: PopoverPlacement | undefined;
   portalTarget?: HTMLElement | undefined;

@@ -115,6 +115,11 @@ function notifyRoomsChanged(): void {
       </div>
 
       <div class="room-topbar__heading-actions">
+        <RoomMediaRegionControl
+          v-if="page.screen === 'room' && roomClientState.roomId && !mobileCall.isMobileCallActive()"
+          :key="roomClientState.roomId"
+          :room-id="roomClientState.roomId"
+        />
         <Tooltip v-if="guest" :text="t('Скопировать ссылку')" side="bottom">
           <Button
             variant="outline"
@@ -180,11 +185,6 @@ function notifyRoomsChanged(): void {
             <Users aria-hidden="true" />
           </IconButton>
         </ControlGroup>
-        <RoomMediaRegionControl
-          v-if="page.screen === 'room' && roomClientState.roomId && !mobileCall.isMobileCallActive()"
-          :key="roomClientState.roomId"
-          :room-id="roomClientState.roomId"
-        />
       </div>
     </div>
 

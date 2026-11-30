@@ -1,12 +1,11 @@
 /** Static app-owned whole-phrase catalogs. User data is only interpolated, never translated. */
 export const english = {
   'Медиасервер комнаты': 'Room media server',
-  'Медиасервер комнаты ({p0})': 'Room media server ({p0})',
-  'Регион медиасервера': 'Media server region',
+  'Медиасервер комнаты: {p0}': 'Room media server: {p0}',
   'Текущий сервер — {p0}': 'Current server — {p0}',
   'Голос и трансляции ненадолго переподключатся у всех участников.':
     'Voice and streams will briefly reconnect for everyone in the room.',
-  'Все участники используют один медиасервер.': 'Everyone in the room uses the same media server.',
+  'Сервер комнаты выбирает её владелец.': 'The room owner chooses the media server.',
   'Переключить сервер': 'Switch server',
   'Переключаем…': 'Switching…',
   'Не удалось переключить медиасервер': 'Could not switch the media server',
@@ -1975,12 +1974,11 @@ export type MessageKey = keyof typeof english;
 
 export const french: Record<MessageKey, string> = {
   'Медиасервер комнаты': 'Serveur média du salon',
-  'Медиасервер комнаты ({p0})': 'Serveur média du salon ({p0})',
-  'Регион медиасервера': 'Région du serveur média',
+  'Медиасервер комнаты: {p0}': 'Serveur média du salon : {p0}',
   'Текущий сервер — {p0}': 'Serveur actuel — {p0}',
   'Голос и трансляции ненадолго переподключатся у всех участников.':
     'La voix et les diffusions se reconnecteront brièvement pour tous les participants.',
-  'Все участники используют один медиасервер.': 'Tous les participants utilisent le même serveur média.',
+  'Сервер комнаты выбирает её владелец.': 'Le propriétaire du salon choisit le serveur média.',
   'Переключить сервер': 'Changer de serveur',
   'Переключаем…': 'Changement en cours…',
   'Не удалось переключить медиасервер': 'Impossible de changer de serveur média',

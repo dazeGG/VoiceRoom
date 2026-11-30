@@ -16,12 +16,15 @@
 //   .mobile-call[data-scene='duo']        -> .mobile-call--duo (also --grid, --focus)
 //   (the other mobile-call-* blocks read --chrome-hidden through this block's name)
 
+@use 'pkg:@voiceroom/ui-kit/styles/mixins' as *;
+
 .mobile-call {
   --mc-safe-top: env(safe-area-inset-top, 0px);
   --mc-safe-bottom: env(safe-area-inset-bottom, 0px);
   --mc-dock-bottom: max(12px, var(--mc-safe-bottom));
+  --mc-header-height: var(--size-56);
   // The band the tiles may use: under the top bar and above the dock.
-  --mc-top: calc(var(--mc-safe-top) + 58px);
+  --mc-top: calc(var(--mc-safe-top) + var(--mc-header-height) + var(--space-2));
   --mc-bottom: calc(var(--mc-dock-bottom) + 86px);
   position: fixed;
   inset: 0;
@@ -32,6 +35,12 @@
   font-family: var(--font-ui);
   -webkit-user-select: none;
   user-select: none;
+
+  @include below($bp-phone-sm) {
+    &:has(.mobile-call-topbar .room-media-region-control) {
+      --mc-header-height: calc(var(--size-48) + var(--size-56));
+    }
+  }
 }
 
 .mobile-call--chrome-hidden {
@@ -45,7 +54,7 @@
 
 .mobile-call__voice-failure {
   position: absolute;
-  inset-block-start: calc(var(--mc-safe-top) + var(--size-56) + var(--space-8));
+  inset-block-start: calc(var(--mc-safe-top) + var(--mc-header-height) + var(--space-8));
   inset-inline: var(--space-12);
   z-index: 6;
 }

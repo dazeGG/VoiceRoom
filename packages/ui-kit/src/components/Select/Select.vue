@@ -10,11 +10,11 @@ import {
   SelectTrigger,
   SelectViewport
 } from 'reka-ui';
-import { computed, useTemplateRef } from 'vue';
+import { computed, useId, useTemplateRef } from 'vue';
 import { useFieldControl } from '../Field/context';
 import { parsePlacement } from '../Popover/popover-placement';
 import { overlayPortalTarget } from '../overlay-portal-target';
-import type { SelectProps } from './types';
+import type { SelectOption, SelectProps } from './types';
 
 defineOptions({ inheritAttrs: false });
 
@@ -35,9 +35,19 @@ const toItem = (value: string): string => (value === '' ? EMPTY_VALUE : value);
 const fromItem = (value: string): string => (value === EMPTY_VALUE ? '' : value);
 
 const emit = defineEmits<{ valueChange: [value: string] }>();
+defineSlots<{
+  'option-label'?(props: { text: string }): unknown;
+  'trigger-icon'?(): unknown;
+  'trigger-label'?(props: { text: string }): unknown;
+  'option-trailing'?(props: { option: SelectOption }): unknown;
+  footer?(): unknown;
+}>();
 
 const value = defineModel<string>({ default: '' });
+const open = defineModel<boolean>('open', { default: false });
 const controlAttrs = useFieldControl();
+const panelLabelId = useId();
+const footerId = useId();
 
 const selectedLabel = computed(
   () => props.options.find((option) => option.value === value.value)?.label ?? props.options[0]?.label ?? '—'
@@ -69,12 +79,19 @@ function onNativeChange(event: Event): void {
     :disabled="disabled || options.length === 0"
     @change="onNativeChange"
   >
-    <option v-for="option in options" :key="option.value" :value="option.value" :lang="option.lang">
+    <option
+      v-for="option in options"
+      :key="option.value"
+      :value="option.value"
+      :lang="option.lang"
+      :disabled="option.disabled"
+    >
       {{ option.label }}
     </option>
   </select>
   <SelectRoot
     v-else
+    v-model:open="open"
     v-bind="name ? { name } : {}"
     :model-value="toItem(value)"
     :disabled="disabled || options.length === 0"
@@ -86,8 +103,13 @@ function onNativeChange(event: Event): void {
       class="ui-select"
       :class="[`ui-select--${size}`, { 'ui-select--ghost': variant === 'ghost' }]"
     >
-      <span class="ui-select__value" :title="selectedLabel || undefined">
-        <slot name="option-label" :text="selectedLabel">{{ selectedLabel }}</slot>
+      <span v-if="$slots['trigger-icon']" class="ui-select__icon" aria-hidden="true">
+        <slot name="trigger-icon" />
+      </span>
+      <span class="ui-select__value" :title="$slots['trigger-label'] ? undefined : selectedLabel || undefined">
+        <slot name="trigger-label" :text="selectedLabel">
+          <slot name="option-label" :text="selectedLabel">{{ selectedLabel }}</slot>
+        </slot>
       </span>
       <span class="ui-select__chevron" aria-hidden="true">
         <ChevronDown />
@@ -97,6 +119,7 @@ function onNativeChange(event: Event): void {
     <SelectPortal :to="target">
       <SelectContent
         class="ui-menu ui-select__panel"
+        :class="{ 'ui-select__panel--with-footer': $slots.footer }"
         position="popper"
         loop
         :side="axis.vertical"
@@ -104,24 +127,46 @@ function onNativeChange(event: Event): void {
         :side-offset="4"
         :avoid-collisions="flip"
         :collision-padding="8"
-        :aria-label="label || undefined"
+        :aria-label="panelLabel ? undefined : label || undefined"
+        :aria-labelledby="panelLabel ? panelLabelId : undefined"
+        :aria-describedby="$slots.footer ? footerId : undefined"
       >
+        <div v-if="panelLabel" :id="panelLabelId" class="ui-menu__label" aria-hidden="true">{{ panelLabel }}</div>
         <SelectViewport class="ui-select__viewport">
           <SelectItem
-            v-for="option in options"
+            v-for="(option, index) in options"
             :key="option.value"
             class="ui-menu__item"
+            :class="{ 'ui-select__item--rich': $slots['option-trailing'] }"
             :lang="option.lang"
             :value="toItem(option.value)"
+            :disabled="Boolean(option.disabled)"
+            :aria-describedby="option.description ? `${panelLabelId}-option-${index}` : undefined"
           >
+            <span v-if="$slots['option-trailing']" class="ui-menu__indicator" aria-hidden="true">
+              <SelectItemIndicator as-child><Check /></SelectItemIndicator>
+            </span>
             <SelectItemText class="ui-menu__text">
               <span class="ellipsis" :title="option.label || undefined"
                 ><slot name="option-label" :text="option.label">{{ option.label }}</slot></span
               >
             </SelectItemText>
-            <SelectItemIndicator class="ui-menu__indicator" aria-hidden="true"><Check /></SelectItemIndicator>
+            <span v-if="option.description" :id="`${panelLabelId}-option-${index}`" hidden>
+              {{ option.description }}
+            </span>
+            <span
+              v-if="$slots['option-trailing']"
+              class="ui-select__trailing"
+              :aria-hidden="option.description ? true : undefined"
+            >
+              <slot name="option-trailing" :option="option" />
+            </span>
+            <SelectItemIndicator v-else class="ui-menu__indicator" aria-hidden="true"><Check /></SelectItemIndicator>
           </SelectItem>
         </SelectViewport>
+        <div v-if="$slots.footer" :id="footerId" class="ui-select__footer" aria-hidden="true">
+          <slot name="footer" />
+        </div>
       </SelectContent>
     </SelectPortal>
   </SelectRoot>

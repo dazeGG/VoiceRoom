@@ -3,7 +3,8 @@
 
 export function measureStunRtt(stunUrl: string, signal: AbortSignal): Promise<number | null> {
   if (signal.aborted || typeof RTCPeerConnection === 'undefined') return Promise.resolve(null);
-  const deadline = AbortSignal.timeout(2500);
+  // A probe must report its timeout before the next two-second sample cancels it.
+  const deadline = AbortSignal.timeout(1800);
   const stop = AbortSignal.any([signal, deadline]);
   return new Promise((resolve) => {
     const started = performance.now();
