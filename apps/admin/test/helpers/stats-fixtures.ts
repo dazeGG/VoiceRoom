@@ -4,6 +4,8 @@ import type {
   AdminOverview,
   ProductDay,
   ProductStats,
+  SystemNode,
+  SystemNodeSample,
   SystemSample,
   SystemStats
 } from '@voiceroom/shared/contracts/admin';
@@ -118,3 +120,37 @@ export const denied = {
   status: 403,
   body: { ok: false, error: 'Platform administrator access required', code: 'platform_admin_required' }
 };
+
+export const primaryNode = (latest: SystemNodeSample | null): SystemNode => ({
+  region: 'spb',
+  role: 'primary',
+  resourceScope: 'host',
+  latest
+});
+
+export const mediaSample = (at: number): SystemNodeSample => ({
+  ...sample(at),
+  cpuPct: 21,
+  memUsedBytes: 120 * 1024 ** 2,
+  sfuRssBytes: 120 * 1024 ** 2,
+  load1: null,
+  memTotalBytes: null,
+  diskUsedBytes: null,
+  diskTotalBytes: null,
+  dbBytes: null,
+  apiRssBytes: null,
+  eventLoopP99Ms: null,
+  wsConnections: null,
+  guestConnections: null,
+  voicePeers: null,
+  voiceRooms: null,
+  httpRequests: null,
+  http5xx: null,
+  httpAvgMs: null,
+  videoScreensMax: null,
+  videoCamerasMax: null,
+  videoMbpsMax: null,
+  videoBudgetMbps: null,
+  mediaLowered: null,
+  mediaRefused: null
+});

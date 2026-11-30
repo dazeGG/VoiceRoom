@@ -124,7 +124,7 @@ const events: CallEvent[] = [
 ];
 const detail: RoomCallDetail = {
   ok: true,
-  call: roomCall([overloaded, guest]),
+  call: roomCall([overloaded, guest], { mediaRegion: 'moscow', switched: true }),
   owner: account('artem', 'Артём'),
   events,
   feedback: [
@@ -149,6 +149,8 @@ test('a finished call shows its numbers, what each one looked like, what went on
   const calls = stubApi({ 'GET /api/admin/rooms/calls/call-1': { body: detail } });
   const on = handlers();
   renderAsStaff(CallPage, { props: { call: { kind: 'finished', callId: 'call-1' }, ...on } });
+  expect(await screen.findByText('Москва')).toBeTruthy();
+  expect(screen.getByText('сервер менялся')).toBeTruthy();
 
   expect(await screen.findByRole('heading', { level: 2, name: 'Рейд' })).toBeTruthy();
   expect(screen.getByText('связь хуже нормы')).toBeTruthy();
@@ -190,7 +192,7 @@ test('a finished call shows its numbers, what each one looked like, what went on
 
   await userEvent.click(screen.getByRole('button', { name: 'Все звонки комнаты' }));
   expect(on.onOpenRoomHistory).toHaveBeenCalledWith({ id: 'raid', name: 'Рейд' });
-  await userEvent.click(screen.getByRole('button', { name: 'Назад к комнатам' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Назад к звонкам' }));
   expect(on.onBack).toHaveBeenCalledOnce();
   // It does not change, so it is asked for once.
   expect(calls).toHaveLength(1);
@@ -270,27 +272,27 @@ test('a call that has ended or never was says so and can go back', async () => {
   const on = handlers();
   renderAsStaff(CallPage, { props: { call: { kind: 'live', roomId: 'raid' }, ...on } });
   expect(await screen.findByText('Звонок не найден или уже закончился')).toBeTruthy();
-  await userEvent.click(screen.getByRole('button', { name: 'Назад к комнатам' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Назад к звонкам' }));
   expect(on.onBack).toHaveBeenCalledOnce();
 });
 
 test('a call has its own address under the rooms section', () => {
   expect(locationFromPath('/rooms/calls/a%20b')).toEqual({
-    tab: 'rooms',
+    tab: 'calls',
     accountId: null,
     call: { kind: 'finished', callId: 'a b' }
   });
   expect(locationFromPath('/rooms/live/raid/')).toEqual({
-    tab: 'rooms',
+    tab: 'calls',
     accountId: null,
     call: { kind: 'live', roomId: 'raid' }
   });
   expect(locationFromPath('/rooms/calls/%E0')).toEqual({ tab: 'overview', accountId: null });
   expect(locationFromPath('/rooms')).toEqual({ tab: 'rooms', accountId: null });
-  expect(pathOf({ tab: 'rooms', accountId: null, call: { kind: 'finished', callId: 'a b' } })).toBe(
-    '/rooms/calls/a%20b'
+  expect(pathOf({ tab: 'calls', accountId: null, call: { kind: 'finished', callId: 'a b' } })).toBe(
+    '/calls/calls/a%20b'
   );
-  expect(pathOf({ tab: 'rooms', accountId: null, call: { kind: 'live', roomId: 'raid' } })).toBe('/rooms/live/raid');
+  expect(pathOf({ tab: 'calls', accountId: null, call: { kind: 'live', roomId: 'raid' } })).toBe('/calls/live/raid');
 });
 
 test('a voice is read from its minutes, and blames only what the numbers show', () => {

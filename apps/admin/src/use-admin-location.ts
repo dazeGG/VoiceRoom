@@ -2,7 +2,17 @@ import { onBeforeUnmount, onMounted, shallowRef } from 'vue';
 import { locationFromPath, pathOf, type AdminLocation } from './tabs.ts';
 
 export function useAdminLocation() {
-  const read = () => locationFromPath(window.location.pathname);
+  function read(): AdminLocation {
+    const { pathname, search, hash } = window.location;
+    const next = locationFromPath(pathname, search);
+    if (next.tab === 'calls' && /^\/rooms(?:\/|$)/.test(pathname)) {
+      const params = new URLSearchParams(search);
+      if (next.historyRoomId) params.delete('roomId');
+      const query = params.size ? `?${params}` : '';
+      window.history.replaceState(null, '', pathOf(next) + query + hash);
+    }
+    return next;
+  }
   const location = shallowRef(read());
   const onPop = () => {
     location.value = read();

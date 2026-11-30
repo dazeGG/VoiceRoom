@@ -9,7 +9,7 @@ import { stubApi } from './helpers/api.ts';
 import { renderAsStaff } from './helpers/render.ts';
 import { stubChartBox } from './helpers/chart-box.ts';
 import type { SystemSample } from '@voiceroom/shared/contracts/admin';
-import { at, DAY, denied, HOUR, must, sample, system } from './helpers/stats-fixtures.ts';
+import { at, DAY, denied, HOUR, mediaSample, must, primaryNode, sample, system } from './helpers/stats-fixtures.ts';
 
 let restoreChartBox = () => {};
 beforeEach(() => {
@@ -136,4 +136,42 @@ test('a role the section is not for is told so, and a failed load can be retried
   fail = false;
   await userEvent.click(retry);
   expect(await screen.findByRole('img', { name: 'Процессор' })).toBeTruthy();
+});
+
+test('both server series share each comparison chart and the Moscow view hides primary metrics', async () => {
+  const media = { ...mediaSample(at), sfuBytesIn: null };
+  const calls = stubApi({
+    'GET /api/admin/system': {
+      body: {
+        ...system,
+        nodes: [
+          { ...primaryNode(sample(at)), samples: system.samples },
+          { region: 'moscow', role: 'media', resourceScope: 'process', latest: media, samples: [media] }
+        ]
+      }
+    }
+  });
+  renderAsStaff(SystemPage);
+  const primary = within(await screen.findByRole('region', { name: 'Петербург' }));
+  const secondary = within(screen.getByRole('region', { name: 'Москва' }));
+  expect(primary.getByText('Диск')).toBeTruthy();
+  expect(secondary.getByText('Процессор LiveKit')).toBeTruthy();
+  expect(secondary.getByText('120 МБ')).toBeTruthy();
+  expect(secondary.getByText('↓ — · ↑ 6 Мбит/с')).toBeTruthy();
+  expect(secondary.queryByText('Диск')).toBeNull();
+  expect(secondary.queryByText('База')).toBeNull();
+
+  for (const name of ['Процессор', 'Трафик медиасервера', 'Потери пакетов', 'Память сервера']) {
+    const chart = within(must(screen.getByRole('img', { name }).closest('figure'), name));
+    expect(chart.getByText('Петербург')).toBeTruthy();
+    expect(chart.getByText('Москва')).toBeTruthy();
+  }
+  expect(screen.getByRole('img', { name: 'Задержка API' })).toBeTruthy();
+  const servers = within(screen.getByRole('radiogroup', { name: 'Сервер' }));
+  await userEvent.click(servers.getByRole('radio', { name: 'Москва' }));
+  expect(screen.queryByRole('region', { name: 'Петербург' })).toBeNull();
+  expect(screen.queryByRole('img', { name: 'Задержка API' })).toBeNull();
+  expect(screen.queryByRole('img', { name: 'База данных' })).toBeNull();
+  expect(screen.getByRole('img', { name: 'Процессор' })).toBeTruthy();
+  expect(calls).toHaveLength(1);
 });

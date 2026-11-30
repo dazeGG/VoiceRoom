@@ -63,7 +63,7 @@ const cards = computed(() => {
       detail: troubled.map(({ room, count }) => `${roomName(room)} — ${formatCount(count)}`).join(' · '),
       tone: 'danger',
       action: 'Открыть звонки',
-      open: () => emit('openTab', 'rooms')
+      open: () => emit('openTab', 'calls')
     });
   }
 
@@ -82,7 +82,7 @@ const cards = computed(() => {
         .join(' · '),
       tone: 'warning',
       action: 'Кто это',
-      open: () => (account ? emit('openAccount', account.id) : emit('openTab', 'rooms'))
+      open: () => (account ? emit('openAccount', account.id) : emit('openTab', 'calls'))
     });
   }
 

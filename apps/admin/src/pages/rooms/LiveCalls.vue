@@ -5,6 +5,7 @@ import type { LiveRoom } from '@voiceroom/shared/contracts/admin';
 import { formatPeople, formatSince } from '../../format.ts';
 import { getAvatarPresentation } from '@voiceroom/ui/avatar-presentation';
 import { AvatarStack, IconButton } from '../../ui';
+import ServerRegion from '../../ui/ServerRegion.vue';
 import type { OriginPick } from './call-filters.ts';
 import AccountName from './AccountName.vue';
 import LivePeer from './LivePeer.vue';
@@ -18,6 +19,7 @@ const props = withDefaults(
     now: number;
     open: ReadonlySet<string>;
     showHistory?: boolean;
+    showRegion?: boolean;
     pick?: OriginPick | undefined;
     showOwner?: boolean | undefined;
     label?: string | undefined;
@@ -50,11 +52,11 @@ const rows = computed(() =>
 </script>
 
 <template>
-  <div class="admin-rooms-scroll">
-    <div class="admin-live" :class="{ 'admin-live--unowned': !showOwner }">
+  <div class="admin-rooms-scroll" role="region" :aria-label="`Список: ${label}`" tabindex="0">
+    <div class="admin-live" :class="{ 'admin-live--unowned': !showOwner, 'admin-live--regional': showRegion }">
       <div class="admin-live__head" aria-hidden="true">
         <span /><span>Комната</span><span>Участники</span><span>Идёт</span> <span v-if="showOwner">Владелец</span
-        ><span>Сейчас</span><span />
+        ><span v-if="showRegion" :id="uid + '-server'">Сервер</span><span>Сейчас</span><span />
       </div>
       <ul class="admin-live__rooms" :aria-label="label">
         <li v-for="{ room, shared, avatars } in rows" :key="room.roomId" class="admin-live__room">
@@ -85,6 +87,9 @@ const rows = computed(() =>
               <AccountName v-if="room.owner" :account="room.owner" login-only @open="emit('openAccount', $event)" />
               <span v-else class="admin-rooms-quiet">без владельца</span>
             </span>
+            <div v-if="showRegion" role="group" :aria-labelledby="uid + '-server'">
+              <ServerRegion :region="room.mediaRegion" />
+            </div>
             <LiveSummary :peers="room.peers" />
             <span class="admin-live__actions">
               <IconButton

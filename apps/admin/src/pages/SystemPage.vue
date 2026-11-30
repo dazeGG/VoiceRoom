@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, shallowRef } from 'vue';
-import type { SystemSample } from '@voiceroom/shared/contracts/admin';
+import type { SystemNodeSample, SystemSample } from '@voiceroom/shared/contracts/admin';
 import { networkLevelOfValue } from '@voiceroom/shared/network-quality';
 import { fetchSystemStats } from '../api/admin.ts';
 import { formatBytes, formatMs, formatPercent, formatSampleTime } from '../format.ts';
 import { SYSTEM_PRESETS, systemQuery, type TimeRange } from '../time-range.ts';
 import { Stat, Stats, type Tone } from '../ui';
-import { lossIn, lossOut, MEDIA_MIN_PACKETS, percent } from './system-metrics.ts';
+import ServerRegionPicker from '../ui/ServerRegionPicker.vue';
+import { SERVER_REGIONS, type RegionSelection } from '../ui/server-region.ts';
+import { lossIn, lossOut, MEDIA_MIN_PACKETS, percent, primaryNode, worstLoss } from './system-metrics.ts';
 import TimeChart from '../charts/TimeChart.vue';
 import type { ChartSeries } from '../charts/chart-series.ts';
 import Notice from '../Notice.vue';
@@ -33,6 +35,11 @@ function mbps(bytes: number | null): number | null {
   return bytes === null ? null : (bytes * 8) / 60 / 1_000_000;
 }
 
+function trafficText(bytes: number | null): string {
+  const rate = mbps(bytes);
+  return rate === null ? '—' : mbit(rate);
+}
+
 const retransmitShare = (sample: SystemSample) =>
   sample.sfuRetransmitOut === null || sample.sfuPacketsOut === null || sample.sfuPacketsOut < MEDIA_MIN_PACKETS
     ? null
@@ -46,16 +53,13 @@ function lossTone(value: number | null): Tone {
   return level ? LEVEL_TONE[level] : 'neutral';
 }
 
-function worse(a: number | null, b: number | null): number | null {
-  return a === null ? b : b === null ? a : Math.max(a, b);
-}
-
 /** A share's status: green under 70%, amber under 90%, red above; grey when not measured. */
 function toneOf(value: number | null): Tone {
   if (value === null) return 'neutral';
   return value < 70 ? 'success' : value < 90 ? 'warning' : 'danger';
 }
 
+const region = shallowRef<RegionSelection>('all');
 const range = shallowRef<TimeRange>({ kind: 'preset', id: '24h' });
 const {
   data: stats,
@@ -66,27 +70,49 @@ const {
   failureText: 'Не удалось загрузить данные сервера'
 });
 const resolved = computed(() => (stats.value ? { from: stats.value.from, to: stats.value.to } : null));
-const latest = computed(() => stats.value?.samples.at(-1));
-const labels = computed(() => {
+const nodes = computed(() => {
   const answer = stats.value;
-  return answer?.samples.map((sample) => formatSampleTime(sample.at, answer.to - answer.from > DAY)) ?? [];
+  if (!answer) return [];
+  return answer.nodes ?? [{ ...primaryNode(answer.samples.at(-1) ?? null), samples: answer.samples }];
 });
+const selectedNodes = computed(() =>
+  nodes.value.filter((node) => region.value === 'all' || node.region === region.value)
+);
+const times = computed(() =>
+  [...new Set(selectedNodes.value.flatMap((node) => node.samples.map((sample) => sample.at)))].sort((a, b) => a - b)
+);
+const primarySamples = computed(() => {
+  if (!selectedNodes.value.some((node) => node.role === 'primary')) return [];
+  return stats.value?.samples ?? [];
+});
+function labelsFor(points: readonly number[]) {
+  const answer = stats.value;
+  return answer ? points.map((at) => formatSampleTime(at, answer.to - answer.from > DAY)) : [];
+}
+const primaryLabels = computed(() => labelsFor(primarySamples.value.map((sample) => sample.at)));
+const regionalLabels = computed(() => labelsFor(times.value));
 const bucketNote = computed(() => {
   const seconds = stats.value?.bucketSeconds;
   if (!seconds) return '';
   const span = seconds >= 3600 ? `${seconds / 3600} ч` : `${seconds / 60} мин`;
   return `Точка — ${span}, показан максимум за этот отрезок.`;
 });
-const charts = computed<
-  { title: string; series: ChartSeries[]; kind?: 'bar'; format?: (value: number) => string; note?: string }[]
->(() => {
-  const samples = stats.value?.samples ?? [];
+interface SystemChart {
+  title: string;
+  series: ChartSeries[];
+  kind?: 'bar';
+  format?: (value: number) => string;
+  note?: string;
+}
+
+const primaryCharts = computed<SystemChart[]>(() => {
+  const samples = primarySamples.value;
   const scaled = (pick: (sample: SystemSample) => number | null, unit: number) =>
     samples.map((sample) => {
       const value = pick(sample);
       return value === null ? null : value / unit;
     });
-  return [
+  const legacyCharts: SystemChart[] = [
     {
       title: 'Процессор',
       format: wholePercent,
@@ -136,7 +162,9 @@ const charts = computed<
           dashed: true
         }
       ]
-    },
+    }
+  ];
+  const charts: SystemChart[] = [
     {
       title: 'Диск',
       format: gb,
@@ -243,79 +271,161 @@ const charts = computed<
       ]
     }
   ];
+  // Older API responses still carry the directional charts in the primary samples.
+  return stats.value?.nodes ? charts : [...legacyCharts, ...charts];
+});
+
+const regionalCharts = computed<SystemChart[]>(() => {
+  if (!stats.value?.nodes) return [];
+  const aligned = selectedNodes.value.map((node) => ({
+    region: node.region,
+    samples: new Map(node.samples.map((sample) => [sample.at, sample]))
+  }));
+  const seriesOf = (metric: (sample: SystemNodeSample) => number | null): ChartSeries[] =>
+    aligned.map(({ region, samples }) => ({
+      name: SERVER_REGIONS[region].label,
+      color: region === 'spb' ? 'var(--vr-info)' : 'var(--vr-warning)',
+      values: times.value.map((at) => {
+        const sample = samples.get(at);
+        return sample ? metric(sample) : null;
+      })
+    }));
+
+  return [
+    {
+      title: 'Процессор',
+      format: wholePercent,
+      series: seriesOf((sample) => sample.cpuPct),
+      note: 'Петербург — доля всех ядер сервера. Москва — доля одного логического ядра, которую занимает LiveKit.'
+    },
+    {
+      title: 'Трафик медиасервера',
+      format: mbit,
+      series: seriesOf((sample) => mbps(sample.sfuBytesOut)),
+      note: 'Трафик от сервера, самая загруженная минута точки.'
+    },
+    {
+      title: 'Потери пакетов',
+      format: lossPercent,
+      series: seriesOf(worstLoss),
+      note: `Худшая из измеренных долей потерь к серверу и от него. Меньше ${MEDIA_MIN_PACKETS} пакетов — без цифры.`
+    },
+    {
+      title: 'Память сервера',
+      format: formatBytes,
+      series: seriesOf((sample) => sample.memUsedBytes),
+      note: 'Петербург — занятая память сервера. Москва — память процесса LiveKit.'
+    }
+  ];
 });
 </script>
 
 <template>
   <div class="admin-metric-toolbar">
     <TimeRangePicker :value="range" :presets="SYSTEM_PRESETS" with-time :resolved="resolved" @change="range = $event" />
+    <ServerRegionPicker :value="region" label="Сервер" all-label="Оба сервера" @change="region = $event" />
     <span v-if="loading && stats" class="admin-metric-note">Обновляем…</span>
-    <span v-if="latest" class="admin-metric-note">{{ bucketNote }}</span>
+    <span v-if="times.length" class="admin-metric-note">{{ bucketNote }}</span>
   </div>
   <Notice v-if="failure && !stats" :failure="failure" @retry="retry" />
   <p v-else-if="!stats" class="admin-metric-note" aria-busy="true">Загружаем…</p>
-  <p v-else-if="!latest" class="admin-metric-note">Замеров за этот период нет: сервер записывает их раз в минуту.</p>
   <template v-else>
-    <Stats v-if="latest" label="Сейчас">
-      <Stat label="Процессор" :dot="toneOf(latest.cpuPct)" :note="`нагрузка ${latest.load1.toFixed(2)}`">{{
-        formatPercent(latest.cpuPct)
-      }}</Stat>
-      <Stat
-        label="Память"
-        :dot="toneOf(percent(latest.memUsedBytes, latest.memTotalBytes))"
-        :note="`${formatBytes(latest.memUsedBytes)} из ${formatBytes(latest.memTotalBytes)}`"
-        >{{ formatPercent(percent(latest.memUsedBytes, latest.memTotalBytes)) }}</Stat
-      >
-      <Stat
-        label="Диск"
-        :dot="toneOf(percent(latest.diskUsedBytes, latest.diskTotalBytes))"
-        :note="`${formatBytes(latest.diskUsedBytes)} из ${formatBytes(latest.diskTotalBytes)}`"
-        >{{ formatPercent(percent(latest.diskUsedBytes, latest.diskTotalBytes)) }}</Stat
-      >
-      <Stat label="База" dot="neutral" note="размер на диске">{{ formatBytes(latest.dbBytes) }}</Stat>
-      <Stat label="Процесс API" dot="neutral" note="память процесса">{{ formatBytes(latest.apiRssBytes) }}</Stat>
-      <Stat
-        label="Медиасервер"
-        dot="neutral"
-        :note="
-          latest.sfuRssBytes === null
-            ? 'LiveKit не ответил'
-            : `процессор ${formatPercent(latest.sfuCpuPct)}, память ${formatBytes(latest.sfuRssBytes)}`
-        "
-        >{{
-          latest.sfuBytesIn === null
-            ? '—'
-            : `↓ ${mbit(mbps(latest.sfuBytesIn) ?? 0)} · ↑ ${mbit(mbps(latest.sfuBytesOut) ?? 0)}`
-        }}</Stat
-      >
-      <Stat
-        label="Видео"
-        :dot="toneOf(percent(latest.videoMbpsMax, latest.videoBudgetMbps))"
-        :note="
-          latest.videoScreensMax === null
-            ? 'нет данных'
-            : `экранов ${latest.videoScreensMax}, камер ${latest.videoCamerasMax ?? 0}`
-        "
-        >{{
-          latest.videoMbpsMax === null
-            ? '—'
-            : latest.videoBudgetMbps === null
-              ? mbit(latest.videoMbpsMax)
-              : `${oneDecimal.format(latest.videoMbpsMax)} из ${mbit(latest.videoBudgetMbps)}`
-        }}</Stat
-      >
-      <Stat
-        label="Потери медиа"
-        :dot="lossTone(worse(lossIn(latest), lossOut(latest)))"
-        note="к серверу / от сервера"
-        >{{ `${lossText(lossIn(latest))} / ${lossText(lossOut(latest))}` }}</Stat
-      >
-      <Stat label="Средний ответ" dot="neutral" :note="`задержка цикла ${formatMs(latest.eventLoopP99Ms)}`">{{
-        formatMs(latest.httpAvgMs)
-      }}</Stat>
-    </Stats>
-    <div class="admin-metric-grid">
-      <TimeChart v-for="chart in charts" :key="chart.title" :labels="labels" v-bind="chart" />
+    <h2 v-if="selectedNodes.length" class="admin-system__heading">Сейчас</h2>
+    <section v-for="node in selectedNodes" :key="node.region" :aria-label="SERVER_REGIONS[node.region].label">
+      <h3 class="admin-system__heading">
+        {{ SERVER_REGIONS[node.region].label }} · {{ node.role === 'primary' ? 'основной' : 'только медиа' }}
+      </h3>
+      <Stats v-if="node.latest" label="Сейчас">
+        <template v-if="node.resourceScope === 'host'">
+          <Stat
+            label="Процессор"
+            :dot="toneOf(node.latest.cpuPct)"
+            :note="node.latest.load1 === null ? undefined : `нагрузка ${node.latest.load1.toFixed(2)}`"
+            >{{ formatPercent(node.latest.cpuPct) }}</Stat
+          >
+          <Stat
+            label="Память"
+            :dot="toneOf(percent(node.latest.memUsedBytes, node.latest.memTotalBytes))"
+            :note="`${formatBytes(node.latest.memUsedBytes)} из ${formatBytes(node.latest.memTotalBytes)}`"
+            >{{ formatPercent(percent(node.latest.memUsedBytes, node.latest.memTotalBytes)) }}</Stat
+          >
+          <Stat
+            label="Диск"
+            :dot="toneOf(percent(node.latest.diskUsedBytes, node.latest.diskTotalBytes))"
+            :note="`${formatBytes(node.latest.diskUsedBytes)} из ${formatBytes(node.latest.diskTotalBytes)}`"
+            >{{ formatPercent(percent(node.latest.diskUsedBytes, node.latest.diskTotalBytes)) }}</Stat
+          >
+        </template>
+        <template v-else>
+          <Stat label="Процессор LiveKit" note="доля одного логического ядра">{{
+            formatPercent(node.latest.cpuPct)
+          }}</Stat>
+          <Stat label="Память LiveKit">{{ formatBytes(node.latest.memUsedBytes) }}</Stat>
+        </template>
+        <template v-if="node.role === 'primary'">
+          <Stat label="База" dot="neutral" note="размер на диске">{{ formatBytes(node.latest.dbBytes) }}</Stat>
+          <Stat label="Процесс API" dot="neutral" note="память процесса">{{
+            formatBytes(node.latest.apiRssBytes)
+          }}</Stat>
+        </template>
+        <Stat
+          label="Медиасервер"
+          dot="neutral"
+          :note="
+            node.latest.sfuRssBytes === null
+              ? 'LiveKit не ответил'
+              : node.resourceScope === 'host'
+                ? `процессор ${formatPercent(node.latest.sfuCpuPct)}, память ${formatBytes(node.latest.sfuRssBytes)}`
+                : undefined
+          "
+          >{{
+            node.latest.sfuBytesIn === null && node.latest.sfuBytesOut === null
+              ? '—'
+              : `↓ ${trafficText(node.latest.sfuBytesIn)} · ↑ ${trafficText(node.latest.sfuBytesOut)}`
+          }}</Stat
+        >
+        <Stat
+          v-if="node.role === 'primary' || node.latest.videoScreensMax !== null"
+          label="Видео"
+          :dot="toneOf(percent(node.latest.videoMbpsMax, node.latest.videoBudgetMbps))"
+          :note="
+            node.latest.videoScreensMax === null
+              ? 'нет данных'
+              : `экранов ${node.latest.videoScreensMax}, камер ${node.latest.videoCamerasMax ?? 0}`
+          "
+          >{{
+            node.latest.videoMbpsMax === null
+              ? '—'
+              : node.latest.videoBudgetMbps === null
+                ? mbit(node.latest.videoMbpsMax)
+                : `${oneDecimal.format(node.latest.videoMbpsMax)} из ${mbit(node.latest.videoBudgetMbps)}`
+          }}</Stat
+        >
+        <Stat label="Потери медиа" :dot="lossTone(worstLoss(node.latest))" note="к серверу / от сервера">{{
+          `${lossText(lossIn(node.latest))} / ${lossText(lossOut(node.latest))}`
+        }}</Stat>
+        <Stat
+          v-if="node.role === 'primary'"
+          label="Средний ответ"
+          dot="neutral"
+          :note="`задержка цикла ${formatMs(node.latest.eventLoopP99Ms)}`"
+          >{{ formatMs(node.latest.httpAvgMs) }}</Stat
+        >
+      </Stats>
+      <p v-else class="admin-metric-note">Замеров ещё нет</p>
+    </section>
+    <p v-if="!times.length" class="admin-metric-note">
+      {{
+        selectedNodes.length
+          ? 'Замеров за этот период нет: сервер записывает их раз в минуту.'
+          : 'Нет данных по выбранному серверу.'
+      }}
+    </p>
+    <div v-else class="admin-metric-grid">
+      <TimeChart v-for="chart in regionalCharts" :key="chart.title" :labels="regionalLabels" v-bind="chart" />
+      <template v-if="primarySamples.length">
+        <TimeChart v-for="chart in primaryCharts" :key="chart.title" :labels="primaryLabels" v-bind="chart" />
+      </template>
     </div>
   </template>
 </template>
