@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Server } from '@lucide/vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
-import { Select, SignalBars, Spinner, type SignalLevel } from '@voiceroom/ui-kit/components';
+import { Select, Spinner } from '@voiceroom/ui-kit/components';
 import type { RoomMediaRegion, RoomMediaSettings } from '@voiceroom/shared/contracts/rooms';
 import { state } from '@voiceroom/call/engine/core/room-runtime.store';
 import { applyRoomMediaRegion } from '@voiceroom/call/engine/room/lifecycle';
@@ -10,26 +10,22 @@ import { ApiError } from '@/api/client';
 import { fetchRoomMediaSettings, updateRoomMediaRegion } from '@/api/rooms';
 import { t } from '@/shared/i18n';
 import { currentErrorMessage } from '@/shared/i18n/localized-text';
-import { measureStunRtt } from '../media-region-ping';
 
 const props = defineProps<{
   roomId: string;
   size?: 'md' | 'lg';
-  measureRtt?: (stunUrl: string, signal: AbortSignal) => Promise<number | null>;
 }>();
 const emit = defineEmits<{ 'open-change': [open: boolean] }>();
 const settings = ref<RoomMediaSettings | null>(null);
 const open = ref(false);
 const saving = ref(false);
-const pings = ref<Partial<Record<string, number | null>>>({});
 
 const currentRegion = computed(() => state.roomMediaRegion ?? settings.value?.region ?? 'spb');
 const options = computed(() =>
   (settings.value?.regions ?? []).map((region) => ({
     value: region,
     label: regionLabel(region),
-    disabled: !settings.value?.canSwitch || saving.value,
-    description: pingText(region)
+    disabled: !settings.value?.canSwitch || saving.value
   }))
 );
 
@@ -71,47 +67,6 @@ watch(
   },
   { immediate: true }
 );
-
-watch(open, (isOpen, _, onCleanup) => {
-  if (!isOpen) {
-    pings.value = {};
-    return;
-  }
-  const stop = new AbortController();
-  let round: AbortController | null = null;
-  const sample = () => {
-    round?.abort();
-    round = new AbortController();
-    const signal = AbortSignal.any([stop.signal, round.signal]);
-    for (const probe of settings.value?.probes ?? []) {
-      void (props.measureRtt ?? measureStunRtt)(probe.stunUrl, signal)
-        .catch(() => null)
-        .then((rtt) => {
-          if (signal.aborted) return;
-          pings.value = { ...pings.value, [probe.region]: rtt };
-        });
-    }
-  };
-  sample();
-  const timer = setInterval(sample, 2000);
-  onCleanup(() => {
-    clearInterval(timer);
-    stop.abort();
-  });
-});
-
-function pingText(region: RoomMediaRegion): string | undefined {
-  if (!settings.value?.probes?.some((probe) => probe.region === region)) return undefined;
-  const rtt = pings.value[region];
-  if (rtt === undefined) return t('Замеряем…');
-  return rtt === null ? t('Нет ответа') : t('{p0} мс', { p0: rtt });
-}
-
-function signalLevel(rtt: number | null | undefined): SignalLevel {
-  if (rtt == null) return 0;
-  if (rtt <= 60) return 3;
-  return rtt <= 120 ? 2 : 1;
-}
 
 async function switchRegion(value: string | undefined): Promise<void> {
   if (value !== 'spb' && value !== 'moscow') return;
@@ -156,14 +111,6 @@ async function switchRegion(value: string | undefined): Promise<void> {
       </template>
       <template #trigger-label="{ text }">
         {{ saving ? t('Переключаем…') : text }}
-      </template>
-      <template #option-trailing="{ option }">
-        <template v-if="option.description">
-          <Spinner v-if="pings[option.value] === undefined" :size="12" :label="option.description" aria-hidden="true" />
-          <span v-else-if="pings[option.value] === null">{{ option.description }}</span>
-          <samp v-else>{{ option.description }}</samp>
-        </template>
-        <SignalBars :level="signalLevel(pings[option.value])" />
       </template>
       <template #footer>
         {{

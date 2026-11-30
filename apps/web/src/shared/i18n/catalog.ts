@@ -9,7 +9,6 @@ export const english = {
   'Переключить сервер': 'Switch server',
   'Переключаем…': 'Switching…',
   'Не удалось переключить медиасервер': 'Could not switch the media server',
-  'Замеряем…': 'Measuring…',
   'Выбранный медиасервер временно недоступен': 'The selected media server is temporarily unavailable',
   'Слишком много переключений медиасервера. Попробуйте позже.': 'Too many media server switches. Try again later.',
   'Медиасервер уже изменился. Проверьте текущий регион и повторите выбор.':
@@ -595,8 +594,10 @@ export const english = {
   'Автозапуск и работа из трея': 'Start with the system and run in the tray',
   'Десктоп-приложение': 'Desktop application',
   'Всё то же, что в браузере, и немного больше': 'Everything the same as in the browser, and a little more',
-  'Приложение не подписано. В macOS после установки выполните в Терминале, в Windows — «Подробнее» → «Выполнить в любом случае».':
-    'The app is unsigned. After installing on macOS, run the command in Terminal. On Windows, select “More info” → “Run anyway”.',
+  'Приложение не подписано. После установки один раз выполните в Терминале:':
+    'The app is unsigned. After installing, run this once in Terminal:',
+  'Приложение не подписано. Если Windows покажет предупреждение, нажмите «Подробнее» → «Выполнить в любом случае».':
+    'The app is unsigned. If Windows shows a warning, select “More info” → “Run anyway”.',
   Скопировано: 'Copied',
   Копировать: 'Copy',
   'Комната по ссылке за секунду': 'Room via link in a second',
@@ -788,8 +789,15 @@ export const english = {
   'Открыть снова': 'Open again',
   'Продолжить в браузере': 'Continue in browser',
   'Снова нужна комната?': 'Need a room again?',
-  'Гостевая комната удаляется, когда все выходят, поэтому ссылку приходится каждый раз отправлять заново. С аккаунтом комната постоянная: одна ссылка навсегда, а друзья заходят по ней без регистрации.':
-    'The guest room is deleted when everyone leaves, so the link has to be sent again each time. With an account, the room is permanent: one link forever, and friends can use it without registration.',
+  'Гостевая комната пропадает, когда все выходят. С аккаунтом можно сделать постоянную.':
+    'A guest room disappears when everyone leaves. With an account you can make a permanent one.',
+  'Что даёт постоянная комната': 'What a permanent room gives you',
+  'Одна ссылка навсегда': 'One link for good',
+  'Отправьте её друзьям один раз.': 'Send it to your friends once.',
+  'Друзьям не нужен аккаунт': 'Friends need no account',
+  'Они заходят по ссылке без регистрации.': 'They join by the link without signing up.',
+  'Комната остаётся': 'The room stays',
+  'Она не удаляется, когда все выходят.': 'It is not deleted when everyone leaves.',
   'Продолжить без аккаунта': 'Continue without account',
   'Не удалось открыть личные сообщения': 'Failed to open private messages',
   'Заявка в друзья отправлена': 'Friend request sent',
@@ -931,7 +939,6 @@ export const english = {
   'Скопировать логин': 'Copy username',
   'Так вас видят другие': 'How others see you',
   'Так вас видят в комнате': 'How you appear in the room',
-  'Имя и аватар хранятся только в этом браузере.': 'Your name and avatar are saved only in this browser.',
   'В VoiceRoom с {date}': 'On VoiceRoom since {date}',
   'От кого получать': 'Who to get notifications from',
   'Системные уведомления и звуковые сигналы.': 'System notifications and sound alerts.',
@@ -2022,7 +2029,6 @@ export const french: Record<MessageKey, string> = {
   'Переключить сервер': 'Changer de serveur',
   'Переключаем…': 'Changement en cours…',
   'Не удалось переключить медиасервер': 'Impossible de changer de serveur média',
-  'Замеряем…': 'Mesure…',
   'Выбранный медиасервер временно недоступен': 'Le serveur média choisi est temporairement indisponible',
   'Слишком много переключений медиасервера. Попробуйте позже.':
     'Trop de changements de serveur média. Réessayez plus tard.',
@@ -2621,8 +2627,10 @@ export const french: Record<MessageKey, string> = {
   'Автозапуск и работа из трея': 'Démarrage automatique et fonctionnement dans la zone de notification',
   'Десктоп-приложение': 'Application de bureau',
   'Всё то же, что в браузере, и немного больше': 'Tout comme dans le navigateur, et un peu plus',
-  'Приложение не подписано. В macOS после установки выполните в Терминале, в Windows — «Подробнее» → «Выполнить в любом случае».':
-    'L’application n’est pas signée. Après l’installation sur macOS, exécutez la commande dans le Terminal. Sous Windows, choisissez « Informations complémentaires » → « Exécuter quand même ».',
+  'Приложение не подписано. После установки один раз выполните в Терминале:':
+    'L’application n’est pas signée. Après l’installation, exécutez une fois dans le Terminal :',
+  'Приложение не подписано. Если Windows покажет предупреждение, нажмите «Подробнее» → «Выполнить в любом случае».':
+    'L’application n’est pas signée. Si Windows affiche un avertissement, choisissez « Informations complémentaires » → « Exécuter quand même ».',
   Скопировано: 'Copié',
   Копировать: 'Copier',
   'Комната по ссылке за секунду': 'Salon via lien en une seconde',
@@ -2816,8 +2824,15 @@ export const french: Record<MessageKey, string> = {
   'Открыть снова': 'Ouvrir à nouveau',
   'Продолжить в браузере': 'Continuer dans le navigateur',
   'Снова нужна комната?': "Encore besoin d'un salon ?",
-  'Гостевая комната удаляется, когда все выходят, поэтому ссылку приходится каждый раз отправлять заново. С аккаунтом комната постоянная: одна ссылка навсегда, а друзья заходят по ней без регистрации.':
-    "Le salon d'amis est supprimée lorsque tout le monde part, il faut donc renvoyer le lien à chaque fois. Avec un compte, le salon est permanente : un lien pour toujours, et les amis peuvent l'utiliser sans inscription.",
+  'Гостевая комната пропадает, когда все выходят. С аккаунтом можно сделать постоянную.':
+    'Un salon invité disparaît quand tout le monde part. Avec un compte, vous pouvez en créer un permanent.',
+  'Что даёт постоянная комната': 'Ce qu’apporte un salon permanent',
+  'Одна ссылка навсегда': 'Un seul lien pour de bon',
+  'Отправьте её друзьям один раз.': 'Envoyez-le une fois à vos amis.',
+  'Друзьям не нужен аккаунт': 'Vos amis n’ont pas besoin de compte',
+  'Они заходят по ссылке без регистрации.': 'Ils rejoignent par le lien sans s’inscrire.',
+  'Комната остаётся': 'Le salon reste',
+  'Она не удаляется, когда все выходят.': 'Il n’est pas supprimé quand tout le monde part.',
   'Продолжить без аккаунта': 'Continuer sans compte',
   'Не удалось открыть личные сообщения': "Échec de l'ouverture des messages privés",
   'Заявка в друзья отправлена': "Demande d'ami envoyée",
@@ -2961,8 +2976,6 @@ export const french: Record<MessageKey, string> = {
   'Скопировать логин': 'Copier le nom d’utilisateur',
   'Так вас видят другие': 'Comment les autres vous voient',
   'Так вас видят в комнате': 'Votre apparence dans le salon',
-  'Имя и аватар хранятся только в этом браузере.':
-    'Votre nom et votre avatar sont enregistrés uniquement dans ce navigateur.',
   'В VoiceRoom с {date}': 'Sur VoiceRoom depuis {date}',
   'От кого получать': 'De qui recevoir des notifications',
   'Системные уведомления и звуковые сигналы.': 'Notifications système et alertes sonores.',

@@ -100,13 +100,37 @@ function fixture(
   return { app, change, probes, announced, retired, peer, addRoom: (id: string) => rooms.set(id, { ...room, id }) };
 }
 
-test('a connected guest cannot switch a temporary room', async (t) => {
+test('a connected guest can switch a temporary room but not without the peer proof', async (t) => {
   const { app, change } = fixture(t);
   const before = await app.inject({ method: 'GET', url, headers: peerHeaders });
   const body: unknown = before.json();
   assert.ok(Value.Check(RoomMediaSettings, body));
-  assert.equal(body.canSwitch, false);
+  assert.equal(body.canSwitch, true);
+  const anonymous: unknown = (await app.inject({ method: 'GET', url })).json();
+  assert.ok(Value.Check(RoomMediaSettings, anonymous));
+  assert.equal(anonymous.canSwitch, false);
+  assert.equal((await change('moscow', 0)).statusCode, 403);
+  assert.equal((await change('moscow', 0, peerHeaders)).statusCode, 200);
+});
+
+test('an account peer whose session has ended cannot switch for that account', async (t) => {
+  const { change } = fixture(t, { account: true, sessionUser: '' });
   assert.equal((await change('moscow', 0, peerHeaders)).statusCode, 403);
+});
+
+test('the guest rate limit follows the address across rooms', async (t) => {
+  const { app, addRoom } = fixture(t);
+  for (let index = 0; index < 7; index += 1) {
+    const roomId = `guest-room-${index}`;
+    addRoom(roomId);
+    const response = await app.inject({
+      method: 'PATCH',
+      url: `/api/rooms/${roomId}/media-region`,
+      payload: { region: 'moscow', revision: 0 },
+      headers: peerHeaders
+    });
+    assert.equal(response.statusCode, index < 6 ? 200 : 429);
+  }
 });
 
 test('an account peer can switch a temporary room and can switch back after the cooldown', async (t) => {

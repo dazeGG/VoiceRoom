@@ -169,7 +169,7 @@ The GitHub equivalent of GitLab CI/CD variables is here:
 | `LIVEKIT_DOMAIN` | `livekit.${DOMAIN}` | LiveKit domain. |
 | `LIVEKIT_GATE_PUBLIC_URL` | `wss://livekit.example.com` | Public browser-facing auth-gate URL. By default it is built from `LIVEKIT_DOMAIN`. |
 | `LIVEKIT_INTERNAL_URL` | `ws://livekit:7880` | Internal LiveKit SFU address for the API when it is not started with the production compose. Production compose fixes the service URL itself. |
-| `LIVEKIT_PUBLIC_STUN_URL` | optional | Primary node's public STUN endpoint for the room's media server ping. Example: `stun:livekit.example.com:3478`. |
+| `LIVEKIT_PUBLIC_STUN_URL` | optional | Primary node's public STUN endpoint, returned to clients for a media server ping that the web client does not show yet. Example: `stun:livekit.example.com:3478`. |
 | `LIVEKIT_SECONDARY_PUBLIC_STUN_URL` | optional | Secondary node's public STUN endpoint for the same list. Use its public host and TURN UDP port, for example `stun:livekit-secondary.example.com:3488`. |
 | `LIVEKIT_SECONDARY_INTERNAL_URL`, `LIVEKIT_SECONDARY_API_KEY`, `LIVEKIT_SECONDARY_API_SECRET` | optional | The secondary node's private `ws://` origin and its own API credentials. Set all three to enable it. |
 | `LIVEKIT_SECONDARY_METRICS_URL` | optional | Secondary LiveKit's private HTTP(S) Prometheus endpoint, for example `http://livekit-secondary:6789/metrics`. Enable `prometheus_port` on that node and give the API network access to it. The admin records media traffic, process CPU as a percentage of one logical core, and resident memory. Host memory capacity and disk usage stay unknown. |
@@ -458,14 +458,14 @@ If relay through the Docker bridge does not work (hairpin NAT to the node's publ
 
 ### Media server ping
 
-For each region whose ping should appear in the room's media server list, set the corresponding STUN URL in the app server's `.env`:
+The web client does not show a ping in the room's media server list yet. The API already returns a STUN endpoint per region when it is set in the app server's `.env`:
 
 ```dotenv
 LIVEKIT_PUBLIC_STUN_URL=stun:livekit.example.com:3478
 LIVEKIT_SECONDARY_PUBLIC_STUN_URL=stun:livekit-secondary.example.com:3488
 ```
 
-Replace each host with the public LiveKit host for that region and use that node's `LIVEKIT_TURN_UDP_PORT` (default `3478`). Set `TURN_ENABLED=true` on each probed node and allow inbound UDP to that port. LiveKit's built-in TURN listener answers the browser's STUN Binding requests. A region with no STUN URL displays grey bars without a ping value.
+Replace each host with the public LiveKit host for that region and use that node's `LIVEKIT_TURN_UDP_PORT` (default `3478`). Set `TURN_ENABLED=true` on each probed node and allow inbound UDP to that port. LiveKit's built-in TURN listener answers STUN Binding requests.
 
 ### Extra sites through Caddy
 

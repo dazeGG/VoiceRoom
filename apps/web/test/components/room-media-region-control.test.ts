@@ -98,62 +98,16 @@ test('a room visitor without permission can see the media server but cannot swit
   expect(screen.queryByRole('listbox')).toBeNull();
 });
 
-test('options display a spinner while measuring, then a latency or no answer', async () => {
+test('the list names the servers without measuring latency', async () => {
   state.roomId = roomId;
   stubFetch({ [`GET ${path}`]: { body: settings } });
-  const primary = Promise.withResolvers<number | null>();
-  const secondary = Promise.withResolvers<number | null>();
-  const measureRtt = vi.fn((url: string) =>
-    url === settings.probes[0]?.stunUrl ? primary.promise : secondary.promise
-  );
-  await renderWithApp(RoomMediaRegionControl, { props: { roomId, measureRtt } });
-
-  const trigger = await spbTrigger();
-  expect(measureRtt).not.toHaveBeenCalled();
-  await userEvent.click(trigger);
-  const spb = screen.getByRole('option', { name: 'Санкт-Петербург', description: 'Замеряем…' });
-  const moscow = screen.getByRole('option', { name: 'Москва', description: 'Замеряем…' });
-  expect(within(spb).getByRole('status', { hidden: true })).toBeTruthy();
-  expect(within(moscow).getByRole('status', { hidden: true })).toBeTruthy();
-  expect(measureRtt).toHaveBeenCalledWith('stun:198.51.100.8:3478', expect.any(AbortSignal));
-
-  primary.resolve(18);
-  secondary.resolve(null);
-  expect(await within(spb).findByText('18 мс', { selector: 'samp' })).toBeTruthy();
-  expect(await within(moscow).findByText('Нет ответа', { selector: 'span:not([hidden])' })).toBeTruthy();
-  expect(within(spb).queryByRole('status', { hidden: true })).toBeNull();
-  expect(within(trigger).queryByText('18 мс')).toBeNull();
-});
-
-test('probing repeats every two seconds and closes the active probe when the list is dismissed', async () => {
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-  state.roomId = roomId;
-  stubFetch({ [`GET ${path}`]: { body: { ...settings, probes: settings.probes.slice(0, 1) } } });
-  const measureRtt = vi.fn(
-    (_url: string, signal: AbortSignal) =>
-      new Promise<number | null>((resolve) => signal.addEventListener('abort', () => resolve(null), { once: true }))
-  );
-  await renderWithApp(RoomMediaRegionControl, { props: { roomId, measureRtt } });
+  await renderWithApp(RoomMediaRegionControl, { props: { roomId } });
 
   await userEvent.click(await spbTrigger());
-  expect(measureRtt).toHaveBeenCalledTimes(1);
-  const initial = measureRtt.mock.lastCall?.[1];
-  vi.advanceTimersByTime(1999);
-  expect(measureRtt).toHaveBeenCalledTimes(1);
-  vi.advanceTimersByTime(1);
-  expect(measureRtt).toHaveBeenCalledTimes(2);
-  expect(initial?.aborted).toBe(true);
-  const active = measureRtt.mock.lastCall?.[1];
-  expect(active?.aborted).toBe(false);
-  await userEvent.keyboard('{Escape}');
-  expect(screen.queryByRole('listbox')).toBeNull();
-  expect(active?.aborted).toBe(true);
-  vi.advanceTimersByTime(4000);
-  expect(measureRtt).toHaveBeenCalledTimes(2);
-
-  await userEvent.click(await spbTrigger());
-  expect(measureRtt).toHaveBeenCalledTimes(3);
-  expect(screen.getByRole('option', { name: 'Санкт-Петербург', description: 'Замеряем…' })).toBeTruthy();
+  expect(screen.getByRole('option', { name: 'Санкт-Петербург', selected: true })).toBeTruthy();
+  expect(screen.getByRole('option', { name: 'Москва' })).toBeTruthy();
+  expect(screen.queryByText('Замеряем…')).toBeNull();
+  expect(screen.queryByRole('status', { hidden: true })).toBeNull();
 });
 
 test('a cooldown response shows the localized error and keeps the previously selected region', async () => {

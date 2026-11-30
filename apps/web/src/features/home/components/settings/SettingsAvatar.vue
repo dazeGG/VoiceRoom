@@ -81,7 +81,6 @@ async function copyLogin(login: string): Promise<void> {
           </IconButton>
           <span class="settings__profile-caption" role="status">{{ copyFeedback }}</span>
         </div>
-        <p v-if="guest" class="settings__profile-caption">{{ t('Имя и аватар хранятся только в этом браузере.') }}</p>
       </div>
       <ControlGroup v-if="src" variant="attached" :label="t('Аватар профиля')">
         <Button size="sm" variant="plain" :disabled="disabled" @click="choose">
