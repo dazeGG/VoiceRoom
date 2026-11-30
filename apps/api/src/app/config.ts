@@ -157,8 +157,11 @@ export function readLogConfig(env: Env = process.env): { level: string; environm
 }
 
 /** LiveKit's Prometheus endpoint for the admin panel's media numbers; empty unless an http(s) URL. */
-export function readLiveKitMetricsUrl(env: Env = process.env): string {
-  const value = (env.LIVEKIT_METRICS_URL || '').trim();
+export function readLiveKitMetricsUrl(
+  env: Env = process.env,
+  name: 'LIVEKIT_METRICS_URL' | 'LIVEKIT_SECONDARY_METRICS_URL' = 'LIVEKIT_METRICS_URL'
+): string {
+  const value = (env[name] || '').trim();
   try {
     const url = new URL(value);
     return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : '';
@@ -338,6 +341,7 @@ export function readApiConfig(env: Env = process.env) {
     ANDROID_MIN_VERSION: readAndroidMinVersion(env),
     ANDROID_CALL_PUSH_MIN_VERSION: readAndroidMinVersion(env, 'ANDROID_CALL_PUSH_MIN_VERSION'),
     LIVEKIT_METRICS_URL: readLiveKitMetricsUrl(env),
+    LIVEKIT_SECONDARY_METRICS_URL: readLiveKitMetricsUrl(env, 'LIVEKIT_SECONDARY_METRICS_URL'),
     // Desktop downloads come from the latest GitHub release; the metadata is
     // cached so visitors never hit GitHub's per-IP rate limit.
     DESKTOP_RELEASE_REPO: (env.DESKTOP_RELEASE_REPO || 'dazeGG/VoiceRoomDesktop').trim(),

@@ -19,6 +19,7 @@ import {
   CallIdParams,
   DeleteAccountBody,
   LiveRooms,
+  LiveRoomsQuery,
   RoomCalls,
   RoomCallsQuery,
   RoomHistory,
@@ -113,13 +114,17 @@ export function registerAdminRoutes(root: FastifyInstance, ctx: ApiContext, deps
 
   // --- rooms ------------------------------------------------------------------
 
-  app.get('/api/admin/rooms', { schema: { response: { 200: LiveRooms, '4xx': Failure } } }, async (request, reply) => {
-    const userId = await actor(request, reply);
-    if (!userId) return reply;
-    const live = await deps.rooms.live(userId);
-    if (!live) return reply.code(403).send(ADMIN_REQUIRED);
-    return { ok: true as const, ...live };
-  });
+  app.get(
+    '/api/admin/rooms',
+    { schema: { querystring: LiveRoomsQuery, response: { 200: LiveRooms, '4xx': Failure } } },
+    async (request, reply) => {
+      const userId = await actor(request, reply);
+      if (!userId) return reply;
+      const live = await deps.rooms.live(userId, request.query);
+      if (!live) return reply.code(403).send(ADMIN_REQUIRED);
+      return { ok: true as const, ...live };
+    }
+  );
 
   app.get(
     '/api/admin/rooms/history',

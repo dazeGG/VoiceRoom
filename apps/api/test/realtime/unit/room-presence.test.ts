@@ -432,6 +432,29 @@ test('a stay keeps the kind of the room it was in', async () => {
   );
 });
 
+test('a switch while the same seat stays is recorded with the finished call and resets when the room empties', async () => {
+  const sink = sessionSink();
+  let at = 5000;
+  const { presence, stays } = harness({ sessions: sink.sessions, now: () => at });
+  const oldRoom = { id: 'kitchen', mediaRegion: 'spb', mediaRevision: 0 } as const;
+  const room = presence.room(oldRoom.id);
+  presence.attach(oldRoom);
+  room.peers.set('a', { id: 'a', joinedAt: 1000, transport: transport('ta') });
+  presence.syncMediaAssignment({ id: room.id, mediaRegion: 'moscow', mediaRevision: 1 });
+  presence.attach(oldRoom);
+  presence.closePeer(room.id, 'a', 'ta');
+  room.peers.set('b', { id: 'b', joinedAt: 6000, transport: transport('tb') });
+  at = 7000;
+  await stays.recordOpenSessions();
+  assert.deepEqual(
+    sink.recorded.flat().map(({ mediaRegion, mediaSwitched }) => [mediaRegion, mediaSwitched]),
+    [
+      ['moscow', true],
+      ['moscow', false]
+    ]
+  );
+});
+
 test('stopping records every stay still in voice once; a leave after that is not recorded again', async () => {
   const sink = sessionSink();
   const { presence, stays } = harness({ sessions: sink.sessions, now: () => 9000 });

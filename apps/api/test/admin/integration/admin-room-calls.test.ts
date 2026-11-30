@@ -42,11 +42,12 @@ async function stay(
     clientId?: string;
     guestId?: string;
     roomKind?: 'main' | 'widget';
+    mediaRegion?: 'spb' | 'moscow';
   } = {}
 ): Promise<string> {
   const { rows } = await pool.query<{ id: string }>(
-    `INSERT INTO voice_sessions (room_id, user_id, guest_name, ip_key, location, joined_at, left_at, client_id, guest_id, room_kind)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+    `INSERT INTO voice_sessions (room_id, user_id, guest_name, ip_key, location, joined_at, left_at, client_id, guest_id, room_kind, media_region)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
     [
       roomId,
       who.userId ?? null,
@@ -57,7 +58,8 @@ async function stay(
       at(to),
       who.clientId ?? null,
       who.guestId ?? null,
-      who.roomKind ?? null
+      who.roomKind ?? null,
+      who.mediaRegion ?? null
     ]
   );
   return defined(rows[0], 'the stay').id;
@@ -171,7 +173,7 @@ test('a call someone is still in is left to the live rooms', { skip }, async (t)
   );
 });
 
-test('over HTTP the calls are for staff only, and a malformed cursor is refused', { skip }, async (t) => {
+test('over HTTP staff can filter whole calls by the server of their last stay', { skip }, async (t) => {
   const { socketPath, databaseUrl, beforeCleanup } = await startApiServer(t, {
     prefix: 'voice-room-admin-calls-',
     env: { AUTH_RATE_LIMIT: '0', PLATFORM_ADMIN_USER_IDS: ADMIN_ID }
@@ -189,7 +191,12 @@ test('over HTTP the calls are for staff only, and a malformed cursor is refused'
   );
   const admin = await staffCookie(socketPath, cookieFrom(signedIn.setCookie));
   const alice = await registerAccount(socketPath, 'alice');
-  await stay(pool, 'kitchen', 0, 30, { guestName: 'Петя' });
+  const switched = await stay(pool, 'kitchen', 0, 30, { guestName: 'Петя', mediaRegion: 'moscow' });
+  await stay(pool, 'kitchen', 5, 10, { guestName: 'Оля', mediaRegion: 'spb' });
+  const primary = await stay(pool, 'kitchen', 40, 50, { guestName: 'Ада', mediaRegion: 'spb' });
+  const legacy = await stay(pool, 'kitchen', 60, 70, { guestName: 'Вася' });
+  // The current room assignment does not rewrite the recorded call.
+  await pool.query(`INSERT INTO rooms (id, creator_ip, is_static, media_region) VALUES ('kitchen', '', true, 'spb')`);
 
   const pathname = '/api/admin/rooms/calls';
   assert.equal((await request(socketPath, { pathname })).status, 401);
@@ -200,9 +207,24 @@ test('over HTTP the calls are for staff only, and a malformed cursor is refused'
   const page = await request(socketPath, { pathname, cookie: admin }, RoomCalls);
   assert.equal(page.status, 200);
   assert.deepEqual(
-    page.body.calls.map((call) => call.stays.map((one) => one.guestName)),
-    [['Петя']]
+    page.body.calls.map(({ id, mediaRegion, switched, stays }) => [id, mediaRegion, switched, stays.length]),
+    [
+      [legacy, null, false, 1],
+      [primary, 'spb', false, 1],
+      [switched, 'moscow', true, 2]
+    ]
   );
+  for (const [region, callId] of [
+    ['moscow', switched],
+    ['spb', primary]
+  ]) {
+    const filtered = await request(socketPath, { pathname: `${pathname}?region=${region}`, cookie: admin }, RoomCalls);
+    assert.deepEqual(
+      filtered.body.calls.map((call) => call.id),
+      [callId]
+    );
+    assert.equal(filtered.body.calls[0]?.stays.length, region === 'moscow' ? 2 : 1);
+  }
   assert.equal((await request(socketPath, { pathname: `${pathname}?after=yesterday`, cookie: admin })).status, 400);
   assert.equal((await request(socketPath, { pathname: `${pathname}?from=soon`, cookie: admin })).status, 400);
   for (const query of [
@@ -210,7 +232,8 @@ test('over HTTP the calls are for staff only, and a malformed cursor is refused'
     'clientId=123',
     'ipKey=203.0.113.1',
     'ipKey=abcd',
-    'ipKey=0123456789abcdeg'
+    'ipKey=0123456789abcdeg',
+    'region=unknown'
   ]) {
     assert.equal((await request(socketPath, { pathname: `${pathname}?${query}`, cookie: admin })).status, 400, query);
   }

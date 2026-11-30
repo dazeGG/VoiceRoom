@@ -12,7 +12,7 @@ import { sql } from 'kysely';
 import type pg from 'pg';
 import type { ClientKind } from '@voiceroom/shared/contracts/admin';
 import type { NativeVoiceFallbackReason } from '@voiceroom/shared/contracts/admission';
-import type { CpuPressure, ProcessingRelief, VoiceCause } from '@voiceroom/shared/contracts/rooms';
+import type { CpuPressure, ProcessingRelief, RoomMediaRegion, VoiceCause } from '@voiceroom/shared/contracts/rooms';
 import type {
   AppWindowState,
   JoinTiming,
@@ -82,6 +82,10 @@ export type FinishedVoiceSession = {
   roomId: string;
   /** The kind of the room; null when the roster never learnt it. */
   roomKind?: 'main' | 'widget' | null;
+  /** The room's media assignment when this stay ended. */
+  mediaRegion?: RoomMediaRegion;
+  /** The call changed its media assignment before this stay ended. */
+  mediaSwitched?: boolean;
   /** The account, or null for a guest. */
   userId: string | null;
   /** The name a guest gave; null for an account. */
@@ -133,6 +137,8 @@ export function createVoiceSessionRepository({
             id: ids[index],
             room_id: session.roomId,
             room_kind: session.roomKind ?? null,
+            media_region: session.mediaRegion ?? null,
+            media_switched: session.mediaSwitched ?? null,
             user_id: session.userId,
             guest_name: session.userId ? null : session.guestName,
             guest_id: (!session.userId && session.guestId) || null,
