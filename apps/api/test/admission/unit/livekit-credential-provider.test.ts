@@ -303,3 +303,137 @@ test('only an E2EE call token may update its own participant attributes', async 
 
   assert.deepEqual(await provider.issueAdmission({ ...room, e2ee: true }), { status: 'unavailable', admission: null });
 });
+
+test('companion admission and refresh refuse a node that is off or a room that moved under them', async () => {
+  let enabled = true;
+  let region: 'spb' | 'moscow' = 'moscow';
+  let revision = 2;
+  const target = () => ({
+    adminUrl: 'http://moscow-media:7880',
+    apiKey: 'msk-key',
+    apiSecret: 'msk-test-secret',
+    enabled,
+    gateSecret: 'gate-secret',
+    gateUrl: 'wss://gate.example',
+    region,
+    revision,
+    roomName: revision === 0 ? 'voice-room-room-1' : `voice-room-room-1~${revision}`,
+    url: 'ws://moscow-media:7880'
+  });
+  const boundary = {
+    async issueCredential() {
+      return issued('credential-1', 'gate-pass');
+    }
+  };
+  const provider = createLiveKitCredentialProvider({
+    apiKey: 'spb-key',
+    apiSecret: 'spb-test-secret',
+    gateUrl: 'wss://gate.example',
+    boundary,
+    async resolveTarget() {
+      return target();
+    }
+  });
+  const input = {
+    roomId: 'room-1',
+    livekitRoom: 'voice-room-room-1',
+    peerId: 'peer-1',
+    principal: { principalType: 'account' as const, principalId: 'user-1' },
+    companion: { id: 'companion', expiresAt: Date.now() + 5_000, sliding: true }
+  };
+  const refusal = { status: 'unavailable', admission: null };
+
+  // The lease was taken for another region or revision than the room has now.
+  assert.deepEqual(
+    await provider.issueAdmission({ ...input, companionMedia: { region: 'spb', revision: 2 } }),
+    refusal
+  );
+  assert.deepEqual(
+    await provider.issueAdmission({ ...input, companionMedia: { region: 'moscow', revision: 1 } }),
+    refusal
+  );
+  // The node the room is on is switched off.
+  enabled = false;
+  assert.deepEqual(
+    await provider.issueAdmission({ ...input, companionMedia: { region: 'moscow', revision: 2 } }),
+    refusal
+  );
+  assert.equal(
+    await provider.refreshCompanionToken({
+      roomId: 'room-1',
+      livekitRoom: 'voice-room-room-1~2',
+      peerId: 'peer-1',
+      id: 'companion'
+    }),
+    null
+  );
+  enabled = true;
+  region = 'spb';
+  revision = 0;
+  assert.equal(
+    (await provider.issueAdmission({ ...input, companionMedia: { region: 'spb', revision: 0 } })).status,
+    'issued'
+  );
+});
+
+test('without a second node a companion is checked against the primary room and signed with its key', async () => {
+  const provider = createLiveKitCredentialProvider({
+    apiKey: 'spb-key',
+    apiSecret: 'spb-test-secret',
+    gateUrl: 'wss://gate.example',
+    boundary: {
+      async issueCredential() {
+        return issued('credential-1', 'gate-pass');
+      }
+    }
+  });
+  const input = {
+    roomId: 'room-1',
+    livekitRoom: 'voice-room-room-1',
+    peerId: 'peer-1',
+    principal: { principalType: 'account' as const, principalId: 'user-1' },
+    companion: { id: 'companion', expiresAt: Date.now() + 5_000, sliding: true }
+  };
+
+  assert.deepEqual(await provider.issueAdmission({ ...input, companionMedia: { region: 'moscow', revision: 0 } }), {
+    status: 'unavailable',
+    admission: null
+  });
+  assert.deepEqual(await provider.issueAdmission({ ...input, companionMedia: { region: 'spb', revision: 3 } }), {
+    status: 'unavailable',
+    admission: null
+  });
+  const lease = await provider.issueAdmission({ ...input, companionMedia: { region: 'spb', revision: 0 } });
+  assert.equal(lease.status, 'issued');
+  const refreshed = await provider.refreshCompanionToken({
+    roomId: 'room-1',
+    livekitRoom: 'voice-room-room-1',
+    peerId: 'peer-1',
+    id: 'companion'
+  });
+  assert.ok(refreshed);
+  assert.equal(
+    (await new TokenVerifier('spb-key', 'spb-test-secret').verify(refreshed)).video?.room,
+    'voice-room-room-1'
+  );
+
+  const keyless = createLiveKitCredentialProvider({
+    apiKey: '',
+    apiSecret: 'spb-test-secret',
+    gateUrl: 'wss://gate.example',
+    boundary: {
+      async issueCredential() {
+        return issued('credential-1', 'gate-pass');
+      }
+    }
+  });
+  assert.equal(
+    await keyless.refreshCompanionToken({
+      roomId: 'room-1',
+      livekitRoom: 'voice-room-room-1',
+      peerId: 'peer-1',
+      id: 'companion'
+    }),
+    null
+  );
+});
