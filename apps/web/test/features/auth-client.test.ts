@@ -4,6 +4,7 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 import { stubFetch } from '../fixtures/fetch.ts';
 import { authUser } from '../fixtures/users.ts';
+import { WHATS_NEW_RELEASE } from '../../src/shared/whats-new-release.ts';
 import { freshImport } from '../helpers/fresh-module.ts';
 
 vi.mock('../../src/features/home/model/push-notifications.store', () => ({
@@ -35,7 +36,7 @@ test('registration acknowledges the announcement before returning even if the ac
   expect(onRegistered).toHaveBeenCalledWith(user);
   expect(calls).toEqual([
     { method: 'POST', url: '/api/auth/register', body: input },
-    { method: 'POST', url: '/api/auth/whats-new/seen', body: { release: 'web/1.5.0' } }
+    { method: 'POST', url: '/api/auth/whats-new/seen', body: { release: WHATS_NEW_RELEASE } }
   ]);
 });
 

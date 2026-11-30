@@ -26,7 +26,7 @@ const urgent = ref(false);
       <time class="room-chat-group__time">12:34</time><span class="room-chat-group__edited">изменено</span>
     </div>
     <p data-testid="chat-text"><StructuredMessageContent fallback="Fixture chat message for readable text." /></p>
-    <button>Background</button><Appearance /><WhatsNew :paused="urgent" @open-appearance="appearance = true" /><Dialog
+    <button>Background</button><Appearance /><WhatsNew :paused="urgent" @act="appearance = true" /><Dialog
       :open="appearance"
       title="Appearance"
       :on-close="() => (appearance = false)"

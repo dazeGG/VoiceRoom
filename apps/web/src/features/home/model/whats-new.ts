@@ -3,77 +3,88 @@ import { WHATS_NEW_RELEASE } from '@/shared/whats-new-release';
 import { hasUnseenWhatsNew } from '@voiceroom/shared/account-security';
 import type { WhatsNew } from '@voiceroom/shared/contracts/account';
 
+/** What a slide's extra button opens: the privacy settings or the chat with the developer. */
+export type WhatsNewAction = 'privacy' | 'support';
+
 export interface WhatsNewSlide {
   video: string;
   poster: string;
   alt: string;
   title: string;
   text: string;
-  action?: 'appearance';
+  action?: WhatsNewAction;
 }
 
 function slideMedia(name: string): Pick<WhatsNewSlide, 'video' | 'poster'> {
-  const path = `/whats-new/2.9.0/${name}`;
+  const path = `/whats-new/web-1.6.0/${name}`;
   return { video: `${path}.mp4`, poster: `${path}.webp` };
 }
 
 // The media paths identify the recorded clips and their first-frame posters.
 export const WHATS_NEW_SLIDES: readonly [WhatsNewSlide, WhatsNewSlide, ...WhatsNewSlide[]] = [
   {
-    ...slideMedia('calls'),
+    ...slideMedia('chats'),
     get alt() {
-      return t(
-        'Звонок другу в личных сообщениях: плитки собеседников, панель управления и открытый код из четырёх эмодзи под замком'
-      );
+      return t('Боковая панель с чатами, страница «Друзья» с вкладками и окно «Новый чат» с поиском людей');
     },
     get title() {
-      return t('Звонки друзьям');
+      return t('Чаты и друзья');
     },
     get text() {
-      return t(
-        'Позвоните другу прямо из личных сообщений. Звонок защищён сквозным шифрованием: сверьте четыре эмодзи под замком.'
-      );
+      return t('Слева теперь ваши переписки. Друзья и заявки живут на своей странице, а «Новый чат» найдёт любого.');
     }
   },
   {
-    ...slideMedia('dock'),
+    ...slideMedia('files'),
     get alt() {
-      return t('Звонок: курсор уходит со сцены, панель управления скрывается, плитки занимают её место');
+      return t('Чат: в сообщение добавляют документ и фото, они уходят собеседнику');
     },
     get title() {
-      return t('Панель звонка прячется');
+      return t('Файлы в чате');
     },
     get text() {
-      return t(
-        'Включите «Скрывать панель звонка» во внешнем виде, и панель появится, только когда вы наведёте курсор на звонок.'
-      );
-    },
-    action: 'appearance'
-  },
-  {
-    ...slideMedia('chat'),
-    get alt() {
-      return t('Чат: сообщение со словом жирным шрифтом, курсивом, фрагментом кода и списком');
-    },
-    get title() {
-      return t('Форматирование в чате');
-    },
-    get text() {
-      return t('Жирный, курсив, код и списки прямо в сообщениях: пишите, как в Markdown.');
+      return t('Отправляйте любые файлы до 25 МБ в личные сообщения и чат комнаты. Фото с телефона и GIF тоже.');
     }
   },
   {
-    ...slideMedia('languages'),
+    ...slideMedia('privacy'),
     get alt() {
-      return t('Настройки, «Внешний вид»: выбор языка, интерфейс переключается на английский');
+      return t('Настройки, «Конфиденциальность»: кто может писать и звонить, чёрный список');
     },
     get title() {
-      return t('English и Français');
+      return t('Кто может вам писать');
     },
     get text() {
-      return t('Интерфейс теперь доступен на английском и французском. Язык меняется во внешнем виде.');
+      return t(
+        'Теперь написать вам может не только друг. В «Конфиденциальности» выберите, кто может писать и звонить.'
+      );
     },
-    action: 'appearance'
+    action: 'privacy'
+  },
+  {
+    ...slideMedia('server'),
+    get alt() {
+      return t('Комната: открывают выбор сервера рядом с «Пригласить» и переключают звонок на Москву');
+    },
+    get title() {
+      return t('Петербург или Москва');
+    },
+    get text() {
+      return t('Выберите сервер звонка рядом с «Пригласить». Вся комната переедет вместе с вами, не выходя из звонка.');
+    }
+  },
+  {
+    ...slideMedia('support'),
+    get alt() {
+      return t('Карточка «Как вам VoiceRoom?» открывает чат с разработчиком, в меню «+» есть «Приложить диагностику»');
+    },
+    get title() {
+      return t('Напишите разработчику');
+    },
+    get text() {
+      return t('Расскажите, что нравится и что мешает. Я отвечаю в этом же чате, а диагностику можно приложить сразу.');
+    },
+    action: 'support'
   }
 ];
 
