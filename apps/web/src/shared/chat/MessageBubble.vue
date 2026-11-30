@@ -40,14 +40,13 @@ const props = withDefaults(
     /** The context menu is open on this message. */
     menuOpen: boolean;
     mentionsMe?: boolean;
-    chatFiles?: boolean | undefined;
     reactions: ReactionStore;
     /** The viewer; without one the reactions are shown but cannot be changed. */
     userId: string | undefined;
     /** Saves the edited text; rejects when the server refuses, and the editor stays open. */
     onSaveEdit: (text: string) => Promise<void>;
   }>(),
-  { mentionsMe: false, chatFiles: false }
+  { mentionsMe: false }
 );
 
 const emit = defineEmits<{
@@ -68,9 +67,7 @@ const images = computed(() =>
   props.message.attachments?.filter((attachment) => (attachment.kind ?? 'image') === 'image')
 );
 const files = computed(() =>
-  props.message.attachments?.filter(
-    (attachment) => attachment.kind === 'diagnostics' || (props.chatFiles && attachment.kind === 'file')
-  )
+  props.message.attachments?.filter((attachment) => attachment.kind === 'diagnostics' || attachment.kind === 'file')
 );
 const downloadWarning = shallowRef<Attachment | null>(null);
 
@@ -138,7 +135,7 @@ function downloadHandler(file: Attachment): (() => void) | undefined {
     </template>
   </div>
   <Dialog
-    v-if="chatFiles"
+    v-if="files?.length"
     :open="Boolean(downloadWarning)"
     :title="t('Скачать файл')"
     :description="

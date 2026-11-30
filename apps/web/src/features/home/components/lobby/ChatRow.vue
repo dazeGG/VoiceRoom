@@ -5,7 +5,6 @@ import { iconStroke, iconXs } from '@voiceroom/ui-kit/icon-defaults';
 import { BellOff, Phone } from '@lucide/vue';
 import { computed } from 'vue';
 import type { ConversationSummary } from '@voiceroom/shared/contracts/messages';
-import { useSessionStore } from '@/features/auth/session.store';
 import { useFriendCallStore } from '@/features/friend-call/friend-call.store';
 import { badgeOf } from '@/shared/badges';
 import EmojiText from '@/shared/chat/EmojiText.vue';
@@ -23,7 +22,6 @@ const { conversation, presence, muted, selected, inCall, manualUnread } = define
 }>();
 const emit = defineEmits<{ open: []; menu: [event: MouseEvent | KeyboardEvent] }>();
 const calls = useFriendCallStore();
-const session = useSessionStore();
 const missedCount = computed(() => calls.missedForPeer(conversation.peer.id)?.count ?? 0);
 const missedLabel = computed(() => {
   const locale = getLocale();
@@ -54,13 +52,9 @@ const time = computed(() => {
 const preview = computed(() => {
   const { lastMessage } = conversation;
   let text = lastMessage.preview;
-  if (lastMessage.kind === 'call') text = t('Звонок');
-  if (lastMessage.kind === 'attachment') {
-    text =
-      session.user?.chatFiles && lastMessage.fileName
-        ? t('Файл: {name}', { name: lastMessage.fileName })
-        : t('Вложение');
-  }
+  if (lastMessage.fileName) text = t('Файл: {name}', { name: lastMessage.fileName });
+  else if (lastMessage.kind === 'call') text = t('Звонок');
+  else if (lastMessage.kind === 'attachment') text = t('Вложение');
   return lastMessage.fromMe ? t('Вы: {p0}', { p0: text }) : text;
 });
 </script>

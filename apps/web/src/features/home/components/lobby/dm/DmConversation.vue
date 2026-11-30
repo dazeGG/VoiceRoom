@@ -429,7 +429,6 @@ function onMenuImage(action: (image: NonNullable<typeof menuImage.value>) => voi
               v-for="bubble in group.bubbles"
               :key="bubble.id"
               :message="bubble"
-              :chat-files="self.chatFiles"
               :text="bubble.body"
               variant="dm-msg"
               :maxlength="2000"
@@ -472,7 +471,6 @@ function onMenuImage(action: (image: NonNullable<typeof menuImage.value>) => voi
       </template>
       <OutgoingMessages
         :items="outbox.items"
-        :chat-files="self.chatFiles"
         :text-of="(outgoing: OutgoingDirectMessage) => outgoing.text"
         :attachments-of="(outgoing: OutgoingDirectMessage) => outgoing.attachmentIds.length"
         @retry="(localId: string) => outbox.retry(localId)"

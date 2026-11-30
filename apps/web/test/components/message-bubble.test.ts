@@ -37,7 +37,6 @@ type BubbleOptions = {
   mentionsMe?: boolean;
   cardText?: string;
   attachments?: Attachment[];
-  chatFiles?: boolean;
 };
 
 async function renderBubble(options: BubbleOptions = {}) {
@@ -48,7 +47,6 @@ async function renderBubble(options: BubbleOptions = {}) {
   const view = await renderWithApp(
     messageBubbleHarness({
       message: { ...message, attachments: options.attachments ?? message.attachments },
-      chatFiles: options.chatFiles,
       variant: options.variant ?? 'chat-msg',
       reactions,
       userId: 'userId' in options ? options.userId : 'u1',
@@ -115,7 +113,7 @@ const file = (name: string): Attachment => ({
 test('a plain file downloads directly and a risky file offers a cancel-first confirmation alongside the images', async () => {
   const zip = file('archive.zip');
   const executable = file('setup.exe');
-  await renderBubble({ chatFiles: true, attachments: [picture, zip, executable] });
+  await renderBubble({ attachments: [picture, zip, executable] });
   expect(screen.getByRole('button', { name: 'Открыть изображение 1 из 1' })).toBeTruthy();
   expect(screen.getByTitle('archive.zip').textContent).toBe('archive.zip');
   const plain = screen.getByRole('link', { name: 'Скачать файл' });
@@ -143,11 +141,15 @@ test('a plain file downloads directly and a risky file offers a cancel-first con
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
-test('the file is hidden when chat files are disabled and the image and diagnostics still render', async () => {
+test('a file renders alongside images and diagnostics without the sending capability', async () => {
+  const zip = file('archive.zip');
   const diagnostics = { ...file('voiceroom-diagnostics-2026-11-28-1421.txt'), kind: 'diagnostics' as const };
-  await renderBubble({ attachments: [picture, file('archive.zip'), diagnostics] });
-  expect(screen.queryByTitle('archive.zip')).toBeNull();
-  expect(screen.getByRole('link', { name: 'Скачать файл' }).getAttribute('download')).toBe(diagnostics.name);
+  await renderBubble({ attachments: [picture, zip, diagnostics] });
+  expect(screen.getByRole('button', { name: 'Открыть изображение 1 из 1' })).toBeTruthy();
+  expect(screen.getAllByRole('link', { name: 'Скачать файл' }).map((link) => link.getAttribute('download'))).toEqual([
+    zip.name,
+    diagnostics.name
+  ]);
 });
 
 test('a guest sees reactions but gets no reaction picker in the hover actions', async () => {

@@ -15,7 +15,6 @@ export type MessageBubbleHarnessProps = {
   editing?: boolean;
   menuOpen?: boolean;
   mentionsMe?: boolean;
-  chatFiles?: boolean | undefined;
   cardText?: string;
   onMenu: (event: MouseEvent) => void;
   onReply: () => void;
@@ -37,7 +36,6 @@ export function messageBubbleHarness(props: MessageBubbleHarnessProps) {
           editing: props.editing ?? false,
           menuOpen: props.menuOpen ?? false,
           mentionsMe: props.mentionsMe ?? false,
-          chatFiles: props.chatFiles,
           reactions: props.reactions,
           userId: props.userId,
           onSaveEdit: async () => {},

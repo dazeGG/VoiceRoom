@@ -389,7 +389,6 @@ const canReport = computed(() =>
         </p>
         <OutgoingMessages
           :items="outbox.items"
-          :chat-files="sessionStore.user?.chatFiles"
           :text-of="(outgoing: OutgoingRoomMessage) => outgoing.text"
           :attachments-of="(outgoing: OutgoingRoomMessage) => outgoing.attachmentIds?.length ?? 0"
           @retry="(localId: string) => outbox.retry(localId)"

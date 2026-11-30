@@ -81,6 +81,31 @@ test('a temporary room shows a chat heading without participant tabs', async () 
   expect(composer()).toBeTruthy();
 });
 
+test('a guest can see a file-only message in recent room history', async () => {
+  const file = {
+    id: 'att-1',
+    context: 'room',
+    order: 0,
+    kind: 'file',
+    name: 'archive.zip',
+    mimeType: 'application/zip',
+    bytes: 1000,
+    width: null,
+    height: null,
+    state: 'ready',
+    url: '/api/media/attachments/att-1/file'
+  } as const;
+  const message = roomMessage('m4', 'ada', '', { attachments: [file] });
+  stubRoom({
+    'GET /api/rooms/room/chat': { body: { ok: true, roomId: 'room', messages: [message] } },
+    'GET /api/reactions/room/room?ids=m4': { body: { ok: true, messages: {} } }
+  });
+  renderPanel();
+
+  expect(await screen.findByTitle(file.name)).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Скачать файл' }).getAttribute('href')).toBe(file.url);
+});
+
 test('right-clicks on the room chat author name and avatar ask for that participant menu', async () => {
   stubRoom();
   const onAuthorContextMenu = vi.fn<(peerId: string, event: MouseEvent) => void>();
