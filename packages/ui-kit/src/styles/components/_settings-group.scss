@@ -35,6 +35,10 @@
   gap: var(--space-8) var(--space-16);
   min-height: var(--size-56);
   padding-block: var(--space-12);
+  // Frameless rows sit at the content edge; keep room for a control's
+  // enlarged hit area (the switch reaches 4px past its box) so it never
+  // widens the page.
+  padding-inline-end: var(--space-4);
 
   & + & {
     border-top: 1px solid;
