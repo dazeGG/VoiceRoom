@@ -42,12 +42,7 @@ async function addSelectedFiles(files: File[]): Promise<void> {
   try {
     await store.addFiles(files);
   } catch (cause) {
-    emit(
-      'error',
-      cause instanceof Error
-        ? cause.message
-        : t(store.chatFiles ? 'Не удалось загрузить файл' : 'Не удалось загрузить изображение')
-    );
+    emit('error', cause instanceof Error ? cause.message : t('Не удалось загрузить файл'));
   }
 }
 </script>
@@ -83,7 +78,6 @@ async function addSelectedFiles(files: File[]): Promise<void> {
           <template #icon><ImageIcon v-bind="iconSm" /></template>
         </MenuItem>
         <FileDrop
-          v-if="store.chatFiles"
           v-slot="{ choose: chooseAnyFile }"
           variant="trigger"
           :input-label="t('Прикрепить файл')"

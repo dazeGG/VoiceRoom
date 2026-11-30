@@ -8,7 +8,7 @@ import fastify from 'fastify';
 import fastifyMultipart from '@fastify/multipart';
 
 import type { Failure } from '@voiceroom/shared/contracts/http';
-import type { AttachmentAnswer, AttachmentDraft } from '@voiceroom/shared/contracts/media';
+import { CHAT_FILE_MAX_BYTES, type AttachmentAnswer, type AttachmentDraft } from '@voiceroom/shared/contracts/media';
 import type { ApiContext } from '../../../src/app/context.ts';
 import { registerMediaRoutes } from '../../../src/domains/media/media.routes.ts';
 import { MAX_UPLOAD_BYTES } from '../../../src/domains/media/image-input.policy.ts';
@@ -141,7 +141,7 @@ test('every media route needs a session', async (t) => {
   }
 });
 
-test('multipart hands the service the full 20 MiB and a byte past the limit for rejection', async (t) => {
+test('multipart hands the service the full 25 MiB and a byte past the limit for rejection', async (t) => {
   const seen: number[] = [];
   const app = mediaApp(
     t,
@@ -158,20 +158,20 @@ test('multipart hands the service the full 20 MiB and a byte past the limit for 
       }
     })
   );
-  for (const bytes of [MAX_UPLOAD_BYTES, MAX_UPLOAD_BYTES + 2]) {
+  for (const bytes of [CHAT_FILE_MAX_BYTES, CHAT_FILE_MAX_BYTES + 2]) {
     const response = await app.inject({
       method: 'PUT',
       url: `/api/media/attachments/${ID}/content`,
-      headers: { 'content-type': 'multipart/form-data; boundary=image-boundary' },
+      headers: { 'content-type': 'multipart/form-data; boundary=file-boundary' },
       payload: Buffer.concat([
         Buffer.from(
-          '--image-boundary\r\nContent-Disposition: form-data; name="file"; filename="photo.jpg"\r\nContent-Type: image/jpeg\r\n\r\n'
+          '--file-boundary\r\nContent-Disposition: form-data; name="file"; filename="archive.zip"\r\nContent-Type: application/zip\r\n\r\n'
         ),
         Buffer.alloc(bytes),
-        Buffer.from('\r\n--image-boundary--\r\n')
+        Buffer.from('\r\n--file-boundary--\r\n')
       ])
     });
     assert.equal(response.statusCode, 200);
   }
-  assert.deepEqual(seen, [MAX_UPLOAD_BYTES, MAX_UPLOAD_BYTES + 1]);
+  assert.deepEqual(seen, [CHAT_FILE_MAX_BYTES, CHAT_FILE_MAX_BYTES + 1]);
 });

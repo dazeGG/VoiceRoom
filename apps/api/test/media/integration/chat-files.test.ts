@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import sharp from 'sharp';
-import { Me, SignedIn } from '@voiceroom/shared/contracts/account';
+import { SignedIn } from '@voiceroom/shared/contracts/account';
 import { AttachmentAnswer, CHAT_FILE_MAX_BYTES } from '@voiceroom/shared/contracts/media';
 import { DirectMessageAnswer, RoomMessageAnswer } from '@voiceroom/shared/contracts/messages';
 import { RoomCreated } from '@voiceroom/shared/contracts/rooms';
@@ -44,35 +44,25 @@ test('files upload, bind and download through the API with the existing visibili
   const { dir: socketRoot, socketPath } = socketDir('vr-chat-files-http-');
   const storageDir = await fs.mkdtemp(path.join(os.tmpdir(), 'vr-chat-files-'));
   const db = kyselyOn(pool);
-  const runtimes: Array<() => Promise<void>> = [];
+  const runtime = createApiRuntime({
+    env: {
+      NODE_ENV: 'test',
+      MEDIA_STORAGE_DIR: storageDir,
+      AUTH_RATE_LIMIT: '0',
+      DM_RATE_LIMIT: '0',
+      ROOM_CREATE_POW_DIFFICULTY: '0',
+      PLATFORM_ADMIN_USER_IDS: ROOT_ID
+    }
+  });
+  runtime.services.connect({ databaseUrl });
+  const app = runtime.createApp();
   t.after(async () => {
-    for (const close of runtimes) await close();
+    await app.close();
+    await runtime.closeStores();
     await cleanup();
     await fs.rm(storageDir, { recursive: true, force: true });
     await fs.rm(socketRoot, { recursive: true, force: true });
   });
-  function start(flag?: string) {
-    const runtime = createApiRuntime({
-      env: {
-        NODE_ENV: 'test',
-        MEDIA_STORAGE_DIR: storageDir,
-        AUTH_RATE_LIMIT: '0',
-        DM_RATE_LIMIT: '0',
-        ROOM_CREATE_POW_DIFFICULTY: '0',
-        PLATFORM_ADMIN_USER_IDS: ROOT_ID,
-        ...(flag !== undefined && { CHAT_FILES_ENABLED: flag })
-      }
-    });
-    runtime.services.connect({ databaseUrl });
-    const app = runtime.createApp();
-    runtimes.push(async () => {
-      await app.close();
-      await runtime.closeStores();
-    });
-    return { app, runtime };
-  }
-  const { app, runtime } = start('true');
-  const disabled = start().app;
   await app.listen({ path: socketPath });
 
   async function account(login: string) {
@@ -88,26 +78,15 @@ test('files upload, bind and download through the API with the existing visibili
     });
     assert.equal(response.statusCode, 201);
     const { user } = checked(SignedIn, response.json());
-    assert.equal(user.chatFiles, true);
     const cookie = cookieFrom(response.cookies.map(({ name, value }) => `${name}=${value}`));
     return { id: user.id, cookie };
   }
   const alice = await account('alice');
   const bob = await account('bob');
   const headers = { cookie: alice.cookie };
-  for (const [server, expected] of [
-    [app, true],
-    [disabled, false]
-  ] as const) {
-    const me = await server.inject({ url: '/api/auth/me', headers });
-    assert.equal(checked(Me, me.json()).user?.chatFiles, expected);
-  }
 
-  const slot = (
-    data: { bytes: number; context?: string; kind?: string; name?: string; mimeType?: string },
-    server = app
-  ) =>
-    server.inject({
+  const slot = (data: { bytes: number; context?: string; kind?: string; name?: string; mimeType?: string }) =>
+    app.inject({
       method: 'POST',
       url: '/api/media/attachments',
       headers,
@@ -134,14 +113,13 @@ test('files upload, bind and download through the API with the existing visibili
   };
   const download = (id: string, variant: string, cookie: string) =>
     app.inject({ url: `/api/media/attachments/${id}/${variant}`, headers: { cookie } });
-  const send = (url: string, attachmentIds: string[], server = app) =>
-    server.inject({ method: 'POST', url, headers, payload: { attachmentIds, idempotencyKey: randomUUID() } });
+  const send = (url: string, attachmentIds: string[]) =>
+    app.inject({ method: 'POST', url, headers, payload: { attachmentIds, idempotencyKey: randomUUID() } });
   const assertFailure = (response: { statusCode: number; json(): unknown }, status: number, code: string) => {
     assert.equal(response.statusCode, status, JSON.stringify(response.json()));
     assert.partialDeepStrictEqual(response.json(), { ok: false, code });
   };
 
-  assertFailure(await slot({ bytes: 1 }, disabled), 415, 'media_type_unsupported');
   assertFailure(await slot({ bytes: CHAT_FILE_MAX_BYTES + 1 }), 413, 'media_too_large');
   assertFailure(await slot({ bytes: 0 }), 413, 'media_size_invalid');
 
@@ -223,8 +201,6 @@ test('files upload, bind and download through the API with the existing visibili
   const { roomId } = checked(RoomCreated, room.json());
   const chatUrl = `/api/rooms/${roomId}/chat`;
   const directUrl = `/api/dm/${OFFICIAL_ACCOUNT_ID}`;
-  assertFailure(await send(chatUrl, [zip], disabled), 400, 'invalid_attachments');
-  assertFailure(await send(directUrl, [exe], disabled), 400, 'invalid_attachments');
 
   const png = await sharp({ create: { width: 2, height: 2, channels: 3, background: '#123456' } })
     .png()

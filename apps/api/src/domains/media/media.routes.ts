@@ -18,11 +18,9 @@ import type { ApiContext } from '../../app/context.ts';
 import { failure, optionalJsonBody } from '../../platform/http/http-kit.ts';
 import type { MediaService, PublicAttachment } from './media.service.ts';
 import { openedMediaHeaders, type OpenedMedia } from './media-visibility.service.ts';
-import { MAX_UPLOAD_BYTES } from './image-input.policy.ts';
 
 export interface MediaRoutesDeps {
   media: MediaService;
-  filesEnabled?: boolean;
   /** Opens a variant the viewer may see; without it the variant route is not served. */
   visibility?: {
     open(input: { attachmentId: string; variant: unknown; viewerId: string }): Promise<OpenedMedia>;
@@ -45,7 +43,6 @@ export function registerMediaRoutes(root: FastifyInstance, ctx: ApiContext, deps
   // A failure the services do not classify answers with the domain's own code.
   const config = { errorFallback: 'media_error' as const };
   const { media } = deps;
-  const maxMultipartBytes = deps.filesEnabled ? CHAT_FILE_MAX_BYTES : MAX_UPLOAD_BYTES;
 
   async function signedIn(request: FastifyRequest, reply: FastifyReply): Promise<string | null> {
     const userId = (await ctx.resolveSession(request.raw))?.user?.id;
@@ -114,7 +111,7 @@ export function registerMediaRoutes(root: FastifyInstance, ctx: ApiContext, deps
         let originalName: string | undefined;
         if (mimeType.startsWith('multipart/')) {
           // Let bounded storage see one extra byte so it can reject an oversized upload.
-          const part = await request.file({ limits: { fileSize: maxMultipartBytes + 1 } });
+          const part = await request.file({ limits: { fileSize: CHAT_FILE_MAX_BYTES + 1 } });
           stream = part?.file;
           mimeType = part?.mimetype || '';
           originalName = part?.filename;

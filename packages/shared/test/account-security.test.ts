@@ -4,7 +4,7 @@ import test from 'node:test';
 import { Value } from 'typebox/value';
 
 import * as accountSecurity from '../src/account-security.ts';
-import { AccountSession, LoginAlert, WhatsNewAnswer, WhatsNewSeenBody } from '../src/contracts/account.ts';
+import { AccountSession, LoginAlert, Me, WhatsNewAnswer, WhatsNewSeenBody } from '../src/contracts/account.ts';
 import { ClientKind } from '../src/contracts/admin.ts';
 import { defined } from './helpers/assert-defined.ts';
 
@@ -188,6 +188,26 @@ test('session and alert times are always numbers, as the API sends them', () => 
   const alert = { id: 'a', kind: 'login', client: '', os: '', location: '', createdAt: 1 };
   assert.equal(Value.Check(LoginAlert, alert), true);
   assert.equal(Value.Check(LoginAlert, { ...alert, createdAt: null }), false);
+});
+
+test('the session response accepts accounts with or without extra capability fields', () => {
+  const user = {
+    id: 'alice',
+    login: 'alice',
+    displayName: 'Alice',
+    avatarAccent: null,
+    avatarColorKey: 'blue',
+    avatarUrl: null,
+    createdAt: 1,
+    doNotDisturb: false,
+    presenceStatus: 'online',
+    hasUsedDesktopApp: false,
+    appPromptSeen: true,
+    nativeVoice: { defaultEnabled: false }
+  };
+
+  assert.ok(Value.Check(Me, { ok: true, user }));
+  assert.ok(Value.Check(Me, { ok: true, user: { ...user, extraCapability: true } }));
 });
 
 test('clientKind answers only kinds the admin contract accepts', () => {

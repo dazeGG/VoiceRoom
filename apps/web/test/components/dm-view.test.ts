@@ -786,11 +786,14 @@ test('the empty support chat shows the greeting and links to the help page', asy
   );
 });
 
-test('regular chats only offer photo uploads', async () => {
+test('regular chats offer photo and file uploads', async () => {
   await renderDm();
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Добавить вложение' }));
-  expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual(['Загрузить фото']);
+  expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual([
+    'Загрузить фото',
+    'Прикрепить файл'
+  ]);
   expect(screen.queryByText('VoiceRoom никогда не просит пароли и коды.')).toBeNull();
 });
 
@@ -876,6 +879,7 @@ test.each(['send', 'switch accounts'])('the support composer can %s with a diagn
   await user.click(screen.getByRole('button', { name: 'Добавить вложение' }));
   expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual([
     'Загрузить фото',
+    'Прикрепить файл',
     'Приложить диагностику'
   ]);
   expect(screen.getByText('Версия, система и журнал приложения')).toBeTruthy();

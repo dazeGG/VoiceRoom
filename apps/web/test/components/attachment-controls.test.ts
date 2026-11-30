@@ -117,7 +117,6 @@ test('the photo menu forwards selected files and shows an error if the upload fa
   const user = userEvent.setup();
   const photos = [new File(['image'], 'animation.gif', { type: 'image/gif' }), new File(['image'], 'photo.avif')];
   await user.click(screen.getByRole('button', { name: 'Добавить вложение' }));
-  expect(screen.queryByRole('menuitem', { name: 'Прикрепить файл' })).toBeNull();
   await user.click(screen.getByRole('menuitem', { name: 'Загрузить фото' }));
   await user.upload(input, photos);
   expect(addFiles).toHaveBeenCalledWith(photos);
@@ -125,7 +124,7 @@ test('the photo menu forwards selected files and shows an error if the upload fa
 });
 
 test('the file menu picks several files of any type while the photo option remains available', async () => {
-  const store = new AttachmentComposeStore('room', 'file-selection', undefined, true);
+  const store = new AttachmentComposeStore('room', 'file-selection');
   const addFiles = vi.spyOn(store, 'addFiles').mockResolvedValue(undefined);
   render(AttachmentUploadControl, { props: { store } });
   const user = userEvent.setup();
@@ -141,7 +140,7 @@ test('the file menu picks several files of any type while the photo option remai
 });
 
 test('a failed file draft shows its upload status and offers retry and removal', async () => {
-  const store = new AttachmentComposeStore('dm', 'file-controls', undefined, true);
+  const store = new AttachmentComposeStore('dm', 'file-controls');
   const file = new File(['archive'], 'archive.zip', { type: 'application/zip' });
   const failed = draft('archive', { kind: 'file', state: 'failed', file, error: 'Offline', progress: 0.4 });
   store.drafts = [failed];

@@ -116,7 +116,7 @@ async function submit(event?: SubmitEvent): Promise<void> {
   const withMedia = Boolean(props.media?.canSend);
   if (!message.trim() && !withMedia) return;
   // An image-to-file fallback may still be reserving its new slot.
-  if ((props.media?.chatFiles && props.media.busy) || (props.media?.drafts.length && !props.media.canSend)) return;
+  if (props.media?.busy || (props.media?.drafts.length && !props.media.canSend)) return;
 
   const mentionContent = mentions.selected.length ? mentions.toContent(message) : undefined;
   emit('send', {
@@ -213,7 +213,7 @@ const onPaste = (event: ClipboardEvent): Promise<void> =>
           class="room-chat-composer__send"
           type="submit"
           :label="t('Отправить')"
-          :disabled="(media?.chatFiles && media.busy) || !(text.trim() || media?.canSend)"
+          :disabled="media?.busy || !(text.trim() || media?.canSend)"
           :size="32"
           variant="primary"
         >

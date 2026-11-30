@@ -88,8 +88,7 @@ export const useSessionStore = defineStore('session', () => {
   function commitProfile(captured: AuthContext, next: AuthUser): boolean {
     if (!captured.userId || !isCurrent(captured) || next.id !== captured.userId) return false;
     const nativeVoice = next.nativeVoice ?? user.value?.nativeVoice;
-    const chatFiles = next.chatFiles ?? user.value?.chatFiles;
-    applyUser({ ...next, ...(nativeVoice && { nativeVoice }), ...(chatFiles !== undefined && { chatFiles }) }, false);
+    applyUser({ ...next, ...(nativeVoice && { nativeVoice }) }, false);
     return true;
   }
 
