@@ -26,6 +26,8 @@ const COMMAND_TIMEOUT_MS = 10_000;
 const STOP_TIMEOUT_MS = 1_000;
 const HANDOFF_TIMEOUT_MS = 1_100;
 const RENEWAL_MS = 20_000;
+const RENEWAL_RETRY_MS = 2_000;
+const MAX_READMISSIONS = 3;
 const MAX_TRACK_GAINS = 128;
 
 type Capability = NonNullable<RoomSnapshot['nativeVoice']>;
@@ -77,7 +79,10 @@ let capability: Capability | undefined;
 let companions: ReadonlyMap<string, string> = new Map();
 let session: ReceiveSession | undefined;
 let restoring: ReceiveSession | undefined;
-let fellBack = false;
+let fallbackReason: NativeVoiceFallbackReason | 'unavailable' | undefined;
+let readmissions = 0;
+let reconnectRequested = false;
+let mediaReplacementPending = false;
 let telemetry: NativeVoiceTelemetry | undefined;
 
 export function isNativeVoiceReceiving(): boolean {
@@ -120,8 +125,12 @@ function outputMuted(): boolean {
 
 export function setNativeVoiceCapability(next: Capability | undefined): void {
   capability = next;
-  if (session && (next?.stage !== 'receive' || next.generation !== session.generation)) {
+  if (session && next?.stage !== 'receive') {
     fallback(session, 'admission_revoked');
+    return;
+  }
+  if (session && next?.generation !== session.generation) {
+    stopReceive(session);
     return;
   }
   syncNativeVoiceReceive();
@@ -162,7 +171,15 @@ function readSettings(): Settings {
 }
 
 export function syncNativeVoiceReceive({ devicesChanged = false } = {}): void {
-  if (fellBack || !state.joined || !state.livekitRoom || capability?.stage !== 'receive') return;
+  if (
+    fallbackReason ||
+    restoring ||
+    mediaReplacementPending ||
+    !state.joined ||
+    !state.livekitRoom ||
+    capability?.stage !== 'receive'
+  )
+    return;
   // The desktop helper cannot decrypt an E2EE call yet; the browser path plays it, encrypted as well.
   if (state.callId) return;
   const ports = getInstalledCallPorts();
@@ -172,7 +189,7 @@ export function syncNativeVoiceReceive({ devicesChanged = false } = {}): void {
   }
   if (session) {
     syncOutputMute(session);
-    if (fellBack) return;
+    if (fallbackReason) return;
   }
   const bridge = ports?.platform.desktop.nativeVoice;
   const admit = ports?.transport.requestNativeVoiceAdmission;
@@ -213,7 +230,7 @@ export function syncNativeVoiceReceive({ devicesChanged = false } = {}): void {
   nativeReceiveRoute.settingsChanged = syncNativeVoiceReceive;
   const { roomId, peerId, sessionToken } = state;
   const member = { version: 1, generation: current.generation, roomId, peerId, sessionToken } as const;
-  void startReceive(current, member, admit, ports.transport.renewNativeVoiceLease);
+  void startReceive(current, member, admit, ports.transport);
 }
 
 async function within<T>(operation: () => Promise<T>, ms = COMMAND_TIMEOUT_MS): Promise<T> {
@@ -282,7 +299,7 @@ async function startReceive(
   current: ReceiveSession,
   member: NativeVoiceAdmissionBody,
   admit: NonNullable<CallTransport['requestNativeVoiceAdmission']>,
-  renew: CallTransport['renewNativeVoiceLease']
+  transport: CallTransport
 ): Promise<void> {
   const { bridge, callId } = current;
   try {
@@ -291,7 +308,7 @@ async function startReceive(
     if (!status.available || status.protocol.major !== 1) {
       // Unavailable and older shells use the same path as a missing preload.
       dispose(current);
-      fellBack = true;
+      fallbackReason = 'unavailable';
       return;
     }
     current.supportsProtocol12 = status.protocol.minor >= 2;
@@ -300,7 +317,11 @@ async function startReceive(
     fallback(current, 'capability_failed');
     return;
   }
-  const admission = await within(() => admit(member)).catch(() => null);
+  const admission = await within(() => admit(member)).catch((error: unknown) => {
+    const code = refusalCode(transport, error);
+    fallback(current, code ? 'admission_refused' : 'admission_unreachable', code);
+    return null;
+  });
   if (session !== current) return;
   if (!admission || admission.generation !== current.generation) {
     fallback(current, 'admission_refused');
@@ -310,8 +331,12 @@ async function startReceive(
     fallback(current, 'admission_expired');
     return;
   }
-  armTimer(current, 'expiryTimer', admission.expiresAt - Date.now(), 'admission_expired');
-  if (admission.leaseId && renew) scheduleRenewal(current, member, admission.leaseId, admission.expiresAt, renew);
+  const { renewNativeVoiceLease: renew } = transport;
+  if (admission.leaseId && renew) {
+    startRenewals(current, member, admission.leaseId, admission.expiresAt, renew, transport);
+  } else {
+    armTimer(current, 'expiryTimer', admission.expiresAt - Date.now(), 'admission_expired');
+  }
   const settings = await selectedSettings(current);
   if (!settings || session !== current) return;
   try {
@@ -341,43 +366,60 @@ async function startReceive(
   }
 }
 
-function scheduleRenewal(
+function refusalCode(transport: CallTransport, error: unknown): string | undefined {
+  const failure = transport.failure(error);
+  return failure && failure.status >= 400 && failure.code ? failure.code : undefined;
+}
+
+function startRenewals(
   current: ReceiveSession,
   member: NativeVoiceAdmissionBody,
   leaseId: string,
   expiresAt: number,
-  renew: NonNullable<CallTransport['renewNativeVoiceLease']>
+  renew: NonNullable<CallTransport['renewNativeVoiceLease']>,
+  transport: CallTransport
 ): void {
-  current.renewTimer = setTimeout(() => {
-    void renewLease();
-  }, RENEWAL_MS);
+  let deadline = expiresAt;
+  let retryMs = RENEWAL_RETRY_MS;
+  function schedule(delay: number): void {
+    if (Date.now() + delay >= deadline) return;
+    current.renewTimer = setTimeout(() => void renewLease(), delay);
+  }
+
+  function armExpiry(): void {
+    armTimer(current, 'expiryTimer', deadline - Date.now(), 'renewal_unreachable');
+  }
 
   async function renewLease(): Promise<void> {
-    if (Date.now() >= expiresAt) {
-      fallback(current, 'admission_expired');
-      return;
-    }
+    if (session !== current || Date.now() >= deadline) return;
     const controller = new AbortController();
     current.renewal = controller;
     try {
       const renewal = await renew({ ...member, leaseId }, controller.signal);
-      if (session !== current) return;
-      if (Date.now() >= expiresAt) {
-        fallback(current, 'admission_expired');
-        return;
-      }
-      if (renewal.leaseId !== leaseId || renewal.expiresAt <= expiresAt) {
+      if (session !== current || Date.now() >= deadline) return;
+      if (renewal.leaseId !== leaseId || renewal.expiresAt <= deadline) {
         fallback(current, 'admission_refused');
         return;
       }
-      armTimer(current, 'expiryTimer', renewal.expiresAt - Date.now(), 'admission_expired');
-      scheduleRenewal(current, member, leaseId, renewal.expiresAt, renew);
-    } catch {
-      fallback(current, 'admission_refused');
+      deadline = renewal.expiresAt;
+      retryMs = RENEWAL_RETRY_MS;
+      armExpiry();
+      schedule(RENEWAL_MS);
+    } catch (error) {
+      if (session !== current || controller.signal.aborted || Date.now() >= deadline) return;
+      const code = refusalCode(transport, error);
+      if (code) {
+        fallback(current, 'admission_refused', code);
+        return;
+      }
+      schedule(retryMs);
+      retryMs *= 2;
     } finally {
       delete current.renewal;
     }
   }
+  armExpiry();
+  schedule(RENEWAL_MS);
 }
 
 async function reconcile(current: ReceiveSession): Promise<void> {
@@ -617,7 +659,7 @@ function suspendBrowserVoice(): void {
 }
 
 function noteFallback(reason: NativeVoiceFallbackReason, code?: string): void {
-  fellBack = true;
+  fallbackReason = reason;
   telemetry = { ...telemetry, fallback: reason };
   log.warn('native receive fallback', { reason, ...(code && /^[\w-]{1,64}$/.test(code) ? { code } : {}) });
 }
@@ -645,22 +687,65 @@ async function stop(current: ReceiveSession): Promise<void> {
 function fallback(current: ReceiveSession, reason: NativeVoiceFallbackReason, code?: string): void {
   if (session !== current) return;
   noteFallback(reason, code);
+  stopReceive(current);
+}
+
+function stopReceive(current: ReceiveSession): void {
   dispose(current);
   if (current.phase === 'confirming') setBrowserVoiceHandoffMuted(false);
-  if (current.phase === 'active') restoring = current;
+  restoring = current;
   void stop(current).then(() => {
     if (restoring !== current) return;
     restoring = undefined;
-    nativeReceiveRoute.active = false;
-    for (const peer of state.peers.values()) setParticipantSpeaking(peer, false);
-    syncLiveKitVoiceSubscriptions();
+    if (current.phase === 'active') {
+      nativeReceiveRoute.active = false;
+      for (const peer of state.peers.values()) setParticipantSpeaking(peer, false);
+      syncLiveKitVoiceSubscriptions();
+    }
+    if (reconnectRequested) resumeNativeVoiceAfterReconnect();
   });
+}
+
+export function suspendNativeVoiceForMediaChange(): void {
+  mediaReplacementPending = true;
+  if (session) stopReceive(session);
+}
+
+export function markNativeVoiceMediaReplaced(): void {
+  mediaReplacementPending = false;
+}
+
+export function resumeNativeVoiceAfterReconnect(): void {
+  const ports = getInstalledCallPorts();
+  if (!state.joined || state.voiceConnection !== 'connected' || !ports?.transport.realtime.isConnected()) return;
+  reconnectRequested = Boolean(restoring);
+  if (restoring || mediaReplacementPending) return;
+  if (fallbackReason) {
+    const networkFailure =
+      fallbackReason === 'renewal_unreachable' ||
+      fallbackReason === 'admission_unreachable' ||
+      fallbackReason === 'transport_disconnected' ||
+      fallbackReason === 'handoff_disconnected';
+    if (
+      !networkFailure ||
+      readmissions >= MAX_READMISSIONS ||
+      capability?.stage !== 'receive' ||
+      ports.platform.desktop.nativeVoicePreference === 'off'
+    )
+      return;
+    readmissions += 1;
+    fallbackReason = undefined;
+  }
+  syncNativeVoiceReceive();
 }
 
 export function resetNativeVoiceReceive(): void {
   capability = undefined;
   setNativeVoiceCompanions(undefined);
-  fellBack = false;
+  fallbackReason = undefined;
+  readmissions = 0;
+  reconnectRequested = false;
+  mediaReplacementPending = false;
   telemetry = undefined;
   restoring = undefined;
   nativeReceiveRoute.active = false;

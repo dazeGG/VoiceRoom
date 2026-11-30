@@ -257,7 +257,7 @@ export function registerRoomRoutes(root: FastifyInstance, ctx: ApiContext, deps:
       if (await deps.findRoomBan(roomId, await sessionUserId(request.raw), ctx.clientIp(request.raw))) {
         return reply.code(403).send(roomBanned(roomId));
       }
-      return { ok: true as const, roomId, peers: Array.from(room.peers.values()).map(publicPeer) };
+      return { ok: true as const, roomId, peers: Array.from(room.peers.values(), (peer) => publicPeer(peer, roomId)) };
     }
   );
 
@@ -295,7 +295,7 @@ export function registerRoomRoutes(root: FastifyInstance, ctx: ApiContext, deps:
           })
         );
       }
-      return { ok: true as const, peer: publicPeer(peer) };
+      return { ok: true as const, peer: publicPeer(peer, roomId) };
     }
   );
 

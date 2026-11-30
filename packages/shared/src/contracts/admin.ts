@@ -7,7 +7,7 @@ import { Type, type Static } from 'typebox';
 import { NativeVoiceFallbackReason, VoiceReceiveEngine } from './admission.ts';
 import { Nullable, Ok } from './http.ts';
 import { ReportReasonSchema } from './reports.ts';
-import { CpuPressure, NetworkLevel, NetworkPoint, ProcessingRelief, VoiceCause } from './rooms.ts';
+import { CpuPressure, NetworkLevel, NetworkPoint, ProcessingRelief, RoomMediaRegion, VoiceCause } from './rooms.ts';
 import { StaffRoleSchema } from './staff.ts';
 import { AccountBadge } from './users.ts';
 
@@ -83,6 +83,35 @@ export const SystemSample = Type.Object({
 });
 export type SystemSample = Static<typeof SystemSample>;
 
+/** Host and API measurements are unavailable on a media-only node. */
+const SystemNodeSample = Type.Object({
+  ...SystemSample.properties,
+  load1: Nullable(Type.Number()),
+  memUsedBytes: Nullable(Type.Number()),
+  memTotalBytes: Nullable(Type.Number()),
+  apiRssBytes: Nullable(Type.Number()),
+  eventLoopP99Ms: Nullable(Type.Number()),
+  wsConnections: Nullable(Type.Number()),
+  guestConnections: Nullable(Type.Number()),
+  voicePeers: Nullable(Type.Number()),
+  voiceRooms: Nullable(Type.Number()),
+  httpRequests: Nullable(Type.Number()),
+  http5xx: Nullable(Type.Number())
+});
+export type SystemNodeSample = Static<typeof SystemNodeSample>;
+
+const SystemNode = Type.Object({
+  region: RoomMediaRegion,
+  role: Type.Union([Type.Literal('primary'), Type.Literal('media')]),
+  /** Scope of cpuPct and memUsedBytes. Process CPU is a percentage of one logical core. */
+  resourceScope: Type.Union([Type.Literal('host'), Type.Literal('process')]),
+  latest: Nullable(SystemNodeSample)
+});
+export type SystemNode = Static<typeof SystemNode>;
+
+const SystemNodeSeries = Type.Object({ ...SystemNode.properties, samples: Type.Array(SystemNodeSample) });
+export type SystemNodeSeries = Static<typeof SystemNodeSeries>;
+
 /** Good and bad answers, and how often each tag came with them, the most frequent first. */
 export const FeedbackTally = Type.Object({
   good: Type.Number(),
@@ -93,6 +122,10 @@ export type FeedbackTally = Static<typeof FeedbackTally>;
 
 export const AdminOverview = Ok({
   live: LiveNumbers,
+  /** Occupied rooms and their seats, grouped by media server. */
+  liveByRegion: Type.Optional(
+    Type.Array(Type.Object({ region: RoomMediaRegion, voicePeers: Type.Number(), voiceRooms: Type.Number() }))
+  ),
   today: Type.Object({
     day: Type.String(),
     activeAccounts: Type.Number(),
@@ -103,6 +136,11 @@ export const AdminOverview = Ok({
     /** Calls that went on today and are over, and the same of yesterday. Optional for an API a release behind. */
     calls: Type.Optional(Type.Number()),
     callsYesterday: Type.Optional(Type.Number()),
+    /** The last seven Moscow days, including today. Each finished call is counted once. */
+    callsLast7Days: Type.Optional(Type.Number()),
+    /** Voice time by the Moscow day the stay began, in the same units as voiceMinutes. */
+    voiceMinutesYesterday: Type.Optional(Type.Number()),
+    voiceMinutesLast7Days: Type.Optional(Type.Number()),
     /** Of today's finished calls, those in a widget room, and the guests in them. Optional for an API a release behind. */
     widgetCalls: Type.Optional(Type.Number()),
     widgetGuests: Type.Optional(Type.Number())
@@ -123,7 +161,9 @@ export const AdminOverview = Ok({
   livekit: Type.Boolean(),
   version: Type.String(),
   startedAt: Type.Number(),
-  system: Nullable(SystemSample)
+  system: Nullable(SystemSample),
+  /** The primary node and, when configured, the secondary media node. */
+  systemNodes: Type.Optional(Type.Array(SystemNode))
 });
 export type AdminOverview = Static<typeof AdminOverview>;
 
@@ -206,7 +246,9 @@ export const SystemStats = Ok({
   from: Type.Number(),
   to: Type.Number(),
   bucketSeconds: Type.Number(),
-  samples: Type.Array(SystemSample)
+  samples: Type.Array(SystemSample),
+  /** Each node's latest minute and buckets over the requested span. */
+  nodes: Type.Optional(Type.Array(SystemNodeSeries))
 });
 export type SystemStats = Static<typeof SystemStats>;
 
@@ -531,6 +573,8 @@ export const LiveRoom = Type.Object({
   /** When the call began: the server's call clock, the one the room screen counts from. */
   since: Nullable(Type.Number()),
   peers: Type.Array(LiveRoomPeer),
+  /** The room's current media server. Optional for an API a release behind. */
+  mediaRegion: Type.Optional(RoomMediaRegion),
   /** Optional for an API a release behind. */
   kind: Type.Optional(RoomKind)
 });
@@ -539,6 +583,9 @@ export type LiveRoom = Static<typeof LiveRoom>;
 /** The rooms with someone in voice right now, the fullest first. */
 export const LiveRooms = Ok({ rooms: Type.Array(LiveRoom) });
 export type LiveRooms = Static<typeof LiveRooms>;
+
+export const LiveRoomsQuery = Type.Object({ region: Type.Optional(RoomMediaRegion) });
+export type LiveRoomsQuery = Static<typeof LiveRoomsQuery>;
 
 /** Rooms on one page of the persistent rooms. */
 export const STATIC_ROOMS_PAGE_SIZE = 50;
@@ -732,6 +779,8 @@ export const RoomCallsQuery = Type.Object({
   ipKey: Type.Optional(Type.String({ pattern: '^[0-9a-f]{16}$' })),
   /** Keeps the calls in that kind of room; calls recorded before the kind was kept have none and are left out. */
   kind: Type.Optional(RoomKind),
+  /** Only calls whose last stay ended on this server. */
+  region: Type.Optional(RoomMediaRegion),
   after: Type.Optional(HistoryCursor),
   from: Type.Optional(MillisString),
   to: Type.Optional(MillisString)
@@ -754,6 +803,10 @@ export const RoomCall = Type.Object({
   avatarUrl: Type.Optional(Nullable(Type.String())),
   startedAt: Type.Number(),
   endedAt: Type.Number(),
+  /** The region of its last stay to end. Null for an unknown region. */
+  mediaRegion: Type.Optional(Nullable(RoomMediaRegion)),
+  /** Whether an assignment change was observed during the call. */
+  switched: Type.Optional(Type.Boolean()),
   stays: Type.Array(RoomStay),
   /** Bad answers to "how was the call?" given about it. Optional for an API a release behind. */
   badFeedback: Type.Optional(Type.Number()),

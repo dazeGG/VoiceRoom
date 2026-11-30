@@ -30,6 +30,10 @@ const pushNotifications = usePushNotificationsStore();
 const notificationSaving = ref(false);
 const notificationTargetSaving = ref('');
 
+const showSystemNotifications = computed(
+  () =>
+    !props.support.mac && (props.support.desktopApp || (pushNotifications.supported && pushNotifications.serverEnabled))
+);
 const browserNotificationsEnabled = computed(() =>
   pushNotifications.supported
     ? pushNotifications.active
@@ -63,13 +67,7 @@ async function toggleBrowserNotifications(): Promise<void> {
     } else if (permission === 'denied') emit('toast', t('Разрешите уведомления в настройках браузера'));
     else emit('toast', t('Системные уведомления недоступны'));
   } catch {
-    emit(
-      'toast',
-      pushNotifications.serverEnabled
-        ? t('Не удалось изменить push-уведомления')
-        : t('Push-уведомления не настроены на сервере'),
-      { variant: 'error' }
-    );
+    emit('toast', t('Не удалось изменить push-уведомления'), { variant: 'error' });
   }
 }
 
@@ -118,22 +116,15 @@ function toggleRoomNotifications(roomId: string): Promise<void> {
 
 <template>
   <div class="settings__sound">
-    <SettingsGroup v-if="!support.mac">
+    <SettingsGroup v-if="showSystemNotifications" :heading="t('Системные уведомления')">
       <!-- The desktop app keeps this switch in «Приложение». -->
-      <SettingRow :hidden="support.desktopApp && support.autostart" :label="notificationToggleLabel">
+      <SettingRow v-if="!(support.desktopApp && support.autostart)" :label="notificationToggleLabel">
         <template #description>
-          <template v-if="pushNotifications.supported && pushNotifications.active">{{
-            t('Включены. События будут доставляться, когда вкладка закрыта.')
-          }}</template>
-          <template
-            v-else-if="pushNotifications.supported && pushNotifications.loaded && !pushNotifications.serverEnabled"
-            >{{ t('Отключены на сервере: настройте VAPID-ключи.') }}</template
-          >
-          <template v-else-if="support.desktopApp && notificationPreferences.deliveryPermission === 'granted'">{{
-            t('Включены для открытого приложения.')
+          <template v-if="!support.desktopApp">{{
+            t('Сообщения и звонки приходят, даже когда вкладка закрыта.')
           }}</template>
           <template v-else-if="notificationPreferences.deliveryPermission === 'granted'">{{
-            t('Включены для открытой вкладки.')
+            t('Включены для открытого приложения.')
           }}</template>
           <template v-else-if="notificationPreferences.browserPermission === 'denied'">{{
             t('Запрещены браузером — измените разрешение сайта.')
@@ -177,14 +168,7 @@ function toggleRoomNotifications(roomId: string): Promise<void> {
       </SettingRow>
     </SettingsGroup>
 
-    <div class="settings__notification-ignore">
-      <div>
-        <span class="settings__section-title">{{ t('Получать уведомления') }}</span>
-        <div class="settings__gate-hint">
-          {{ t('Выберите диалоги и комнаты, от которых хотите получать системные уведомления и звуковые сигналы.') }}
-        </div>
-      </div>
-
+    <SettingsGroup :heading="t('От кого получать')" :description="t('Системные уведомления и звуковые сигналы.')">
       <div class="settings__notification-targets">
         <SettingsGroup :heading="t('Пользователи')">
           <template v-if="users.length > 0">
@@ -269,6 +253,6 @@ function toggleRoomNotifications(roomId: string): Promise<void> {
           <div v-else class="settings__notification-empty">{{ t('Сохранённых комнат пока нет.') }}</div>
         </SettingsGroup>
       </div>
-    </div>
+    </SettingsGroup>
   </div>
 </template>

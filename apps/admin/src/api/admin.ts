@@ -14,6 +14,7 @@ import {
   type AccountsQuery,
   type BlockBody,
   type DeleteAccountBody,
+  type LiveRoomsQuery,
   type ProductQuery,
   type RoomCallsQuery,
   type StaticRoomsQuery,
@@ -42,7 +43,8 @@ export const fetchProductStats = (query: ProductQuery = {}) =>
 export const fetchSystemStats = (query: SystemQuery = {}) =>
   api.get(`/api/admin/system${search(query)}`, SystemStats, 'Не удалось загрузить данные сервера');
 
-export const fetchLiveRooms = () => api.get('/api/admin/rooms', LiveRooms, 'Не удалось загрузить комнаты');
+export const fetchLiveRooms = (query: LiveRoomsQuery = {}) =>
+  api.get(`/api/admin/rooms${search(query)}`, LiveRooms, 'Не удалось загрузить комнаты');
 
 export const fetchWidgets = () => api.get('/api/admin/widgets', AdminWidgets, 'Не удалось загрузить виджеты');
 

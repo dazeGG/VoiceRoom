@@ -12,7 +12,17 @@ import { useStaffStore } from '../src/staff.store.ts';
 import { staffOf, stubApi, type Reply } from './helpers/api.ts';
 import { renderAsStaff, renderWithApp } from './helpers/render.ts';
 import { stubChartBox } from './helpers/chart-box.ts';
-import { DAY, HOUR, denied, must, overview, product, system } from './helpers/stats-fixtures.ts';
+import {
+  DAY,
+  HOUR,
+  denied,
+  mediaSample,
+  must,
+  overview,
+  primaryNode,
+  product,
+  system
+} from './helpers/stats-fixtures.ts';
 
 let restoreChartBox = () => {};
 beforeEach(() => {
@@ -24,7 +34,7 @@ afterEach(() => {
   restoreChartBox();
 });
 
-const NAV = { onOpenTab: vi.fn(), onOpenAccount: vi.fn(), onOpenCall: vi.fn(), onOpenLiveRoom: vi.fn() };
+const NAV = { onOpenTab: vi.fn(), onOpenAccount: vi.fn(), onOpenCall: vi.fn() };
 
 const routes = {
   'GET /api/admin/rooms': { body: { ok: true, rooms: [] } },
@@ -35,23 +45,46 @@ const routes = {
 };
 
 test('the dashboard shows the numbers of now and of today, how they moved, and the server at a glance', async () => {
-  const calls = stubApi(routes);
-  renderAsStaff(OverviewPage, { props: NAV });
+  const calls = stubApi({
+    ...routes,
+    'GET /api/admin/overview': {
+      body: {
+        ...overview,
+        today: {
+          ...overview.today,
+          voiceMinutesYesterday: 60,
+          voiceMinutesLast7Days: 480,
+          calls: 4,
+          callsYesterday: 8,
+          callsLast7Days: 31
+        },
+        liveByRegion: [{ region: 'moscow', voiceRooms: 1, voicePeers: 3 }]
+      }
+    }
+  });
+  const onOpenTab = vi.fn();
+  renderAsStaff(OverviewPage, { props: { ...NAV, onOpenTab } });
 
-  const headline = await screen.findByRole('list', { name: 'Главное сейчас' });
-  const tile = (label: string) =>
-    within(must(within(headline).getByText(label).closest<HTMLElement>('[role="listitem"]'), `the tile ${label}`));
-  expect(tile('Онлайн сейчас').getByText('5')).toBeTruthy();
-  expect(tile('Онлайн сейчас').getByText('и 2 гостевых подключений')).toBeTruthy();
-  expect(tile('Активны сегодня').getByText('+1 к вчера')).toBeTruthy();
-  expect(tile('Новых сегодня').getByText('1')).toBeTruthy();
-  expect(tile('Часов в войсе сегодня').getByText('без изменений ч к вчера')).toBeTruthy();
-
-  // The growth stays folded until asked for.
+  const tile = async (group: string, label: string) => {
+    const list = await screen.findByRole('list', { name: group });
+    return within(must(within(list).getByText(label).closest<HTMLElement>('[role="listitem"]'), `the tile ${label}`));
+  };
+  expect((await tile('Сейчас', 'Онлайн')).getByText('5')).toBeTruthy();
+  expect((await tile('Сейчас', 'Онлайн')).getByText('и 2 гостевых подключений')).toBeTruthy();
+  expect((await tile('Сейчас', 'В звонках')).getByText(/3 человека · Москва 3/)).toBeTruthy();
+  expect(await (await tile('Люди', 'Активны сегодня')).findByText('+1 к вчера')).toBeTruthy();
+  expect((await tile('Люди', 'Новых сегодня')).getByText('1')).toBeTruthy();
+  expect((await tile('Часы в войсе', 'Сегодня')).getByText('+0,6 ч к вчера')).toBeTruthy();
+  expect((await tile('Часы в войсе', 'Вчера')).getByText('1 ч')).toBeTruthy();
+  expect((await tile('Часы в войсе', 'За 7 дней')).getByText('8 ч')).toBeTruthy();
+  expect((await tile('Звонки', 'Сегодня')).getByText('5')).toBeTruthy();
+  expect((await tile('Звонки', 'За 7 дней')).getByText('31')).toBeTruthy();
   expect(screen.queryByRole('img', { name: 'Онлайн за сутки' })).toBeNull();
-  await userEvent.click(screen.getByRole('button', { name: 'Рост и активность' }));
-  expect(screen.getByRole('img', { name: 'Активность за 14 дней' })).toBeTruthy();
-  expect(screen.getByRole('img', { name: 'Онлайн за сутки' })).toBeTruthy();
+  expect(screen.queryByRole('region', { name: 'Последние звонки' })).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Вся история' }));
+  expect(onOpenTab).toHaveBeenLastCalledWith('calls');
+  await userEvent.click(screen.getByRole('button', { name: 'Подробнее в «Продукте»' }));
+  expect(onOpenTab).toHaveBeenLastCalledWith('product');
 
   const server = screen.getByRole('region', { name: 'Сервер' });
   expect(within(server).getByText('LiveKit работает')).toBeTruthy();
@@ -61,7 +94,7 @@ test('the dashboard shows the numbers of now and of today, how they moved, and t
   expect(disk.closest('.admin-overview-server__gauge')?.classList.contains('admin-tone--danger')).toBe(true);
   expect(within(server).getByText(/Версия 2\.9\.0 · работает 3 ч 0 мин/)).toBeTruthy();
 
-  // Two weeks of days and the last day of minutes.
+  // Two weeks of days for comparisons, and one hour for API errors.
   const productCall = must(
     calls.find((call) => call.url.pathname === '/api/admin/product'),
     'the product request'
@@ -73,7 +106,7 @@ test('the dashboard shows the numbers of now and of today, how they moved, and t
     calls.find((call) => call.url.pathname === '/api/admin/system'),
     'the system request'
   );
-  expect(Number(systemCall.url.searchParams.get('to')) - Number(systemCall.url.searchParams.get('from'))).toBe(DAY);
+  expect(Number(systemCall.url.searchParams.get('to')) - Number(systemCall.url.searchParams.get('from'))).toBe(HOUR);
 });
 
 test('a reviewer is shown the open reports with a way to open them', async () => {
@@ -121,7 +154,7 @@ const liveRoom = (roomId: string, name: string, peers: LiveRoomPeer[]): LiveRoom
 });
 
 test('a voice worse than the norm, an overloaded client and bad answers each ask for attention', async () => {
-  const onOpenLiveRoom = vi.fn();
+  const onOpenTab = vi.fn();
   stubApi({
     ...routes,
     'GET /api/admin/overview': {
@@ -147,21 +180,19 @@ test('a voice worse than the norm, an overloaded client and bad answers each ask
       }
     }
   });
-  renderAsStaff(OverviewPage, { props: { ...NAV, onOpenLiveRoom } });
+  renderAsStaff(OverviewPage, { props: { ...NAV, onOpenTab } });
 
   const attention = await screen.findByRole('region', { name: 'Требует внимания' });
   expect(await within(attention).findByText('Рейд — 2')).toBeTruthy();
   expect(within(attention).getByText('Артём · облегчённый шумодав включён')).toBeTruthy();
   expect(within(attention).getByText('2 из 9')).toBeTruthy();
 
-  const live = screen.getByRole('list', { name: 'Сейчас в звонках' });
-  expect(within(live).getByText('2 со связью')).toBeTruthy();
-  expect(within(live).getByText('связь в порядке')).toBeTruthy();
-  await userEvent.click(within(live).getByRole('button', { name: /Лобби/ }));
-  expect(onOpenLiveRoom).toHaveBeenCalledWith('calm');
-
-  const answers = screen.getByRole('region', { name: 'Отзывы за 7 дней' });
-  expect(within(answers).getByText('82 %')).toBeTruthy();
+  await userEvent.click(within(attention).getByRole('button', { name: 'Открыть звонки' }));
+  expect(onOpenTab).toHaveBeenLastCalledWith('calls');
+  await userEvent.click(within(attention).getByRole('button', { name: 'Все отзывы' }));
+  expect(onOpenTab).toHaveBeenLastCalledWith('feedback');
+  expect(screen.queryByRole('list', { name: 'Сейчас в звонках' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Отзывы за 7 дней' })).toBeNull();
 });
 
 test('with nothing to look at the attention section says it is calm', async () => {
@@ -177,13 +208,13 @@ test('someone who does not review reports is not shown them, and no reports hide
   const pinia = createPinia();
   useStaffStore(pinia).staff = { ...staffOf('admin'), permissions: ['stats.view'] };
   renderWithApp(OverviewPage, { props: NAV }, pinia);
-  await screen.findByRole('list', { name: 'Главное сейчас' });
+  await screen.findByRole('list', { name: 'Сейчас' });
   expect(screen.queryByText('Открытые жалобы')).toBeNull();
   cleanup();
 
   stubApi({ ...routes, 'GET /api/admin/overview': { body: { ...overview, openReports: 0 } } });
   renderAsStaff(OverviewPage, { props: NAV });
-  await screen.findByRole('list', { name: 'Главное сейчас' });
+  await screen.findByRole('list', { name: 'Сейчас' });
   expect(screen.queryByText('Открытые жалобы')).toBeNull();
 });
 
@@ -203,7 +234,7 @@ test('the dashboard asks again every half minute while it is on screen, and stop
   try {
     const calls = stubApi(routes);
     const view = renderAsStaff(OverviewPage, { props: NAV });
-    await screen.findByRole('list', { name: 'Главное сейчас' });
+    await screen.findByRole('list', { name: 'Сейчас' });
     const overviewCalls = () => calls.filter((call) => call.url.pathname === '/api/admin/overview').length;
     expect(overviewCalls()).toBe(1);
 
@@ -234,7 +265,7 @@ test('a role the dashboard is not for is told so, and a failed load can be retri
   const retry = await screen.findByRole('button', { name: 'Повторить' });
   fail = false;
   await userEvent.click(retry);
-  expect(await screen.findByRole('list', { name: 'Главное сейчас' })).toBeTruthy();
+  expect(await screen.findByRole('list', { name: 'Сейчас' })).toBeTruthy();
 });
 
 test('the dashboard waits for a slow answer before asking again', async () => {
@@ -261,10 +292,39 @@ test('the dashboard waits for a slow answer before asking again', async () => {
 
     release({ body: overview });
     await slow;
-    expect(await screen.findByRole('list', { name: 'Главное сейчас' })).toBeTruthy();
+    expect(await screen.findByRole('list', { name: 'Сейчас' })).toBeTruthy();
     vi.advanceTimersByTime(30_000);
     await waitFor(() => expect(overviewCalls()).toBe(2));
   } finally {
     vi.useRealTimers();
   }
+});
+
+test('the server card shows both regions and gives the media node only its measured process data', async () => {
+  stubApi({
+    ...routes,
+    'GET /api/admin/overview': {
+      body: {
+        ...overview,
+        systemNodes: [
+          primaryNode(overview.system),
+          { region: 'moscow', role: 'media', resourceScope: 'process', latest: mediaSample(Date.now()) }
+        ]
+      }
+    }
+  });
+  const onOpenTab = vi.fn();
+  renderAsStaff(OverviewPage, { props: { ...NAV, onOpenTab } });
+  const server = within(await screen.findByRole('region', { name: 'Сервер' }));
+  const primary = within(server.getByRole('region', { name: 'Петербург' }));
+  const media = within(server.getByRole('region', { name: 'Москва' }));
+  expect(primary.getByText('Задержка API')).toBeTruthy();
+  expect(primary.getByText('18 мс')).toBeTruthy();
+  expect(media.getByText('Процессор LiveKit')).toBeTruthy();
+  expect(media.getByText('120 МБ')).toBeTruthy();
+  expect(media.getByText('0,5%')).toBeTruthy();
+  expect(media.queryByLabelText('Диск')).toBeNull();
+  expect(media.queryByText('Задержка API')).toBeNull();
+  await userEvent.click(server.getByRole('button', { name: 'Подробнее' }));
+  expect(onOpenTab).toHaveBeenLastCalledWith('system');
 });

@@ -232,6 +232,9 @@ export function createApiRuntime({
     activity
   });
   const sfuProbe = createSfuProbe({ url: config.LIVEKIT_METRICS_URL });
+  const secondarySfuProbe = config.LIVEKIT_SECONDARY_METRICS_URL
+    ? createSfuProbe({ url: config.LIVEKIT_SECONDARY_METRICS_URL })
+    : null;
   const systemSampler = createSystemSampler({
     host: createHostProbe(),
     http: httpTotals,
@@ -241,6 +244,7 @@ export function createApiRuntime({
     }),
     snapshots: services.getSystemSnapshotRepository,
     sfu: () => sfuProbe.read(),
+    ...(secondarySfuProbe ? { secondarySfu: () => secondarySfuProbe.read() } : {}),
     media: () => hub.runtime()?.takeMediaMinute() ?? null
   });
 
@@ -462,10 +466,14 @@ export function createApiRuntime({
       lobbyRoom: hub.roomLifecycle.lobbyRoom,
       roomMedia: {
         regions: liveKit.regions,
+        switchLimit: limits.roomMediaSwitch,
         getRoom: hub.getRoom,
         findRoomBan: hub.findRoomBan,
         switchRoomMediaRegion: (input) => services.getRoomStore().switchRoomMediaRegion(input),
-        announceRoomUpdate: hub.roomLifecycle.announceRoomUpdate,
+        announceRoomUpdate: (roomId, room) => {
+          hub.presence.syncMediaAssignment(room);
+          return hub.roomLifecycle.announceRoomUpdate(roomId, room);
+        },
         probeRegion: liveKit.probeRegion,
         retireRoom: liveKit.retireRoom,
         probes: readLiveKitPublicProbes(env)

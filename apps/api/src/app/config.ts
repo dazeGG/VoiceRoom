@@ -67,6 +67,7 @@ export function readNativeVoicePolicy(env: Env, maxRoomPeers: number) {
 }
 
 export function readLiveKitGateConfig(env: Env = process.env) {
+  const secondary = readLiveKitSecondaryConfig(env);
   return {
     apiKey: (env.LIVEKIT_API_KEY || '').trim(),
     apiSecret: (env.LIVEKIT_API_SECRET || '').trim(),
@@ -74,7 +75,9 @@ export function readLiveKitGateConfig(env: Env = process.env) {
     roomPrefix: normalizeLiveKitRoomPrefix(env.LIVEKIT_ROOM_PREFIX),
     secret: env.LIVEKIT_GATE_SECRET,
     upstreamUrl: env.LIVEKIT_INTERNAL_URL || 'ws://127.0.0.1:7880',
-    secondaryUpstreamUrl: readLiveKitSecondaryConfig(env)?.url,
+    secondaryUpstreamUrl: secondary?.url,
+    secondaryApiKey: secondary?.apiKey,
+    secondaryApiSecret: secondary?.apiSecret,
     port: Number(env.LIVEKIT_GATE_PORT || 3080),
     host: env.LIVEKIT_GATE_HOST || '0.0.0.0',
     superviseWidgets: readEnvBool('LIVEKIT_GATE_WIDGET_SUPERVISION', true, env)
@@ -154,8 +157,11 @@ export function readLogConfig(env: Env = process.env): { level: string; environm
 }
 
 /** LiveKit's Prometheus endpoint for the admin panel's media numbers; empty unless an http(s) URL. */
-export function readLiveKitMetricsUrl(env: Env = process.env): string {
-  const value = (env.LIVEKIT_METRICS_URL || '').trim();
+export function readLiveKitMetricsUrl(
+  env: Env = process.env,
+  name: 'LIVEKIT_METRICS_URL' | 'LIVEKIT_SECONDARY_METRICS_URL' = 'LIVEKIT_METRICS_URL'
+): string {
+  const value = (env[name] || '').trim();
   try {
     const url = new URL(value);
     return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : '';
@@ -335,6 +341,7 @@ export function readApiConfig(env: Env = process.env) {
     ANDROID_MIN_VERSION: readAndroidMinVersion(env),
     ANDROID_CALL_PUSH_MIN_VERSION: readAndroidMinVersion(env, 'ANDROID_CALL_PUSH_MIN_VERSION'),
     LIVEKIT_METRICS_URL: readLiveKitMetricsUrl(env),
+    LIVEKIT_SECONDARY_METRICS_URL: readLiveKitMetricsUrl(env, 'LIVEKIT_SECONDARY_METRICS_URL'),
     // Desktop downloads come from the latest GitHub release; the metadata is
     // cached so visitors never hit GitHub's per-IP rate limit.
     DESKTOP_RELEASE_REPO: (env.DESKTOP_RELEASE_REPO || 'dazeGG/VoiceRoomDesktop').trim(),

@@ -40,6 +40,7 @@ export * from './components/ParticipantTileFace';
 export * from './components/RadioGroup';
 export * from './components/SegmentControl';
 export * from './components/Select';
+export * from './components/SignalBars';
 export * from './components/Slider';
 export * from './components/Skeleton';
 export * from './components/Spinner';

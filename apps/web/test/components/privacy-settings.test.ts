@@ -26,7 +26,7 @@ test('privacy settings save choices, edit the selected list, unblock and reflect
     'DELETE /api/blocks/bob': { body: { ok: true } }
   });
   render(PrivacySettings);
-  const messages = await screen.findByRole('radiogroup', { name: 'Кто может мне писать' });
+  const messages = await screen.findByRole('radiogroup', { name: 'Писать мне' });
   expect(within(messages).getByRole('radio', { name: 'Все', checked: true })).toBeTruthy();
   expect(screen.getByText('Любой аккаунт VoiceRoom может начать с вами чат.')).toBeTruthy();
   expect(screen.getByText('Звонить могут только ваши друзья.')).toBeTruthy();
@@ -34,7 +34,7 @@ test('privacy settings save choices, edit the selected list, unblock and reflect
   expect(
     await screen.findByText('Писать могут только аккаунты из списка, друзья тоже, только если их добавить.')
   ).toBeTruthy();
-  const form = within(await screen.findByRole('form', { name: 'Кто может мне писать' }));
+  const form = within(await screen.findByRole('form', { name: 'Писать мне' }));
   await userEvent.type(form.getByRole('textbox', { name: 'Логин' }), '@ada{Enter}');
   await screen.findByText('@ada');
   await userEvent.click(screen.getByRole('button', { name: 'Убрать' }));
@@ -50,6 +50,6 @@ test('privacy settings save choices, edit the selected list, unblock and reflect
   const socket = sockets.latest();
   socket.open();
   socket.receive({ type: 'account.privacy.updated', payload: { privacy: { ...defaults, callsFrom: 'everyone' } } });
-  const callsGroup = within(screen.getByRole('radiogroup', { name: 'Кто может мне звонить' }));
+  const callsGroup = within(screen.getByRole('radiogroup', { name: 'Звонить мне' }));
   expect(await callsGroup.findByRole('radio', { name: 'Все', checked: true })).toBeTruthy();
 });

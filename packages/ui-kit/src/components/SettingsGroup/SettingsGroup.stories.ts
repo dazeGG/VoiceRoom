@@ -12,11 +12,10 @@ const meta = {
     docs: {
       description: {
         component: [
-          'Own group of settings rows, with a dangerous setting in its own group at the bottom.',
+          'Frameless group of related settings rows.',
           '',
-          '- Use radius 16 and padding 16.',
-          '- Make a settings row at least 56, with a title of 14/500, a caption description and the control on the right.',
-          '- Do not nest a card inside a card. Separate the contents with `--vr-line`.',
+          '- Place an optional heading and description above the rows. Leave 32px between groups.',
+          '- Rows use 12px vertical padding. A hairline separates adjacent rows.',
           '- Put a dangerous setting in its own group at the bottom.'
         ].join('\n')
       }

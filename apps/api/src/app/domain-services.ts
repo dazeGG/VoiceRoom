@@ -121,7 +121,7 @@ export function createDomainServices(deps: DomainServiceDeps) {
     announcePeerUpdated: (room, peer) =>
       hub.presence.publish(
         room.id,
-        buildServerEnvelope('room.peer.updated', { roomId: room.id, peer: publicPeer(peer) })
+        buildServerEnvelope('room.peer.updated', { roomId: room.id, peer: publicPeer(peer, room.id) })
       ),
     maxBans: config.MAX_ROOM_BANS,
     logger: () => deps.logger()
@@ -338,19 +338,24 @@ export function createDomainServices(deps: DomainServiceDeps) {
     stays: (asks) => required(services.getAdminRoomsRepository()).lastStays(asks)
   });
 
-  const liveCalls = () =>
-    [...hub.presenceRooms.values()].filter(isAdminPresenceRoom).flatMap((room) => {
-      const since = room.peers.size > 0 ? callSince(room) : null;
-      return since === null ? [] : [{ roomId: room.id, since }];
-    });
+  const liveRooms = () =>
+    [...hub.presenceRooms.values()]
+      .filter((room) => isAdminPresenceRoom(room) && room.peers.size > 0)
+      .map((room) => ({
+        roomId: room.id,
+        since: callSince(room),
+        mediaRegion: room.mediaRegion ?? 'spb',
+        voicePeers: room.peers.size
+      }));
   const admin = createAdminService({
     staff,
     stats: () => required(services.getAdminStatsRepository()),
     systemSnapshots: () => required(services.getSystemSnapshotRepository()),
     live: deps.liveNumbers,
-    liveCalls,
+    liveRooms,
     feedback: () => required(services.getCallFeedbackRepository()),
     livekitEnabled: () => deps.liveKit.config().enabled,
+    secondaryMediaConfigured: deps.liveKit.regions.includes('moscow') || Boolean(config.LIVEKIT_SECONDARY_METRICS_URL),
     version: packageJson.version,
     startedAt: Date.now()
   });
@@ -387,7 +392,7 @@ export function createDomainServices(deps: DomainServiceDeps) {
     staff,
     rooms: () => required(services.getAdminRoomsRepository()),
     stats: () => required(services.getAdminStatsRepository()),
-    liveCalls,
+    liveCalls: () => liveRooms().flatMap(({ roomId, since }) => (since === null ? [] : [{ roomId, since }])),
     flagEnabled: config.WIDGET_ENABLED,
     limits: {
       maxRoomPeers: config.MAX_ROOM_PEERS,

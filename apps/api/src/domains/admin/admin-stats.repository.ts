@@ -28,6 +28,8 @@ export type OverviewCounts = {
   messagesToday: number;
   voiceJoinsToday: number;
   voiceMinutesToday: number;
+  voiceMinutesYesterday: number;
+  voiceMinutesLast7Days: number;
   accounts: number;
   staticRooms: number;
   temporaryRooms: number;
@@ -37,6 +39,7 @@ export type OverviewCounts = {
   openReports: number;
   callsToday: number;
   callsYesterday: number;
+  callsLast7Days: number;
   widgetCallsToday: number;
   widgetGuestsToday: number;
   oldestOpenReportAt: number | null;
@@ -58,6 +61,8 @@ type OverviewRow = {
   messages_today: Count;
   voice_joins_today: Count;
   voice_minutes_today: Count;
+  voice_minutes_yesterday: Count;
+  voice_minutes_last_7_days: Count;
   accounts: Count;
   static_rooms: Count;
   temporary_rooms: Count;
@@ -67,6 +72,7 @@ type OverviewRow = {
   open_reports: Count;
   calls_today: Count;
   calls_yesterday: Count;
+  calls_last_7_days: Count;
   widget_calls_today: Count;
   widget_guests_today: Count;
   oldest_open_report: Date | null;
@@ -130,15 +136,18 @@ export type LiveCall = { roomId: string; since: number };
 
 const today = sql`(now() AT TIME ZONE ${MSK})::date`;
 const dayStart = (day: unknown) => sql`(${day})::timestamp AT TIME ZONE ${MSK}`;
+const todayStart = dayStart(today);
+const tomorrowStart = dayStart(sql`${today} + 1`);
 const yesterdayStart = dayStart(sql`${today} - 1`);
+const last7DaysStart = dayStart(sql`${today} - 6`);
 
 /**
- * The calls of yesterday and today gathered from their stays, as `finished`
+ * The calls in the requested lookback gathered from their stays, as `finished`
  * (those not still going on), and today's finished calls in widget rooms as
  * `widget_today` with their stays as `widget_stays`. A call's kind is its
  * first stay's; a person is an account, else a browser, else the stay itself.
  */
-function dayCalls(liveCalls: readonly LiveCall[]) {
+function dayCalls(liveCalls: readonly LiveCall[], since = yesterdayStart) {
   const live = liveCalls.length
     ? sql`(VALUES ${sql.join(liveCalls.map((call) => sql`(${call.roomId}::text, ${new Date(call.since)}::timestamptz)`))}) AS l(room_id, since)`
     : sql`(SELECT NULL::text AS room_id, NULL::timestamptz AS since WHERE false) AS l`;
@@ -149,7 +158,7 @@ function dayCalls(liveCalls: readonly LiveCall[]) {
           PARTITION BY room_id ORDER BY joined_at, id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
         ) AS earlier_end
       FROM voice_sessions
-      WHERE room_id IS NOT NULL AND room_id <> '' AND left_at >= ${yesterdayStart} - interval '1 day'
+      WHERE room_id IS NOT NULL AND room_id <> '' AND left_at >= ${since} - interval '1 day'
     ),
     numbered AS (
       SELECT *, sum(CASE WHEN earlier_end IS NULL OR joined_at > earlier_end THEN 1 ELSE 0 END) OVER (
@@ -168,7 +177,7 @@ function dayCalls(liveCalls: readonly LiveCall[]) {
     ),
     widget_today AS (
       SELECT * FROM finished
-      WHERE kind = 'widget' AND ended_at >= ${dayStart(today)} AND started_at < ${dayStart(sql`${today} + 1`)}
+      WHERE kind = 'widget' AND ended_at >= ${todayStart} AND started_at < ${tomorrowStart}
     ),
     widget_stays AS (
       SELECT n.*, coalesce(n.user_id, n.client_id::text, n.guest_id::text, n.id::text) AS person
@@ -182,12 +191,20 @@ export function createAdminStatsRepository({ pool }: { pool: pg.Pool }) {
   /** `liveCalls` are the calls still going on: their stays already over count with them, not as a call of their own. */
   async function overview(liveCalls: readonly LiveCall[] = []): Promise<OverviewCounts> {
     const result = await sql<OverviewRow>`
-      ${dayCalls(liveCalls)}
+      ${dayCalls(liveCalls, last7DaysStart)},
+      voice_usage AS (
+        SELECT count(*) FILTER (WHERE joined_at >= ${todayStart}) AS joins_today,
+               sum(extract(epoch FROM left_at - joined_at)) FILTER (WHERE joined_at >= ${todayStart}) / 60.0 AS minutes_today,
+               sum(extract(epoch FROM left_at - joined_at)) FILTER (WHERE joined_at >= ${yesterdayStart} AND joined_at < ${todayStart}) / 60.0 AS minutes_yesterday,
+               sum(extract(epoch FROM left_at - joined_at)) / 60.0 AS minutes_last_7_days
+        FROM voice_sessions WHERE joined_at >= ${last7DaysStart} AND joined_at < ${tomorrowStart}
+      )
       SELECT
         (SELECT count(*) FROM widget_today) AS widget_calls_today,
         (SELECT count(DISTINCT person) FROM widget_stays) AS widget_guests_today,
-        (SELECT count(*) FROM finished WHERE ended_at >= ${dayStart(today)} AND started_at < ${dayStart(sql`${today} + 1`)}) AS calls_today,
-        (SELECT count(*) FROM finished WHERE ended_at >= ${yesterdayStart} AND started_at < ${dayStart(today)}) AS calls_yesterday,
+        (SELECT count(*) FROM finished WHERE ended_at >= ${todayStart} AND started_at < ${tomorrowStart}) AS calls_today,
+        (SELECT count(*) FROM finished WHERE ended_at >= ${yesterdayStart} AND started_at < ${todayStart}) AS calls_yesterday,
+        (SELECT count(*) FROM finished WHERE ended_at >= ${last7DaysStart} AND started_at < ${tomorrowStart}) AS calls_last_7_days,
         (SELECT min(created_at) FROM content_reports WHERE status = 'open') AS oldest_open_report,
         (SELECT array_agg(DISTINCT reason) FROM content_reports WHERE status = 'open') AS open_report_reasons,
         to_char(${today}, 'YYYY-MM-DD') AS day,
@@ -195,9 +212,10 @@ export function createAdminStatsRepository({ pool }: { pool: pg.Pool }) {
         (SELECT count(*) FROM users WHERE ${mskDay('created_at')} = ${today} AND ${PEOPLE}) AS new_today,
         (SELECT count(*) FROM room_messages WHERE ${mskDay('created_at')} = ${today})
           + (SELECT count(*) FROM direct_messages WHERE ${mskDay('created_at')} = ${today}) AS messages_today,
-        (SELECT count(*) FROM voice_sessions WHERE ${mskDay('joined_at')} = ${today}) AS voice_joins_today,
-        (SELECT coalesce(sum(extract(epoch FROM left_at - joined_at)), 0) / 60.0
-           FROM voice_sessions WHERE ${mskDay('joined_at')} = ${today}) AS voice_minutes_today,
+        joins_today AS voice_joins_today,
+        minutes_today AS voice_minutes_today,
+        minutes_yesterday AS voice_minutes_yesterday,
+        minutes_last_7_days AS voice_minutes_last_7_days,
         (SELECT count(*) FROM users WHERE deleted_at IS NULL AND ${PEOPLE}) AS accounts,
         (SELECT count(*) FROM rooms WHERE is_static AND deleted_at IS NULL) AS static_rooms,
         (SELECT count(*) FROM rooms WHERE NOT is_static AND deleted_at IS NULL) AS temporary_rooms,
@@ -205,6 +223,7 @@ export function createAdminStatsRepository({ pool }: { pool: pg.Pool }) {
         (SELECT count(DISTINCT user_id) FROM user_activity_days WHERE day > ${today} - 7) AS weekly_active,
         (SELECT count(DISTINCT user_id) FROM user_activity_days WHERE day > ${today} - 30) AS monthly_active,
         (SELECT count(*) FROM content_reports WHERE status = 'open') AS open_reports
+      FROM voice_usage
     `.execute(db);
     const row = result.rows[0];
     return {
@@ -214,6 +233,8 @@ export function createAdminStatsRepository({ pool }: { pool: pg.Pool }) {
       messagesToday: n(row?.messages_today),
       voiceJoinsToday: n(row?.voice_joins_today),
       voiceMinutesToday: Math.round(n(row?.voice_minutes_today)),
+      voiceMinutesYesterday: Math.round(n(row?.voice_minutes_yesterday)),
+      voiceMinutesLast7Days: Math.round(n(row?.voice_minutes_last_7_days)),
       accounts: n(row?.accounts),
       staticRooms: n(row?.static_rooms),
       temporaryRooms: n(row?.temporary_rooms),
@@ -223,6 +244,7 @@ export function createAdminStatsRepository({ pool }: { pool: pg.Pool }) {
       openReports: n(row?.open_reports),
       callsToday: n(row?.calls_today),
       callsYesterday: n(row?.calls_yesterday),
+      callsLast7Days: n(row?.calls_last_7_days),
       widgetCallsToday: n(row?.widget_calls_today),
       widgetGuestsToday: n(row?.widget_guests_today),
       oldestOpenReportAt: row?.oldest_open_report ? row.oldest_open_report.getTime() : null,

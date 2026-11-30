@@ -9,6 +9,7 @@ import type { RoomLifecycleSummary } from '../core/types';
 import { getCallPorts } from '../ports';
 import { state } from '../core/room-runtime.store';
 import { requestLiveKitReplacement } from '../recovery/room-recovery';
+import { suspendNativeVoiceForMediaChange } from '../services/native-voice-receive';
 import { showToast } from '../ui/toast';
 
 let handledRoomDeletedId: string | null = null;
@@ -31,7 +32,10 @@ export function applyRoomMediaRegion(
 
   state.roomMediaRegion = input.region;
   state.roomMediaRevision = input.revision;
-  if (state.joined && (previous !== null || (changed && input.revision > 0))) void requestLiveKitReplacement();
+  if (state.joined && (previous !== null || (changed && input.revision > 0))) {
+    suspendNativeVoiceForMediaChange();
+    void requestLiveKitReplacement();
+  }
 }
 
 export function applyRoomUpdated(room: RoomLifecycleSummary): void {

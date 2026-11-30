@@ -162,7 +162,7 @@ function handleInviteClick(): void {
         v-if="roomClientState.roomId"
         :key="roomClientState.roomId"
         :room-id="roomClientState.roomId"
-        :size="44"
+        size="lg"
         @open-change="emit('media-settings-open-change', $event)"
       />
     </ControlGroup>

@@ -20,6 +20,8 @@
 //   .mc-topbar[data-duo='true']           -> .mobile-call-topbar--duo
 //   button[data-active]                   -> aria-pressed (room-panel-switches)
 
+@use 'pkg:@voiceroom/ui-kit/styles/mixins' as *;
+
 .mobile-call-topbar {
   position: absolute;
   top: 0;
@@ -133,8 +135,32 @@
 
 .mobile-call-topbar__actions {
   flex: none;
+
+  &:has(.room-media-region-control) {
+    flex-wrap: nowrap;
+    max-inline-size: calc(100% - var(--space-64));
+  }
+
+  > .room-media-region-control {
+    min-inline-size: 0;
+  }
 }
 
 .mobile-call-topbar__view {
   color: var(--vr-text);
+}
+
+@include below($bp-phone-sm) {
+  .mobile-call-topbar:has(.room-media-region-control) {
+    display: grid;
+    grid-template: var(--size-40) var(--size-56) / minmax(0, 1fr);
+    gap: var(--space-4);
+    height: calc(var(--mc-safe-top) + var(--mc-header-height));
+    padding-block-start: calc(var(--mc-safe-top) + var(--space-4));
+  }
+
+  .mobile-call-topbar__actions:has(.room-media-region-control) {
+    justify-self: end;
+    max-inline-size: 100%;
+  }
 }

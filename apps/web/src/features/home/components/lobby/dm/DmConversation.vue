@@ -231,6 +231,7 @@ function profilePerson(fromMe: boolean): ProfileCardPerson | null {
         avatarUrl: self.avatarUrl,
         avatarColorKey: self.avatarColorKey,
         avatarAccent: self.avatarAccent,
+        createdAt: self.createdAt,
         presence: 'online'
       }
     : peer && {
@@ -240,6 +241,7 @@ function profilePerson(fromMe: boolean): ProfileCardPerson | null {
         avatarUrl: peer.avatarUrl,
         avatarColorKey: peer.avatarColorKey,
         avatarAccent: peer.avatarAccent,
+        createdAt: peer.createdAt,
         presence
       };
 }

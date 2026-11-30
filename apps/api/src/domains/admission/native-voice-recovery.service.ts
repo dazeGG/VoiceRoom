@@ -1,7 +1,9 @@
 import { normalizeRoomId, nativeVoiceIdentity } from '@voiceroom/shared/validation';
 import type { RoomServiceClient } from 'livekit-server-sdk';
 import { isNativeVoiceParticipantAbsent } from './livekit-admin.ts';
-import type { NativeVoiceRepository } from './native-voice.repository.ts';
+import type { MediaRegion, RoomMediaAssignment } from './livekit-config.ts';
+import { getLiveKitRoomName } from './livekit-token-binding.mts';
+import { nativeVoiceMedia, type NativeVoiceRepository } from './native-voice.repository.ts';
 import {
   type createNativeVoiceWatchdog,
   MAX_NATIVE_VOICE_RETRY_MS,
@@ -12,28 +14,35 @@ import {
 const DATABASE_LOOKUP_MS = 1_000;
 const RECONCILE_MS = 1_000;
 type DiscoveryRoom = { name: string; after: string };
+type Discovery = {
+  region: MediaRegion;
+  client: Pick<RoomServiceClient, 'listRooms' | 'listParticipants'>;
+  timer?: ReturnType<typeof setTimeout>;
+  retryMs: number;
+};
 
 export function createNativeVoiceRecovery({
   admin,
+  secondaryAdmin,
   repository,
   roomPrefix,
   watchdog,
   report
 }: {
-  admin: Pick<RoomServiceClient, 'listRooms' | 'listParticipants'>;
+  admin: Discovery['client'];
+  secondaryAdmin?: Discovery['client'];
   repository: NativeVoiceRepository | null;
   roomPrefix: string;
   watchdog: ReturnType<typeof createNativeVoiceWatchdog>;
   report: (error: unknown) => void;
 }) {
   let timer: ReturnType<typeof setInterval> | undefined;
-  let discoveryTimer: ReturnType<typeof setTimeout> | undefined;
+  let discoveries: Discovery[] = [];
   let stopped = true;
   let settling = false;
   let startedAt: Date;
-  let retryMs = RECONCILE_MS;
 
-  async function recoverWindows(room: string, identities: string[]) {
+  async function recoverWindows(room: string, identities: string[], media: RoomMediaAssignment) {
     if (!repository) return [];
     const timeout = AbortSignal.timeout(DATABASE_LOOKUP_MS);
     const deadline = new Promise<never>((_, reject) =>
@@ -41,23 +50,26 @@ export function createNativeVoiceRecovery({
         once: true
       })
     );
-    return Promise.race([repository.recover(room, identities, timeout), deadline]);
+    return Promise.race([repository.recover(room, identities, timeout, media), deadline]);
   }
 
-  async function discover(remaining?: DiscoveryRoom[]): Promise<void> {
+  async function discover(node: Discovery, remaining?: DiscoveryRoom[]): Promise<void> {
     const retryRooms: DiscoveryRoom[] = [];
     try {
-      const rooms = remaining ?? (await admin.listRooms()).map(({ name }) => ({ name, after: '' }));
+      const rooms = remaining ?? (await node.client.listRooms()).map(({ name }) => ({ name, after: '' }));
       let databaseAvailable = Boolean(repository);
       for (const candidate of rooms) {
         const { name } = candidate;
-        if (stopped) return;
+        if (!discoveries.includes(node)) return;
         if (!name.startsWith(roomPrefix)) continue;
-        const room = name.slice(roomPrefix.length);
-        if (!room || normalizeRoomId(room) !== room) continue;
+        const [room, suffix] = name.slice(roomPrefix.length).split('~');
+        const revision = suffix === undefined ? 0 : Number(suffix);
+        if (!room || normalizeRoomId(room) !== room || !Number.isSafeInteger(revision) || revision < 0) continue;
+        if (getLiveKitRoomName(room, roomPrefix, revision) !== name) continue;
+        const media = { region: node.region, revision };
         let identities: string[];
         try {
-          identities = (await admin.listParticipants(name))
+          identities = (await node.client.listParticipants(name))
             .map(({ identity }) => identity)
             .filter((identity) => identity > candidate.after && identity.includes('#voice.'))
             .sort();
@@ -71,19 +83,22 @@ export function createNativeVoiceRecovery({
         let verified = new Map<string, Awaited<ReturnType<typeof recoverWindows>>[number]>();
         if (databaseAvailable) {
           try {
-            verified = new Map((await recoverWindows(room, identities)).map((window) => [window.identity, window]));
+            verified = new Map(
+              (await recoverWindows(room, identities, media)).map((window) => [window.identity, window])
+            );
           } catch (error) {
             // Do not wait for PostgreSQL again in this sweep.
             report(error);
             databaseAvailable = false;
           }
         }
-        if (stopped) return;
+        if (!discoveries.includes(node)) return;
         let after = candidate.after;
         for (const identity of identities) {
           const window = verified.get(identity);
-          const tracked = watchdog.recover({ room, identity }, window && { ...window, room }, async () => {
-            const [current] = await recoverWindows(room, [identity]);
+          const participant = { room, identity, media };
+          const tracked = watchdog.recover(participant, window && { ...window, ...participant }, async () => {
+            const [current] = await recoverWindows(room, [identity], media);
             return current ?? null;
           });
           if (!tracked) {
@@ -97,13 +112,13 @@ export function createNativeVoiceRecovery({
     } catch (error) {
       report(error);
     }
-    if (stopped) return;
-    discoveryTimer = setTimeout(
-      () => void discover(retryRooms.length ? retryRooms : undefined),
-      nativeVoiceRetryDelay(retryMs)
+    if (!discoveries.includes(node)) return;
+    node.timer = setTimeout(
+      () => void discover(node, retryRooms.length ? retryRooms : undefined),
+      nativeVoiceRetryDelay(node.retryMs)
     );
-    discoveryTimer.unref();
-    retryMs = Math.min(retryMs * 2, MAX_NATIVE_VOICE_RETRY_MS);
+    node.timer.unref();
+    node.retryMs = Math.min(node.retryMs * 2, MAX_NATIVE_VOICE_RETRY_MS);
   }
 
   async function retire(): Promise<void> {
@@ -116,8 +131,13 @@ export function createNativeVoiceRecovery({
       }
       const rows = await repository.retired(MAX_NATIVE_VOICE_WATCHES, watchdog.retirements(), startedAt);
       if (stopped) return;
-      for (const { id, room_id: room, peer_id: peer, retired_at: retiredAt } of rows) {
-        watchdog.retire({ room, identity: nativeVoiceIdentity(peer, id) }, id, retiredAt.getTime());
+      for (const row of rows) {
+        const { id, room_id: room, peer_id: peer, retired_at: retiredAt } = row;
+        watchdog.retire(
+          { room, identity: nativeVoiceIdentity(peer, id), media: nativeVoiceMedia(row) },
+          id,
+          retiredAt.getTime()
+        );
       }
     } catch {
       // The durable handoff resumes on the next database sweep.
@@ -131,8 +151,9 @@ export function createNativeVoiceRecovery({
       if (timer) return;
       stopped = false;
       startedAt = new Date();
-      retryMs = RECONCILE_MS;
-      void discover();
+      discoveries = [{ region: 'spb', client: admin, retryMs: RECONCILE_MS }];
+      if (secondaryAdmin) discoveries.push({ region: 'moscow', client: secondaryAdmin, retryMs: RECONCILE_MS });
+      for (const node of discoveries) void discover(node);
       void retire();
       timer = setInterval(() => void retire(), RECONCILE_MS);
       timer.unref();
@@ -140,7 +161,8 @@ export function createNativeVoiceRecovery({
     stop() {
       stopped = true;
       clearInterval(timer);
-      clearTimeout(discoveryTimer);
+      for (const node of discoveries) clearTimeout(node.timer);
+      discoveries = [];
       timer = undefined;
     }
   };

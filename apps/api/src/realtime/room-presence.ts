@@ -4,6 +4,7 @@
 
 import type { NativeVoicePreference } from '@voiceroom/shared/contracts/admission';
 import type { PeerLeaveReason } from '@voiceroom/shared/contracts/realtime';
+import type { RoomMediaRegion } from '@voiceroom/shared/contracts/rooms';
 import type { ServerEnvelope } from '@voiceroom/shared/realtime';
 import type { Logger } from 'pino';
 import type { AdmissionPeer } from '../domains/admission/admission.service.ts';
@@ -32,7 +33,12 @@ export interface PresenceRoom {
   peers: Map<string, RosterPeer>;
   updatedAt?: number;
   voiceActiveSince?: number | null;
+  mediaRegion?: RoomMediaRegion;
+  mediaRevision?: number;
+  mediaSwitched?: boolean;
 }
+
+type RoomMedia = Pick<PresenceRoom, 'id' | 'mediaRegion' | 'mediaRevision'>;
 
 export interface OccupancyStore {
   markRoomActive(roomId: string, at: number): Promise<unknown>;
@@ -66,13 +72,25 @@ export function createRoomPresence(deps: RoomPresenceDeps) {
     return current;
   }
 
+  function syncMediaAssignment(stored: RoomMedia): void {
+    const presence = rooms.get(stored.id);
+    const revision = stored.mediaRevision ?? 0;
+    if (!presence || !stored.mediaRegion || revision < (presence.mediaRevision ?? 0)) return;
+    if (presence.peers.size > 0 && presence.mediaRegion && presence.mediaRegion !== stored.mediaRegion) {
+      presence.mediaSwitched = true;
+    }
+    presence.mediaRegion = stored.mediaRegion;
+    presence.mediaRevision = revision;
+  }
+
   /** Joins a stored room with its live roster (the roster object is shared, not copied). */
-  function attach<T extends { id: string; kind?: RoomKind; peers?: Map<string, RosterPeer> }>(
+  function attach<T extends RoomMedia & { kind?: RoomKind; peers?: Map<string, RosterPeer> }>(
     dbRoom: T | null
   ): (T & { peers: Map<string, RosterPeer> }) | null {
     if (!dbRoom) return null;
     const presence = room(dbRoom.id);
     presence.kind = dbRoom.kind ?? 'main';
+    syncMediaAssignment(dbRoom);
     if (dbRoom.peers instanceof Map && dbRoom.peers !== presence.peers) {
       for (const [peerId, peer] of dbRoom.peers) {
         if (!presence.peers.has(peerId)) presence.peers.set(peerId, peer);
@@ -173,7 +191,10 @@ export function createRoomPresence(deps: RoomPresenceDeps) {
 
   function publishClearedScreenViewers(target: PresenceRoom, ownerPeerId: string): void {
     for (const viewer of clearViewedScreenPeerReferences(target, ownerPeerId)) {
-      publish(target.id, buildServerEnvelope('room.peer.updated', { roomId: target.id, peer: publicPeer(viewer) }));
+      publish(
+        target.id,
+        buildServerEnvelope('room.peer.updated', { roomId: target.id, peer: publicPeer(viewer, target.id) })
+      );
     }
   }
 
@@ -202,6 +223,7 @@ export function createRoomPresence(deps: RoomPresenceDeps) {
     if (target.peers.size === 0) {
       // The call ended: reset the in-memory call clock (never persisted).
       target.voiceActiveSince = null;
+      delete target.mediaSwitched;
       if (target.kind === 'call') return;
       void queueOccupancy(roomId).catch((error: unknown) => {
         deps.logger().error(
@@ -296,6 +318,7 @@ export function createRoomPresence(deps: RoomPresenceDeps) {
     rooms,
     room,
     attach,
+    syncMediaAssignment,
     sendToPeer,
     publish,
     publishClearedScreenViewers,

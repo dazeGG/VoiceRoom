@@ -43,6 +43,12 @@
   font-size: 0.75rem;
 }
 
+.profile-card__member-since {
+  margin: 0;
+  color: var(--vr-text-muted);
+  font-size: 0.8125rem;
+}
+
 .profile-card__since {
   display: flex;
   flex-direction: column;
@@ -75,4 +81,10 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-8);
+}
+.profile-card--preview {
+  overflow: hidden;
+  border: 1px solid var(--vr-line);
+  border-radius: var(--radius-16);
+  background: var(--vr-surface-2);
 }

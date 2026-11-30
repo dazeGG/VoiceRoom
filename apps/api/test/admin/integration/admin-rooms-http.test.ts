@@ -9,7 +9,13 @@ import assert from 'node:assert/strict';
 import { Pool } from 'pg';
 import { Me, SignedIn } from '@voiceroom/shared/contracts/account';
 import { Failure } from '@voiceroom/shared/contracts/http';
-import { ROOM_HISTORY_PAGE_SIZE, LiveRooms, RoomHistory } from '@voiceroom/shared/contracts/admin';
+import {
+  ROOM_HISTORY_PAGE_SIZE,
+  AdminOverview,
+  LiveRooms,
+  RoomHistory,
+  StaticRooms
+} from '@voiceroom/shared/contracts/admin';
 import { hashPassword } from '../../../src/lib/password.ts';
 import { runMigrations } from '../../../src/lib/migrate.ts';
 import { cookieFrom, registerAccount, request, startApiServer } from '../../fakes/server-process.ts';
@@ -65,7 +71,7 @@ test('an administrator sees who is in voice now and the stays before, a page at 
     'alice'
   ).id;
   await pool.query(
-    `INSERT INTO rooms (id, creator_ip, is_static, owner_id, name) VALUES ('kitchen', '', true, $1, 'Кухня')`,
+    `INSERT INTO rooms (id, creator_ip, is_static, owner_id, name, media_region) VALUES ('kitchen', '', true, $1, 'Кухня', 'moscow')`,
     [aliceId]
   );
 
@@ -91,6 +97,7 @@ test('an administrator sees who is in voice now and the stays before, a page at 
   assert.equal(kitchen.roomId, 'kitchen');
   assert.equal(kitchen.name, 'Кухня');
   assert.equal(kitchen.isStatic, true);
+  assert.equal(kitchen.mediaRegion, 'moscow');
   assert.equal(kitchen.owner?.login, 'alice');
   // An account goes by its profile name whatever it typed on joining; a guest by what it typed.
   assert.deepEqual(
@@ -106,6 +113,28 @@ test('an administrator sees who is in voice now and the stays before, a page at 
   assert.deepEqual(
     kitchen.peers.map((peer) => peer.client),
     ['desktop_app', 'mobile']
+  );
+  for (const region of ['moscow', 'spb']) {
+    const filtered = await request(
+      socketPath,
+      { pathname: `/api/admin/rooms?region=${region}`, cookie: admin },
+      LiveRooms
+    );
+    assert.deepEqual(
+      filtered.body.rooms.map((room) => room.roomId),
+      region === 'moscow' ? ['kitchen'] : []
+    );
+  }
+  assert.equal((await request(socketPath, { pathname: '/api/admin/rooms?region=unknown', cookie: admin })).status, 400);
+  const overview = await request(socketPath, { pathname: '/api/admin/overview', cookie: admin }, AdminOverview);
+  assert.deepEqual(overview.body.liveByRegion, [
+    { region: 'spb', voiceRooms: 0, voicePeers: 0 },
+    { region: 'moscow', voiceRooms: 1, voicePeers: 2 }
+  ]);
+  const persistent = await request(socketPath, { pathname: '/api/admin/rooms/static', cookie: admin }, StaticRooms);
+  assert.deepEqual(
+    persistent.body.rooms.map(({ id, live }) => [id, live]),
+    [['kitchen', true]]
   );
 
   // Alice leaves: her stay is the history's latest, and the guest stays in the room.

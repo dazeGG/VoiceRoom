@@ -5,7 +5,7 @@ import { RoomServiceClient, ServerError, TrackSource } from 'livekit-server-sdk'
 import type { Logger } from 'pino';
 import { LOG_EVENTS } from '../../lib/log-events.ts';
 import type { RoomSurface } from '../rooms/room-surface.policy.ts';
-import type { LiveKitConfig, LiveKitTarget } from './livekit-config.ts';
+import type { LiveKitConfig, LiveKitTarget, RoomMediaAssignment } from './livekit-config.ts';
 import { liveKitPublishSources } from './livekit-publish.policy.ts';
 
 interface ParticipantPermissionLike {
@@ -119,13 +119,14 @@ export function createLiveKitAdmin({
   config: () => LiveKitConfig;
   roomName: (roomId: string) => string;
   logger: () => Pick<Logger, 'error'>;
-  resolveTarget?: (roomId: string) => Promise<LiveKitTarget>;
+  resolveTarget?: (roomId: string, admitted?: RoomMediaAssignment) => Promise<LiveKitTarget>;
   clientFactory?: (livekit: LiveKitConfig, requestTimeout?: number) => LiveKitAdminClient;
 }) {
-  const targetFor = (roomId: string) => resolveTarget?.(roomId) ?? { ...config(), roomName: roomName(roomId) };
+  const targetFor = (roomId: string, media?: RoomMediaAssignment) =>
+    resolveTarget?.(roomId, media) ?? { ...config(), roomName: roomName(roomId) };
 
-  async function removeCompanion(roomId: string, identity: string): Promise<void> {
-    const livekit = await targetFor(roomId);
+  async function removeCompanion(roomId: string, identity: string, media?: RoomMediaAssignment): Promise<void> {
+    const livekit = await targetFor(roomId, media);
     if (!livekit.enabled) throw new Error('LiveKit admin is unavailable');
     const client = clientFactory(livekit, NATIVE_VOICE_ADMIN_TIMEOUT_SECONDS);
     try {

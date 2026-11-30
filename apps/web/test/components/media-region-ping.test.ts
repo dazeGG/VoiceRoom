@@ -35,6 +35,8 @@ afterEach(() => {
   FakePeerConnection.instances = [];
   FakePeerConnection.nextCandidate = 'candidate:1 1 udp 1 198.51.100.8 7882 typ srflx';
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 test('a srflx candidate reports the round trip and a host candidate does not', async () => {
@@ -57,4 +59,21 @@ test('an aborted probe never opens a connection', async () => {
   controller.abort();
   expect(await measureStunRtt('stun:198.51.100.8:7882', controller.signal)).toBeNull();
   expect(FakePeerConnection.instances).toEqual([]);
+});
+
+test('a silent STUN endpoint reports no answer before the next two-second poll', async () => {
+  vi.useFakeTimers();
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation((milliseconds) => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), milliseconds);
+    return controller.signal;
+  });
+  vi.stubGlobal('RTCPeerConnection', FakePeerConnection);
+  FakePeerConnection.nextCandidate = 'candidate:1 1 udp 1 10.0.0.4 9 typ host';
+
+  const result = vi.fn();
+  void measureStunRtt('stun:203.0.113.10:3478', new AbortController().signal).then(result);
+  await vi.advanceTimersByTimeAsync(1999);
+  expect(result).toHaveBeenCalledExactlyOnceWith(null);
+  expect(FakePeerConnection.instances[0]?.closed).toBe(true);
 });

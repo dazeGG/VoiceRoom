@@ -96,7 +96,11 @@ test('guest dock settings are separate and the account offer moves with the stag
     await crop.getByRole('button', { name: 'Готово' }).click();
     const remote = observer.locator('.participant').filter({ hasText: 'Моё гостевое имя' });
     const remoteAvatar = remote.locator('img');
-    await expect(remoteAvatar).toHaveAttribute('src', /^data:image\/(?:webp|png);base64,/);
+    await expect(remoteAvatar).toHaveAttribute(
+      'src',
+      new RegExp(`^/api/rooms/${roomId}/peers/[\\w-]+/avatar\\?v=[a-f0-9]{24}$`)
+    );
+    await expect(remoteAvatar).toBeVisible();
     await expect(remote).toHaveCSS('--participant-pastel', accent);
     await expect(settings.getByRole('button', { name: 'Удалить аватар' })).toBeVisible();
     const removePhoto = settings.getByRole('button', { name: 'Удалить фото' });
@@ -167,7 +171,11 @@ test('a signed-in permanent room shows the timer by its name and keeps settings 
 
   await page.getByRole('button', { name: 'Открыть настройки', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Настройки', exact: true });
-  await expect(settings.getByText(`@${login}`, { exact: true })).toBeVisible();
+  // The login shows twice: by the avatar and in the preview of the profile card.
+  await expect(settings.getByText(`@${login}`, { exact: true })).toHaveCount(2);
+  await expect(
+    settings.getByRole('region', { name: 'Так вас видят другие' }).getByText(`@${login}`, { exact: true })
+  ).toBeVisible();
   await expect(settings.getByRole('textbox', { name: 'Имя', exact: true })).toHaveValue(login);
   await expect(settings.getByRole('button', { name: 'Сохранить', exact: true })).toBeDisabled();
 
@@ -196,7 +204,7 @@ test('a signed-in permanent room shows the timer by its name and keeps settings 
   expect(uploaded.status(), 'the account avatar upload succeeds').toBe(200);
   await expect(crop).toBeHidden();
   await expect(settings.getByRole('button', { name: 'Сохранить', exact: true })).toBeDisabled();
-  const editAvatar = settings.getByRole('button', { name: 'Изменить аватар' });
+  const editAvatar = settings.getByRole('button', { name: 'Сменить аватар' });
   const deleteAvatar = settings.getByRole('button', { name: 'Удалить аватар' });
   const editBox = await boxOf(editAvatar);
   const deleteBox = await boxOf(deleteAvatar);

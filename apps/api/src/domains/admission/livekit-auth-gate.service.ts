@@ -137,6 +137,8 @@ function createLiveKitAuthGateService({
   lookupRoomMedia,
   secret,
   secondaryUpstreamUrl,
+  secondaryApiKey,
+  secondaryApiSecret,
   superviseWidgets = true,
   upstreamUrl = process.env.LIVEKIT_INTERNAL_URL || process.env.LIVEKIT_URL || 'ws://127.0.0.1:7880'
 }: {
@@ -151,6 +153,8 @@ function createLiveKitAuthGateService({
   lookupRoomMedia?: (roomId: string) => Promise<RoomMediaAssignment | null>;
   secret?: unknown;
   secondaryUpstreamUrl?: string | undefined;
+  secondaryApiKey?: string | undefined;
+  secondaryApiSecret?: string | undefined;
   superviseWidgets?: boolean;
   upstreamUrl?: string;
 } = {}) {
@@ -197,16 +201,24 @@ function createLiveKitAuthGateService({
       signer: createGateCredentialSigner({ secret })
     });
   const nativeVoice = pool ? createNativeVoiceRepository(kyselyOn(pool)) : null;
-  const admin =
-    apiKey && apiSecret
-      ? new RoomServiceClient(liveKitHttpUrl(upstream.origin), apiKey, apiSecret, {
+  const primaryMedia: RoomMediaAssignment = { region: 'spb', revision: 0 };
+  const createAdmin = (url: URL | null, key?: string, secret?: string) =>
+    url && key && secret
+      ? new RoomServiceClient(liveKitHttpUrl(url.origin), key, secret, {
           requestTimeout: NATIVE_VOICE_ADMIN_TIMEOUT_SECONDS,
           failover: false
         })
       : null;
+  const admin = createAdmin(upstream, apiKey, apiSecret);
+  const secondaryAdmin = createAdmin(secondaryUpstream, secondaryApiKey, secondaryApiSecret);
+  const adminFor = (media: RoomMediaAssignment) => (media.region === 'moscow' ? secondaryAdmin : admin);
   const watchdog = admin
     ? createNativeVoiceWatchdog({
-        remove: (room, identity) => removeNativeVoiceParticipant(admin, getLiveKitRoomName(room, roomPrefix), identity),
+        remove: async (room, identity, media) => {
+          const client = adminFor(media);
+          if (!client) throw new Error('The admitted LiveKit node is unavailable');
+          await removeNativeVoiceParticipant(client, getLiveKitRoomName(room, roomPrefix, media.revision), identity);
+        },
         report: (err, { room: roomId, identity }, final) =>
           logger.error(
             {
@@ -223,6 +235,7 @@ function createLiveKitAuthGateService({
     admin && watchdog
       ? createNativeVoiceRecovery({
           admin,
+          ...(secondaryAdmin && { secondaryAdmin }),
           repository: nativeVoice,
           roomPrefix,
           watchdog,
@@ -353,13 +366,12 @@ function createLiveKitAuthGateService({
       if (!binding.ok) return { ok: false, code: binding.code, strippedPath };
     }
     if (result.claims.companion) {
-      if (media && (media.region !== 'spb' || media.revision !== 0)) {
-        return { ok: false, code: 'companion_unavailable', strippedPath };
-      }
       const { cid, room, peer } = result.claims;
-      const window = watchdog && isUuid(cid) ? await nativeVoice?.window(result.claims) : null;
+      const assignment = media ?? primaryMedia;
+      const window =
+        watchdog && adminFor(assignment) && isUuid(cid) ? await nativeVoice?.window(result.claims, assignment) : null;
       if (window) {
-        const companion = { room, identity: nativeVoiceIdentity(peer, cid), ...window };
+        const companion = { room, identity: nativeVoiceIdentity(peer, cid), media: assignment, ...window };
         if (watchdog?.allows(companion)) {
           return { ok: true, claims: result.claims, strippedPath, companion, ...(media && { media }) };
         }
@@ -392,12 +404,10 @@ function createLiveKitAuthGateService({
     return { ok: true, claims: result.claims, strippedPath, ...(media && { media }) };
   }
 
-  async function refreshCompanion(credential: string) {
+  async function refreshCompanion(credential: string, media: RoomMediaAssignment) {
     const authorization = await credentialBoundary.authorizeCredential(credential);
     if (!authorization.ok || !nativeVoice) return null;
-    const media = await mediaForRoom(authorization.claims.room);
-    if (media && (media.region !== 'spb' || media.revision !== 0)) return null;
-    return nativeVoice.window(authorization.claims);
+    return nativeVoice.window(authorization.claims, media);
   }
 
   function createServer(): http.Server {
@@ -486,35 +496,35 @@ function createLiveKitAuthGateService({
                 return;
               }
               try {
-                if (decision.media) {
+                if (decision.media || decision.companion) {
                   const fresh = await authorize(request.url, request.headers);
                   if (
                     !fresh.ok ||
-                    fresh.media?.revision !== decision.media.revision ||
-                    fresh.media.region !== decision.media.region ||
+                    fresh.media?.revision !== decision.media?.revision ||
+                    fresh.media?.region !== decision.media?.region ||
                     token.cancelled
                   ) {
                     cancel(token);
                     return;
                   }
-                }
-                if (decision.companion) {
-                  const fresh = await authorize(request.url, request.headers);
-                  if (!fresh.ok || fresh.companion?.identity !== decision.companion.identity || token.cancelled) {
-                    cancel(token);
-                    return;
+                  if (decision.companion) {
+                    const companion = fresh.companion;
+                    if (!companion || companion.identity !== decision.companion.identity) {
+                      cancel(token);
+                      return;
+                    }
+                    const { credential } = extractCredential(request.url);
+                    const untrack = watchdog?.track(
+                      companion,
+                      () => refreshCompanion(credential, companion.media),
+                      () => cancel(token)
+                    );
+                    if (!untrack) {
+                      cancel(token);
+                      return;
+                    }
+                    socket.once('close', untrack);
                   }
-                  const { credential } = extractCredential(request.url);
-                  const untrack = watchdog?.track(
-                    fresh.companion,
-                    () => refreshCompanion(credential),
-                    () => cancel(token)
-                  );
-                  if (!untrack) {
-                    cancel(token);
-                    return;
-                  }
-                  socket.once('close', untrack);
                 }
                 if (decision.widget) {
                   if (

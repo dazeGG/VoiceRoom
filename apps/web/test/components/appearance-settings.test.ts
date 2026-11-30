@@ -27,6 +27,18 @@ test('picking a theme applies it to the whole app and remembers it', async () =>
   expect(screen.getByRole('radio', { name: /Coral/, checked: true })).toBeTruthy();
 });
 
+test('each theme preview shows the mascot in its own theme', async () => {
+  await renderWithApp(AppearanceSettings);
+
+  for (const theme of THEMES) {
+    const option = screen.getByRole('radio', { name: new RegExp(theme.label) });
+    const preview = option.querySelector(`.theme--${theme.id}`);
+    const mascot = preview?.querySelector('svg.ui-mascot-icon');
+    expect(mascot?.getAttribute('aria-hidden')).toBe('true');
+    expect(mascot?.classList.contains('ui-mascot-icon--brand')).toBe(false);
+  }
+});
+
 test('the call dock starts pinned and a new store restores the choice made with the switch', async () => {
   await renderWithApp(AppearanceSettings);
   const name = 'Скрывать панель звонка';

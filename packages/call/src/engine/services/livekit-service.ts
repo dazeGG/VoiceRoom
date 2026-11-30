@@ -46,6 +46,7 @@ import { markJoinStage } from '../room/join-timing';
 import { isMicrophonePublication } from './livekit/publication-kinds';
 import {
   isNativeVoiceReceiving,
+  markNativeVoiceMediaReplaced,
   resetNativeVoiceReceive,
   syncNativeVoiceReceive,
   syncNativeVoiceSpeakers
@@ -321,6 +322,7 @@ export async function attemptFreshLiveKitReplacement({
     committed = true;
     cancelCaptureProgressObservation();
     state.livekitRoom = candidate;
+    markNativeVoiceMediaReplaced();
     state.localMicPublication = microphonePublication;
     state.localScreenPublications = screenPublications;
     state.localCameraPublication = null;

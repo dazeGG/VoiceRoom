@@ -31,11 +31,11 @@ let updates = 0;
 const groups = computed(
   () =>
     [
-      { kind: 'messages', key: 'messagesFrom', label: t('Кто может мне писать') },
-      { kind: 'calls', key: 'callsFrom', label: t('Кто может мне звонить') }
+      { kind: 'messages', key: 'messagesFrom', label: t('Писать мне') },
+      { kind: 'calls', key: 'callsFrom', label: t('Звонить мне') }
     ] as const
 );
-// What the chosen audience means, under each group's heading.
+// What the selected audience allows.
 const audienceHints = computed<Record<ContactKind, Record<ContactAudience, string>>>(() => ({
   messages: {
     everyone: t('Любой аккаунт VoiceRoom может начать с вами чат.'),
@@ -141,28 +141,22 @@ async function unblock(userId: string): Promise<void> {
   <div class="settings__sound">
     <Callout v-if="failure" role="status" tone="warning" :text="failure" />
     <p v-else-if="!privacy" role="status">{{ t('Загружаем…') }}</p>
-    <template v-if="privacy">
-      <SettingsGroup
-        v-for="group in groups"
-        :key="group.kind"
-        :heading="group.label"
-        :description="audienceHints[group.kind][privacy[group.key]]"
-      >
-        <div class="settings__privacy-controls">
-          <!-- @vue-generic {ContactAudience} -->
-          <SegmentControl
-            v-bind="{ ariaLabel: group.label }"
-            :value="privacy[group.key]"
-            :options="options"
-            layout="equal"
-            @change="updateAudience(group.key, $event)"
-          />
-          <form
-            v-if="privacy[group.key] === 'selected'"
-            class="settings__privacy-form"
-            :aria-label="group.label"
-            @submit.prevent="void add(group.kind)"
-          >
+    <SettingsGroup v-if="privacy" :heading="t('Кто может со мной связаться')">
+      <template v-for="group in groups" :key="group.kind">
+        <SettingRow :label="group.label" :description="audienceHints[group.kind][privacy[group.key]]">
+          <template #control>
+            <!-- @vue-generic {ContactAudience} -->
+            <SegmentControl
+              v-bind="{ ariaLabel: group.label }"
+              :value="privacy[group.key]"
+              :options="options"
+              layout="equal"
+              @change="updateAudience(group.key, $event)"
+            />
+          </template>
+        </SettingRow>
+        <template v-if="privacy[group.key] === 'selected'">
+          <form class="settings__privacy-form" :aria-label="group.label" @submit.prevent="void add(group.kind)">
             <Field :label="t('Логин')">
               <TextField
                 v-model="logins[group.kind]"
@@ -176,8 +170,6 @@ async function unblock(userId: string): Promise<void> {
             </Field>
             <Button type="submit" variant="soft" size="md" :disabled="busy">{{ t('Добавить') }}</Button>
           </form>
-        </div>
-        <template v-if="privacy[group.key] === 'selected'">
           <SettingRow
             v-for="entry in privacy.allowList.filter((entry) => entry.kind === group.kind)"
             :key="entry.user.id"
@@ -204,8 +196,8 @@ async function unblock(userId: string): Promise<void> {
             </template>
           </SettingRow>
         </template>
-      </SettingsGroup>
-    </template>
+      </template>
+    </SettingsGroup>
 
     <SettingsGroup :heading="t('Чёрный список')" :description="t('Эти пользователи не могут писать вам и звонить.')">
       <Callout v-if="blockFailure" role="status" tone="warning" :text="blockFailure" />

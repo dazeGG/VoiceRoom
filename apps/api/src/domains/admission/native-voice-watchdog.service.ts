@@ -1,3 +1,5 @@
+import type { RoomMediaAssignment } from './livekit-config.ts';
+
 const CHECK_MS = 1_000;
 const TICK_MS = 250;
 export const MAX_NATIVE_VOICE_RETRY_MS = 8_000;
@@ -7,7 +9,7 @@ export const MAX_NATIVE_VOICE_WATCHES = 256;
 // Allow any upstream upgrade already in flight to finish before confirming absence.
 const DRAIN_MS = 7_000;
 
-type Participant = { room: string; identity: string };
+type Participant = { room: string; identity: string; media: RoomMediaAssignment };
 type Deadline = {
   deadline: number;
   expiresAt: number;
@@ -32,8 +34,8 @@ type Watch = Participant & {
 
 export type CompanionWindow = Participant & Deadline;
 
-function key({ room, identity }: Participant): string {
-  return JSON.stringify([room, identity]);
+function key({ room, identity, media }: Participant): string {
+  return JSON.stringify([room, identity, media.region, media.revision]);
 }
 
 export function nativeVoiceRetryDelay(base: number): number {
@@ -44,7 +46,7 @@ export function createNativeVoiceWatchdog({
   remove,
   report
 }: {
-  remove: (room: string, identity: string) => Promise<void>;
+  remove: (room: string, identity: string, media: RoomMediaAssignment) => Promise<void>;
   report: (error: unknown, participant: Participant, final: boolean) => void;
 }) {
   const watches = new Map<string, Watch>();
@@ -80,7 +82,7 @@ export function createNativeVoiceWatchdog({
     cleanup.nextAttempt = Infinity;
     removing += 1;
     try {
-      await remove(watch.room, watch.identity);
+      await remove(watch.room, watch.identity, watch.media);
       if (now >= cleanup.drainAt) cleanup.result = { absent: true, settleBy: Date.now() + DRAIN_MS };
       else cleanup.nextAttempt = cleanup.drainAt;
     } catch (error) {

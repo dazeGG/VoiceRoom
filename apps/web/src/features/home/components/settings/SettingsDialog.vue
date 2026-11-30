@@ -155,7 +155,7 @@ onMounted(() => {
             <template #icon><component :is="item.icon" /></template>
           </NavListItem>
         </NavListGroup>
-        <LegalLinks v-if="!guest" class="settings__nav-legal" compact new-tab />
+        <LegalLinks class="settings__nav-legal" compact new-tab />
         <Button
           v-if="!guest"
           class="settings__nav-developer"

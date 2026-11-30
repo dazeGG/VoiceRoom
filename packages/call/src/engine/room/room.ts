@@ -28,7 +28,11 @@ import {
 } from '../services/microphone-service';
 import { attachMeter, startMeters, stopMeters } from '../media/meters';
 import { startPeerLatencyStats, stopPeerLatencyStats } from './stats';
-import { nativeVoiceTelemetryForReport, syncNativeVoiceReceive } from '../services/native-voice-receive';
+import {
+  nativeVoiceTelemetryForReport,
+  resumeNativeVoiceAfterReconnect,
+  syncNativeVoiceReceive
+} from '../services/native-voice-receive';
 import { relieveVideo } from '../services/video-relief';
 import { clearAllPeerJoinCues, clearStreamViewerCues, playPeerCue } from '../media/cues';
 import { cancelScreenSourcePicker } from '../ui/screen-source-picker';
@@ -320,7 +324,7 @@ async function performJoinRoom(generation: number, onMissingMicrophone?: () => v
       });
     });
 
-    startRoomRecovery(realtime.getConnectionEpoch(), realtime.isConnected());
+    startRoomRecovery(realtime.getConnectionEpoch(), realtime.isConnected(), resumeNativeVoiceAfterReconnect);
     // Surface WS drops in the status pill; the snapshot that follows the
     // automatic re-join flips it back to 'connected'.
     const detachConnState = realtime.onStateChange((connected, appEpoch) => {

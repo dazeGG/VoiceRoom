@@ -13,6 +13,7 @@ import {
   type SystemSnapshot
 } from '../../../src/domains/ops/system-snapshot.repository.ts';
 import { createHostProbe, type CpuTimes, type HostProbe } from '../../../src/platform/host-probe.ts';
+import { createSfuProbe } from '../../../src/platform/livekit-metrics.ts';
 import { httpTotals, recordHttpRequest, resetMetricsForTest } from '../../../src/lib/metrics.ts';
 import { runMigrations } from '../../../src/lib/migrate.ts';
 import { createTestDatabase } from '../../db-harness.ts';
@@ -159,6 +160,98 @@ test('request totals add up every route and count the server errors', () => {
   resetMetricsForTest();
   assert.deepEqual(httpTotals(), { count: 0, errors5xx: 0, durationSecondsSum: 0 });
 });
+
+test(
+  'the secondary SFU has its own minute counters and the media migration preserves older rows',
+  { skip },
+  async (t) => {
+    const { cleanup, databaseUrl, pool } = await createTestDatabase(t);
+    t.after(cleanup);
+    const migration = '20261130121000_track_media_node_analytics';
+    const clockStart = Date.parse('2026-11-30T10:00:00Z');
+    await rollBackThrough(databaseUrl, migration);
+    await pool.query(`INSERT INTO system_snapshots (at, cpu_pct) VALUES ($1, 30)`, [new Date(clockStart)]);
+    await pool.query(`INSERT INTO voice_sessions (room_id, joined_at, left_at) VALUES ('legacy', now(), now())`);
+    await runMigrations({ databaseUrl, logger: SILENT });
+
+    const repository = createSystemSnapshotRepository({ pool });
+    assert.equal((await repository.latest())?.cpuPct, 30);
+    assert.equal((await repository.latest())?.secondarySfu, undefined);
+    const legacyStays = await pool.query<{ media_region: string | null }>(`SELECT media_region FROM voice_sessions`);
+    assert.deepEqual(legacyStays.rows, [{ media_region: null }]);
+    await assert.rejects(
+      pool.query(`UPDATE voice_sessions SET media_region = 'elsewhere' WHERE room_id = 'legacy'`),
+      /voice_sessions_media_region_check/
+    );
+
+    const { host, cpu } = fakeHost();
+    cpu.push({ idle: 0, total: 0 }, { idle: 80_000, total: 120_000 });
+    let tick = 0;
+    const probe = createSfuProbe({
+      url: 'http://livekit-secondary:6789/metrics',
+      fetchText: async () => {
+        const reading = ++tick;
+        if (reading === 4) throw new Error('scrape failed');
+        return `livekit_room_total 1
+livekit_packet_bytes{direction="incoming"} ${100 * reading}
+livekit_packet_bytes{direction="outgoing"} ${200 * reading}
+livekit_packet_total{direction="incoming"} ${10 * reading}
+livekit_packet_loss_total{direction="incoming"} ${reading}
+livekit_packet_total{direction="outgoing",transmission="initial"} ${20 * reading}
+livekit_packet_loss_total{direction="outgoing"} ${2 * reading}
+livekit_packet_total{direction="outgoing",transmission="retransmit"} ${3 * reading}
+process_cpu_seconds_total ${90 * reading}
+process_resident_memory_bytes ${1000 * reading}`;
+      }
+    });
+    let clock = clockStart;
+    const sampler = createSystemSampler({
+      host,
+      http: () => httpTotals(),
+      live: () => ({ wsConnections: 5, guestConnections: 1, voicePeers: 3, voiceRooms: 1 }),
+      sfu: async () => null,
+      secondarySfu: () => probe.read(),
+      media: () => null,
+      snapshots: () => repository,
+      now: () => clock
+    });
+    clock += 60_000;
+    await sampler.sample();
+    const latest = defined(await repository.latest(), 'the new snapshot');
+    assert.equal(latest.at, clock);
+    assert.equal(latest.sfuBytesIn, null);
+    assert.deepEqual(latest.secondarySfu, {
+      sfuBytesIn: 100,
+      sfuBytesOut: 200,
+      sfuPacketsIn: 10,
+      sfuLostIn: 1,
+      sfuPacketsOut: 20,
+      sfuLostOut: 2,
+      sfuRetransmitOut: 3,
+      sfuCpuPct: 150,
+      sfuRssBytes: 2000
+    });
+
+    clock += 60_000;
+    await sampler.sample();
+    clock += 60_000;
+    await sampler.sample();
+    const outage = defined((await repository.latest())?.secondarySfu, 'the failed secondary scrape');
+    assert.ok(Object.values(outage).every((value) => value === null));
+    const [bucket] = await repository.buckets(new Date(clockStart), new Date(clock), 300);
+    assert.equal(bucket?.secondarySfu?.sfuBytesIn, 100);
+    assert.equal(bucket?.secondarySfu?.sfuPacketsIn, 20);
+    assert.equal(bucket?.secondarySfu?.sfuLostOut, 4);
+    assert.equal(bucket?.secondarySfu?.sfuCpuPct, 150);
+    assert.equal(bucket?.secondarySfu?.sfuRssBytes, 3000);
+
+    await rollBackThrough(databaseUrl, migration);
+    await assert.rejects(pool.query(`SELECT sfu2_sampled FROM system_snapshots`), /does not exist/);
+    await assert.rejects(pool.query(`SELECT media_region, media_switched FROM voice_sessions`), /does not exist/);
+    assert.equal((await pool.query(`SELECT 1 FROM system_snapshots`)).rowCount, 4);
+    assert.equal((await pool.query(`SELECT 1 FROM voice_sessions`)).rowCount, 1);
+  }
+);
 
 test('minutes are kept once, folded into buckets, pruned, and the migration rolls back', { skip }, async (t) => {
   const { cleanup, databaseUrl } = await createTestDatabase(t);

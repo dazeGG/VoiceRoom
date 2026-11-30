@@ -60,6 +60,45 @@ test('discovery retries a transient SFU failure and resumes a full room after th
   assert.deepEqual(reports, [unavailable, unavailable]);
 });
 
+test('discovery lists participants using each node and retains the physical room revision', async () => {
+  const discovered = Promise.withResolvers<void>();
+  const listed: string[] = [];
+  const tracked: Array<Parameters<Watchdog['recover']>[0]> = [];
+  const node = (name: string, region: string) =>
+    fake<RecoveryDeps['admin']>({
+      listRooms: async () => [new Room({ name })],
+      async listParticipants(room) {
+        listed.push(`${region}/${room}`);
+        return [new ParticipantInfo({ identity: 'peer#voice.lease' })];
+      }
+    });
+  const recovery = createNativeVoiceRecovery({
+    roomPrefix: 'vr-',
+    repository: null,
+    admin: node('vr-room~2', 'spb'),
+    secondaryAdmin: node('vr-room~3', 'moscow'),
+    watchdog: fake<Watchdog>({
+      recover(participant) {
+        tracked.push(participant);
+        if (tracked.length === 2) discovered.resolve();
+        return true;
+      }
+    }),
+    report: (error) => discovered.reject(error)
+  });
+  try {
+    recovery.start();
+    await discovered.promise;
+    assert.deepEqual(listed, ['spb/vr-room~2', 'moscow/vr-room~3']);
+    assert.deepEqual(tracked, [
+      { room: 'room', identity: 'peer#voice.lease', media: { region: 'spb', revision: 2 } },
+      { room: 'room', identity: 'peer#voice.lease', media: { region: 'moscow', revision: 3 } }
+    ]);
+  } finally {
+    recovery.stop();
+  }
+});
+
 test(
   'a timed-out lease lookup fails closed across the sweep and a recovered watch can refresh its deadline',
   { timeout: 5_000 },
@@ -153,7 +192,9 @@ test('retirement retries an unpersisted settlement and keeps only one database s
         assert.equal(acknowledged, true);
         assert.deepEqual(watched, ['already-watched']);
         assert.deepEqual(gateStartedAt, startedAt);
-        return [{ id, room_id: 'room', peer_id: 'peer', retired_at: retiredAt }];
+        return [
+          { id, room_id: 'room', peer_id: 'peer', retired_at: retiredAt, media_region: 'moscow', media_revision: 3 }
+        ];
       }
     }),
     watchdog: fake<Watchdog>({
@@ -189,6 +230,10 @@ test('retirement retries an unpersisted settlement and keeps only one database s
     ['previous', true]
   ]);
   assert.deepEqual(retirements, [
-    [{ room: 'room', identity: nativeVoiceIdentity('peer', id) }, id, retiredAt.getTime()]
+    [
+      { room: 'room', identity: nativeVoiceIdentity('peer', id), media: { region: 'moscow', revision: 3 } },
+      id,
+      retiredAt.getTime()
+    ]
   ]);
 });

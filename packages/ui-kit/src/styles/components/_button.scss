@@ -142,7 +142,7 @@
         var(--vr-accent-line) 104deg
       )
       border-box;
-  color: var(--vr-text);
+  color: var(--vr-accent);
 
   &:hover:not(:disabled, [aria-disabled='true']) {
     --ui-button-highlight-fill: color-mix(in oklab, var(--vr-bg), var(--vr-accent) 26%);

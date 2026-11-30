@@ -6,6 +6,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import { Pool } from 'pg';
 import { Me, SignedIn } from '@voiceroom/shared/contracts/account';
 import { Failure } from '@voiceroom/shared/contracts/http';
@@ -17,6 +18,7 @@ import { cookieFrom, registerAccount, request, startApiServer, wait } from '../.
 import { staffCookie } from '../../staff-session.ts';
 import { openWs, waitForWsType } from '../../ws-harness.ts';
 import { defined } from '../../helpers/assert-defined.ts';
+import { listeningPort } from '../../helpers/listening-port.ts';
 
 const skip = !process.env.TEST_DATABASE_URL;
 const ADMIN_ID = '00000000-0000-4000-8000-0000000000ad';
@@ -32,9 +34,19 @@ async function waitFor<T>(read: () => Promise<T>, done: (value: T) => boolean, t
 }
 
 test('only a platform administrator reads the panel, and its numbers come from the tables', { skip }, async (t) => {
+  const metrics = createServer((_request, response) => {
+    response.end('livekit_room_total 0\nprocess_resident_memory_bytes 80000000\n');
+  });
+  t.after(() => metrics.close());
+  await new Promise<void>((resolve) => metrics.listen(0, '127.0.0.1', resolve));
   const { socketPath, databaseUrl, beforeCleanup } = await startApiServer(t, {
     prefix: 'voice-room-admin-',
-    env: { AUTH_RATE_LIMIT: '0', ROOM_PRUNE_INTERVAL_MS: '200', PLATFORM_ADMIN_USER_IDS: ADMIN_ID }
+    env: {
+      AUTH_RATE_LIMIT: '0',
+      ROOM_PRUNE_INTERVAL_MS: '200',
+      PLATFORM_ADMIN_USER_IDS: ADMIN_ID,
+      LIVEKIT_SECONDARY_METRICS_URL: `http://127.0.0.1:${listeningPort(metrics)}/metrics`
+    }
   });
   const pool = new Pool({ connectionString: databaseUrl });
   beforeCleanup(() => pool.end());
@@ -92,6 +104,16 @@ test('only a platform administrator reads the panel, and its numbers come from t
      VALUES ('kitchen', $1, now(), now() + interval '30 minutes'), ('temp', NULL, now(), now() + interval '15 minutes')`,
     [aliceId]
   );
+  await pool.query(`
+    WITH days AS (
+      SELECT date_trunc('day', now() AT TIME ZONE 'Europe/Moscow') - make_interval(days => n) AS start_at, n
+      FROM unnest(ARRAY[1, 6, 7]) AS n
+    )
+    INSERT INTO voice_sessions (room_id, joined_at, left_at)
+    SELECT 'prior-room', (start_at + interval '12 hours') AT TIME ZONE 'Europe/Moscow',
+      (start_at + interval '12 hours' + make_interval(mins => 10 * n)) AT TIME ZONE 'Europe/Moscow'
+    FROM days
+  `);
   await pool.query(
     `INSERT INTO product_snapshots (at, online_accounts, guest_connections, voice_peers, voice_rooms)
      VALUES (date_bin('15 minutes', now(), TIMESTAMPTZ '2000-01-01'), 3, 2, 4, 2)
@@ -138,6 +160,10 @@ test('only a platform administrator reads the panel, and its numbers come from t
   assert.equal(overview.ok, true);
   // Both sockets above are still open.
   assert.deepEqual(overview.live, { onlineAccounts: 2, guestConnections: 0, voicePeers: 0, voiceRooms: 0 });
+  assert.deepEqual(overview.liveByRegion, [
+    { region: 'spb', voiceRooms: 0, voicePeers: 0 },
+    { region: 'moscow', voiceRooms: 0, voicePeers: 0 }
+  ]);
   assert.deepEqual(
     { ...overview.today, day: undefined },
     {
@@ -147,8 +173,11 @@ test('only a platform administrator reads the panel, and its numbers come from t
       messages: 3,
       voiceJoins: 2,
       voiceMinutes: 45,
+      voiceMinutesYesterday: 10,
+      voiceMinutesLast7Days: 115,
       calls: 2,
-      callsYesterday: 0,
+      callsYesterday: 1,
+      callsLast7Days: 4,
       // The calls above are in rooms of the app itself.
       widgetCalls: 0,
       widgetGuests: 0
@@ -171,6 +200,25 @@ test('only a platform administrator reads the panel, and its numbers come from t
   assert.ok(machine.memTotalBytes > 0);
   assert.ok(machine.apiRssBytes > 0);
   assert.ok(defined(machine.dbBytes, 'the database size') > 0);
+  assert.deepEqual(overview.systemNodes?.[0], {
+    region: 'spb',
+    role: 'primary',
+    resourceScope: 'host',
+    latest: machine
+  });
+  const media = defined(
+    overview.systemNodes?.find((node) => node.region === 'moscow'),
+    'the media node'
+  );
+  assert.equal(media.role, 'media');
+  assert.equal(media.resourceScope, 'process');
+  const mediaLatest = defined(media.latest, 'the latest scrape');
+  assert.equal(mediaLatest.sfuRssBytes, 80_000_000);
+  assert.equal(mediaLatest.memUsedBytes, 80_000_000);
+  assert.equal(mediaLatest.memTotalBytes, null);
+  assert.equal(mediaLatest.cpuPct, null);
+  assert.equal(mediaLatest.diskTotalBytes, null);
+  assert.equal(mediaLatest.dbBytes, null);
 
   const todayDay = overview.today.day;
   const weekAgo = new Date(Date.parse(`${todayDay}T00:00:00Z`) - 6 * 86_400_000).toISOString().slice(0, 10);
@@ -241,7 +289,9 @@ test('only a platform administrator reads the panel, and its numbers come from t
     }
   );
   const quiet = defined(product.body.days[0], 'the first day');
-  assert.equal(quiet.activeAccounts + quiet.newAccounts + quiet.roomMessages + quiet.voiceJoins, 0);
+  assert.equal(quiet.activeAccounts + quiet.newAccounts + quiet.roomMessages, 0);
+  assert.equal(quiet.voiceJoins, 1);
+  assert.equal(quiet.voiceGuestHours, 1);
   assert.deepEqual(
     product.body.retention.map(({ accounts, returnedWeek1Pct, returnedWeek2Pct, returnedMonth1Pct }) => ({
       accounts,
@@ -275,6 +325,14 @@ test('only a platform administrator reads the panel, and its numbers come from t
   assert.equal(system.body.bucketSeconds, 60);
   assert.ok(system.body.samples.length >= 1);
   assert.ok(system.body.samples.every((sample) => sample.memTotalBytes > 0));
+  assert.deepEqual(system.body.nodes?.[0]?.samples, system.body.samples);
+  const mediaSeries = defined(
+    system.body.nodes?.find((node) => node.region === 'moscow'),
+    'the media series'
+  );
+  assert.equal(mediaSeries.latest?.sfuRssBytes, 80_000_000);
+  assert.ok(mediaSeries.samples.length >= 1);
+  assert.ok(mediaSeries.samples.every((sample) => sample.sfuRssBytes === 80_000_000 && sample.diskUsedBytes === null));
   const day = await request(socketPath, { pathname: '/api/admin/system', cookie: admin }, SystemStats);
   assert.equal(day.body.to - day.body.from, 24 * 3_600_000);
   assert.equal(day.body.bucketSeconds, 300);

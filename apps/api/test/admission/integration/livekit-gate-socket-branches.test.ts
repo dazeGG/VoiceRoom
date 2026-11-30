@@ -5,10 +5,12 @@
 // of the whole gate process. These cases are the gate's strict branch budget.
 
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import http from 'node:http';
 import net from 'node:net';
 import test, { mock } from 'node:test';
+import { nativeVoiceIdentity } from '@voiceroom/shared/validation';
 
 import type {
   CredentialBoundaryService,
@@ -16,6 +18,9 @@ import type {
 } from '../../../src/domains/admission/credential-boundary.service.ts';
 import type { GateClaims } from '../../../src/domains/admission/gate-credential-signer.ts';
 import { createLiveKitAuthGateService } from '../../../src/domains/admission/livekit-auth-gate.service.ts';
+import { NATIVE_VOICE_LEASE_ATTRIBUTE } from '../../../src/domains/admission/livekit-token-binding.mts';
+import { createNativeVoiceRepository } from '../../../src/domains/admission/native-voice.repository.ts';
+import { kyselyOn } from '../../../src/platform/db/kysely.ts';
 import { fake } from '../../fakes/index.ts';
 
 class FakeSocket extends EventEmitter {
@@ -208,6 +213,104 @@ test('the HTTP validate endpoint selects the same node and fences the same gener
   assert.equal((await validate(1)).status, 403);
   assert.equal(await (await validate(2)).text(), 'primary');
 });
+
+test(
+  'a Moscow companion uses the secondary upstream and its established tunnel closes when the room moves',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 15_000 },
+  async (t) => {
+    const { createTestDatabase } = await import('../../db-harness.ts');
+    const db = await createTestDatabase(t);
+    const sql = kyselyOn(db.pool);
+    await sql.insertInto('rooms').values({ id: CLAIMS.room, media_region: 'moscow', media_revision: 3 }).execute();
+    const claims = {
+      ...CLAIMS,
+      cid: randomUUID(),
+      companion: true,
+      pType: 'account',
+      pId: 'account-1',
+      peer: 'native-peer',
+      iat: Date.now(),
+      exp: Date.now() + 60_000
+    } satisfies GateClaims;
+    const leases = createNativeVoiceRepository(sql);
+    assert.ok(
+      await leases.reserve(
+        {
+          id: claims.cid,
+          room_id: claims.room,
+          peer_id: claims.peer,
+          account_id: claims.pId,
+          generation: 'a'.repeat(32),
+          expires_at: new Date(claims.exp)
+        },
+        2,
+        2
+      )
+    );
+    await leases.activate(claims.cid, new Date(Date.now() + 30_000));
+    const proof = Buffer.from(
+      JSON.stringify({
+        sub: nativeVoiceIdentity(claims.peer, claims.cid),
+        nbf: Math.floor(Date.now() / 1000),
+        attributes: { [NATIVE_VOICE_LEASE_ATTRIBUTE]: claims.cid },
+        video: {
+          room: 'voice-room-room-1~3',
+          canSubscribe: true,
+          canPublish: false,
+          canPublishData: false,
+          roomJoin: true,
+          hidden: true
+        }
+      })
+    ).toString('base64url');
+    t.mock.method(globalThis, 'fetch', async () => Response.json({ rooms: [] }));
+    const service = createLiveKitAuthGateService({
+      pool: db.pool,
+      boundary: fake<CredentialBoundaryService>({ authorizeCredential: async () => ({ ok: true, claims }) }),
+      apiKey: 'primary-key',
+      apiSecret: 'primary-secret',
+      upstreamUrl: 'ws://127.0.0.1:7880',
+      secondaryUpstreamUrl: 'ws://moscow-media:7880',
+      secondaryApiKey: 'secondary-key',
+      secondaryApiSecret: 'secondary-secret',
+      superviseWidgets: false
+    });
+    t.after(async () => {
+      await service.stop();
+      await db.cleanup();
+    });
+    await service.start();
+    const upstream = new FakeSocket();
+    const client = new FakeSocket();
+    const opened = Promise.withResolvers<unknown>();
+    await withConnect(
+      (...args: unknown[]) => {
+        opened.resolve(args[0]);
+        return upstream;
+      },
+      async () => {
+        const request = upgradeRequest(`/rtc?access_token=e30.${proof}.signature&vr_gate_credential=credential`);
+        const authorized = await service.authorize(request.url, request.headers);
+        assert.ok(authorized.ok, JSON.stringify(authorized));
+        service.createServer().emit('upgrade', request, client, Buffer.alloc(0));
+        assert.deepEqual(await opened.promise, { noDelay: true, host: 'moscow-media', port: 7880 });
+        upstream.emit('connect');
+        const deadline = Date.now() + 4_500;
+        while (!upstream.writes.length && Date.now() < deadline)
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        assert.match(upstream.writes[0] ?? '', /host: moscow-media:7880/);
+        await sql
+          .updateTable('rooms')
+          .set({ media_region: 'spb', media_revision: 4 })
+          .where('id', '=', CLAIMS.room)
+          .execute();
+        while (!client.destroyed && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 30));
+        assert.equal(client.destroyed, true);
+        assert.equal(upstream.destroyed, true);
+      }
+    );
+  }
+);
 
 test(
   'a durable media-region change closes an already-established tunnel to the previous node',

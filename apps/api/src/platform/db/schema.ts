@@ -309,6 +309,8 @@ export interface NativeVoiceLeases {
   expires_at: Timestamp;
   generation: string;
   id: string;
+  media_region: Generated<string>;
+  media_revision: Generated<number>;
   peer_id: string;
   retired_at: Timestamp | null;
   room_id: string;
@@ -665,6 +667,16 @@ export interface SystemSnapshots {
   sfu_packets_out: Int8 | null;
   sfu_retransmit_out: Int8 | null;
   sfu_rss_bytes: Int8 | null;
+  sfu2_bytes_in: Int8 | null;
+  sfu2_bytes_out: Int8 | null;
+  sfu2_cpu_pct: number | null;
+  sfu2_lost_in: Int8 | null;
+  sfu2_lost_out: Int8 | null;
+  sfu2_packets_in: Int8 | null;
+  sfu2_packets_out: Int8 | null;
+  sfu2_retransmit_out: Int8 | null;
+  sfu2_rss_bytes: Int8 | null;
+  sfu2_sampled: boolean | null;
   video_budget_mbps: number | null;
   video_cameras_max: number | null;
   video_mbps_max: number | null;
@@ -770,6 +782,8 @@ export interface VoiceSessions {
   joined_at: Timestamp;
   left_at: Timestamp;
   location: string | null;
+  media_region: string | null;
+  media_switched: boolean | null;
   network: Json | null;
   os: string | null;
   room_id: string | null;

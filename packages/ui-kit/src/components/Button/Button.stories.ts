@@ -19,7 +19,7 @@ const meta = {
           '- Use `outline` for a second path next to primary.',
           '- Use `plain` for a tertiary action with no background.',
           '- Use `soft` for a positive action that is not the main one («Добавить в друзья» (Add as friend)).',
-          '- Use `highlight` for a secondary action with a tinted fill and an animated accent around the border.',
+          '- Use `highlight` for a secondary action with accent text and icon, a tinted fill and an animated border.',
           '- Use `danger` to confirm something irreversible, in an AlertDialog.',
           '- Use `danger-ghost` for that same destructive action in lists.',
           '- Use `sm` in headers, cards and toasts.',

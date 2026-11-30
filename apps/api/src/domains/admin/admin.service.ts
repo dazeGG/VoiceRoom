@@ -10,12 +10,16 @@ import {
   type LiveNumbers,
   type ProductQuery,
   type ProductStats,
+  type SystemNode,
+  type SystemNodeSample,
   type SystemQuery,
+  type SystemSample,
   type SystemStats
 } from '@voiceroom/shared/contracts/admin';
+import type { RoomMediaRegion } from '@voiceroom/shared/contracts/rooms';
 import type { CallFeedbackRepository } from '../feedback/call-feedback.repository.ts';
 import type { AdminStatsRepository } from './admin-stats.repository.ts';
-import type { SystemSnapshotRepository } from '../ops/system-snapshot.repository.ts';
+import type { StoredSystemSnapshot, SystemSnapshotRepository } from '../ops/system-snapshot.repository.ts';
 import type { StaffCheck } from '../staff/staff-check.ts';
 
 /** Activity days, voice stays and peaks are recorded from this Moscow day on (release 2.8.8). */
@@ -94,16 +98,58 @@ export function systemSpan(query: SystemQuery, now: number): { from: number; to:
 
 type Payload<T> = Omit<T, 'ok'>;
 
+interface LiveRoomCount {
+  roomId: string;
+  since: number | null;
+  mediaRegion: RoomMediaRegion;
+  voicePeers: number;
+}
+
+function primarySample({ secondarySfu: _secondarySfu, ...sample }: StoredSystemSnapshot): SystemSample {
+  return sample;
+}
+
+function secondarySample(snapshot: StoredSystemSnapshot | null): SystemNodeSample | null {
+  if (!snapshot?.secondarySfu) return null;
+  const { at, secondarySfu } = snapshot;
+  return {
+    at,
+    ...secondarySfu,
+    cpuPct: secondarySfu.sfuCpuPct,
+    memUsedBytes: secondarySfu.sfuRssBytes,
+    load1: null,
+    memTotalBytes: null,
+    diskUsedBytes: null,
+    diskTotalBytes: null,
+    dbBytes: null,
+    apiRssBytes: null,
+    eventLoopP99Ms: null,
+    wsConnections: null,
+    guestConnections: null,
+    voicePeers: null,
+    voiceRooms: null,
+    httpRequests: null,
+    http5xx: null,
+    httpAvgMs: null,
+    videoScreensMax: null,
+    videoCamerasMax: null,
+    videoMbpsMax: null,
+    videoBudgetMbps: null,
+    mediaLowered: null,
+    mediaRefused: null
+  };
+}
+
 export interface AdminServiceDeps {
   staff: StaffCheck;
   stats(): Pick<AdminStatsRepository, 'overview' | 'productDays' | 'retention' | 'openReports' | 'firstAccountDay'>;
   systemSnapshots(): Pick<SystemSnapshotRepository, 'latest' | 'buckets'>;
   live(): LiveNumbers;
-  /** The calls going on now, for telling them from the finished ones. */
-  liveCalls(): { roomId: string; since: number }[];
+  liveRooms(): LiveRoomCount[];
   /** How "how was the call?" was answered; unavailable while the store is. */
   feedback(): Pick<CallFeedbackRepository, 'summarize'>;
   livekitEnabled(): boolean;
+  secondaryMediaConfigured: boolean;
   version: string;
   startedAt: number;
   now?: () => number;
@@ -116,14 +162,34 @@ export function createAdminService(deps: AdminServiceDeps) {
   async function overview(userId: string): Promise<Payload<AdminOverview> | null> {
     if (!(await allowed(userId))) return null;
     const at = now();
-    const [counts, system, feedbackDay, feedbackWeek] = await Promise.all([
-      deps.stats().overview(deps.liveCalls()),
+    const rooms = deps.liveRooms();
+    const liveByRegion = (['spb', 'moscow'] as const).map((region) => {
+      const regionalRooms = rooms.filter((room) => room.mediaRegion === region);
+      return {
+        region,
+        voiceRooms: regionalRooms.length,
+        voicePeers: regionalRooms.reduce((sum, room) => sum + room.voicePeers, 0)
+      };
+    });
+    const [counts, latest, feedbackDay, feedbackWeek] = await Promise.all([
+      deps.stats().overview(rooms.flatMap(({ roomId, since }) => (since === null ? [] : [{ roomId, since }]))),
       deps.systemSnapshots().latest(),
       deps.feedback().summarize(new Date(at - DAY_MS)),
       deps.feedback().summarize(new Date(at - 7 * DAY_MS))
     ]);
+    const system = latest ? primarySample(latest) : null;
+    const systemNodes: SystemNode[] = [{ region: 'spb', role: 'primary', resourceScope: 'host', latest: system }];
+    if (deps.secondaryMediaConfigured || latest?.secondarySfu) {
+      systemNodes.push({
+        region: 'moscow',
+        role: 'media',
+        resourceScope: 'process',
+        latest: secondarySample(latest)
+      });
+    }
     return {
       live: deps.live(),
+      liveByRegion,
       today: {
         day: counts.day,
         activeAccounts: counts.activeToday,
@@ -131,8 +197,11 @@ export function createAdminService(deps: AdminServiceDeps) {
         messages: counts.messagesToday,
         voiceJoins: counts.voiceJoinsToday,
         voiceMinutes: counts.voiceMinutesToday,
+        voiceMinutesYesterday: counts.voiceMinutesYesterday,
+        voiceMinutesLast7Days: counts.voiceMinutesLast7Days,
         calls: counts.callsToday,
         callsYesterday: counts.callsYesterday,
+        callsLast7Days: counts.callsLast7Days,
         widgetCalls: counts.widgetCallsToday,
         widgetGuests: counts.widgetGuestsToday
       },
@@ -150,7 +219,8 @@ export function createAdminService(deps: AdminServiceDeps) {
       livekit: deps.livekitEnabled(),
       version: deps.version,
       startedAt: deps.startedAt,
-      system
+      system,
+      systemNodes
     };
   }
 
@@ -168,8 +238,26 @@ export function createAdminService(deps: AdminServiceDeps) {
   async function system(userId: string, query: SystemQuery = {}): Promise<Payload<SystemStats> | null> {
     if (!(await allowed(userId))) return null;
     const { from, to, bucketSeconds } = systemSpan(query, now());
-    const samples = await deps.systemSnapshots().buckets(new Date(from), new Date(to), bucketSeconds);
-    return { from, to, bucketSeconds, samples };
+    const snapshots = deps.systemSnapshots();
+    const [latest, buckets] = await Promise.all([
+      snapshots.latest(),
+      snapshots.buckets(new Date(from), new Date(to), bucketSeconds)
+    ]);
+    const samples = buckets.map(primarySample);
+    const secondary = buckets.map(secondarySample).filter((sample) => sample !== null);
+    const nodes: NonNullable<SystemStats['nodes']> = [
+      { region: 'spb', role: 'primary', resourceScope: 'host', latest: latest ? primarySample(latest) : null, samples }
+    ];
+    if (deps.secondaryMediaConfigured || latest?.secondarySfu || secondary.length) {
+      nodes.push({
+        region: 'moscow',
+        role: 'media',
+        resourceScope: 'process',
+        latest: secondarySample(latest),
+        samples: secondary
+      });
+    }
+    return { from, to, bucketSeconds, samples, nodes };
   }
 
   return Object.freeze({ overview, product, system });

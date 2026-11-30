@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Server } from '@lucide/vue';
-import { computed, ref, watch } from 'vue';
-import { DropdownMenu, IconButton, MenuLabel, MenuRadioGroup, MenuRadioItem } from '@voiceroom/ui-kit/components';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { Select, SignalBars, Spinner, type SignalLevel } from '@voiceroom/ui-kit/components';
 import type { RoomMediaRegion, RoomMediaSettings } from '@voiceroom/shared/contracts/rooms';
 import { state } from '@voiceroom/call/engine/core/room-runtime.store';
 import { applyRoomMediaRegion } from '@voiceroom/call/engine/room/lifecycle';
@@ -14,19 +14,32 @@ import { measureStunRtt } from '../media-region-ping';
 
 const props = defineProps<{
   roomId: string;
-  size?: 32 | 44;
+  size?: 'md' | 'lg';
   measureRtt?: (stunUrl: string, signal: AbortSignal) => Promise<number | null>;
 }>();
 const emit = defineEmits<{ 'open-change': [open: boolean] }>();
 const settings = ref<RoomMediaSettings | null>(null);
 const open = ref(false);
 const saving = ref(false);
-const pings = ref<Partial<Record<RoomMediaRegion, number | null>>>({});
+const pings = ref<Partial<Record<string, number | null>>>({});
 
 const currentRegion = computed(() => state.roomMediaRegion ?? settings.value?.region ?? 'spb');
-const regions = computed(() => settings.value?.regions ?? []);
+const options = computed(() =>
+  (settings.value?.regions ?? []).map((region) => ({
+    value: region,
+    label: regionLabel(region),
+    disabled: !settings.value?.canSwitch || saving.value,
+    description: pingText(region)
+  }))
+);
 
-watch(open, (value) => emit('open-change', value));
+function setOpen(value: boolean): void {
+  if (open.value === value) return;
+  open.value = value;
+  emit('open-change', value);
+}
+
+onBeforeUnmount(() => setOpen(false));
 
 function regionLabel(region: RoomMediaRegion): string {
   return region === 'moscow' ? t('Москва') : t('Санкт-Петербург');
@@ -42,6 +55,7 @@ async function refreshSettings(signal?: AbortSignal): Promise<void> {
     const next = await fetchRoomMediaSettings(props.roomId, callSession(), signal);
     if (signal?.aborted || next.roomId !== props.roomId) return;
     settings.value = next;
+    if (next.regions.length <= 1) setOpen(false);
     applyRoomMediaRegion(next);
   } catch {
     // When the API is older or the room is gone the selector stays hidden.
@@ -64,19 +78,18 @@ watch(open, (isOpen, _, onCleanup) => {
     return;
   }
   const stop = new AbortController();
-  const tickets = new Map<RoomMediaRegion, number>();
   let round: AbortController | null = null;
   const sample = () => {
     round?.abort();
     round = new AbortController();
     const signal = AbortSignal.any([stop.signal, round.signal]);
     for (const probe of settings.value?.probes ?? []) {
-      const ticket = (tickets.get(probe.region) ?? 0) + 1;
-      tickets.set(probe.region, ticket);
-      void (props.measureRtt ?? measureStunRtt)(probe.stunUrl, signal).then((rtt) => {
-        if (signal.aborted || tickets.get(probe.region) !== ticket) return;
-        pings.value = { ...pings.value, [probe.region]: rtt };
-      });
+      void (props.measureRtt ?? measureStunRtt)(probe.stunUrl, signal)
+        .catch(() => null)
+        .then((rtt) => {
+          if (signal.aborted) return;
+          pings.value = { ...pings.value, [probe.region]: rtt };
+        });
     }
   };
   sample();
@@ -89,9 +102,15 @@ watch(open, (isOpen, _, onCleanup) => {
 
 function pingText(region: RoomMediaRegion): string | undefined {
   if (!settings.value?.probes?.some((probe) => probe.region === region)) return undefined;
-  if (!Object.hasOwn(pings.value, region)) return t('Замеряем…');
   const rtt = pings.value[region];
-  return rtt === null || rtt === undefined ? t('Нет ответа') : t('{p0} мс', { p0: rtt });
+  if (rtt === undefined) return t('Замеряем…');
+  return rtt === null ? t('Нет ответа') : t('{p0} мс', { p0: rtt });
+}
+
+function signalLevel(rtt: number | null | undefined): SignalLevel {
+  if (rtt == null) return 0;
+  if (rtt <= 60) return 3;
+  return rtt <= 120 ? 2 : 1;
 }
 
 async function switchRegion(value: string | undefined): Promise<void> {
@@ -117,45 +136,42 @@ async function switchRegion(value: string | undefined): Promise<void> {
 </script>
 
 <template>
-  <DropdownMenu
-    v-if="settings && settings.regions.length > 1"
-    v-model:open="open"
-    align="end"
-    side="bottom"
-    focus-checked
-    :aria-label="t('Медиасервер комнаты')"
-  >
-    <template #trigger>
-      <IconButton
-        :label="t('Медиасервер комнаты ({p0})', { p0: regionLabel(currentRegion) })"
-        tooltip-side="bottom"
-        :size="size ?? 32"
-      >
-        <Server aria-hidden="true" />
-      </IconButton>
-    </template>
-    <template #content>
-      <MenuLabel
-        :text="
+  <div v-if="settings && options.length > 1" class="room-media-region-control">
+    <Select
+      :open="open"
+      :model-value="currentRegion"
+      :options="options"
+      :label="t('Медиасервер комнаты: {p0}', { p0: regionLabel(currentRegion) })"
+      :panel-label="t('Медиасервер комнаты')"
+      :aria-busy="saving || undefined"
+      :size="size ?? 'md'"
+      placement="bottom-end"
+      flip
+      @update:open="setOpen"
+      @update:model-value="switchRegion"
+    >
+      <template #trigger-icon>
+        <Spinner v-if="saving" :size="16" />
+        <Server v-else />
+      </template>
+      <template #trigger-label="{ text }">
+        {{ saving ? t('Переключаем…') : text }}
+      </template>
+      <template #option-trailing="{ option }">
+        <template v-if="option.description">
+          <Spinner v-if="pings[option.value] === undefined" :size="12" :label="option.description" aria-hidden="true" />
+          <span v-else-if="pings[option.value] === null">{{ option.description }}</span>
+          <samp v-else>{{ option.description }}</samp>
+        </template>
+        <SignalBars :level="signalLevel(pings[option.value])" />
+      </template>
+      <template #footer>
+        {{
           settings.canSwitch
             ? t('Голос и трансляции ненадолго переподключатся у всех участников.')
-            : t('Все участники используют один медиасервер.')
-        "
-      />
-      <MenuRadioGroup
-        :model-value="currentRegion"
-        :aria-label="t('Регион медиасервера')"
-        @update:model-value="switchRegion"
-      >
-        <MenuRadioItem
-          v-for="region in regions"
-          :key="region"
-          :value="region"
-          :label="regionLabel(region)"
-          :description="pingText(region)"
-          :disabled="!settings.canSwitch || saving"
-        />
-      </MenuRadioGroup>
-    </template>
-  </DropdownMenu>
+            : t('Сервер комнаты выбирает её владелец.')
+        }}
+      </template>
+    </Select>
+  </div>
 </template>

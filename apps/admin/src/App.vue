@@ -7,6 +7,7 @@ import { provideFrame } from './frame.ts';
 import type { HistoryRoom } from './pages/rooms/history-room.ts';
 import AccountsPage from './pages/AccountsPage.vue';
 import CallPage from './pages/CallPage.vue';
+import CallsPage from './pages/CallsPage.vue';
 import FeedbackPage from './pages/FeedbackPage.vue';
 import OverviewPage from './pages/OverviewPage.vue';
 import ProductPage from './pages/ProductPage.vue';
@@ -31,17 +32,21 @@ const openReports = ref(0);
 const canReview = useCan('reports.review');
 const supportUnread = ref(0);
 const canSupport = useCan('support.reply');
-const roomFocus = shallowRef<HistoryRoom | null>(null);
-const liveFocus = shallowRef<{ roomId: string } | null>(null);
+const lastHistoryRoom = shallowRef<HistoryRoom | null>(null);
+const roomFocus = computed(() => {
+  const id = location.value.historyRoomId;
+  if (!id) return null;
+  return lastHistoryRoom.value?.id === id ? lastHistoryRoom.value : { id, name: null };
+});
 const main = useTemplateRef<HTMLElement>('main');
 
 const tabs = computed(() => (session.staff ? allowedTabs(session.staff.permissions) : []));
 const tab = computed(() => (tabs.value.includes(location.value.tab) ? location.value.tab : tabs.value[0]));
 const onCard = computed(() => tab.value === 'accounts' && location.value.accountId !== null);
-const call = computed(() => (tab.value === 'rooms' ? location.value.call : undefined));
+const call = computed(() => (tab.value === 'calls' ? location.value.call : undefined));
 const crumb = computed(() => {
   if (onCard.value) return TAB_LABELS.accounts;
-  if (call.value) return TAB_LABELS.rooms;
+  if (call.value) return TAB_LABELS.calls;
   const current = tab.value;
   return current ? (TAB_GROUPS.find((group) => group.tabs.includes(current))?.label ?? '') : '';
 });
@@ -57,29 +62,21 @@ function selectTab(next: AdminTab): void {
 function showReports(): void {
   selectTab('reports');
 }
-function selectFromSidebar(next: AdminTab): void {
-  roomFocus.value = null;
-  selectTab(next);
-}
 function openAccount(accountId: string | null): void {
   go({ tab: 'accounts', accountId });
 }
 function openCall(next: CallRef): void {
-  go({ tab: 'rooms', accountId: null, call: next });
+  go({ tab: 'calls', accountId: null, call: next });
 }
 function showCalls(): void {
-  selectTab('rooms');
+  selectTab('calls');
 }
 function openRoomHistory(room: HistoryRoom): void {
-  roomFocus.value = room;
-  selectTab('rooms');
+  lastHistoryRoom.value = room;
+  go({ tab: 'calls', accountId: null, historyRoomId: room.id });
 }
-function openLiveRoom(roomId: string): void {
-  liveFocus.value = { roomId };
-  selectTab('rooms');
-}
-function clearLiveFocus(): void {
-  liveFocus.value = null;
+function clearRoomHistory(): void {
+  go({ tab: 'calls', accountId: null }, true);
 }
 function setOpenReports(count: number): void {
   openReports.value = count;
@@ -151,7 +148,7 @@ watch([tab, () => location.value.accountId, call], () => main.value?.scrollTo?.(
       :current="tab"
       :open-reports="openReports"
       :support-unread="supportUnread"
-      @select="selectFromSidebar"
+      @select="selectTab"
       @sign-out="signOut"
     />
     <div class="admin-frame__column">
@@ -175,7 +172,7 @@ watch([tab, () => location.value.accountId, call], () => main.value?.scrollTo?.(
         <div v-else-if="tab === 'staff'" class="admin-frame__content">
           <StaffPage />
         </div>
-        <div v-else-if="tab === 'rooms'" class="admin-frame__content">
+        <div v-else-if="tab === 'calls'" class="admin-frame__content">
           <CallPage
             v-if="call"
             :key="call.kind === 'live' ? `live:${call.roomId}` : `finished:${call.callId}`"
@@ -184,13 +181,12 @@ watch([tab, () => location.value.accountId, call], () => main.value?.scrollTo?.(
             @open-account="openAccount"
             @open-room-history="openRoomHistory"
           />
-          <RoomsPage
+          <CallsPage
             v-else
             :focus-room="roomFocus"
-            :focus-live="liveFocus"
             @open-account="openAccount"
             @open-call="openCall"
-            @live-focused="clearLiveFocus"
+            @clear-room-history="clearRoomHistory"
           />
         </div>
         <div v-else class="admin-frame__content">
@@ -200,8 +196,8 @@ watch([tab, () => location.value.accountId, call], () => main.value?.scrollTo?.(
             @open-tab="selectTab"
             @open-account="openAccount"
             @open-call="openCall"
-            @open-live-room="openLiveRoom"
           />
+          <RoomsPage v-else-if="tab === 'rooms'" @open-room-history="openRoomHistory" />
           <ProductPage v-else-if="tab === 'product'" />
           <SystemPage v-else-if="tab === 'system'" />
           <WidgetsPage v-else-if="tab === 'widgets'" @open-account="openAccount" @open-call="openCall" />

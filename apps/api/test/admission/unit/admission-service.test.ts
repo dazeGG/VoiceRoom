@@ -575,6 +575,29 @@ test('the default LiveKit admin client gives companion removal a short timeout',
   assert.equal(logger.records[0]?.evt, 'livekit.participant_remove_failed');
 });
 
+test('companion removal uses the admitted SFU and revision after the room assignment changes', async () => {
+  const calls: unknown[][] = [];
+  const admin = createLiveKitAdmin({
+    config: () => ENABLED,
+    roomName: (id) => `vr-${id}`,
+    logger: recordingLogger,
+    resolveTarget: async (roomId, media = { region: 'spb', revision: 5 }) => ({
+      ...ENABLED,
+      ...media,
+      adminUrl: `http://${media.region}:7880`,
+      roomName: `vr-${roomId}~${media.revision}`
+    }),
+    clientFactory: ({ adminUrl }) =>
+      fake<LiveKitAdminClient>({
+        async removeParticipant(room, identity) {
+          calls.push([adminUrl, room, identity]);
+        }
+      })
+  });
+  await admin.removeNativeVoiceParticipant('room-1', 'peer-1#voice.lease', { region: 'moscow', revision: 4 });
+  assert.deepEqual(calls, [['http://moscow:7880', 'vr-room-1~4', 'peer-1#voice.lease']]);
+});
+
 test('LiveKit admin server mute narrows the grant, mutes the mic and falls back to a disconnect', async () => {
   const calls: unknown[][] = [];
   const participant = {

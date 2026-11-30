@@ -169,6 +169,7 @@
 }
 
 .admin-live__head,
+.admin-call-list__head,
 .admin-live__peers-head,
 .admin-static__row--head,
 .admin-call-people__head {
@@ -188,6 +189,14 @@
       minmax(calc(var(--space-64) * 3), 1.2fr) calc(var(--space-64) + var(--space-40))
       minmax(calc(var(--space-64) * 3), 1.1fr) var(--space-64);
     min-width: calc(var(--space-64) * 14);
+  }
+
+  &--regional {
+    --admin-room-columns: var(--size-28) minmax(calc(var(--space-64) * 2 + var(--space-48)), 1.6fr)
+      minmax(calc(var(--space-64) * 2 + var(--space-40)), 1.2fr) calc(var(--space-64) + var(--space-24))
+      minmax(calc(var(--space-64) + var(--space-40)), 0.9fr) calc(var(--space-64) + var(--space-40))
+      minmax(calc(var(--space-64) * 2 + var(--space-24)), 1.1fr) var(--space-64);
+    min-width: calc(var(--space-64) * 16);
   }
 
   &__rooms,
@@ -308,6 +317,17 @@
   display: grid;
   min-width: 0;
   gap: var(--space-16);
+
+  &--regional {
+    --admin-room-columns: var(--size-28) calc(var(--space-64) * 2) minmax(calc(var(--space-64) * 3), 1.3fr)
+      minmax(calc(var(--space-64) * 2 + var(--space-48)), 1fr) calc(var(--space-64) + var(--space-40))
+      minmax(calc(var(--space-64) * 2 + var(--space-40)), 0.9fr) var(--size-28);
+
+    .admin-call-list__head,
+    .admin-call-list__rows {
+      min-width: calc(var(--space-64) * 15);
+    }
+  }
 
   &__day {
     display: grid;

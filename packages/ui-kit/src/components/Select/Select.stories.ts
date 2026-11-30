@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
 import { ref, useTemplateRef } from 'vue';
 import Field from '../Field/Field.vue';
+import Spinner from '../Spinner/Spinner.vue';
 import Select from './Select.vue';
 
 const meta = {
@@ -17,7 +18,10 @@ const meta = {
           '- Use it for up to 10–12 items with no search. Beyond that, use Combobox.',
           '- Set `native` when the platform’s own picker is required. Both modes use the same options, sizes and selected value.',
           '- Bind the selection with `v-model`. Handle `valueChange` when an explicit user choice matters.',
-          '- Mark the selected item with a check on the right and `--vr-accent-soft`.',
+          '- Bind `v-model:open` when the popup drives work such as fetching option details.',
+          '- Mark the selected item with a check and `--vr-accent-soft`. The check moves left when options have trailing details.',
+          '- In the Reka popup, use `trigger-icon` and `trigger-label` to customize the trigger, and `option-trailing` for read-only details. Give these details an accessible description on the option.',
+          '- Set `panelLabel` and the `footer` slot to name and describe the listbox. Disable individual options to keep their details readable.',
           '- Make the panel at least as wide as the trigger, and no taller than 320px.'
         ].join('\n')
       }
@@ -103,4 +107,30 @@ export const CustomLabel: Story = {
     setup: () => ({ args }),
     template: '<Select v-bind="args"><template #option-label="{ text }"><strong>{{ text }}</strong></template></Select>'
   })
+};
+
+export const RichOptions: Story = {
+  args: {
+    label: 'Медиасервер комнаты',
+    panelLabel: 'Медиасервер комнаты',
+    options: [
+      { value: 'primary', label: 'Москва', description: '22 мс' },
+      { value: 'secondary', label: 'Санкт-Петербург', description: 'Нет ответа', disabled: true }
+    ]
+  },
+  render: (args) => ({
+    components: { Select, Spinner },
+    setup: () => ({ args, value: ref('primary'), open: ref(false) }),
+    template: `
+      <Select v-bind="args" v-model="value" v-model:open="open">
+        <template #trigger-icon><Spinner :size="16" /></template>
+        <template #trigger-label="{ text }">{{ text }}</template>
+        <template #option-trailing="{ option }"><samp>{{ option.description }}</samp></template>
+        <template #footer>Голос и трансляции ненадолго переподключатся у всех участников.</template>
+      </Select>
+    `
+  }),
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole('combobox'));
+  }
 };

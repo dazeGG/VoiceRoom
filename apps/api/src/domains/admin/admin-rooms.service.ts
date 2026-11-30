@@ -8,6 +8,7 @@ import {
   VOICE_HISTORY_KEEP_DAYS,
   type LiveRoom,
   type LiveRoomPeer,
+  type LiveRoomsQuery,
   type RoomAccount,
   type RoomCall,
   type RoomCalls,
@@ -19,6 +20,7 @@ import {
   type StaticRoomsQuery
 } from '@voiceroom/shared/contracts/admin';
 import type { AdminCallFeedbackEntry, RoomCallDetail } from '@voiceroom/shared/contracts/feedback';
+import type { RoomMediaRegion } from '@voiceroom/shared/contracts/rooms';
 import type { PresencePeer } from '../rooms/room-views.ts';
 import type { RoomKind } from '../rooms/room-surface.policy.ts';
 import type { DescribeAddress } from '../rooms/voice-session.repository.ts';
@@ -52,6 +54,8 @@ interface PresenceRoom {
   peers: Map<string, PresencePeer>;
   /** The call clock the room screen counts from (RoomSnapshot.voiceActiveSince). */
   voiceActiveSince?: number | null;
+  mediaRegion?: RoomMediaRegion;
+  mediaSwitched?: boolean;
 }
 
 export function isAdminPresenceRoom<Room extends PresenceRoom>(
@@ -96,16 +100,20 @@ export function createAdminRoomsService(deps: AdminRoomsServiceDeps) {
   const allowed = (userId: string) => deps.staff.can(userId, 'rooms.view');
   const seesOrigin = (userId: string) => deps.staff.can(userId, 'origin.view');
 
-  async function live(userId: string): Promise<Payload<{ rooms: LiveRoom[] }> | null> {
+  async function live(userId: string, query: LiveRoomsQuery = {}): Promise<Payload<{ rooms: LiveRoom[] }> | null> {
     if (!(await allowed(userId))) return null;
     const origin = await seesOrigin(userId);
-    const occupied = [...deps.presenceRooms()].filter(isAdminPresenceRoom).filter((room) => room.peers.size > 0);
+    const occupied = [...deps.presenceRooms()]
+      .filter(isAdminPresenceRoom)
+      .filter((room) => room.peers.size > 0)
+      .map((room) => ({ room, mediaRegion: room.mediaRegion ?? ('spb' as const) }))
+      .filter(({ mediaRegion }) => !query.region || mediaRegion === query.region);
     const accountIds = new Set<string>();
-    for (const room of occupied) {
+    for (const { room } of occupied) {
       for (const peer of room.peers.values()) if (peer.accountUserId) accountIds.add(peer.accountUserId);
     }
     const [rows, accounts] = await Promise.all([
-      deps.repository().rooms(occupied.map((room) => room.id)),
+      deps.repository().rooms(occupied.map(({ room }) => room.id)),
       deps.repository().accounts([...accountIds])
     ]);
     const roomById = new Map(rows.map((row) => [row.id, row]));
@@ -115,14 +123,14 @@ export function createAdminRoomsService(deps: AdminRoomsServiceDeps) {
     const origins = new Map(
       origin
         ? await Promise.all(
-            occupied.flatMap((room) =>
+            occupied.flatMap(({ room }) =>
               [...room.peers.values()].map(async (peer) => [peer, await deps.describeAddress(peer.ip ?? '')] as const)
             )
           )
         : []
     );
 
-    const rooms = occupied.map((room): LiveRoom => {
+    const rooms = occupied.map(({ room, mediaRegion }): LiveRoom => {
       refreshVoice(room.peers, now());
       const peers = [...room.peers.values()]
         .map((peer): LiveRoomPeer => ({
@@ -155,6 +163,7 @@ export function createAdminRoomsService(deps: AdminRoomsServiceDeps) {
         owner: row?.owner ?? null,
         since: callSince(room),
         peers,
+        mediaRegion,
         kind: row?.kind ?? room.kind ?? 'main'
       };
     });
@@ -198,6 +207,7 @@ export function createAdminRoomsService(deps: AdminRoomsServiceDeps) {
       clientId: query.clientId,
       ipKey: query.ipKey,
       kind: query.kind,
+      region: query.region,
       after: parseCursor(query.after),
       from: query.from === undefined ? undefined : Number(query.from),
       to: query.to === undefined ? undefined : Number(query.to)
@@ -357,6 +367,8 @@ export function createAdminRoomsService(deps: AdminRoomsServiceDeps) {
       startedAt: since,
       endedAt: at,
       stays,
+      mediaRegion: room.mediaRegion ?? 'spb',
+      switched: room.mediaSwitched ?? false,
       kind: row?.kind ?? room.kind ?? 'main'
     };
     return detailOf(

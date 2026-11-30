@@ -12,6 +12,7 @@ export interface ProfileCardPerson {
   avatarUrl: string | null;
   avatarColorKey: string;
   avatarAccent: string | null;
+  createdAt?: number | null;
   presence: PresenceStatus;
 }
 
