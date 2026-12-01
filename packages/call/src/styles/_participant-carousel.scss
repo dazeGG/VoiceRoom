@@ -53,10 +53,10 @@
 .participant-carousel__viewport {
   min-width: 0;
   overflow-x: auto;
-  scrollbar-width: none;
+  scrollbar-width: var(--call-scrollbar-width, none);
 
   &::-webkit-scrollbar {
-    display: none;
+    display: var(--call-scrollbar-display, none);
   }
 }
 

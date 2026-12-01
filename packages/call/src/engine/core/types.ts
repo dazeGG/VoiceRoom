@@ -1,5 +1,5 @@
 import type { ConnectionQuality, LocalTrackPublication, Room } from 'livekit-client';
-import type { MicrophoneMode, NoiseMode } from './config';
+import type { MicrophoneMode, NoiseMode, NoiseModePreference } from './config';
 import type { Participant } from '../model/participants';
 import type { LobbyRoom, RoomMediaRegion } from '@voiceroom/shared/contracts/rooms';
 import type { VoiceVerdict } from '@voiceroom/shared/voice-quality';
@@ -238,7 +238,9 @@ export interface RoomAudioState {
   micMutedBeforeOutputMute: boolean;
   micProcessor: MicProcessor[] | null;
   muted: boolean;
-  noiseMode: NoiseMode;
+  noiseMode: NoiseModePreference;
+  /** Automatic noise relief lasts until this call ends. */
+  autoNoiseRelieved: boolean;
   outputDeviceId: string;
   outputMuted: boolean;
   pushToTalkActive: boolean;

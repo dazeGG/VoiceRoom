@@ -19,20 +19,16 @@ import {
   GATE_THRESHOLD_MAX_DB,
   GATE_THRESHOLD_MIN_DB,
   getDbMeterPosition,
-  getNoiseMode,
   getStoredGateThresholdDb,
   getStoredMasterVolume,
   getStoredMicrophoneMode,
   getStoredMicrophoneVolume,
   getStoredNoiseMode,
   getStoredNotificationVolume,
-  isNoiseMode,
   MICROPHONE_DEVICE_STORAGE_KEY,
-  NOISE_MODES,
-  NOISE_MODE_STORAGE_KEY,
   OUTPUT_DEVICE_STORAGE_KEY,
   type MicrophoneMode,
-  type NoiseMode
+  type NoiseModePreference
 } from '@voiceroom/call/engine';
 import { listPhysicalDevices } from '@/shared/audio/device-list';
 
@@ -49,22 +45,10 @@ export interface DeviceOption {
   label: string;
 }
 
-export interface NoiseOption {
-  value: NoiseMode;
-  label: string;
-}
-
-export const NOISE_OPTIONS: NoiseOption[] = Object.keys(NOISE_MODES)
-  .filter(isNoiseMode)
-  .map((value) => ({
-    label: NOISE_MODES[value].label,
-    value
-  }));
-
 export interface SoundSettings {
   microphoneDeviceId: string;
   outputDeviceId: string;
-  noiseMode: NoiseMode;
+  noiseMode: NoiseModePreference;
   gateThresholdDb: number;
   masterVolume: number;
   microphoneMode: MicrophoneMode;
@@ -137,16 +121,6 @@ export function persistMicrophone(deviceId: string): void {
 
 export function persistSpeaker(deviceId: string): void {
   persistDeviceId(OUTPUT_DEVICE_STORAGE_KEY, deviceId);
-}
-
-export function persistNoiseMode(mode: string): NoiseMode {
-  const next = getNoiseMode(mode);
-  try {
-    localStorage.setItem(NOISE_MODE_STORAGE_KEY, next);
-  } catch {
-    // Ignore storage failures.
-  }
-  return next;
 }
 
 export function persistGateThreshold(thresholdDb: number): number {

@@ -4,6 +4,7 @@ import { t } from '@/shared/i18n';
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
 import {
   GATE_ON_DEFAULT_DB,
+  NOISE_MODE_SELECT_OPTIONS,
   playDirectMessageCue,
   playFriendAcceptedCue,
   playMicCue,
@@ -14,8 +15,10 @@ import {
   setMicrophoneMode,
   setMicrophoneVolume,
   setOutputDevice,
+  switchNoiseMode,
   syncAudioBusSettings,
   syncNativeVoiceReceive,
+  useRoomDeviceUiStore,
   type MicrophoneMode
 } from '@voiceroom/call/engine';
 import { withSavedDeviceMissing } from '@/shared/audio/device-list';
@@ -35,11 +38,9 @@ import {
   gateMeterPosition,
   gateValueLabel,
   isGateDisabled,
-  NOISE_OPTIONS,
   persistGateThreshold,
   persistMasterVolume,
   persistMicrophone,
-  persistNoiseMode,
   persistNotificationVolume,
   persistSpeaker,
   readSoundSettings,
@@ -67,7 +68,7 @@ const microphones = ref<DeviceOption[]>([]);
 const speakers = ref<DeviceOption[]>([]);
 const micId = ref(saved.microphoneDeviceId);
 const speakerId = ref(saved.outputDeviceId);
-const noiseMode = ref(saved.noiseMode);
+const devices = useRoomDeviceUiStore();
 const gateOn = ref(savedGateOn);
 const gateDb = ref(savedGateOn ? saved.gateThresholdDb : GATE_ON_DEFAULT_DB);
 const micLevelDb = ref(GATE_THRESHOLD_MIN_DB);
@@ -124,10 +125,6 @@ const MICROPHONE_MODE_OPTIONS: SegmentOption<MicrophoneMode>[] = [
   },
   { value: 'push-to-talk', label: 'Push-to-talk' }
 ];
-const NOISE_ORDER = ['off', 'browser', 'rnnoise'];
-const noiseOptions = [...NOISE_OPTIONS]
-  .sort((a, b) => NOISE_ORDER.indexOf(a.value) - NOISE_ORDER.indexOf(b.value))
-  .map((option) => ({ value: option.value, label: option.label }));
 
 onMounted(() => {
   void enumerateMicrophones().then((list) => (microphones.value = list));
@@ -204,10 +201,6 @@ async function onSpeakerChange(value: string): Promise<void> {
   persistSpeaker(confirmedSpeakerId);
   await restoreOutputDevice(confirmedSpeakerId);
   emit('toast', t('Не удалось переключить динамик'));
-}
-
-function onNoiseChange(value: string): void {
-  noiseMode.value = persistNoiseMode(value);
 }
 
 function persistGate(): void {
@@ -317,10 +310,10 @@ function previewNotificationSound(): void {
             <SegmentControl
               layout="equal"
               class="settings__segment"
-              :options="noiseOptions"
-              :value="noiseMode"
+              :options="NOISE_MODE_SELECT_OPTIONS"
+              :value="devices.noiseMode"
               v-bind="{ ariaLabel: t('Шумоподавление') }"
-              @change="onNoiseChange"
+              @change="switchNoiseMode"
             />
           </div>
         </template>

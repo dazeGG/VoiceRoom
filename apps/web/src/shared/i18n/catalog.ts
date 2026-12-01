@@ -1317,6 +1317,7 @@ export const english = {
     'The law of the Russian Federation applies to the agreement. The parties first try to resolve disputes by correspondence to the address',
   ', а если не получилось — в суде по правилам законодательства РФ.':
     ', and if it doesn’t work out, in court according to the rules of the legislation of the Russian Federation.',
+  Авто: 'Auto',
   Браузерный: 'Browser',
   Источник: 'Source',
   'мьют микрофона': 'mute microphone',
@@ -3382,6 +3383,7 @@ export const french: Record<MessageKey, string> = {
     "La loi de la Fédération de Russie s'applique à l'accord. Les parties tentent d'abord de résoudre les litiges par correspondance à l'adresse",
   ', а если не получилось — в суде по правилам законодательства РФ.':
     ', et si cela ne fonctionne pas, devant le tribunal selon les règles de la législation de la Fédération de Russie.',
+  Авто: 'Auto',
   Браузерный: 'Navigateur',
   Источник: 'Source',
   'мьют микрофона': 'microphone muet',

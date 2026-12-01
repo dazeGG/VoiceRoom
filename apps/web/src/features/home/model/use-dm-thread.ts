@@ -16,6 +16,7 @@ import { createReadReconciliation } from '@/shared/chat/read-reconciliation';
 import { createTrailingTask } from '@/shared/utils/trailing-task';
 import { useFriendCallStore } from '@/features/friend-call/friend-call.store';
 import { isAppVisible, onAppVisibilityChange } from '@/platform/app-visibility';
+import { readStorage, writeStorage } from '@/shared/storage';
 
 /** Conversations kept between visits, by peer id. */
 const dmHistoryCache = createHistoryCache<DirectMessage>((messages) =>
@@ -24,6 +25,7 @@ const dmHistoryCache = createHistoryCache<DirectMessage>((messages) =>
 
 /** `isOpen` answers whether the lobby still shows this peer's thread. */
 const READ_RESYNC_DELAY_MS = 1000;
+const PROFILE_OPEN_KEY = 'voice-room:dm-profile-open';
 
 export function useDmThread(isOpen: (peerId: string) => boolean, onRead: () => void = () => {}) {
   const peer = ref<PublicUser | null>(null);
@@ -33,7 +35,7 @@ export function useDmThread(isOpen: (peerId: string) => boolean, onRead: () => v
   const loadingOlder = ref(false);
   const hasMoreBefore = ref(false);
   const historyError = useLocalizedText();
-  const profileOpen = ref(false);
+  const profileOpen = ref(readStorage(PROFILE_OPEN_KEY) === 'true');
 
   // Read receipts: what has been on screen is reported once it has rendered.
   // Only a mounted conversation has one; a hidden thread reports nothing.
@@ -238,13 +240,13 @@ export function useDmThread(isOpen: (peerId: string) => boolean, onRead: () => v
       .finally(() => snapshot.dispose());
   });
 
-  const toggleProfile = (): void => {
-    profileOpen.value = !profileOpen.value;
-  };
+  function setProfileOpen(open: boolean): void {
+    profileOpen.value = open;
+    writeStorage(PROFILE_OPEN_KEY, String(open));
+  }
 
-  const closeProfile = (): void => {
-    profileOpen.value = false;
-  };
+  const toggleProfile = (): void => setProfileOpen(!profileOpen.value);
+  const closeProfile = (): void => setProfileOpen(false);
 
   /** Stops loading the thread that was open (another one opens, or the lobby closes). */
   function close(): void {
@@ -260,7 +262,6 @@ export function useDmThread(isOpen: (peerId: string) => boolean, onRead: () => v
     peer.value = null;
     contact.value = null;
     messages.value = [];
-    profileOpen.value = false;
   }
 
   return {

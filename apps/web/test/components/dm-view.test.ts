@@ -101,6 +101,44 @@ function conversation(isFriend: boolean): ConversationSummary {
   };
 }
 
+test('remembers the profile across chats, including chats without a profile, and persists closing it', async () => {
+  const user = userEvent.setup();
+  const lobby = await renderDm();
+  await user.click(screen.getByRole('button', { name: 'Профиль', pressed: false }));
+  expect(screen.getByRole('complementary', { name: 'Профиль Ада' })).toBeTruthy();
+
+  await open(lobby, authUser({ id: OFFICIAL_ACCOUNT_ID, login: 'voiceroom', displayName: 'VoiceRoom' }));
+  expect(screen.queryByRole('button', { name: /^Профиль$/ })).toBeNull();
+  await open(lobby, bob);
+  const profile = screen.getByRole('complementary', { name: 'Профиль Боб' });
+  await user.click(within(profile).getByRole('button', { name: 'Закрыть' }));
+
+  cleanup();
+  pinia = createPinia();
+  setActivePinia(pinia);
+  await renderDm();
+  expect(screen.getByRole('button', { name: 'Профиль', pressed: false })).toBeTruthy();
+  expect(screen.queryByRole('complementary', { name: 'Профиль Ада' })).toBeNull();
+});
+
+test('a saved profile opens beside a wide chat and waits for a tap in a portrait chat', async () => {
+  const user = userEvent.setup();
+  await renderDm();
+  await user.click(screen.getByRole('button', { name: 'Профиль' }));
+  cleanup();
+
+  pinia = createPinia();
+  setActivePinia(pinia);
+  const lobby = await renderDm(bob);
+  expect(screen.getByRole('complementary', { name: 'Профиль Боб' })).toBeTruthy();
+  cleanup();
+  render(DmView, { props: { self, portrait: true }, global: { plugins: [pinia], provide: { [LOBBY_KEY]: lobby } } });
+  expect(composer()).toBeTruthy();
+  expect(screen.queryByRole('complementary', { name: 'Профиль Боб' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Профиль', pressed: false }));
+  expect(screen.getByRole('complementary', { name: 'Профиль Боб' })).toBeTruthy();
+});
+
 test('the profile offers a delete confirmation and closes the deleted conversation', async () => {
   const { calls } = stubFetch({ 'DELETE /api/dm/ada': { status: 204 } });
   const lobby = await renderDm(ada, [message('old-message', ada.id, 'Old message')]);

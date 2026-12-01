@@ -95,6 +95,45 @@ const expandedCallId = ref('');
 const expanded = computed(() => expandedCallId.value === stageCall.value?.call.id);
 const mobileStage = computed(() => Boolean(portrait && stageCall.value && !mobileChat.value));
 const chatVisible = computed(() => !mobileStage.value && (portrait || !expanded.value));
+const dmView = useTemplateRef<HTMLElement>('dmView');
+const narrowThread = ref(false);
+const compactProfile = computed(() => portrait || narrowThread.value);
+const compactProfilePeer = ref('');
+const profileVisible = computed(
+  () => lobby.thread.profileOpen && (!compactProfile.value || compactProfilePeer.value === peerId.value)
+);
+
+watch(
+  dmView,
+  (element, _, onCleanup) => {
+    if (!element) return;
+    const measure = () => {
+      // Leave at least 320px for the conversation beside the 328px profile.
+      narrowThread.value = element.clientWidth > 0 && element.clientWidth < 648;
+    };
+    measure();
+    if (typeof ResizeObserver === 'function') {
+      const observer = new ResizeObserver(measure);
+      observer.observe(element);
+      onCleanup(() => observer.disconnect());
+    } else {
+      window.addEventListener('resize', measure);
+      onCleanup(() => window.removeEventListener('resize', measure));
+    }
+  },
+  { flush: 'post' }
+);
+
+function toggleProfile(): void {
+  if (profileVisible.value) {
+    compactProfilePeer.value = '';
+    lobby.closeProfile();
+  } else {
+    compactProfilePeer.value = peerId.value;
+    if (!lobby.thread.profileOpen) lobby.toggleProfile();
+  }
+}
+
 const singlePane = computed(() => {
   if (!chatVisible.value) return 'side';
   if (portrait || !stageCall.value) return 'main';
@@ -133,6 +172,7 @@ const drop = new AttachmentDrop({
 
 <template>
   <div
+    ref="dmView"
     class="dm-view"
     :class="{ 'dm-view--portrait': portrait }"
     role="region"
@@ -201,10 +241,10 @@ const drop = new AttachmentDrop({
         <IconButton
           v-if="!official && !deleted"
           :label="t('Профиль')"
-          :aria-pressed="lobby.thread.profileOpen"
+          :aria-pressed="profileVisible"
           :size="portrait ? 44 : 40"
           :disabled="!peer"
-          @click="lobby.toggleProfile"
+          @click="toggleProfile"
         >
           <User aria-hidden="true" />
         </IconButton>
@@ -249,8 +289,9 @@ const drop = new AttachmentDrop({
     </div>
 
     <DmProfilePanel
-      v-if="chatVisible && lobby.thread.profileOpen && peer && !official && !deleted"
+      v-if="chatVisible && profileVisible && peer && !official && !deleted"
       :key="peer.id"
+      :class="{ 'dm-profile--compact': compactProfile }"
       :peer="peer"
       :online="online"
       :is-friend="lobby.thread.contact?.isFriend ?? false"

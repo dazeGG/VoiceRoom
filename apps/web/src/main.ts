@@ -5,6 +5,7 @@ import App from './App.vue';
 import { installCallPorts } from '@voiceroom/call/engine/ports';
 import { createWebCallPorts } from './features/room/adapters/web-call-ports';
 import { createAppRouter, loadFailedPagesInFull } from './router';
+import { installScrollbarVisibility } from './platform/scrollbar-visibility';
 import { startWebVitals } from './platform/web-vitals';
 import { whenIdle } from './shared/utils/idle';
 import { installBodyClasses } from './stores/page.store';
@@ -16,6 +17,7 @@ const pinia = createPinia();
 setActivePinia(pinia);
 installCallPorts(createWebCallPorts(pinia));
 installBodyClasses();
+installScrollbarVisibility(document);
 
 const router = createAppRouter();
 const app = createApp(App).use(pinia).use(router);

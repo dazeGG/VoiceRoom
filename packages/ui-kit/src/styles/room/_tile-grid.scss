@@ -13,7 +13,7 @@
   height: 100%;
   padding-inline: var(--tile-gutter, 0);
   overflow: hidden auto;
-  scrollbar-width: thin;
+  scrollbar-width: var(--call-scrollbar-width, thin);
   scrollbar-gutter: stable both-edges;
 }
 
