@@ -165,6 +165,9 @@ test('files upload, bind and download through the API with the existing visibili
   const pdf = await ready('dm', pdfName, 'Application/PDF', pdfBytes, 'transport.pdf');
   const html = Buffer.from('<p>download</p>');
   const htmlId = await ready('dm', 'page.html', 'text/html', html);
+  // Office types run past 64 characters.
+  const sheet = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
+  await ready('dm', 'Бюджет.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', sheet);
 
   const tooLarge = await reserve({ bytes: CHAT_FILE_MAX_BYTES });
   assertFailure(
@@ -180,7 +183,7 @@ test('files upload, bind and download through the API with the existing visibili
   assert.equal((await download(zip, 'processed', alice.cookie)).statusCode, 404);
   assert.equal(
     (await openFiles.attachments.quotaUsage(alice.id)).usedBytes,
-    archive.length + 2 + pdfBytes.length + html.length
+    archive.length + 2 + pdfBytes.length + html.length + sheet.length
   );
   const jobs = await db.selectFrom('media_processing_jobs').select('id').execute();
   assert.deepEqual(jobs, []);
