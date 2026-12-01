@@ -97,6 +97,7 @@ export function createApiRuntime({
     services,
     liveKit: { ...liveKit, ...callLiveKitAdmin },
     logger: () => getProcessLogger(),
+    defaultMediaRegion: liveKit.defaultRegion,
     onVoiceRosterChange: () => nativeVoice.rosterChanged(),
     onCallVoiceChange: (roomId, userId, departed) => callRings?.rosterChanged(roomId, userId, departed),
     removeAvatar: (key, log) => domain.avatars.removeFile(key, log)
@@ -466,6 +467,7 @@ export function createApiRuntime({
       lobbyRoom: hub.roomLifecycle.lobbyRoom,
       roomMedia: {
         regions: liveKit.regions,
+        defaultRegion: liveKit.defaultRegion,
         switchLimit: limits.roomMediaSwitch,
         getRoom: hub.getRoom,
         findRoomBan: hub.findRoomBan,
@@ -508,6 +510,7 @@ export function createApiRuntime({
     services,
     closeStores,
     pruneRooms: hub.presence.prune,
+    defaultMediaRegion: liveKit.defaultRegion,
     resolveCursorHmacKeys,
     startPruneTimer,
     sockets: () => hub.registry.allConnections(),

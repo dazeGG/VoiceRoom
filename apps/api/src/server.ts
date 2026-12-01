@@ -36,7 +36,7 @@ async function bootstrap({
     prepare: async (databaseUrl) => {
       const runtime = createApiRuntime({ env });
       runtime.services.connect({ databaseUrl, logger });
-      await runStartupTasks(runtime.services, logger);
+      await runStartupTasks(runtime.services, logger, runtime.defaultMediaRegion);
       return runtime;
     }
   });

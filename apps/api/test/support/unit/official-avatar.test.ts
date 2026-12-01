@@ -60,13 +60,17 @@ test('a new key is saved and set; the same key is saved again but not set', asyn
   assert.deepEqual(again.swapped, []);
 });
 
-function startupServices(save: (key: string) => Promise<void>, removed: string[]) {
+function startupServices(save: (key: string) => Promise<void>, removed: string[], resets: unknown[][] = []) {
   let avatarKey: string | null = null;
   return fake<Parameters<typeof runStartupTasks>[0]>({
     getRoomStore: () =>
       fake<ReturnType<Parameters<typeof runStartupTasks>[0]['getRoomStore']>>({
         markActiveTemporaryRoomsEmpty: async () => 0,
         pruneRooms: async () => true,
+        resetEmptyRoomMediaRegion: async (...args: unknown[]) => {
+          resets.push(args);
+          return [];
+        },
         listAvatarKeys: async () => []
       }),
     getAvatarStorage: () =>
@@ -113,4 +117,20 @@ test('startup stores the brand avatar before reconciling, and a failure only war
   );
   assert.equal(JSON.stringify(warnings).includes('official-avatar'), true);
   assert.deepEqual(failing, ['av_stale_00000000.webp']);
+});
+
+test('startup returns empty rooms to the default media server only when one is set', async () => {
+  const logger = { info: () => {}, warn: () => {} };
+  const resets: unknown[][] = [];
+  await runStartupTasks(
+    startupServices(async () => {}, [], resets),
+    logger
+  );
+  assert.deepEqual(resets, []);
+  await runStartupTasks(
+    startupServices(async () => {}, [], resets),
+    logger,
+    'moscow'
+  );
+  assert.deepEqual(resets, [['moscow']]);
 });

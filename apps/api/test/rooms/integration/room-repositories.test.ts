@@ -143,6 +143,36 @@ test('a main room can start in moscow and another kind stays in petersburg', { s
   assert.equal(meet.mediaRevision, 0);
 });
 
+test('only empty main rooms on another server return to the default one', { skip }, async (t) => {
+  const { store, user, room } = await setup(t);
+  const owner = await user('owner');
+  await room('empty1', { ownerId: owner.id, mediaRegion: 'spb' });
+  await room('empty2', { ownerId: owner.id, mediaRegion: 'spb' });
+  await room('busy', { ownerId: owner.id, mediaRegion: 'spb' });
+  await room('already', { ownerId: owner.id, mediaRegion: 'moscow' });
+  await store.createRoom({ roomId: 'meeting', kind: 'meet' });
+  await store.markRoomActive('busy');
+
+  const one = await store.resetEmptyRoomMediaRegion('moscow', 'empty1');
+  assert.deepEqual(
+    one.map(({ id, mediaRegion, mediaRevision }) => [id, mediaRegion, mediaRevision]),
+    [['empty1', 'moscow', 1]]
+  );
+  const rest = await store.resetEmptyRoomMediaRegion('moscow');
+  assert.deepEqual(
+    rest.map(({ id }) => id),
+    ['empty2']
+  );
+  const read = async (roomId: string) => {
+    const stored = await store.getRoom(roomId);
+    return [stored?.mediaRegion, stored?.mediaRevision];
+  };
+  assert.deepEqual(await read('busy'), ['spb', 0]);
+  assert.deepEqual(await read('already'), ['moscow', 0]);
+  assert.deepEqual(await read('meeting'), ['spb', 0]);
+  assert.deepEqual(await store.resetEmptyRoomMediaRegion('moscow', 'empty1'), []);
+});
+
 test('room creation checks the owner, the per-owner and per-address quotas and the capacity', { skip }, async (t) => {
   const { pool, store, user } = await setup(t);
   const owner = await user('owner');

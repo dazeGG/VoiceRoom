@@ -75,6 +75,7 @@ function fixture(
   };
   registerRoomMediaRoutes(app, ctx, {
     regions: enabled ? ['spb', 'moscow'] : ['spb'],
+    defaultRegion: enabled ? 'moscow' : 'spb',
     switchLimit: createRateLimits(readApiConfig({})).roomMediaSwitch,
     getRoom: async (roomId) => rooms.get(roomId) ?? null,
     findRoomBan: async () => null,

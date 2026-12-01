@@ -22,6 +22,8 @@ type Assignment = Pick<RoomMediaSettings, 'region' | 'revision'>;
 
 export interface RoomMediaRouteDeps {
   regions: readonly RoomMediaRegion[];
+  /** Where every call starts; a switch lasts until the room is empty again. */
+  defaultRegion: RoomMediaRegion;
   switchLimit: RateCheck;
   getRoom(roomId: string): Promise<LiveRoom | null>;
   findRoomBan(roomId: string, userId: string | null, ip: string): Promise<unknown>;
