@@ -27,9 +27,7 @@ export function useCallEntry(peerId: () => string | undefined, online: () => boo
     const roomName = roomId && roomId !== calls.voice?.roomId ? clientRoomName(roomId) || roomId : '';
     const offline = state === 'start' && !online();
     const leaveRoom = state !== 'return' && roomName ? t('Вы покинете «{room}»', { room: roomName }) : '';
-    const description = [leaveRoom, offline ? t('Не в сети. Звонок придёт уведомлением') : '']
-      .filter(Boolean)
-      .join(' ');
+    const description = [leaveRoom, offline ? t('Не в сети') : ''].filter(Boolean).join(' ');
     const labels = {
       start: t('Позвонить'),
       return: t('Вернуться в звонок'),
