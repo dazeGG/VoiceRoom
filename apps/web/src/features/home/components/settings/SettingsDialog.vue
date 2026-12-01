@@ -23,7 +23,6 @@ import HotkeySettings from './HotkeySettings.vue';
 import NotificationSettings from './NotificationSettings.vue';
 import PrivacySettings from './PrivacySettings.vue';
 import ProfileSettings from './ProfileSettings.vue';
-import GuestProfileSettings from './GuestProfileSettings.vue';
 import SoundSettings from './SoundSettings.vue';
 import type { SettingsTab } from './types';
 
@@ -49,7 +48,7 @@ const support = readSettingsSupport();
 // On the web the tab offers the desktop builds; in the app, its own settings.
 const appTab = !support.desktopApp || support.autostart || support.overlay || Boolean(readDesktopRuntime()?.version);
 // The dialog remounts for another account, so the first user is the one.
-const profile = reactive(useProfileDraft(props.user));
+const profile = reactive(useProfileDraft(props.user, props.guest));
 
 const navItems: { id: SettingsTab; label: string; icon: Component }[] = [
   {
@@ -181,9 +180,8 @@ onMounted(() => {
       </NavList>
 
       <div class="settings__content">
-        <GuestProfileSettings v-if="guest && tab === 'profile'" @toast="toast" />
         <ProfileSettings
-          v-else-if="tab === 'profile'"
+          v-if="tab === 'profile'"
           v-model:name="profile.name"
           :user="user"
           :draft="profile"

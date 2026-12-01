@@ -48,7 +48,6 @@ export const english = {
   'Петербург — занятая память сервера. Москва — память процесса LiveKit.':
     'Saint Petersburg shows server memory in use. Moscow shows LiveKit process memory.',
   'Запомнить имя': 'Remember my name',
-  'Удалить фото': 'Remove photo',
   '{count} участник': '{count} member',
   '{count} участника': '{count} members',
   '{count} участников': '{count} members',
@@ -955,7 +954,6 @@ export const english = {
   'Скопировать логин': 'Copy username',
   'Изменить имя': 'Edit name',
   'Так вас видят другие': 'How others see you',
-  'Так вас видят в комнате': 'How you appear in the room',
   'В VoiceRoom с {date}': 'On VoiceRoom since {date}',
   'От кого получать': 'Who to get notifications from',
   'Системные уведомления и звуковые сигналы.': 'System notifications and sound alerts.',
@@ -2092,7 +2090,6 @@ export const french: Record<MessageKey, string> = {
   'Петербург — занятая память сервера. Москва — память процесса LiveKit.':
     'Saint-Pétersbourg affiche la mémoire occupée du serveur. Moscou affiche la mémoire du processus LiveKit.',
   'Запомнить имя': 'Se souvenir de mon nom',
-  'Удалить фото': 'Supprimer la photo',
   '{count} участник': '{count} membre',
   '{count} участника': '{count} membres',
   '{count} участников': '{count} membres',
@@ -3014,7 +3011,6 @@ export const french: Record<MessageKey, string> = {
   'Скопировать логин': 'Copier le nom d’utilisateur',
   'Изменить имя': 'Modifier le nom',
   'Так вас видят другие': 'Comment les autres vous voient',
-  'Так вас видят в комнате': 'Votre apparence dans le salon',
   'В VoiceRoom с {date}': 'Sur VoiceRoom depuis {date}',
   'От кого получать': 'De qui recevoir des notifications',
   'Системные уведомления и звуковые сигналы.': 'Notifications système et alertes sonores.',

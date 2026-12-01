@@ -1,10 +1,11 @@
 import { fireEvent, screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, expect, test, vi } from 'vitest';
+import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { defineComponent, h } from 'vue';
 import type { AuthUser } from '@/api/auth';
 import SettingsModal from '@/features/home/components/SettingsModal.vue';
 import GuestCallSettings from '@/features/home/components/settings/GuestCallSettings.vue';
+import { useToastsStore } from '@/features/home/model/toasts.store';
 import { installWebCallPortsForTest } from '../helpers/call-ports';
 import { useSessionStore } from '@/features/auth/session.store';
 import { stubFetch } from '../fixtures/fetch.ts';
@@ -281,32 +282,111 @@ test('guests see legal links and only guest settings actions', async () => {
   expect(settings.queryByRole('button', { name: 'Выйти' })).toBeNull();
 });
 
-test('a guest edits the remembered name and keeps a cropped avatar in this browser', async () => {
+async function renderGuestProfile() {
   localStorage.clear();
+  onTestFinished(() => localStorage.clear());
   localStorage.setItem('voice-room:name', 'Алиса');
-  stubCanvasAndImages();
   await installWebCallPortsForTest();
-  const settings = await renderWithApp(GuestCallSettings);
-  const input = settings.getByRole('textbox', { name: 'Имя' });
-  const save = settings.getByRole('button', { name: 'Сохранить' });
-  const preview = within(settings.getByRole('region', { name: 'Так вас видят в комнате' }));
+  const view = await renderWithApp(GuestCallSettings);
+  return { view, card: profilePreview(), user: userEvent.setup() };
+}
+
+test('the guest card shows the saved name and guest badge without the account details or a room preview', async () => {
+  const { card } = await renderGuestProfile();
+
+  expect(card.getByText('Алиса')).toBeTruthy();
+  expect(card.getByText('гость')).toBeTruthy();
+  expect(card.queryByText(/^@/)).toBeNull();
+  expect(card.queryByText(/^В VoiceRoom с/)).toBeNull();
+  expect(card.queryByRole('button', { name: 'Скопировать логин' })).toBeNull();
+  expect(card.queryByRole('status')).toBeNull();
+  expect(screen.getByRole('region', { name: 'Так вас видят другие' }).querySelector('.ui-avatar__dot')).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Так вас видят в комнате' })).toBeNull();
+  expect(screen.queryByRole('textbox', { name: 'Имя' })).toBeNull();
+});
+
+test('a guest saves their cleaned name with Enter or the checkmark without a toast', async () => {
+  const { card, user, view } = await renderGuestProfile();
+  const input = await editName();
   expect(input).toHaveProperty('value', 'Алиса');
-  expect(settings.getByText('гость')).toBeTruthy();
-  expect(settings.queryByText('Имя и аватар хранятся только в этом браузере.')).toBeNull();
-  expect(preview.getByRole('heading', { name: /^Алиса/ })).toBeTruthy();
-  expect(save).toHaveProperty('disabled', true);
-  const user = userEvent.setup();
+  expect(document.activeElement).toBe(input);
+  expect(card.getByText('гость')).toBeTruthy();
+
   await user.clear(input);
-  await user.type(input, 'Гость Аня');
-  expect(preview.getByRole('heading', { name: /^Алиса/ })).toBeTruthy();
-  expect(save).toHaveProperty('disabled', false);
-  await user.click(save);
+  await user.type(input, '  Гость Аня  ');
+  expect(localStorage.getItem('voice-room:name')).toBe('Алиса');
+  await user.keyboard('{Enter}');
   expect(localStorage.getItem('voice-room:name')).toBe('Гость Аня');
-  expect(preview.getByRole('heading', { name: /^Гость Аня/ })).toBeTruthy();
-  expect(save).toHaveProperty('disabled', true);
+  expect(card.getByText('Гость Аня')).toBeTruthy();
+  expect(card.queryByRole('textbox', { name: 'Имя' })).toBeNull();
+  expect(document.activeElement).toBe(card.getByRole('button', { name: 'Изменить имя' }));
+
+  const reopened = await editName();
+  await user.clear(reopened);
+  await user.type(reopened, 'Анна');
+  await user.click(card.getByRole('button', { name: 'Сохранить' }));
+  expect(localStorage.getItem('voice-room:name')).toBe('Анна');
+  expect(card.getByText('Анна')).toBeTruthy();
+  expect(useToastsStore(view.pinia).items).toEqual([]);
+});
+
+test('Escape discards the guest name draft and returns focus to the pencil inside settings', async () => {
+  const { card, user } = await renderGuestProfile();
+  const input = await editName();
+  await user.clear(input);
+  await user.type(input, '   ');
+  expect(card.getByRole('button', { name: 'Сохранить' })).toHaveProperty('disabled', true);
+  await user.type(input, 'Черновик');
+  await user.keyboard('{Escape}');
+
+  expect(screen.getByRole('dialog', { name: 'Настройки' })).toBeTruthy();
+  expect(card.queryByRole('textbox', { name: 'Имя' })).toBeNull();
+  expect(document.activeElement).toBe(card.getByRole('button', { name: 'Изменить имя' }));
+  expect(card.getByText('Алиса')).toBeTruthy();
+  expect(localStorage.getItem('voice-room:name')).toBe('Алиса');
+  expect(await editName()).toHaveProperty('value', 'Алиса');
+});
+
+test('guest avatar controls open the picker, use the guest crop and offer change and removal together', async () => {
+  const { exports } = stubCanvasAndImages();
+  const { card, user } = await renderGuestProfile();
+  const input = instanceOf(card.getByLabelText('Аватар'), HTMLInputElement, 'avatar input');
+  const picker = vi.spyOn(input, 'click');
+
+  expect(card.queryByRole('button', { name: 'Сменить аватар' })).toBeNull();
+  expect(card.queryByRole('button', { name: 'Удалить аватар' })).toBeNull();
+  await user.click(card.getByRole('button', { name: 'Аватар профиля' }));
+  await user.click(card.getByRole('button', { name: 'Загрузить аватар' }));
+  expect(picker).toHaveBeenCalledTimes(2);
+
   await pickAndCrop();
   await vi.waitFor(() => expect(localStorage.getItem('voice-room:guest-avatar')).toMatch(/^data:image\//));
-  await user.click(settings.getByRole('button', { name: 'Удалить аватар' }));
+  expect(exports).toEqual([{ width: 128, height: 128, type: 'image/webp' }]);
+  expect(profileImage()?.getAttribute('src')).toBe(localStorage.getItem('voice-room:guest-avatar'));
+  expect(card.queryByRole('button', { name: 'Загрузить аватар' })).toBeNull();
+
+  const actions = within(card.getByRole('group', { name: 'Аватар профиля' }));
+  const clicks = picker.mock.calls.length;
+  await user.click(actions.getByRole('button', { name: 'Сменить аватар' }));
+  expect(picker).toHaveBeenCalledTimes(clicks + 1);
+  await user.click(actions.getByRole('button', { name: 'Удалить аватар' }));
   expect(localStorage.getItem('voice-room:guest-avatar')).toBeNull();
-  localStorage.clear();
+  expect(profileImage()).toBeNull();
+  expect(card.queryByRole('group', { name: 'Аватар профиля' })).toBeNull();
+  expect(card.getByRole('button', { name: 'Загрузить аватар' })).toBeTruthy();
+});
+
+test('guest avatar selection keeps the existing file type and size errors', async () => {
+  const { card, view } = await renderGuestProfile();
+  const toasts = useToastsStore(view.pinia);
+  const input = card.getByLabelText('Аватар');
+
+  await fireEvent.change(input, { target: { files: [new File(['text'], 'notes.txt', { type: 'text/plain' })] } });
+  const huge = new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'huge.png', { type: 'image/png' });
+  await fireEvent.change(input, { target: { files: [huge] } });
+  expect(toasts.items.map(({ message }) => message)).toEqual([
+    'Выберите изображение JPEG, PNG или WebP',
+    'Изображение должно быть меньше 5 МБ'
+  ]);
+  expect(screen.queryByRole('dialog', { name: 'Аватар профиля' })).toBeNull();
 });
