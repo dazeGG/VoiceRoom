@@ -171,13 +171,18 @@ test('a signed-in permanent room shows the timer by its name and keeps settings 
 
   await page.getByRole('button', { name: 'Открыть настройки', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Настройки', exact: true });
-  // The login shows twice: by the avatar and in the preview of the profile card.
-  await expect(settings.getByText(`@${login}`, { exact: true })).toHaveCount(2);
+  // The profile is edited on the card others see, so the login shows once, on it.
+  await expect(settings.getByText(`@${login}`, { exact: true })).toHaveCount(1);
   await expect(
     settings.getByRole('region', { name: 'Так вас видят другие' }).getByText(`@${login}`, { exact: true })
   ).toBeVisible();
+  await expect(settings.getByRole('textbox', { name: 'Имя', exact: true })).toHaveCount(0);
+  await settings.getByRole('button', { name: 'Изменить имя' }).click();
   await expect(settings.getByRole('textbox', { name: 'Имя', exact: true })).toHaveValue(login);
-  await expect(settings.getByRole('button', { name: 'Сохранить', exact: true })).toBeDisabled();
+  // Escape leaves the name as it was and keeps the settings open.
+  await page.keyboard.press('Escape');
+  await expect(settings.getByRole('textbox', { name: 'Имя', exact: true })).toHaveCount(0);
+  await expect(settings).toBeVisible();
 
   const feedback = settings.getByRole('button', { name: 'Написать разработчику' });
   await expect(feedback).toBeVisible();
@@ -203,7 +208,6 @@ test('a signed-in permanent room shows the timer by its name and keeps settings 
   ]);
   expect(uploaded.status(), 'the account avatar upload succeeds').toBe(200);
   await expect(crop).toBeHidden();
-  await expect(settings.getByRole('button', { name: 'Сохранить', exact: true })).toBeDisabled();
   const editAvatar = settings.getByRole('button', { name: 'Сменить аватар' });
   const deleteAvatar = settings.getByRole('button', { name: 'Удалить аватар' });
   const editBox = await boxOf(editAvatar);

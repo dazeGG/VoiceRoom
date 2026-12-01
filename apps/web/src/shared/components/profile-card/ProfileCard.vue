@@ -2,15 +2,23 @@
 import EmojiText from '@/shared/chat/EmojiText.vue';
 import { badgeOf } from '@/shared/badges';
 import { t } from '@/shared/i18n';
-import { Check, MessageSquare, UserMinus, UserPlus } from '@lucide/vue';
+import { Check, MessageSquare, Pencil, UserMinus, UserPlus } from '@lucide/vue';
 import { computed } from 'vue';
-import { AccountBadge, Avatar, Button, Ellipsis } from '@voiceroom/ui-kit/components';
+import { AccountBadge, Avatar, Button, Ellipsis, Pressable } from '@voiceroom/ui-kit/components';
 import { iconSm } from '@voiceroom/ui-kit/icon-defaults';
 import { dayMonthYear, monthYear } from '@/shared/utils/date-format';
 import { getAvatarColor } from '@voiceroom/ui-kit/avatar-colors';
 import type { ProfileCardProps } from './types';
 
-const props = withDefaults(defineProps<ProfileCardProps>(), { friendsSince: null, busy: false });
+const props = withDefaults(defineProps<ProfileCardProps>(), { friendsSince: null, busy: false, size: 'md' });
+defineSlots<{
+  /** Beside the avatar, at the far end: the settings put the avatar controls here. */
+  'avatar-actions'?: () => unknown;
+  /** In place of the name and badge: the settings put the name editor here. */
+  name?: () => unknown;
+  /** After the @login: the settings put the copy button here. */
+  'handle-actions'?: () => unknown;
+}>();
 
 // The card itself takes the person's avatar colour, washed into the surface
 // from the top, so it reads as theirs even when they use a photo — where the
@@ -24,34 +32,56 @@ const memberSinceLabel = computed(() => (props.person.createdAt == null ? '' : m
 </script>
 
 <template>
-  <div class="profile-card" data-profile-card :style="{ '--profile-accent': accent }">
+  <div
+    class="profile-card"
+    :class="{ 'profile-card--lg': size === 'lg' }"
+    data-profile-card
+    :style="{ '--profile-accent': accent }"
+  >
     <div class="profile-card__banner"></div>
     <div class="profile-card__body">
-      <span class="profile-card__avatar">
-        <Avatar
-          :name="person.name"
-          :src="person.avatarUrl"
-          :color-key="person.avatarColorKey"
-          :background="person.avatarAccent || undefined"
-          :size="56"
-          :online="person.presence === 'online'"
-          :afk="person.presence === 'away'"
-          :dnd="person.presence === 'dnd'"
-          :show-dot="relationship !== 'unavailable'"
-          ring="var(--vr-surface-2)"
-        />
-      </span>
+      <div class="profile-card__top">
+        <span class="profile-card__avatar">
+          <component
+            :is="onAvatarClick ? Pressable : 'span'"
+            :class="{ 'profile-card__avatar-button': onAvatarClick }"
+            v-bind="onAvatarClick ? { display: 'inline-flex', 'aria-label': avatarLabel, onClick: onAvatarClick } : {}"
+          >
+            <Avatar
+              :name="person.name"
+              :src="person.avatarUrl"
+              :color-key="person.avatarColorKey"
+              :background="person.avatarAccent || undefined"
+              :size="size === 'lg' ? 80 : 56"
+              :online="person.presence === 'online'"
+              :afk="person.presence === 'away'"
+              :dnd="person.presence === 'dnd'"
+              :show-dot="relationship !== 'unavailable' && relationship !== 'self'"
+              ring="var(--vr-surface-2)"
+            />
+            <span v-if="onAvatarClick" class="profile-card__avatar-overlay" aria-hidden="true"
+              ><Pencil v-bind="iconSm"
+            /></span>
+          </component>
+        </span>
+        <slot name="avatar-actions" />
+      </div>
 
       <span class="profile-card__identity">
         <span class="profile-card__name-row">
-          <Ellipsis class="profile-card__name" :text="person.name" tag="span"
-            ><EmojiText :text="person.name"
-          /></Ellipsis>
-          <AccountBadge :badge="badgeOf(person.userId)" :size="18" />
+          <slot name="name">
+            <Ellipsis class="profile-card__name" :text="person.name" tag="span"
+              ><EmojiText :text="person.name"
+            /></Ellipsis>
+            <AccountBadge :badge="badgeOf(person.userId)" :size="18" />
+          </slot>
         </span>
-        <Ellipsis v-if="person.login" class="profile-card__handle" :text="`@${person.login}`" tag="span"
-          ><EmojiText :text="`@${person.login}`"
-        /></Ellipsis>
+        <span v-if="person.login" class="profile-card__handle-row">
+          <Ellipsis class="profile-card__handle" :text="`@${person.login}`" tag="span"
+            ><EmojiText :text="`@${person.login}`"
+          /></Ellipsis>
+          <slot name="handle-actions" />
+        </span>
       </span>
 
       <p v-if="memberSinceLabel" class="profile-card__member-since">
