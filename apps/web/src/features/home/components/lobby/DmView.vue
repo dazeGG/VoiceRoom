@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isDeletedAccountLogin } from '@voiceroom/shared/account-security';
 import { isOfficialAccount } from '@voiceroom/shared/official-account';
 import { badgeOf } from '@/shared/badges';
 import { t } from '@/shared/i18n';
@@ -71,6 +72,16 @@ const canCall = computed(
   () => lobby.thread.contact?.canCall ?? Boolean(lobby.friends.find((entry) => entry.user.id === peerId.value))
 );
 const stranger = computed(() => lobby.thread.contact?.isFriend === false);
+// A deleted account's login is a placeholder, and it has no profile to open.
+const deleted = computed(() => Boolean(peer.value && isDeletedAccountLogin(peer.value.login)));
+const strangerLabel = computed(() => {
+  if (!peer.value) return '';
+  const login = peer.value.login;
+  const relationship = lobby.getFriendRelationship(peer.value.id);
+  if (relationship === 'outgoing') return t('@{login} · заявка отправлена', { login });
+  if (relationship === 'incoming') return t('@{login} · хочет добавить вас в друзья', { login });
+  return t('@{login} · не в друзьях', { login });
+});
 // The official VoiceRoom account has no profile, friendship, block or calls.
 const official = computed(() => isOfficialAccount({ id: peerId.value }));
 const call = useCallEntry(
@@ -156,6 +167,7 @@ const drop = new AttachmentDrop({
               <EmojiText :text="peerName" /><AccountBadge :badge="official ? 'official' : badgeOf(headerPeer.id)" />
             </div>
             <div
+              v-if="!deleted"
               :class="[
                 'dm-view__head-status',
                 `dm-view__head-status--${status || (call.visible && call.peerInCall) ? 'in-call' : presence}`
@@ -169,7 +181,7 @@ const drop = new AttachmentDrop({
                   : call.visible && call.peerInCall
                     ? t('в звонке')
                     : stranger && peer
-                      ? t('@{login} · не в друзьях', { login: peer.login })
+                      ? strangerLabel
                       : presenceStatusLabel(presence).toLowerCase())
               }}
             </div>
@@ -187,7 +199,7 @@ const drop = new AttachmentDrop({
           <CallEntryIcon :mode="call.mode" />
         </IconButton>
         <IconButton
-          v-if="!official"
+          v-if="!official && !deleted"
           :label="t('Профиль')"
           :aria-pressed="lobby.thread.profileOpen"
           :size="portrait ? 44 : 40"
@@ -237,7 +249,7 @@ const drop = new AttachmentDrop({
     </div>
 
     <DmProfilePanel
-      v-if="chatVisible && lobby.thread.profileOpen && peer && !official"
+      v-if="chatVisible && lobby.thread.profileOpen && peer && !official && !deleted"
       :key="peer.id"
       :peer="peer"
       :online="online"

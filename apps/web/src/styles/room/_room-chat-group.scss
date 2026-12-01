@@ -57,7 +57,6 @@
   border-radius: 50%;
   background: transparent;
 
-  &:hover,
   &:focus-visible {
     outline: var(--space-2) solid var(--vr-accent);
     outline-offset: var(--space-2);
