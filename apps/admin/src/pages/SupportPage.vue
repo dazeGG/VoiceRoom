@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Check } from '@lucide/vue';
 import { AccountBadge as OfficialMark, Field, FileAttachment, Textarea } from '@voiceroom/ui-kit/components';
-import { computed, ref, useId, watch } from 'vue';
+import { computed, ref, useId, useTemplateRef, watch } from 'vue';
 import {
   SUPPORT_TEXT_MAX_LENGTH,
   type SupportMessage,
@@ -12,7 +12,6 @@ import {
   type SupportThreadSummary
 } from '@voiceroom/shared/contracts/support';
 import { ApiError } from '../api/client.ts';
-import { ERROR_TEXTS } from '../api/error-texts.ts';
 import {
   fetchSupportThread,
   fetchSupportThreads,
@@ -37,8 +36,6 @@ type Entry =
 const emit = defineEmits<{ unread: [count: number]; openAccount: [accountId: string] }>();
 const id = useId();
 const status = ref<SupportStatus>('open');
-// The conversation a staff member chose. Until they choose, the newest one is
-// shown, but nobody has looked at it, so it is not marked read.
 const selected = ref<string | null>(null);
 
 const {
@@ -53,12 +50,6 @@ const {
   refreshMs: REFRESH_MS
 });
 const threads = computed(() => list.value?.threads ?? []);
-const currentId = computed(
-  () =>
-    threads.value.find((thread) => thread.person.id === selected.value)?.person.id ??
-    threads.value[0]?.person.id ??
-    null
-);
 
 function emptyList(): SupportThreadList {
   return { ok: true, threads: [], counts: { open: 0, resolved: 0 }, openUnread: 0 };
@@ -97,21 +88,23 @@ async function markSeen(shown: SupportThread): Promise<void> {
 }
 
 const {
-  data: thread,
+  data: loadedThread,
+  busy: loadingThread,
   failure: threadFailure,
   reload: reloadThread,
   update: updateThread
 } = useAdminResource(
   async () => {
-    const userId = currentId.value;
+    const userId = selected.value;
     if (!userId) return null;
     const shown = await fetchSupportThread(userId);
     void markSeen(shown);
     return shown;
   },
-  [currentId],
+  [selected],
   { failureText: 'Не удалось загрузить переписку', refreshMs: REFRESH_MS }
 );
+const thread = computed(() => (loadedThread.value?.person.id === selected.value ? loadedThread.value : null));
 useRefreshStatus(() => ({ at: loadedAt.value, everyMs: REFRESH_MS, busy: loading.value, reload }));
 
 watch(
@@ -123,10 +116,13 @@ watch(
 
 /** A staff member opens a conversation: it is loaded afresh and then marked read. */
 function choose(userId: string): void {
-  const shownAlready = currentId.value === userId;
-  selected.value = userId;
   pendingRead = userId;
-  if (shownAlready) reloadThread();
+  if (selected.value === userId) {
+    scrollToNewest();
+    reloadThread();
+  } else {
+    selected.value = userId;
+  }
 }
 
 const segments = computed(() => [
@@ -135,6 +131,7 @@ const segments = computed(() => [
 ]);
 
 function chooseStatus(next: SupportStatus): void {
+  if (next === status.value) return;
   status.value = next;
   selected.value = null;
 }
@@ -154,11 +151,43 @@ const timeline = computed<Entry[]>(() => {
   return entries.sort((a, b) => a.at - b.at);
 });
 
+const history = useTemplateRef<HTMLElement>('history');
+const timelineElement = useTemplateRef<HTMLOListElement>('timeline');
+let atNewest = true;
+
+function scrollToNewest(): void {
+  const element = history.value;
+  if (!element) return;
+  element.scrollTop = element.scrollHeight;
+  atNewest = true;
+}
+
+function trackHistoryScroll(): void {
+  const element = history.value;
+  if (element) atNewest = element.scrollHeight - element.scrollTop - element.clientHeight <= 1;
+}
+
+watch([history, () => timeline.value.length, () => timeline.value.at(-1)?.key], scrollToNewest, { flush: 'post' });
+watch([history, timelineElement], ([viewport, entries], _, onCleanup) => {
+  if (!viewport || !entries || typeof ResizeObserver === 'undefined') return;
+  const observer = new ResizeObserver(() => {
+    if (atNewest) scrollToNewest();
+  });
+  observer.observe(viewport);
+  observer.observe(entries);
+  onCleanup(() => observer.disconnect());
+});
+
 const mode = ref<Mode>('reply');
 const draft = ref('');
 const sending = ref(false);
 const resolving = ref(false);
 const error = ref('');
+watch(selected, () => {
+  draft.value = '';
+  mode.value = 'reply';
+  error.value = '';
+});
 // Why VoiceRoom cannot answer here; notes stay open either way.
 const closedReason = computed(() => {
   const current = thread.value;
@@ -187,8 +216,9 @@ function chooseMode(next: Mode): void {
 const failureText = (cause: unknown, fallback: string) =>
   cause instanceof Error && cause.message ? cause.message : fallback;
 
-function withThread(change: (current: SupportThread) => SupportThread): void {
-  updateThread((current) => (current ? change(current) : current));
+function withThread(userId: string, change: (current: SupportThread) => SupportThread): void {
+  const current = thread.value;
+  if (current?.person.id === userId) updateThread(() => change(current));
 }
 
 // One key per answer: a retry after a lost response repeats it, so the person gets it once.
@@ -211,17 +241,15 @@ async function send(): Promise<void> {
     if (activeMode.value === 'reply') {
       const message = await replySupport(userId, text, replyKey(userId, text));
       pendingReply = null;
-      // Answering is looking: later messages of the person get marked read.
-      selected.value = userId;
-      withThread((value) => ({ ...value, messages: [...value.messages, message] }));
+      withThread(userId, (value) => ({ ...value, messages: [...value.messages, message] }));
       reload();
     } else {
       const note = await noteSupport(userId, text);
-      withThread((value) => ({ ...value, notes: [...value.notes, note] }));
+      withThread(userId, (value) => ({ ...value, notes: [...value.notes, note] }));
     }
-    draft.value = '';
+    if (selected.value === userId) draft.value = '';
   } catch (cause) {
-    error.value = failureText(cause, 'Не удалось отправить');
+    if (selected.value === userId) error.value = failureText(cause, 'Не удалось отправить');
   } finally {
     sending.value = false;
   }
@@ -234,22 +262,11 @@ async function resolve(): Promise<void> {
   resolving.value = true;
   error.value = '';
   try {
-    if (selected.value !== userId) {
-      // Only shown so far: open it for real, so staff resolve what they see.
-      selected.value = userId;
-      pendingRead = userId;
-      const fresh = await fetchSupportThread(userId);
-      updateThread(() => fresh);
-      await markSeen(fresh);
-      if (newestFromPerson(fresh) > newestFromPerson(current)) {
-        error.value = ERROR_TEXTS.support_thread_changed;
-        return;
-      }
-    }
-    const resolved = await resolveSupport(userId);
-    withThread((value) => ({ ...value, status: resolved.status, resolvedAt: resolved.resolvedAt }));
+    await resolveSupport(userId);
+    if (selected.value === userId) selected.value = null;
     reload();
   } catch (cause) {
+    if (selected.value !== userId) return;
     error.value = failureText(cause, 'Не удалось отметить решённым');
     // The person wrote meanwhile: show it, and the refresh marks it read.
     if (cause instanceof ApiError && cause.code === 'support_thread_changed') reloadThread();
@@ -302,7 +319,7 @@ const avatarOf = (who: {
         <li v-for="summary in threads" :key="summary.person.id">
           <ListItem
             interactive
-            :selected="summary.person.id === currentId"
+            :selected="summary.person.id === selected"
             :avatar="avatarOf({ ...summary.person, displayName: nameOf(summary.person) })"
             :caption="preview(summary)"
             @activate="choose(summary.person.id)"
@@ -320,8 +337,9 @@ const avatarOf = (who: {
       </ul>
     </section>
 
-    <Card v-if="currentId" as="section" class="admin-support-chat" :aria-labelledby="id + '-chat'">
-      <Notice v-if="threadFailure && !thread" :failure="threadFailure" @retry="reloadThread" />
+    <Card as="section" class="admin-support-chat" :aria-labelledby="thread ? id + '-chat' : undefined">
+      <EmptyState v-if="!selected" class="admin-support-chat__empty" title="Выберите диалог" compact />
+      <Notice v-else-if="threadFailure && !loadingThread && !thread" :failure="threadFailure" @retry="reloadThread" />
       <p v-else-if="!thread" class="admin-metric-note" aria-busy="true">Загружаем переписку…</p>
       <template v-else>
         <header class="admin-support-chat__header">
@@ -342,80 +360,90 @@ const avatarOf = (who: {
           <Pill v-else tone="success">Решено {{ formatWhen(thread.resolvedAt) }}</Pill>
         </header>
 
-        <Callout
-          v-if="thread.conversationDeleted"
-          tone="warning"
-          title="Человек удалил переписку"
-          text="Заметки и статус остались, ответить уже нельзя."
-        />
-        <Callout
-          v-else-if="closedReason"
-          tone="info"
-          :title="closedReason"
-          text="Ответить от VoiceRoom нельзя, заметки для команды остаются."
-        />
-
-        <ol class="admin-support-chat__timeline" aria-label="Переписка">
-          <li v-for="entry in timeline" :key="entry.key">
-            <Callout v-if="entry.kind === 'note'" tone="info" title="Заметка для команды" role="note">
-              <p class="admin-support-note__body">{{ entry.note.body }}</p>
-              <p class="admin-support-note__meta admin-metric-note">
-                {{ entry.note.authorName }}, {{ formatWhen(entry.note.createdAt) }}
-              </p>
-            </Callout>
-            <div v-else class="admin-support-message">
-              <Avatar
-                v-if="entry.message.fromPerson"
-                v-bind="avatarOf({ ...thread.person, displayName: nameOf(thread.person) })"
-                :size="32"
-              />
-              <Avatar v-else v-bind="avatarOf(thread.official)" brand :size="32" />
-              <div class="admin-support-message__body">
-                <span class="admin-support-message__author">
-                  <strong
-                    >{{ entry.message.fromPerson ? nameOf(thread.person) : thread.official.displayName
-                    }}<OfficialMark v-if="!entry.message.fromPerson" badge="official" :size="16"
-                  /></strong>
-                  <span class="admin-metric-note">
-                    {{ formatWhen(entry.message.createdAt)
-                    }}<template v-if="entry.message.staffName"> · ответил {{ entry.message.staffName }}</template>
+        <div
+          ref="history"
+          class="admin-support-chat__history"
+          role="region"
+          aria-label="История сообщений"
+          tabindex="0"
+          @scroll="trackHistoryScroll"
+        >
+          <Callout
+            v-if="thread.conversationDeleted"
+            class="admin-support-chat__notice"
+            tone="warning"
+            title="Человек удалил переписку"
+            text="Заметки и статус остались, ответить уже нельзя."
+          />
+          <Callout
+            v-else-if="closedReason"
+            class="admin-support-chat__notice"
+            tone="info"
+            :title="closedReason"
+            text="Ответить от VoiceRoom нельзя, заметки для команды остаются."
+          />
+          <ol ref="timeline" class="admin-support-chat__timeline" aria-label="Переписка">
+            <li v-for="entry in timeline" :key="entry.key">
+              <Callout v-if="entry.kind === 'note'" tone="info" title="Заметка для команды" role="note">
+                <p class="admin-support-note__body">{{ entry.note.body }}</p>
+                <p class="admin-support-note__meta admin-metric-note">
+                  {{ entry.note.authorName }}, {{ formatWhen(entry.note.createdAt) }}
+                </p>
+              </Callout>
+              <div v-else class="admin-support-message">
+                <Avatar
+                  v-if="entry.message.fromPerson"
+                  v-bind="avatarOf({ ...thread.person, displayName: nameOf(thread.person) })"
+                  :size="32"
+                />
+                <Avatar v-else v-bind="avatarOf(thread.official)" brand :size="32" />
+                <div class="admin-support-message__body">
+                  <span class="admin-support-message__author">
+                    <strong
+                      >{{ entry.message.fromPerson ? nameOf(thread.person) : thread.official.displayName
+                      }}<OfficialMark v-if="!entry.message.fromPerson" badge="official" :size="16"
+                    /></strong>
+                    <span class="admin-metric-note">
+                      {{ formatWhen(entry.message.createdAt)
+                      }}<template v-if="entry.message.staffName"> · ответил {{ entry.message.staffName }}</template>
+                    </span>
                   </span>
-                </span>
-                <p v-if="entry.message.body" class="admin-support-message__text">{{ entry.message.body }}</p>
-                <div v-if="entry.message.attachments.length" class="admin-support-message__attachments">
-                  <template v-for="attachment in entry.message.attachments" :key="attachment.id">
-                    <div
-                      v-if="
-                        attachment.kind === 'file' ||
-                        (attachment.kind === 'diagnostics' && attachment.name && typeof attachment.bytes === 'number')
-                      "
-                      class="admin-support-message__file-row"
-                    >
-                      <FileAttachment
-                        class="admin-support-message__file"
-                        preserve-extension
-                        :kind="attachment.kind === 'file' ? 'file' : 'diagnostics'"
-                        :name="attachment.name || 'Файл'"
-                        :bytes="attachment.bytes ?? null"
-                        :mime-type="attachment.mimeType"
-                        :url="attachment.url"
+                  <p v-if="entry.message.body" class="admin-support-message__text">{{ entry.message.body }}</p>
+                  <div v-if="entry.message.attachments.length" class="admin-support-message__attachments">
+                    <template v-for="attachment in entry.message.attachments" :key="attachment.id">
+                      <div
+                        v-if="
+                          attachment.kind === 'file' ||
+                          (attachment.kind === 'diagnostics' && attachment.name && typeof attachment.bytes === 'number')
+                        "
+                        class="admin-support-message__file-row"
+                      >
+                        <FileAttachment
+                          class="admin-support-message__file"
+                          preserve-extension
+                          :kind="attachment.kind === 'file' ? 'file' : 'diagnostics'"
+                          :name="attachment.name || 'Файл'"
+                          :bytes="attachment.bytes ?? null"
+                          :mime-type="attachment.mimeType"
+                          :url="attachment.url"
+                        />
+                      </div>
+                      <img
+                        v-else-if="attachment.url && (attachment.kind ?? 'image') === 'image'"
+                        class="admin-support-message__image"
+                        :src="attachment.url"
+                        :width="attachment.width ?? undefined"
+                        :height="attachment.height ?? undefined"
+                        alt="Изображение из переписки"
+                        loading="lazy"
                       />
-                    </div>
-                    <img
-                      v-else-if="attachment.url && (attachment.kind ?? 'image') === 'image'"
-                      class="admin-support-message__image"
-                      :src="attachment.url"
-                      :width="attachment.width ?? undefined"
-                      :height="attachment.height ?? undefined"
-                      alt="Изображение из переписки"
-                      loading="lazy"
-                    />
-                  </template>
+                    </template>
+                  </div>
                 </div>
               </div>
-            </div>
-          </li>
-        </ol>
+            </li>
+          </ol>
+        </div>
 
         <form class="admin-support-composer" @submit.prevent="send">
           <SegmentControl
@@ -428,10 +456,10 @@ const avatarOf = (who: {
           <Field :id="id + '-draft'" visually-hidden-label :label="activeMode === 'note' ? 'Заметка' : 'Ответ'">
             <Textarea
               v-model="draft"
+              variant="compact"
               :maxlength="SUPPORT_TEXT_MAX_LENGTH"
               :show-count="false"
               :placeholder="placeholder"
-              :rows="2"
             />
           </Field>
           <Callout v-if="error" tone="danger" :title="error" role="alert" />
