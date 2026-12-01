@@ -2,7 +2,9 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { WHATS_NEW_RELEASE } from '../src/shared/whats-new-release.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test, expect, chromium, type BrowserContext, type Route } from '@playwright/test';
+import { test, expect, chromium, type BrowserContext, type Locator, type Route } from '@playwright/test';
+import type { StaffMe } from '@voiceroom/shared/contracts/staff';
+import type { SupportThread, SupportThreadList } from '@voiceroom/shared/contracts/support';
 const frontendByPort: Record<number, string> = { 15181: 'admin', 15180: 'web', 15182: 'site' };
 const selectedFrontend = process.env['UI_AUDIT_FRONTEND'];
 function includesFrontend(port: number): boolean {
@@ -39,6 +41,87 @@ test('admin modal blocks global search focus', async ({ page }) => {
     await page.getByRole('dialog', { name: 'Fixture modal' }).evaluate((el) => el.contains(document.activeElement))
   ).toBe(true);
 });
+const origin = 'http://127.0.0.1:15181';
+const person = {
+  id: 'visitor',
+  login: 'visitor',
+  displayName: 'Visitor',
+  avatarUrl: null,
+  avatarColorKey: 'blue',
+  avatarAccent: null
+};
+const at = Date.UTC(2026, 10, 27, 11, 2);
+const reply = 'Спасибо за сообщение';
+const staff = {
+  ok: true,
+  user: { ...person, id: 'staff', login: 'staff', displayName: 'Staff' },
+  role: 'admin',
+  permissions: ['support.reply'],
+  siteUrl: origin
+} satisfies StaffMe;
+const threads = {
+  ok: true,
+  threads: [{ person, status: 'open', unread: false, lastUserMessageAt: at, lastMessage: null }],
+  counts: { open: 1, resolved: 0 },
+  openUnread: 0
+} satisfies SupportThreadList;
+const thread = {
+  ok: true,
+  person,
+  personState: 'active',
+  official: { displayName: 'VoiceRoom', avatarUrl: null, avatarColorKey: 'olive', avatarAccent: null },
+  status: 'open',
+  resolvedAt: null,
+  conversationDeleted: false,
+  messages: [{ id: 'reply', fromPerson: false, body: reply, createdAt: at, attachments: [], staffName: 'Staff' }],
+  notes: []
+} satisfies SupportThread;
+const responses = new Map<string, unknown>([
+  ['/api/staff/me', staff],
+  ['/api/admin/support/unread', { ok: true, openUnread: 0 }],
+  ['/api/admin/support/threads', threads],
+  ['/api/admin/support/threads/visitor', thread],
+  ['/api/admin/support/threads/visitor/read', { ok: true, openUnread: 0 }]
+]);
+
+async function expectMascotFill(mascot: Locator, color: string): Promise<void> {
+  await expect(mascot).toBeVisible();
+  const shapes = mascot.locator('path[mask], circle');
+  await expect(shapes).toHaveCount(3);
+  for (const shape of await shapes.all()) await expect(shape).toHaveCSS('fill', color);
+}
+
+for (const width of [1440, 390]) {
+  test(`admin support avatar and sidebar use the brand color at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.route(
+      (url) => url.origin === origin && url.pathname.startsWith('/api/'),
+      (route) => {
+        const json = responses.get(new URL(route.request().url()).pathname);
+        return json ? route.fulfill({ json }) : route.abort();
+      }
+    );
+    await page.goto(`${origin}/support`);
+    await page.getByRole('button', { name: /Visitor @visitor/ }).click();
+    const timeline = page.getByRole('list', { name: 'Переписка' });
+    await expect(timeline.getByText(reply)).toBeVisible();
+
+    const brandColor = await page.evaluate(() => {
+      const sample = document.createElement('span');
+      sample.style.color = 'var(--vr-brand)';
+      document.body.append(sample);
+      const color = getComputedStyle(sample).color;
+      sample.remove();
+      return color;
+    });
+    await expectMascotFill(timeline.locator('svg:has(mask)'), brandColor);
+
+    await page.evaluate(() =>
+      document.documentElement.classList.replace('theme--graphite-volt', 'theme--graphite-ice')
+    );
+    await expectMascotFill(page.locator('.admin-sidebar__mark'), brandColor);
+  });
+}
 test('popover returns focus on Escape', async ({ page }) => {
   await page.goto('http://127.0.0.1:15181/test/browser/');
   await page.getByRole('button', { name: 'Dates', exact: true }).click();
