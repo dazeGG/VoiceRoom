@@ -28,7 +28,8 @@ export function attachmentFileName(attachment: { metadata?: unknown }): string |
 }
 
 export const DOWNLOAD_MIME_TYPE = 'application/octet-stream';
-const MIME_TOKEN = "[a-z0-9!#$%&'*+.^_`|~-]+";
+// RFC 6838 caps each part at 127 characters, so the type fits its varchar(255) column.
+const MIME_TOKEN = "[a-z0-9!#$%&'*+.^_`|~-]{1,127}";
 const MIME_TYPE_PATTERN = new RegExp(`^${MIME_TOKEN}/${MIME_TOKEN}$`);
 
 export function chatFileMimeType(claim: string | undefined): string {

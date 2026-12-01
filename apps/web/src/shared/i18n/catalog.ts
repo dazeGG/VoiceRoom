@@ -1061,26 +1061,31 @@ export const english = {
   'Не удалось отложить напоминание': 'Failed to snooze reminder',
   'Новая жалоба': 'New complaint',
   Посмотреть: 'View',
-  'Звонки друзьям': 'Call your friends',
-  'Позвоните другу прямо из личных сообщений. Звонок защищён сквозным шифрованием: сверьте четыре эмодзи под замком.':
-    'Call a friend right from your direct messages. Calls are end-to-end encrypted: compare the four emoji under the lock icon.',
-  'Звонок другу в личных сообщениях: плитки собеседников, панель управления и открытый код из четырёх эмодзи под замком':
-    'Call with a friend in direct messages: participant tiles, call controls, and the four-emoji code revealed under the lock icon',
-  'Панель звонка прячется': 'Hide the call controls',
-  'Включите «Скрывать панель звонка» во внешнем виде, и панель появится, только когда вы наведёте курсор на звонок.':
-    'Turn on “Hide call controls” in Appearance to show the controls only when you hover over the call.',
-  'Звонок: курсор уходит со сцены, панель управления скрывается, плитки занимают её место':
-    'Call: the pointer leaves the stage, the call controls hide, and the tiles expand into their place',
-  'Форматирование в чате': 'Chat formatting',
-  'Жирный, курсив, код и списки прямо в сообщениях: пишите, как в Markdown.':
-    'Use Markdown to add bold, italics, code, and lists right in your messages.',
-  'Чат: сообщение со словом жирным шрифтом, курсивом, фрагментом кода и списком':
-    'Chat: a message with a bold word, italics, a code snippet, and a list',
-  'English и Français': 'English and French',
-  'Интерфейс теперь доступен на английском и французском. Язык меняется во внешнем виде.':
-    'The interface is now available in English and French. Change your language in Appearance.',
-  'Настройки, «Внешний вид»: выбор языка, интерфейс переключается на английский':
-    'Settings, Appearance: selecting a language switches the interface to English',
+  'Чаты и друзья': 'Chats and friends',
+  'Слева теперь ваши переписки. Друзья и заявки живут на своей странице, а «Новый чат» найдёт любого.':
+    'Your conversations are now on the left. Friends and requests have their own page, and “New chat” finds anyone.',
+  'Боковая панель с чатами, страница «Друзья» с вкладками и окно «Новый чат» с поиском людей':
+    'The sidebar with chats, the Friends page with its tabs, and the New chat window with people search',
+  'Файлы в чате': 'Files in chat',
+  'Отправляйте любые файлы до 25 МБ в личные сообщения и чат комнаты. Фото с телефона и GIF тоже.':
+    'Send any file up to 25 MB in direct messages and room chat. Phone photos and GIFs too.',
+  'Чат: в сообщение добавляют документ и фото, они уходят собеседнику':
+    'Chat: a document and a photo are added to a message and sent',
+  'Кто может вам писать': 'Who can message you',
+  'Теперь написать вам может не только друг. В «Конфиденциальности» выберите, кто может писать и звонить.':
+    'Now people who are not your friends can message you too. Choose who can message and call you in Privacy.',
+  'Настройки, «Конфиденциальность»: кто может писать и звонить, чёрный список':
+    'Settings, Privacy: who can message and call you, and the block list',
+  'Петербург или Москва': 'Saint Petersburg or Moscow',
+  'Выберите сервер звонка рядом с «Пригласить». Вся комната переедет вместе с вами, не выходя из звонка.':
+    'Pick the call server next to “Invite”. The whole room moves with you without leaving the call.',
+  'Комната: открывают выбор сервера рядом с «Пригласить» и переключают звонок на Москву':
+    'Room: the server list next to Invite is opened and the call switches to Moscow',
+  'Напишите разработчику': 'Write to the developer',
+  'Расскажите, что нравится и что мешает. Я отвечаю в этом же чате, а диагностику можно приложить сразу.':
+    'Tell me what you like and what gets in the way. I answer in the same chat, and you can attach diagnostics right away.',
+  'Карточка «Как вам VoiceRoom?» открывает чат с разработчиком, в меню «+» есть «Приложить диагностику»':
+    'The “How is VoiceRoom working for you?” card opens the chat with the developer, and the “+” menu has “Attach diagnostics”',
   'Ефремов Владимир Владимирович': 'Efremov Vladimir Vladimirovich',
   'физическое лицо, плательщик налога на профессиональный доход (самозанятый)':
     'individual, payer of professional income tax (self-employed)',
@@ -3112,26 +3117,31 @@ export const french: Record<MessageKey, string> = {
   'Не удалось отложить напоминание': 'Échec de la répétition du rappel',
   'Новая жалоба': 'Nouvelle plainte',
   Посмотреть: 'Voir',
-  'Звонки друзьям': 'Appeler vos amis',
-  'Позвоните другу прямо из личных сообщений. Звонок защищён сквозным шифрованием: сверьте четыре эмодзи под замком.':
-    'Appelez un ami depuis vos messages privés. Les appels sont chiffrés de bout en bout : comparez les quatre émojis sous le cadenas.',
-  'Звонок другу в личных сообщениях: плитки собеседников, панель управления и открытый код из четырёх эмодзи под замком':
-    'Appel avec un ami dans les messages privés : vignettes des participants, commandes et code de quatre émojis affiché sous le cadenas',
-  'Панель звонка прячется': 'Masquer les commandes d’appel',
-  'Включите «Скрывать панель звонка» во внешнем виде, и панель появится, только когда вы наведёте курсор на звонок.':
-    'Activez « Masquer les commandes d’appel » dans Apparence pour afficher les commandes au survol de l’appel.',
-  'Звонок: курсор уходит со сцены, панель управления скрывается, плитки занимают её место':
-    'Appel : le pointeur quitte la zone d’appel, les commandes se masquent et les vignettes prennent leur place',
-  'Форматирование в чате': 'Mise en forme des messages',
-  'Жирный, курсив, код и списки прямо в сообщениях: пишите, как в Markdown.':
-    'Utilisez Markdown pour ajouter du gras, de l’italique, du code et des listes dans vos messages.',
-  'Чат: сообщение со словом жирным шрифтом, курсивом, фрагментом кода и списком':
-    'Discussion : un message avec un mot en gras, de l’italique, un extrait de code et une liste',
-  'English и Français': 'Anglais et français',
-  'Интерфейс теперь доступен на английском и французском. Язык меняется во внешнем виде.':
-    'L’interface est désormais disponible en anglais et en français. Changez la langue dans Apparence.',
-  'Настройки, «Внешний вид»: выбор языка, интерфейс переключается на английский':
-    'Paramètres, Apparence : le choix de la langue fait passer l’interface en anglais',
+  'Чаты и друзья': 'Discussions et amis',
+  'Слева теперь ваши переписки. Друзья и заявки живут на своей странице, а «Новый чат» найдёт любого.':
+    'Vos discussions sont désormais à gauche. Les amis et les demandes ont leur propre page, et « Nouvelle discussion » trouve n’importe qui.',
+  'Боковая панель с чатами, страница «Друзья» с вкладками и окно «Новый чат» с поиском людей':
+    'La barre latérale avec les discussions, la page Amis et ses onglets, et la fenêtre Nouvelle discussion avec la recherche de personnes',
+  'Файлы в чате': 'Fichiers dans les discussions',
+  'Отправляйте любые файлы до 25 МБ в личные сообщения и чат комнаты. Фото с телефона и GIF тоже.':
+    'Envoyez n’importe quel fichier jusqu’à 25 Mo dans les messages privés et la discussion du salon. Photos de téléphone et GIF compris.',
+  'Чат: в сообщение добавляют документ и фото, они уходят собеседнику':
+    'Discussion : un document et une photo sont ajoutés à un message puis envoyés',
+  'Кто может вам писать': 'Qui peut vous écrire',
+  'Теперь написать вам может не только друг. В «Конфиденциальности» выберите, кто может писать и звонить.':
+    'Désormais, d’autres personnes que vos amis peuvent vous écrire. Choisissez qui peut vous écrire et vous appeler dans Confidentialité.',
+  'Настройки, «Конфиденциальность»: кто может писать и звонить, чёрный список':
+    'Paramètres, Confidentialité : qui peut vous écrire et vous appeler, et la liste de blocage',
+  'Петербург или Москва': 'Saint-Pétersbourg ou Moscou',
+  'Выберите сервер звонка рядом с «Пригласить». Вся комната переедет вместе с вами, не выходя из звонка.':
+    'Choisissez le serveur d’appel à côté de « Inviter ». Tout le salon change avec vous, sans quitter l’appel.',
+  'Комната: открывают выбор сервера рядом с «Пригласить» и переключают звонок на Москву':
+    'Salon : la liste des serveurs à côté de Inviter s’ouvre et l’appel passe sur Moscou',
+  'Напишите разработчику': 'Écrivez au développeur',
+  'Расскажите, что нравится и что мешает. Я отвечаю в этом же чате, а диагностику можно приложить сразу.':
+    'Dites-moi ce qui vous plaît et ce qui vous gêne. Je réponds dans cette même discussion, et vous pouvez joindre un diagnostic tout de suite.',
+  'Карточка «Как вам VoiceRoom?» открывает чат с разработчиком, в меню «+» есть «Приложить диагностику»':
+    'La carte « Que pensez-vous de VoiceRoom ? » ouvre la discussion avec le développeur, et le menu « + » propose « Joindre un rapport de diagnostic »',
   'Ефремов Владимир Владимирович': 'Efremov Vladimir Vladimirovitch',
   'физическое лицо, плательщик налога на профессиональный доход (самозанятый)':
     "particulier assujetti à l'impôt sur le revenu professionnel (indépendant)",

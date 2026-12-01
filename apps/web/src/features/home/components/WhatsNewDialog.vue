@@ -3,7 +3,6 @@
 import { t } from '@/shared/i18n';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { fetchWhatsNew, markWhatsNewSeen } from '@/api/auth';
-import { useFriendCallStore } from '@/features/friend-call/friend-call.store';
 import {
   Button,
   DialogRoot,
@@ -12,43 +11,32 @@ import {
   DialogTitle,
   DialogDescription
 } from '@voiceroom/ui-kit/components';
-import { WHATS_NEW_SLIDES, WHATS_NEW_SLIDE_MS, shouldShowWhatsNew, type WhatsNewSlide } from '../model/whats-new';
+import { WHATS_NEW_SLIDES, WHATS_NEW_SLIDE_MS, shouldShowWhatsNew, type WhatsNewAction } from '../model/whats-new';
 
 const props = withDefaults(defineProps<{ paused?: boolean }>(), { paused: false });
 
 const emit = defineEmits<{
-  openAppearance: [];
+  /** A slide's extra button: open the privacy settings or the chat with the developer. */
+  act: [action: WhatsNewAction];
   /** Lets the lobby hold back other prompts while the story is on screen. */
   openChange: [open: boolean];
 }>();
 
-const calls = useFriendCallStore();
 const due = ref(false);
-// Waits while a more urgent dialog, such as a new sign-in question, is up. A signed-in shell also waits for the
-// calls bootstrap, which settles even when it fails, so the calls slide is decided before the story starts.
-// Where calls never start (a guest page), the story does not wait for them.
-const open = computed(() => due.value && (calls.missedLoaded || !calls.userId) && !props.paused);
+// Waits while a more urgent dialog, such as a new sign-in question, is up.
+const open = computed(() => due.value && !props.paused);
 
 watch(open, (isOpen) => emit('openChange', isOpen), { immediate: true });
 
-const [callsSlide, ...otherSlides] = WHATS_NEW_SLIDES;
-const availableSlides = () => (calls.enabled ? WHATS_NEW_SLIDES : otherSlides);
-// The set is fixed when the story first opens, so calls switching on later never reshuffles it mid-story.
-const shownSlides = shallowRef<readonly WhatsNewSlide[] | null>(null);
-const slides = computed(() => shownSlides.value ?? availableSlides());
-watch(
-  open,
-  (isOpen) => {
-    if (isOpen && !shownSlides.value) shownSlides.value = availableSlides();
-  },
-  { immediate: true }
-);
+const slides = WHATS_NEW_SLIDES;
+const actionLabels: Record<WhatsNewAction, () => string> = {
+  privacy: () => t('Настроить'),
+  support: () => t('Написать')
+};
 const selectedVideo = ref<string>();
-const slide = computed(
-  () => slides.value.find((item) => item.video === selectedVideo.value) ?? slides.value[0] ?? callsSlide
-);
-const index = computed(() => slides.value.indexOf(slide.value));
-const last = computed(() => index.value === slides.value.length - 1);
+const slide = computed(() => slides.find((item) => item.video === selectedVideo.value) ?? slides[0]);
+const index = computed(() => slides.indexOf(slide.value));
+const last = computed(() => index.value === slides.length - 1);
 // The last slide has run its time and stays up until the reader closes it.
 const ended = ref(false);
 const hovered = ref(false);
@@ -74,13 +62,13 @@ watch(
   { flush: 'post' }
 );
 
-watch([due, slides], ([isDue, available]) => {
-  if (isDue) for (const item of available) new Image().src = item.poster;
+watch(due, (isDue) => {
+  if (isDue) for (const item of slides) new Image().src = item.poster;
 });
 
 let pointerStart: { x: number; y: number; at: number } | null = null;
 let previousFocus: HTMLElement | null = null;
-let openingAppearance = false;
+let leavingForAction = false;
 let focusingStage = false;
 const initialStageFocus = ref(false);
 
@@ -97,7 +85,7 @@ function onOpenAutoFocus(event: Event): void {
 
 function onCloseAutoFocus(event: Event): void {
   event.preventDefault();
-  if (!props.paused && !openingAppearance && !open.value) {
+  if (!props.paused && !leavingForAction && !open.value) {
     previousFocus?.focus();
     previousFocus = null;
   }
@@ -172,16 +160,16 @@ onBeforeUnmount(() => {
 });
 
 // Recorded as seen however the dialog is closed, so each release is shown once.
-function finish(openAppearance: boolean): void {
+function finish(action?: WhatsNewAction): void {
   if (!due.value) return;
-  openingAppearance = openAppearance;
+  leavingForAction = Boolean(action);
   due.value = false;
   void markWhatsNewSeen().catch(() => {});
-  if (openAppearance) emit('openAppearance');
+  if (action) emit('act', action);
 }
 
 function step(delta: number): void {
-  const next = slides.value[index.value + delta];
+  const next = slides[index.value + delta];
   if (!next) return;
   selectedVideo.value = next.video;
   playing.value = false;
@@ -238,7 +226,7 @@ function onHover(event: PointerEvent, value: boolean): void {
     :open="open"
     @update:open="
       (value) => {
-        if (!value) finish(false);
+        if (!value) finish();
       }
     "
   >
@@ -274,7 +262,7 @@ function onHover(event: PointerEvent, value: boolean): void {
             <span class="stories__kicker"
               >{{ t('Что нового в VoiceRoom ·') }} {{ index + 1 }} {{ t('из') }} {{ slides.length }}</span
             >
-            <Button v-if="!last" variant="plain" size="inline" class="stories__quiet" @click="finish(false)">
+            <Button v-if="!last" variant="plain" size="inline" class="stories__quiet" @click="finish()">
               {{ t('Пропустить') }}
             </Button>
           </div>
@@ -315,10 +303,10 @@ function onHover(event: PointerEvent, value: boolean): void {
               t('Назад')
             }}</Button>
             <span class="stories__spacer"></span>
-            <Button v-if="slide.action === 'appearance'" variant="ghost" type="button" @click="finish(true)">
-              {{ t('Настроить') }}
+            <Button v-if="slide.action" variant="ghost" type="button" @click="finish(slide.action)">
+              {{ actionLabels[slide.action]() }}
             </Button>
-            <Button v-if="last" variant="primary" type="button" @click="finish(false)">{{ t('Понятно') }}</Button>
+            <Button v-if="last" variant="primary" type="button" @click="finish()">{{ t('Понятно') }}</Button>
             <Button v-else variant="primary" type="button" @click="step(1)">{{ t('Далее') }}</Button>
           </div>
         </DialogContent>

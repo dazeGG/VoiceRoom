@@ -86,6 +86,10 @@ test('files keep a safe basename and a validated display MIME type', async () =>
   );
   const fallback = await upload('../\0\u202e', 'text/html; charset=utf-8');
   assert.deepEqual([fallback?.name, fallback?.mimeType], ['file', 'application/octet-stream']);
+  const longest = `application/${'x'.repeat(127)}`;
+  assert.equal((await upload('a.bin', longest))?.mimeType, longest);
+  const tooLong = await upload('a.bin', `application/${'x'.repeat(128)}`);
+  assert.equal(tooLong?.mimeType, 'application/octet-stream');
   const unicode = await upload(`${'x'.repeat(250)}😀.pdf`);
   assert.equal(unicode?.name, `${'x'.repeat(250)}.pdf`);
 });

@@ -73,8 +73,8 @@ export function useAccountPrompts(options: {
     settingsOpen.value = true;
   };
 
-  const openAppearanceSettings = (): void => {
-    settingsTab.value = 'appearance';
+  const openPrivacySettings = (): void => {
+    settingsTab.value = 'privacy';
     settingsOpen.value = true;
   };
 
@@ -119,7 +119,7 @@ export function useAccountPrompts(options: {
     start,
     openSettings,
     openSecuritySettings,
-    openAppearanceSettings,
+    openPrivacySettings,
     closeSettings,
     refreshRecoveryCodesReminder,
     snoozeRecoveryCodes,
