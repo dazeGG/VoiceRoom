@@ -181,10 +181,10 @@ test('one entry model covers online, offline, room switch, an existing seat and 
   );
   expect(entry.value).toMatchObject({ label: 'Позвонить', visible: true, disabled: false, description: undefined });
   online.value = false;
-  expect(entry.value.description).toBe('Не в сети. Звонок придёт уведомлением');
+  expect(entry.value.description).toBe('Не в сети');
   expect(entry.value.disabled).toBe(false);
   voice.roomId = 'Game night';
-  expect(entry.value.description).toBe('Вы покинете «Game night» Не в сети. Звонок придёт уведомлением');
+  expect(entry.value.description).toBe('Вы покинете «Game night» Не в сети');
   await entry.value.open();
   expect(prepareVoice).toHaveBeenCalledOnce();
   expect(entry.value.label).toBe('Вернуться в звонок');

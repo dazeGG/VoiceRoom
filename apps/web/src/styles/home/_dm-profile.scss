@@ -79,6 +79,8 @@
 .dm-profile__actions,
 .dm-profile__danger {
   display: grid;
+  // One column no wider than the panel: a long note on a button ends in an ellipsis instead of widening it.
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
 }
 
