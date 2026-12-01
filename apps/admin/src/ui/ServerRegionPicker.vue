@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { SegmentControl } from '@voiceroom/ui-kit/components';
+import { Badge, SegmentControl } from '@voiceroom/ui-kit/components';
 import { SERVER_REGIONS, type RegionSelection } from './server-region.ts';
 
 const props = withDefaults(defineProps<{ value: RegionSelection; label: string; allLabel?: string }>(), {
@@ -22,5 +22,9 @@ const options = computed<{ value: RegionSelection; label: string }[]>(() => [
     v-bind="{ ariaLabel: label }"
     size="sm"
     @change="emit('change', $event)"
-  />
+  >
+    <template #suffix="{ option }">
+      <Badge v-if="option.value !== 'all'" :tone="SERVER_REGIONS[option.value].tone" variant="dot" />
+    </template>
+  </SegmentControl>
 </template>

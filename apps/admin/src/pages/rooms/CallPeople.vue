@@ -50,6 +50,7 @@ const share = (at: number) =>
       </span>
       <span role="columnheader" class="admin-rooms-end">Сколько</span>
       <span role="columnheader">Откуда</span>
+      <span role="columnheader">Метки</span>
     </div>
     <div
       v-for="person in people"
@@ -114,13 +115,13 @@ const share = (at: number) =>
       <span role="cell" class="admin-call-people__total admin-rooms-end admin-rooms-mono">{{
         formatDuration(person.total)
       }}</span>
-      <span
-        role="cell"
-        class="admin-call-people__origin"
-        :class="{ 'admin-call-people__origin--shared': person.seat.ipKey && sharedKeys?.has(person.seat.ipKey) }"
-      >
+      <span role="cell" class="admin-call-people__origin">
+        <Origin :seat="person.seat" part="line" />
+      </span>
+      <span role="cell">
         <Origin
           :seat="person.seat"
+          part="codes"
           :pick="pick"
           :shared="Boolean(person.seat.ipKey && shared.has(person.seat.ipKey))"
         />

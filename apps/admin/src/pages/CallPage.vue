@@ -285,7 +285,7 @@ function spanStyle(from: number, to: number, call: RoomCall) {
 
       <Panel title="Кто и когда был в звонке" flush>
         <template #aside><NetworkLegend /></template>
-        <div class="admin-rooms-scroll">
+        <div class="admin-rooms-scroll" role="region" aria-label="Таблица участников" tabindex="0">
           <CallPeople
             :call="currentCall"
             :selected="person?.key ?? null"
