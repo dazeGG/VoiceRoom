@@ -25,6 +25,11 @@ export interface ProfileCardProps {
   /** Epoch millis the friendship started; only shown when relationship is 'friend'. */
   friendsSince?: number | null;
   busy?: boolean;
+  /** `lg` is the settings header: a bigger avatar and name. */
+  size?: 'md' | 'lg';
+  /** Given, the avatar is a button with this name that calls `onAvatarClick`. */
+  avatarLabel?: string;
+  onAvatarClick?: () => void;
   onMessage?: () => void;
   onAddFriend?: () => void;
   onAcceptRequest?: () => void;
