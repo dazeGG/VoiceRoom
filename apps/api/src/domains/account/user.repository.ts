@@ -279,6 +279,23 @@ export function createUserRepository({ pool }: { pool: pg.Pool }) {
       : { status: 'not_found' as const, appPromptSeenAt: null };
   }
 
+  // The sidebar card inviting the account to write to the developer: hidden once, for good, on every device.
+  async function hideFeedbackCard({ userId, now = Date.now() }: { userId: string; now?: number }) {
+    const hiddenAtMs = Math.trunc(Number(now) || Date.now());
+    const rows = await db
+      .updateTable('users')
+      .set({
+        metadata: sql`CASE
+          WHEN metadata ? 'feedbackCardHiddenAt' THEN metadata
+          ELSE jsonb_set(metadata, '{feedbackCardHiddenAt}', to_jsonb(${hiddenAtMs}::bigint), true)
+        END`
+      })
+      .where('id', '=', userId)
+      .returning('id')
+      .execute();
+    return rows.length === 1 ? { status: 'hidden' as const } : { status: 'not_found' as const };
+  }
+
   async function snoozeRecoveryCodesReminder({ userId, now = Date.now() }: { userId: string; now?: number }) {
     const snoozedUntil = now + RECOVERY_CODES_REMINDER_SNOOZE_MS;
     const result = await db
@@ -307,6 +324,7 @@ export function createUserRepository({ pool }: { pool: pg.Pool }) {
     getAccountNotices,
     markWhatsNewSeen,
     markAppPromptSeen,
+    hideFeedbackCard,
     snoozeRecoveryCodesReminder
   };
 }

@@ -38,7 +38,7 @@ export const VoiceReceiveEngine = Type.Union([Type.Literal('browser'), Type.Lite
 export type VoiceReceiveEngine = Static<typeof VoiceReceiveEngine>;
 
 /** Stable renderer reasons; raw helper errors are kept in local logs. */
-export const NativeVoiceFallbackReason = Type.Union([
+export const NativeVoiceFallbackReasonV1 = Type.Union([
   Type.Literal('admission_expired'),
   Type.Literal('admission_refused'),
   Type.Literal('admission_revoked'),
@@ -63,6 +63,11 @@ export const NativeVoiceFallbackReason = Type.Union([
   Type.Literal('unsupported_volume'),
   Type.Literal('update_failed'),
   Type.Literal('update_refused')
+]);
+export const NativeVoiceFallbackReason = Type.Union([
+  ...NativeVoiceFallbackReasonV1.anyOf,
+  Type.Literal('admission_unreachable'),
+  Type.Literal('renewal_unreachable')
 ]);
 export type NativeVoiceFallbackReason = Static<typeof NativeVoiceFallbackReason>;
 

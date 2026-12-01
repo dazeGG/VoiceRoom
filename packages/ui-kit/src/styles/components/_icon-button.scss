@@ -28,6 +28,17 @@
   color: var(--vr-text);
 }
 
+.ui-icon-button--size-20 {
+  width: var(--size-20);
+  height: var(--size-20);
+  border-radius: var(--radius-6);
+
+  svg {
+    width: var(--icon-12);
+    height: var(--icon-12);
+  }
+}
+
 .ui-icon-button--size-24 {
   width: var(--size-24);
   height: var(--size-24);

@@ -6,7 +6,20 @@ import { sql } from 'kysely';
 import { kyselyOn } from '../../platform/db/kysely.ts';
 import { epochMillis } from '../../platform/epoch-millis.ts';
 
-export type SystemSnapshot = {
+/** The media server's minute; null fields were unavailable in the scrape. */
+export type SfuMinute = {
+  sfuBytesIn: number | null;
+  sfuBytesOut: number | null;
+  sfuPacketsIn: number | null;
+  sfuLostIn: number | null;
+  sfuPacketsOut: number | null;
+  sfuLostOut: number | null;
+  sfuRetransmitOut: number | null;
+  sfuCpuPct: number | null;
+  sfuRssBytes: number | null;
+};
+
+export type SystemSnapshot = SfuMinute & {
   /** The start of the minute. */
   at: Date;
   cpuPct: number | null;
@@ -24,16 +37,8 @@ export type SystemSnapshot = {
   httpRequests: number;
   http5xx: number;
   httpAvgMs: number | null;
-  /** The media server's minute (livekit-metrics.ts); null when it could not be read. */
-  sfuBytesIn: number | null;
-  sfuBytesOut: number | null;
-  sfuPacketsIn: number | null;
-  sfuLostIn: number | null;
-  sfuPacketsOut: number | null;
-  sfuLostOut: number | null;
-  sfuRetransmitOut: number | null;
-  sfuCpuPct: number | null;
-  sfuRssBytes: number | null;
+  /** Absent when the secondary node has no metrics URL. */
+  secondarySfu?: SfuMinute;
   /** The server's video over the minute (realtime/media-minute.ts); null without the room runtime. */
   videoScreensMax: number | null;
   videoCamerasMax: number | null;
@@ -55,6 +60,7 @@ export function createSystemSnapshotRepository({ pool }: { pool: pg.Pool }) {
 
   /** Writes the minute; the database measures its own size in the same statement. */
   async function record(snapshot: SystemSnapshot): Promise<void> {
+    const secondary = snapshot.secondarySfu;
     const values = {
       at: snapshot.at,
       cpu_pct: snapshot.cpuPct,
@@ -82,6 +88,16 @@ export function createSystemSnapshotRepository({ pool }: { pool: pg.Pool }) {
       sfu_retransmit_out: rounded(snapshot.sfuRetransmitOut),
       sfu_cpu_pct: snapshot.sfuCpuPct,
       sfu_rss_bytes: rounded(snapshot.sfuRssBytes),
+      sfu2_sampled: secondary ? true : null,
+      sfu2_bytes_in: rounded(secondary?.sfuBytesIn ?? null),
+      sfu2_bytes_out: rounded(secondary?.sfuBytesOut ?? null),
+      sfu2_packets_in: rounded(secondary?.sfuPacketsIn ?? null),
+      sfu2_lost_in: rounded(secondary?.sfuLostIn ?? null),
+      sfu2_packets_out: rounded(secondary?.sfuPacketsOut ?? null),
+      sfu2_lost_out: rounded(secondary?.sfuLostOut ?? null),
+      sfu2_retransmit_out: rounded(secondary?.sfuRetransmitOut ?? null),
+      sfu2_cpu_pct: secondary?.sfuCpuPct ?? null,
+      sfu2_rss_bytes: rounded(secondary?.sfuRssBytes ?? null),
       video_screens_max: snapshot.videoScreensMax,
       video_cameras_max: snapshot.videoCamerasMax,
       video_mbps_max: snapshot.videoMbpsMax,
@@ -123,6 +139,18 @@ export function createSystemSnapshotRepository({ pool }: { pool: pg.Pool }) {
           >`coalesce(excluded.sfu_retransmit_out, system_snapshots.sfu_retransmit_out)`,
           sfu_cpu_pct: sql<number | null>`coalesce(excluded.sfu_cpu_pct, system_snapshots.sfu_cpu_pct)`,
           sfu_rss_bytes: sql<string | null>`coalesce(excluded.sfu_rss_bytes, system_snapshots.sfu_rss_bytes)`,
+          sfu2_sampled: sql<boolean | null>`coalesce(excluded.sfu2_sampled, system_snapshots.sfu2_sampled)`,
+          sfu2_bytes_in: sql<string | null>`coalesce(excluded.sfu2_bytes_in, system_snapshots.sfu2_bytes_in)`,
+          sfu2_bytes_out: sql<string | null>`coalesce(excluded.sfu2_bytes_out, system_snapshots.sfu2_bytes_out)`,
+          sfu2_packets_in: sql<string | null>`coalesce(excluded.sfu2_packets_in, system_snapshots.sfu2_packets_in)`,
+          sfu2_lost_in: sql<string | null>`coalesce(excluded.sfu2_lost_in, system_snapshots.sfu2_lost_in)`,
+          sfu2_packets_out: sql<string | null>`coalesce(excluded.sfu2_packets_out, system_snapshots.sfu2_packets_out)`,
+          sfu2_lost_out: sql<string | null>`coalesce(excluded.sfu2_lost_out, system_snapshots.sfu2_lost_out)`,
+          sfu2_retransmit_out: sql<
+            string | null
+          >`coalesce(excluded.sfu2_retransmit_out, system_snapshots.sfu2_retransmit_out)`,
+          sfu2_cpu_pct: sql<number | null>`coalesce(excluded.sfu2_cpu_pct, system_snapshots.sfu2_cpu_pct)`,
+          sfu2_rss_bytes: sql<string | null>`coalesce(excluded.sfu2_rss_bytes, system_snapshots.sfu2_rss_bytes)`,
           // Two ticks in one minute: the higher peaks, and the starts of both.
           video_screens_max: sql<
             number | null
@@ -200,6 +228,16 @@ export function createSystemSnapshotRepository({ pool }: { pool: pg.Pool }) {
         eb.fn.sum<string | null>('sfu_retransmit_out').as('sfu_retransmit_out'),
         eb.fn.max('sfu_cpu_pct').as('sfu_cpu_pct'),
         eb.fn.max('sfu_rss_bytes').as('sfu_rss_bytes'),
+        eb.fn<boolean | null>('bool_or', ['sfu2_sampled']).as('sfu2_sampled'),
+        eb.fn.max('sfu2_bytes_in').as('sfu2_bytes_in'),
+        eb.fn.max('sfu2_bytes_out').as('sfu2_bytes_out'),
+        eb.fn.sum<string | null>('sfu2_packets_in').as('sfu2_packets_in'),
+        eb.fn.sum<string | null>('sfu2_lost_in').as('sfu2_lost_in'),
+        eb.fn.sum<string | null>('sfu2_packets_out').as('sfu2_packets_out'),
+        eb.fn.sum<string | null>('sfu2_lost_out').as('sfu2_lost_out'),
+        eb.fn.sum<string | null>('sfu2_retransmit_out').as('sfu2_retransmit_out'),
+        eb.fn.max('sfu2_cpu_pct').as('sfu2_cpu_pct'),
+        eb.fn.max('sfu2_rss_bytes').as('sfu2_rss_bytes'),
         eb.fn.max('video_screens_max').as('video_screens_max'),
         eb.fn.max('video_cameras_max').as('video_cameras_max'),
         eb.fn.max('video_mbps_max').as('video_mbps_max'),
@@ -216,6 +254,20 @@ export function createSystemSnapshotRepository({ pool }: { pool: pg.Pool }) {
   }
 
   return Object.freeze({ record, pruneBefore, latest, buckets });
+}
+
+function sfuFromRow(row: Record<string, unknown>, prefix: 'sfu' | 'sfu2'): SfuMinute {
+  return {
+    sfuBytesIn: maybeNumber(row[`${prefix}_bytes_in`]),
+    sfuBytesOut: maybeNumber(row[`${prefix}_bytes_out`]),
+    sfuPacketsIn: maybeNumber(row[`${prefix}_packets_in`]),
+    sfuLostIn: maybeNumber(row[`${prefix}_lost_in`]),
+    sfuPacketsOut: maybeNumber(row[`${prefix}_packets_out`]),
+    sfuLostOut: maybeNumber(row[`${prefix}_lost_out`]),
+    sfuRetransmitOut: maybeNumber(row[`${prefix}_retransmit_out`]),
+    sfuCpuPct: maybeNumber(row[`${prefix}_cpu_pct`]),
+    sfuRssBytes: maybeNumber(row[`${prefix}_rss_bytes`])
+  };
 }
 
 function fromRow(row: Record<string, unknown>): StoredSystemSnapshot {
@@ -237,15 +289,8 @@ function fromRow(row: Record<string, unknown>): StoredSystemSnapshot {
     httpRequests: number(row.http_requests),
     http5xx: number(row.http_5xx),
     httpAvgMs: maybeNumber(row.http_avg_ms),
-    sfuBytesIn: maybeNumber(row.sfu_bytes_in),
-    sfuBytesOut: maybeNumber(row.sfu_bytes_out),
-    sfuPacketsIn: maybeNumber(row.sfu_packets_in),
-    sfuLostIn: maybeNumber(row.sfu_lost_in),
-    sfuPacketsOut: maybeNumber(row.sfu_packets_out),
-    sfuLostOut: maybeNumber(row.sfu_lost_out),
-    sfuRetransmitOut: maybeNumber(row.sfu_retransmit_out),
-    sfuCpuPct: maybeNumber(row.sfu_cpu_pct),
-    sfuRssBytes: maybeNumber(row.sfu_rss_bytes),
+    ...sfuFromRow(row, 'sfu'),
+    ...(row.sfu2_sampled === true ? { secondarySfu: sfuFromRow(row, 'sfu2') } : {}),
     videoScreensMax: maybeNumber(row.video_screens_max),
     videoCamerasMax: maybeNumber(row.video_cameras_max),
     videoMbpsMax: maybeNumber(row.video_mbps_max),

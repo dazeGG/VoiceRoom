@@ -6,9 +6,12 @@
 // and part order (a direct message shows its pictures above its text), the
 // `content` slot renders the text, and `card` replaces every part for a
 // message that is a card of its own (a direct-message invitation).
-import { computed } from 'vue';
+import { computed, shallowRef } from 'vue';
+import { Button, Dialog, FileAttachment } from '@voiceroom/ui-kit/components';
+import { isRiskyFileName } from '@voiceroom/shared/contracts/media';
 import type { Attachment } from '@voiceroom/shared/contracts/messages';
 import type { LinkPreview } from '@voiceroom/shared/link-preview';
+import { t } from '@/shared/i18n';
 import AttachmentMosaic from './AttachmentMosaic.vue';
 import LinkPreviewCard from './LinkPreviewCard.vue';
 import MessageEditor from './MessageEditor.vue';
@@ -60,6 +63,19 @@ defineSlots<{
 }>();
 
 const dm = computed(() => props.variant === 'dm-msg');
+const images = computed(() =>
+  props.message.attachments?.filter((attachment) => (attachment.kind ?? 'image') === 'image')
+);
+const files = computed(() =>
+  props.message.attachments?.filter((attachment) => attachment.kind === 'diagnostics' || attachment.kind === 'file')
+);
+const downloadWarning = shallowRef<Attachment | null>(null);
+
+function downloadHandler(file: Attachment): (() => void) | undefined {
+  if (file.kind === 'file' && file.name && isRiskyFileName(file.name)) {
+    return () => (downloadWarning.value = file);
+  }
+}
 </script>
 
 <template>
@@ -91,10 +107,23 @@ const dm = computed(() => props.variant === 'dm-msg');
           interactive
           @jump="(messageId: string) => emit('jump', messageId)"
         />
-        <AttachmentMosaic v-if="dm && message.attachments?.length" :attachments="message.attachments" />
+        <AttachmentMosaic v-if="dm && images?.length" :attachments="images" />
+        <template v-for="file in files" :key="file.id">
+          <FileAttachment
+            v-if="file.kind === 'file' || (file.name && file.bytes !== null)"
+            class="message-bubble__file"
+            preserve-extension
+            :kind="file.kind === 'file' ? 'file' : 'diagnostics'"
+            :name="file.name || t('Файл')"
+            :bytes="file.bytes"
+            :url="file.url"
+            :mime-type="file.mimeType"
+            :on-download="downloadHandler(file)"
+          />
+        </template>
         <slot name="content" />
         <LinkPreviewCard v-if="message.linkPreview" :preview="message.linkPreview" />
-        <AttachmentMosaic v-if="!dm && message.attachments?.length" :attachments="message.attachments" />
+        <AttachmentMosaic v-if="!dm && images?.length" :attachments="images" />
         <ReactionSummary :store="reactions" :message-id="message.id" :can-mutate="Boolean(userId)" />
       </div>
       <MessageHoverActions
@@ -107,4 +136,28 @@ const dm = computed(() => props.variant === 'dm-msg');
       />
     </template>
   </div>
+  <Dialog
+    v-if="files?.length"
+    :open="Boolean(downloadWarning)"
+    :title="t('Скачать файл')"
+    :description="
+      t('Этот файл может запустить программу на вашем компьютере. Скачивайте, только если доверяете отправителю.')
+    "
+    size="sm"
+    :closable="false"
+    @close="downloadWarning = null"
+  >
+    <template #footer>
+      <Button data-dialog-initial-focus @click="downloadWarning = null">{{ t('Отмена') }}</Button>
+      <Button
+        v-if="downloadWarning?.url"
+        variant="primary"
+        :href="downloadWarning.url"
+        :download="downloadWarning.name ?? ''"
+        @click="downloadWarning = null"
+      >
+        {{ t('Скачать') }}
+      </Button>
+    </template>
+  </Dialog>
 </template>

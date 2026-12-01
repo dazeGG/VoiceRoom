@@ -3,8 +3,17 @@ import { nativeVoiceIdentity } from '@voiceroom/shared/validation';
 import type { Database } from '../../platform/db/kysely.ts';
 import type { NativeVoiceLeases } from '../../platform/db/schema.ts';
 import type { GateClaims } from './gate-credential-signer.ts';
+import type { RoomMediaAssignment } from './livekit-config.ts';
 
 export type NativeVoiceLease = Selectable<NativeVoiceLeases>;
+
+export function nativeVoiceMedia(
+  lease: Pick<NativeVoiceLease, 'media_region' | 'media_revision'>
+): RoomMediaAssignment {
+  const { media_region: region, media_revision: revision } = lease;
+  if (region !== 'spb' && region !== 'moscow') throw new Error('Invalid native voice media region');
+  return { region, revision };
+}
 
 export function createNativeVoiceRepository(db: Database) {
   async function reserve(
@@ -17,30 +26,38 @@ export function createNativeVoiceRepository(db: Database) {
       await sql`select pg_advisory_xact_lock(hashtextextended(${`native-voice:${lease.account_id}`}, 0))`.execute(trx);
       const room = await trx
         .selectFrom('rooms')
-        .select('id')
+        .select(['media_region', 'media_revision'])
         .where('id', '=', lease.room_id)
         .where('kind', '=', 'main')
         .where('deleted_at', 'is', null)
         .forUpdate()
         .executeTakeFirst();
-      if (!room) return false;
+      if (!room) return null;
       // Pending and retiring leases both occupy physical capacity until cleanup confirms removal.
       const slots = await trx
         .selectFrom('native_voice_leases')
         .select('peer_id')
         .where('room_id', '=', lease.room_id)
+        .where('media_revision', '=', room.media_revision)
         .limit(roomCap)
         .execute();
-      if (slots.length >= roomCap || slots.some((slot) => slot.peer_id === lease.peer_id)) return false;
+      if (slots.length >= roomCap || slots.some((slot) => slot.peer_id === lease.peer_id)) return null;
+      // A replacement keeps the same logical seat even while the old SFU is
+      // draining. Other peers still count against the account's capacity.
       const accountSlots = await trx
         .selectFrom('native_voice_leases')
-        .select('id')
+        .select(['room_id', 'peer_id'])
+        .distinct()
         .where('account_id', '=', lease.account_id)
+        .where((eb) => eb.or([eb('room_id', '!=', lease.room_id), eb('peer_id', '!=', lease.peer_id)]))
         .limit(accountCap)
         .execute();
-      if (accountSlots.length >= accountCap) return false;
-      await trx.insertInto('native_voice_leases').values(lease).execute();
-      return true;
+      if (accountSlots.length >= accountCap) return null;
+      return trx
+        .insertInto('native_voice_leases')
+        .values({ ...lease, ...room })
+        .returningAll()
+        .executeTakeFirstOrThrow();
     });
   }
 
@@ -81,6 +98,8 @@ export function createNativeVoiceRepository(db: Database) {
               .selectFrom('rooms')
               .select('id')
               .whereRef('rooms.id', '=', 'native_voice_leases.room_id')
+              .whereRef('rooms.media_region', '=', 'native_voice_leases.media_region')
+              .whereRef('rooms.media_revision', '=', 'native_voice_leases.media_revision')
               .where('deleted_at', 'is', null)
           )
         )
@@ -128,6 +147,8 @@ export function createNativeVoiceRepository(db: Database) {
               .where('l.valid_until', '>', at)
               .where('l.expires_at', '>', at)
               .where('r.kind', '=', 'main')
+              .whereRef('r.media_region', '=', 'l.media_region')
+              .whereRef('r.media_revision', '=', 'l.media_revision')
               .where('r.deleted_at', 'is', null)
           )
         )
@@ -198,7 +219,7 @@ export function createNativeVoiceRepository(db: Database) {
   function retired(limit: number, watched: string[], gateStartedAt: Date) {
     return db
       .selectFrom('native_voice_leases')
-      .select(['id', 'room_id', 'peer_id', 'retired_at'])
+      .select(['id', 'room_id', 'peer_id', 'retired_at', 'media_region', 'media_revision'])
       .where('retired_at', 'is not', null)
       .where((eb) => eb.or([eb('cleanup_exhausted_at', 'is', null), eb('cleanup_exhausted_at', '<', gateStartedAt)]))
       .$if(watched.length > 0, (query) => query.where('id', 'not in', watched))
@@ -209,7 +230,7 @@ export function createNativeVoiceRepository(db: Database) {
       .execute();
   }
 
-  async function recover(roomId: string, identities: string[], signal: AbortSignal) {
+  async function recover(roomId: string, identities: string[], signal: AbortSignal, media: RoomMediaAssignment) {
     const now = new Date();
     const rows = await db
       .selectFrom('native_voice_leases as lease')
@@ -239,6 +260,10 @@ export function createNativeVoiceRepository(db: Database) {
       .where('room.kind', '=', 'main')
       .where('room.deleted_at', 'is', null)
       .where('lease.room_id', '=', roomId)
+      .where('lease.media_region', '=', media.region)
+      .where('lease.media_revision', '=', media.revision)
+      .whereRef('room.media_region', '=', 'lease.media_region')
+      .whereRef('room.media_revision', '=', 'lease.media_revision')
       .where('lease.retired_at', 'is', null)
       .where('lease.valid_until', '>', now)
       .where('lease.expires_at', '>', now)
@@ -259,7 +284,10 @@ export function createNativeVoiceRepository(db: Database) {
     return db.selectFrom('native_voice_leases').selectAll().execute();
   }
 
-  async function window(claims: GateClaims): Promise<{ deadline: number; expiresAt: number } | null> {
+  async function window(
+    claims: GateClaims,
+    media: RoomMediaAssignment = { region: 'spb', revision: 0 }
+  ): Promise<{ deadline: number; expiresAt: number } | null> {
     const now = new Date();
     const row = await db
       .selectFrom('native_voice_leases as lease')
@@ -271,6 +299,10 @@ export function createNativeVoiceRepository(db: Database) {
       .where('lease.room_id', '=', claims.room)
       .where('lease.peer_id', '=', claims.peer)
       .where('lease.account_id', '=', claims.pId)
+      .where('lease.media_region', '=', media.region)
+      .where('lease.media_revision', '=', media.revision)
+      .whereRef('room.media_region', '=', 'lease.media_region')
+      .whereRef('room.media_revision', '=', 'lease.media_revision')
       .where('lease.retired_at', 'is', null)
       .where('lease.valid_until', '>', now)
       .where('lease.expires_at', '>', now)

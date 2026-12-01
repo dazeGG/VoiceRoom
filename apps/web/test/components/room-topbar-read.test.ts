@@ -10,6 +10,7 @@ import RoomTopbar from '@/features/room/components/RoomTopbar.vue';
 import { state as roomClientState } from '@voiceroom/call/engine/core/room-runtime.store';
 import { useRoomUiStore } from '@/features/room/room-ui.store';
 import { usePageStore } from '@/stores/page.store';
+import { useSessionStore } from '@/features/auth/session.store';
 import { getAppRealtime } from '@/api/realtime';
 import { webCallTransport } from '@/features/room/adapters/web-call-transport';
 import { buildServerEnvelope, buildServerErrorEnvelope } from '@voiceroom/shared/realtime';
@@ -33,6 +34,8 @@ import { stubFetch } from '../fixtures/fetch.ts';
 import { participant } from '../fixtures/participant.ts';
 import { renderWithApp } from '../helpers/render.ts';
 import { installWebCallPortsForTest } from '../helpers/call-ports';
+import { authUser } from '../fixtures/users';
+import { stubOverlayDom } from '../helpers/overlay-dom';
 
 afterEach(() => {
   roomClientState.roomId = '';
@@ -62,6 +65,33 @@ test('opening the chat of a permanent room marks it read', async () => {
 
 test('opening the chat of a temporary room asks for nothing', async () => {
   expect(await openChatIn({ isStatic: false })).toEqual([]);
+  expect(screen.queryByRole('button', { name: 'Участники' })).toBeNull();
+});
+
+test('a guest can copy the room link directly and permanent rooms have a participants button', async () => {
+  const user = userEvent.setup();
+  const clipboard = vi.spyOn(navigator.clipboard, 'writeText');
+  roomClientState.roomId = 'abc123';
+  roomClientState.roomIsStatic = true;
+  const { pinia } = await renderWithApp(RoomTopbar);
+  usePageStore(pinia).screen = 'room';
+  await nextTick();
+
+  await user.click(screen.getByRole('button', { name: 'Скопировать ссылку' }));
+  expect(clipboard).toHaveBeenCalledWith(`${window.location.origin}/r/abc123`);
+  expect(screen.getByRole('button', { name: 'Участники' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Пригласить' })).toBeNull();
+  clipboard.mockRestore();
+});
+
+test('the account invite menu offers both copying and inviting friends before voice connects', async () => {
+  stubOverlayDom();
+  const { pinia } = await renderWithApp(RoomTopbar);
+  useSessionStore(pinia).user = authUser();
+  usePageStore(pinia).screen = 'room';
+  await userEvent.click(await screen.findByRole('button', { name: 'Пригласить' }));
+  expect(screen.getByRole('menuitem', { name: 'Скопировать ссылку' })).toBeTruthy();
+  expect(screen.getByText('Позвать друга')).toBeTruthy();
 });
 
 test('the room reconnect button leaves then joins once, stays after failure and clears on success', async () => {

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { IconButton, Avatar, Pressable, ControlGroup } from '@voiceroom/ui-kit/components';
 import { t } from '@/shared/i18n';
-import { ChevronLeft, LayoutGrid, MessageSquare, Users } from '@lucide/vue';
+import { ChevronLeft, LayoutGrid, Link, MessageSquare, Users } from '@lucide/vue';
 import { computed } from 'vue';
+import { useSessionStore } from '@/features/auth/session.store';
 import { isRecord } from '@voiceroom/shared/guards';
 import { state as roomClientState } from '@voiceroom/call/engine/core/room-runtime.store';
 import { showToast } from '@voiceroom/call/engine/ui/toast';
@@ -14,17 +15,20 @@ import { copyText } from '@/shared/utils/clipboard';
 import EmojiText from '@/shared/chat/EmojiText.vue';
 import type { CallSnapshot } from '@voiceroom/shared/contracts/rings';
 import RoomCallTimer from './RoomCallTimer.vue';
+import RoomMediaRegionControl from './RoomMediaRegionControl.vue';
 
 defineProps<{
   duo?: boolean;
   friendCall?: { peer: CallSnapshot['caller']; subtitle: string; timed: boolean };
 }>();
-const emit = defineEmits<{ back: []; messages: [] }>();
+const emit = defineEmits<{ back: []; messages: []; 'media-settings-open-change': [open: boolean] }>();
 
 const mobileCall = useMobileCallUiStore();
 const participantsUi = useParticipantsUiStore();
 const panels = useRoomPanelToggleStore();
 const voiceSession = useVoiceSessionStore();
+const session = useSessionStore();
+const guest = computed(() => !session.user);
 
 const heading = computed(() => roomClientState.roomName || roomClientState.roomId);
 const unread = computed(() => panels.getRoomUnreadCount());
@@ -34,7 +38,7 @@ const viewLabel = computed(() => (mobileCall.view === 'grid' ? t('Фокус н�
 // there is none the link goes to the clipboard.
 async function invite(): Promise<void> {
   const url = `${window.location.origin}/r/${encodeURIComponent(roomClientState.roomId)}`;
-  if (typeof navigator.share === 'function') {
+  if (!guest.value && typeof navigator.share === 'function') {
     try {
       await navigator.share({ title: heading.value, url });
       return;
@@ -79,10 +83,11 @@ function handleInviteClick(): void {
     </IconButton>
   </header>
   <header v-else :class="['mobile-call-topbar', { 'mobile-call-topbar--duo': duo }]">
-    <Pressable
+    <component
+      :is="guest ? 'div' : Pressable"
       class="mobile-call-topbar__room"
-      :aria-label="t('Пригласить в «{p0}»', { p0: heading })"
-      @click="handleInviteClick"
+      :aria-label="guest ? undefined : t('Пригласить в «{p0}»', { p0: heading })"
+      @click="guest ? undefined : handleInviteClick()"
     >
       <Avatar
         :name="heading"
@@ -99,8 +104,17 @@ function handleInviteClick(): void {
           <span>{{ participantsUi.getParticipantCount() }} {{ t('в звонке') }}</span>
         </span>
       </span>
-    </Pressable>
+    </component>
     <ControlGroup class="room-panel-switches mobile-call-topbar__actions" :label="t('Звонок')">
+      <IconButton
+        v-if="guest"
+        class="room-panel-switches__button"
+        :label="t('Скопировать ссылку')"
+        :size="44"
+        @click="handleInviteClick"
+      >
+        <Link aria-hidden="true" />
+      </IconButton>
       <IconButton
         v-if="!duo"
         class="room-panel-switches__button mobile-call-topbar__view"
@@ -135,6 +149,7 @@ function handleInviteClick(): void {
         <MessageSquare aria-hidden="true" />
       </IconButton>
       <IconButton
+        v-if="roomClientState.roomIsStatic"
         class="room-panel-switches__button"
         :label="t('Участники')"
         :aria-pressed="panels.isRoomPanelOpen('participants')"
@@ -143,6 +158,13 @@ function handleInviteClick(): void {
       >
         <Users aria-hidden="true" />
       </IconButton>
+      <RoomMediaRegionControl
+        v-if="roomClientState.roomId"
+        :key="roomClientState.roomId"
+        :room-id="roomClientState.roomId"
+        size="lg"
+        @open-change="emit('media-settings-open-change', $event)"
+      />
     </ControlGroup>
   </header>
 </template>

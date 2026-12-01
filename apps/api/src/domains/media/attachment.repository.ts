@@ -2,9 +2,11 @@ import crypto from 'node:crypto';
 import { sql, type Selectable } from 'kysely';
 import type pg from 'pg';
 import type { Connectable } from '../../platform/db/connectable.ts';
-import { kyselyOn, type Database } from '../../platform/db/kysely.ts';
+import { kyselyOn, type Database, type DatabaseTransaction } from '../../platform/db/kysely.ts';
+import { DomainError } from '../../platform/http/domain-error.ts';
 import type { MessageAttachments } from '../../platform/db/schema.ts';
 import { isArray, isRecord } from '@voiceroom/shared/guards';
+import { IMAGE_MIME } from './image-input.policy.ts';
 
 type QueryClient = Pick<pg.PoolClient, 'query'>;
 type AttachmentPool = QueryClient & Connectable;
@@ -59,7 +61,7 @@ const CONTEXTS = new Set<string>(['room', 'dm']);
 const STATES: ReadonlySet<string> = new Set<AttachmentState>(['uploading', 'processing', 'ready', 'failed', 'deleted']);
 // The table's CHECK constraints keep both columns to these values.
 const isState = (value: string): value is AttachmentState => STATES.has(value);
-const MIME_TYPES = new Set<unknown>(['image/jpeg', 'image/png', 'image/webp']);
+const IMAGE_MIME_TYPES = new Set<string>(Object.values(IMAGE_MIME));
 // Uploads that never finished, failures, and ready files nobody sent.
 const CLEANUP_CANDIDATE_PREDICATE = sql<boolean>`(
   (state = 'uploading' AND updated_at <= current_timestamp - interval '1 hour') OR
@@ -210,11 +212,19 @@ function createAttachmentRepository({ pool: base }: { pool: AttachmentPool }) {
       bytes,
       width,
       height,
-      originalStorageKey
-    }: { mimeType: string; bytes: number; width: number; height: number; originalStorageKey: string },
+      originalStorageKey,
+      originalName
+    }: {
+      mimeType: string;
+      bytes: number;
+      width: number;
+      height: number;
+      originalStorageKey: string;
+      originalName?: string | undefined;
+    },
     client?: Client
   ): Promise<Attachment | null> {
-    if (!MIME_TYPES.has(mimeType)) throw new TypeError('Invalid attachment MIME type');
+    if (!IMAGE_MIME_TYPES.has(mimeType)) throw new TypeError('Invalid attachment MIME type');
     return row(
       on(client)
         .updateTable('message_attachments')
@@ -225,6 +235,7 @@ function createAttachmentRepository({ pool: base }: { pool: AttachmentPool }) {
           width,
           height,
           original_storage_key: requiredText(originalStorageKey, 'original storage key', 512),
+          ...(originalName && { metadata: sql`metadata || jsonb_build_object('originalName', ${originalName}::text)` }),
           uploaded_at: now,
           failure_code: null,
           failed_at: null,
@@ -235,6 +246,59 @@ function createAttachmentRepository({ pool: base }: { pool: AttachmentPool }) {
         .where('id', '=', id)
         .where('state', '=', 'uploading')
         .where('bound_at', 'is', null)
+        .returningAll()
+        .executeTakeFirst()
+    );
+  }
+
+  // A file has nothing to process: it is accepted and made ready in
+  // the caller's transaction (the state trigger allows only uploading →
+  // processing → ready), so it never waits for the media worker.
+  async function markFileReady(
+    id: string,
+    {
+      bytes,
+      originalStorageKey,
+      originalName,
+      mimeType
+    }: {
+      bytes: number;
+      originalStorageKey: string;
+      originalName: string;
+      mimeType: string;
+    },
+    trx: DatabaseTransaction
+  ): Promise<Attachment | null> {
+    const key = requiredText(originalStorageKey, 'original storage key', 512);
+    const name = requiredText(originalName, 'file name', 255);
+    const accepted = await trx
+      .updateTable('message_attachments')
+      .set({
+        state: 'processing',
+        mime_type: mimeType,
+        original_bytes: bytes,
+        width: null,
+        height: null,
+        original_storage_key: key,
+        metadata: sql`metadata || jsonb_build_object('originalName', ${name}::text)`,
+        uploaded_at: now,
+        failure_code: null,
+        failed_at: null,
+        reserved_bytes: null,
+        reservation_expires_at: null,
+        updated_at: now
+      })
+      .where('id', '=', id)
+      .where('state', '=', 'uploading')
+      .where('bound_at', 'is', null)
+      .returning('id')
+      .executeTakeFirst();
+    if (!accepted) return null;
+    return row(
+      trx
+        .updateTable('message_attachments')
+        .set({ state: 'ready', ready_at: now, updated_at: now })
+        .where('id', '=', id)
         .returningAll()
         .executeTakeFirst()
     );
@@ -322,18 +386,20 @@ function createAttachmentRepository({ pool: base }: { pool: AttachmentPool }) {
   }
 
   // Binds every requested ready draft of the owner to one message, in the
-  // requested order, or none of them.
+  // requested order, or none of them. Diagnostics and chat files have separate gates.
   async function bindReady(
     {
       ownerId,
       context,
       messageId,
-      attachmentIds
+      attachmentIds,
+      allowDiagnostics = false
     }: {
       ownerId: string;
       context: string;
       messageId: string;
       attachmentIds: unknown;
+      allowDiagnostics?: boolean;
     },
     client?: Client
   ): Promise<Attachment[]> {
@@ -347,6 +413,23 @@ function createAttachmentRepository({ pool: base }: { pool: AttachmentPool }) {
     if (ids.length !== attachmentIds.length) throw new TypeError('Attachment ids must be strings');
     const messageColumn = context === 'room' ? 'room_message_id' : context === 'dm' ? 'direct_message_id' : null;
     if (!messageColumn) throw new TypeError('Invalid attachment context');
+    if (!allowDiagnostics) {
+      const file = await on(client)
+        .selectFrom('message_attachments')
+        .select('id')
+        .where('id', 'in', ids)
+        .where('owner_id', '=', ownerId)
+        .where(sql`metadata->>'kind'`, '=', 'diagnostics')
+        .limit(1)
+        .executeTakeFirst();
+      if (file) {
+        throw new DomainError(
+          'media_diagnostics_official_only',
+          403,
+          'A diagnostics file can only be sent to the VoiceRoom account'
+        );
+      }
+    }
     const result = await sql<AttachmentRow>`
       WITH requested AS MATERIALIZED (
         SELECT id::uuid, ordinality - 1 AS attachment_order
@@ -357,6 +440,7 @@ function createAttachmentRepository({ pool: base }: { pool: AttachmentPool }) {
         JOIN requested ON requested.id = attachment.id
         WHERE attachment.owner_id = ${ownerId} AND attachment.context = ${context}
           AND attachment.state = 'ready' AND attachment.bound_at IS NULL
+          AND (${allowDiagnostics} OR (attachment.metadata->>'kind') IS DISTINCT FROM 'diagnostics')
         FOR UPDATE OF attachment
       )
       UPDATE message_attachments AS attachment
@@ -367,7 +451,7 @@ function createAttachmentRepository({ pool: base }: { pool: AttachmentPool }) {
         AND (SELECT count(*) FROM candidates) = (SELECT count(*) FROM requested)
       RETURNING attachment.*`.execute(on(client));
     if (result.rows.length !== ids.length) {
-      throw new Error('One or more attachments cannot be bound');
+      throw new DomainError('invalid_attachments', 400, 'One or more attachments cannot be bound');
     }
     return result.rows.map(attachmentFromRow).sort((left, right) => left.order - right.order);
   }
@@ -486,6 +570,8 @@ function createAttachmentRepository({ pool: base }: { pool: AttachmentPool }) {
         .selectFrom('message_attachments as attachment')
         .selectAll('attachment')
         .where('attachment.state', '=', 'processing')
+        .where(sql<boolean>`(attachment.metadata->>'kind') IS DISTINCT FROM 'file'`)
+        .where(sql<boolean>`(attachment.metadata->>'kind') IS DISTINCT FROM 'diagnostics'`)
         .where((eb) =>
           eb.not(
             eb.exists(
@@ -598,6 +684,7 @@ function createAttachmentRepository({ pool: base }: { pool: AttachmentPool }) {
     markDeleted,
     markCleanupDeleted,
     markFailed,
+    markFileReady,
     markReady,
     markUploaded,
     markUnavailable,

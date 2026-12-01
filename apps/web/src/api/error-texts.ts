@@ -1,9 +1,10 @@
-import { t } from '../shared/i18n/runtime.ts';
 // What the user reads for each failure code the API sends. The API's own
 // `error` text is only a fallback for a code this build does not know yet (a
 // newer server), so every refusal reads the same wherever the web shows it.
 
 import { isErrorCode, type ErrorCode } from '@voiceroom/shared/contracts/errors';
+import { imageAttachmentRequirements } from '../shared/chat/image-attachment.ts';
+import { t } from '../shared/i18n/runtime.ts';
 
 const TRY_LATER = 'Слишком много попыток, попробуйте позже';
 const UNAVAILABLE = 'Сервис временно недоступен, попробуйте позже';
@@ -119,6 +120,18 @@ export const ERROR_TEXTS: Record<ErrorCode, string> = {
   get not_friends() {
     return t('Вы не друзья');
   },
+  get messages_closed() {
+    return t('Пользователь ограничил личные сообщения');
+  },
+  get calls_closed() {
+    return t('Пользователь ограничил входящие звонки');
+  },
+  get chat_cap_reached() {
+    return t('Лимит новых чатов с незнакомыми людьми на сегодня исчерпан');
+  },
+  get unanswered_cap_reached() {
+    return t('Дождитесь ответа, чтобы отправить ещё одно сообщение');
+  },
   get relationship_blocked() {
     return t('Сообщение недоступно');
   },
@@ -134,6 +147,15 @@ export const ERROR_TEXTS: Record<ErrorCode, string> = {
 
   get room_not_found() {
     return t('Комната не найдена');
+  },
+  get room_media_unavailable() {
+    return t('Выбранный медиасервер временно недоступен');
+  },
+  get room_media_revision_conflict() {
+    return t('Медиасервер уже изменился. Проверьте текущий регион и повторите выбор.');
+  },
+  get room_media_switch_cooldown() {
+    return t('Слишком много переключений медиасервера. Попробуйте позже.');
   },
   get room_gone() {
     return t('Комната больше не существует');
@@ -218,6 +240,9 @@ export const ERROR_TEXTS: Record<ErrorCode, string> = {
   },
   get call_disabled() {
     return t(VOICE_UNAVAILABLE);
+  },
+  get conversation_call_active() {
+    return t('Завершите звонок перед удалением переписки');
   },
   get call_rate_limited() {
     return t(TRY_LATER);
@@ -454,6 +479,12 @@ export const ERROR_TEXTS: Record<ErrorCode, string> = {
   get media_context_invalid() {
     return t(IMAGE_FAILED);
   },
+  get media_diagnostics_invalid() {
+    return t('Некорректный файл диагностики. Создайте новый в чате с VoiceRoom.');
+  },
+  get media_diagnostics_official_only() {
+    return t('Диагностику можно отправить только в чат с VoiceRoom');
+  },
   get media_invalid_image() {
     return t('Файл не похож на изображение');
   },
@@ -482,13 +513,13 @@ export const ERROR_TEXTS: Record<ErrorCode, string> = {
     return t(IMAGE_FAILED);
   },
   get media_too_large() {
-    return t('Изображение больше 10 МБ');
+    return t('Файл превышает допустимый размер');
   },
   get media_type_mismatch() {
-    return t('Поддерживаются JPEG, PNG и WebP');
+    return imageAttachmentRequirements();
   },
   get media_type_unsupported() {
-    return t('Поддерживаются JPEG, PNG и WebP');
+    return imageAttachmentRequirements();
   },
   get avatar_field_required() {
     return t('Выберите изображение');
@@ -519,6 +550,18 @@ export const ERROR_TEXTS: Record<ErrorCode, string> = {
   },
   get reserved_name() {
     return t('Это имя зарезервировано за VoiceRoom');
+  },
+  get official_account() {
+    return t('Это служебный аккаунт VoiceRoom');
+  },
+  get support_thread_not_found() {
+    return t('Обращение не найдено');
+  },
+  get support_conversation_deleted() {
+    return t('Человек удалил переписку');
+  },
+  get support_thread_changed() {
+    return t('Человек написал снова, обновите переписку');
   },
   get cannot_moderate_admin() {
     return t('Аккаунт администратора нельзя заблокировать или удалить');

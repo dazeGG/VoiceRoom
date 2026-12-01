@@ -1,6 +1,7 @@
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import type { NativeVoiceBridge, NativeVoiceEvent } from '@voiceroom/call/engine/desktop-capabilities';
 import type { NativeVoiceAdmission } from '@voiceroom/shared/contracts/admission';
+import type * as RoomRecovery from '@voiceroom/call/engine/recovery/room-recovery';
 import {
   fakeParticipant,
   fakePublication,
@@ -86,7 +87,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function loadReceive(minor = 0) {
+async function loadReceive(minor = 0, requestReplacement?: () => Promise<boolean> | null) {
   vi.useFakeTimers();
   stubVoicePlayback();
   const desktop = desktopBridge(minor);
@@ -99,6 +100,7 @@ async function loadReceive(minor = 0) {
     autoResolveClient: true,
     realVoicePlayback: true,
     stubPresence: true,
+    ...(requestReplacement && { requestReplacement }),
     onConnect(room) {
       room.remoteParticipants.set(remote.identity, remote);
     }
@@ -644,15 +646,152 @@ test('renews each 20 seconds through the original expiry and falls back once ren
     muted: false
   });
 
-  renew.mockRejectedValue(new Error('Forbidden'));
+  renew.mockRejectedValue(call.refusal('Forbidden', 'native_voice_stale', 409));
   await play(15_000);
-  expect(call.logger.warn).toHaveBeenCalledWith('native receive fallback', { reason: 'admission_refused' });
+  expect(call.logger.warn).toHaveBeenCalledWith('native receive fallback', {
+    reason: 'admission_refused',
+    code: 'native_voice_stale'
+  });
   expect(call.microphone.calls.enabled).toEqual([false, true]);
   expect(call.screenAudio.calls.subscribed).toEqual([true]);
   expect(call.bridge.stop).toHaveBeenCalledTimes(1);
   expect(call.room.disconnected).toBe(false);
   await vi.advanceTimersByTimeAsync(60_000);
   expect(renew).toHaveBeenCalledTimes(4);
+});
+
+const renewableLeaseId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+
+test('a renewal carrying a different lease id is refused immediately', async () => {
+  const call = await loadReceive(2);
+  call.microphone.publication.isMuted = true;
+  call.admit.mockResolvedValue({ ...call.admission, leaseId: renewableLeaseId });
+  const renew = vi.spyOn(call.ports.transport, 'renewNativeVoiceLease').mockImplementation(async () => ({
+    ok: true,
+    version: 1,
+    leaseId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+    expiresAt: Date.now() + 60_000,
+    token: 'different-lease'
+  }));
+  await call.start();
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(call.receiver.nativeVoiceTelemetryForReport()?.fallback).toBe('admission_refused');
+  expect(call.bridge.stop).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(40_000);
+  expect(renew).toHaveBeenCalledTimes(1);
+});
+
+test('a ten-second renewal timeout retries after two seconds and preserves native playback', async () => {
+  const call = await loadReceive(2);
+  call.admit.mockResolvedValue({ ...call.admission, leaseId: renewableLeaseId });
+  const renew = vi
+    .spyOn(call.ports.transport, 'renewNativeVoiceLease')
+    .mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          setTimeout(() => reject(new DOMException('Timed out', 'TimeoutError')), 10_000);
+        })
+    )
+    .mockImplementation(async () => ({
+      ok: true,
+      version: 1,
+      leaseId: renewableLeaseId,
+      expiresAt: Date.now() + 60_000,
+      token: 'renewed'
+    }));
+  await call.activate();
+  let samples = 48_000;
+  const play = async (ms: number) => {
+    for (let remaining = ms; remaining > 0;) {
+      const elapsed = Math.min(1_000, remaining);
+      await vi.advanceTimersByTimeAsync(elapsed);
+      call.stats((samples += elapsed * 48));
+      remaining -= elapsed;
+    }
+  };
+  await play(30_899);
+  expect(renew).toHaveBeenCalledTimes(1);
+  expect(call.receiver.isNativeVoiceReceiving()).toBe(true);
+  await play(1);
+  expect(renew).toHaveBeenCalledTimes(2);
+  await play(30_000);
+  expect(call.receiver.isNativeVoiceReceiving()).toBe(true);
+  expect(call.bridge.stop).not.toHaveBeenCalled();
+  expect(call.receiver.nativeVoiceTelemetryForReport()?.fallback).toBeUndefined();
+});
+
+async function recoverRoom(call: Awaited<ReturnType<typeof loadReceive>>) {
+  const recovery = await vi.importActual<typeof RoomRecovery>('@voiceroom/call/engine/recovery/room-recovery');
+  Object.assign(call.state, { voiceConnection: 'connected' });
+  const connected = vi.spyOn(call.ports.transport.realtime, 'isConnected').mockReturnValue(true);
+  const snapshot = (appEpoch: number) =>
+    recovery.notifyRoomSnapshotApplied({ appEpoch, active: true, hasLocalPeer: true });
+  recovery.startRoomRecovery(1, true, call.receiver.resumeNativeVoiceAfterReconnect);
+  recovery.notifyLiveKitReconciled();
+  snapshot(1);
+  onTestFinished(() => recovery.cancelRoomRecovery());
+  return { recovery, snapshot, connected };
+}
+
+test('network renewal failures back off to expiry and reconnects allow at most three re-admissions per stay', async () => {
+  const call = await loadReceive(2);
+  call.admit.mockImplementation(async () => ({
+    ...call.admission,
+    expiresAt: Date.now() + 60_000,
+    leaseId: renewableLeaseId
+  }));
+  const renew = vi
+    .spyOn(call.ports.transport, 'renewNativeVoiceLease')
+    .mockRejectedValue(call.refusal('No response', 'unavailable', 0));
+  call.microphone.publication.isMuted = true;
+  const { recovery, snapshot, connected } = await recoverRoom(call);
+  call.receiver.setNativeVoiceCapability(capability);
+  await flush();
+  for (let attempt = 1; attempt <= 4; attempt += 1) {
+    expect(call.admit).toHaveBeenCalledTimes(attempt);
+    connected.mockReturnValue(false);
+    recovery.notifyRoomAppConnection(false, attempt);
+    recovery.notifyLiveKitReconnecting();
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(call.bridge.stop).toHaveBeenCalledTimes(attempt - 1);
+    expect(renew).toHaveBeenCalledTimes(attempt * 5);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(call.bridge.stop).toHaveBeenCalledTimes(attempt);
+    expect(call.receiver.nativeVoiceTelemetryForReport()?.fallback).toBe('renewal_unreachable');
+    connected.mockReturnValue(true);
+    recovery.notifyRoomAppConnection(true, attempt + 1);
+    snapshot(attempt + 1);
+    await flush();
+    expect(call.admit).toHaveBeenCalledTimes(attempt);
+    recovery.notifyLiveKitReconciled();
+    await flush();
+  }
+  expect(call.admit).toHaveBeenCalledTimes(4);
+  expect(call.bridge.start).toHaveBeenCalledTimes(4);
+});
+
+test('a media-region change stops the old helper and re-admits after the replacement commits', async () => {
+  let requestReplacement = (): Promise<boolean> | null => null;
+  const call = await loadReceive(2, () => requestReplacement());
+  vi.spyOn(call.ports.transport.realtime, 'requestResync').mockReturnValue(true);
+  const { recovery, snapshot } = await recoverRoom(call);
+  recovery.setRoomRecoveryLiveKitAdapter({ attemptFreshReplacement: call.service.attemptFreshLiveKitReplacement });
+  requestReplacement = recovery.requestLiveKitReplacement;
+  await call.activate();
+  const oldCallId = call.bridge.start.mock.lastCall?.[0].callId;
+  call.admit.mockResolvedValue({ ...call.admission, room: 'media-room~1', token: 'replacement-token' });
+  const { applyRoomMediaRegion } = await import('@voiceroom/call/engine/room/lifecycle');
+  applyRoomMediaRegion({ roomId: ROOM_ID, region: 'moscow', revision: 1 }, true);
+  await flush();
+  expect(call.bridge.stop).toHaveBeenCalledExactlyOnceWith({ callId: oldCallId });
+  expect(call.admit).toHaveBeenCalledTimes(1);
+  expect(call.receiver.isNativeVoiceReceiving()).toBe(false);
+  snapshot(1);
+  await flush();
+  expect(call.state.livekitRoom).toBe(call.rooms[1]);
+  expect(call.admit).toHaveBeenCalledTimes(2);
+  expect(call.bridge.start.mock.lastCall?.[0]).toEqual(expect.objectContaining({ token: 'replacement-token' }));
+  expect(call.receiver.nativeVoiceTelemetryForReport()?.fallback).toBeUndefined();
 });
 
 test('leaving cancels an in-flight renewal and ignores its late response', async () => {
@@ -723,11 +862,14 @@ test('fallback while deafened restores the browser microphone element and meter 
 
 test('refused admission does not touch subscriptions or send credentials to the helper', async () => {
   const call = await loadReceive();
-  call.admit.mockRejectedValue(new Error('refused'));
+  call.admit.mockRejectedValue(call.refusal('refused', 'native_voice_off', 403));
   await call.start();
   expect(call.bridge.start).not.toHaveBeenCalled();
   expect(call.microphone.calls.subscribed).toEqual([true]);
-  expect(call.logger.warn).toHaveBeenCalledWith('native receive fallback', { reason: 'admission_refused' });
+  expect(call.logger.warn).toHaveBeenCalledWith('native receive fallback', {
+    reason: 'admission_refused',
+    code: 'native_voice_off'
+  });
   await call.start();
   expect(call.admit).toHaveBeenCalledTimes(1);
 });

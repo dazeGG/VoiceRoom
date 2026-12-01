@@ -3,7 +3,7 @@
 
 import { sql, type ExpressionBuilder, type Selectable } from 'kysely';
 import { type Database } from '../../platform/db/kysely.ts';
-import { lockKeys, lockXact } from '../../platform/db/locks.ts';
+import { lockKeys, lockXact, tryLockXact } from '../../platform/db/locks.ts';
 import { cleanAvatarColorKey, cleanPresenceStatus } from '@voiceroom/shared/validation';
 import { normalizeLinkPreview } from '@voiceroom/shared/link-preview';
 import { isRecord } from '@voiceroom/shared/guards';
@@ -14,6 +14,7 @@ import { Value } from 'typebox/value';
 import type { DB, DirectMessages, Users } from '../../platform/db/schema.ts';
 import { epochMillis } from '../../platform/epoch-millis.ts';
 import { avatarUrl } from '../../lib/avatar-url.ts';
+import { OFFICIAL_ACCOUNT_ID } from '@voiceroom/shared/official-account';
 
 export type Metadata = Record<string, unknown>;
 export type UserRow = Pick<
@@ -116,6 +117,16 @@ export function orderedPair(a: string, b: string): [string, string] {
 export async function lockUserPair(q: Database, a: string, b: string): Promise<void> {
   const [low, high] = orderedPair(a, b);
   await lockXact(q, lockKeys.userPair(low, high));
+}
+
+/** Whether one of the accounts is the official VoiceRoom account, which nobody befriends or blocks. */
+export function involvesOfficialAccount(a: string, b: string): boolean {
+  return a === OFFICIAL_ACCOUNT_ID || b === OFFICIAL_ACCOUNT_ID;
+}
+
+export function tryLockUserPair(q: Database, a: string, b: string): Promise<boolean> {
+  const [low, high] = orderedPair(a, b);
+  return tryLockXact(q, lockKeys.userPair(low, high));
 }
 
 export const now = sql<Date>`current_timestamp`;

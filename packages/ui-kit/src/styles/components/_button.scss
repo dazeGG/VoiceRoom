@@ -1,3 +1,9 @@
+@property --ui-button-highlight-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: -60deg;
+}
+
 .ui-button {
   position: relative;
   box-sizing: border-box;
@@ -124,6 +130,39 @@
   background: var(--vr-accent-soft-hover);
 }
 
+.ui-button--highlight {
+  --ui-button-highlight-fill: color-mix(in oklab, var(--vr-bg), var(--vr-accent) 18%);
+
+  background:
+    linear-gradient(var(--ui-button-highlight-fill), var(--ui-button-highlight-fill)) padding-box,
+    conic-gradient(
+        from var(--ui-button-highlight-angle, -60deg),
+        var(--vr-accent-line),
+        var(--vr-accent) 52deg,
+        var(--vr-accent-line) 104deg
+      )
+      border-box;
+  color: var(--vr-accent);
+
+  &:hover:not(:disabled, [aria-disabled='true']) {
+    --ui-button-highlight-fill: color-mix(in oklab, var(--vr-bg), var(--vr-accent) 26%);
+  }
+
+  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    animation: ui-button-highlight 2.2s linear infinite;
+  }
+
+  @media (forced-colors: active) {
+    border-color: ButtonText;
+  }
+}
+
+@keyframes ui-button-highlight {
+  to {
+    --ui-button-highlight-angle: 300deg;
+  }
+}
+
 .ui-button--danger {
   background: var(--vr-danger);
   color: var(--vr-on-danger);
@@ -185,10 +224,35 @@
     color: var(--vr-accent-hover);
     text-decoration: underline;
   }
+
+  // Inline in running text: the icon flows with the words instead of taking a line.
+  .ui-button__icon {
+    display: inline-flex;
+    margin-inline-end: var(--space-4);
+    vertical-align: -0.125em;
+  }
+
+  svg {
+    width: 1em;
+    height: 1em;
+  }
 }
 
 .ui-button--fill {
   flex: 1;
+}
+
+// The note sits at the far end and gives way first: the label stays whole, the note ends in an ellipsis.
+.ui-button__hint {
+  min-width: 0;
+  margin-inline-start: auto;
+  padding-inline-start: var(--space-8);
+  overflow: hidden;
+  color: var(--vr-text-muted);
+  font-size: 0.75rem;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .ui-button--pill {
   border-radius: var(--radius-pill);

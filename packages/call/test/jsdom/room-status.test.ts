@@ -61,6 +61,13 @@ test('a connected voice shows the ping, and the loss on the line only in the too
   expect(lossy.title).toBe(
     'Пинг до LiveKit 40 мс · потери от вас 0% · потери к вам 12% · джиттер 45 мс · через ретранслятор'
   );
+  expect(lossy.details).toEqual([
+    { label: 'Пинг до LiveKit', value: '40 мс' },
+    { label: 'Потери от вас', value: '0%' },
+    { label: 'Потери к вам', value: '12%' },
+    { label: 'Джиттер', value: '45 мс' },
+    { label: 'Маршрут', value: 'ретранслятор' }
+  ]);
 });
 
 test("the pill shows the server's verdict on what the room heard, and whose side the trouble is on", () => {

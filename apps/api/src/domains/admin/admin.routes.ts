@@ -19,6 +19,7 @@ import {
   CallIdParams,
   DeleteAccountBody,
   LiveRooms,
+  LiveRoomsQuery,
   RoomCalls,
   RoomCallsQuery,
   RoomHistory,
@@ -54,6 +55,7 @@ const REFUSALS: Record<Exclude<AccountAction['status'], 'done'>, [number, Return
     409,
     failure('The owner asked for this deletion; only they can call it off', { code: 'deletion_not_by_admin' })
   ],
+  official_account: [403, failure('The official VoiceRoom account cannot be moderated', { code: 'official_account' })],
   unavailable: [503, failure('Account deletion is unavailable', { code: 'account_deletion_unavailable' })]
 };
 
@@ -112,13 +114,17 @@ export function registerAdminRoutes(root: FastifyInstance, ctx: ApiContext, deps
 
   // --- rooms ------------------------------------------------------------------
 
-  app.get('/api/admin/rooms', { schema: { response: { 200: LiveRooms, '4xx': Failure } } }, async (request, reply) => {
-    const userId = await actor(request, reply);
-    if (!userId) return reply;
-    const live = await deps.rooms.live(userId);
-    if (!live) return reply.code(403).send(ADMIN_REQUIRED);
-    return { ok: true as const, ...live };
-  });
+  app.get(
+    '/api/admin/rooms',
+    { schema: { querystring: LiveRoomsQuery, response: { 200: LiveRooms, '4xx': Failure } } },
+    async (request, reply) => {
+      const userId = await actor(request, reply);
+      if (!userId) return reply;
+      const live = await deps.rooms.live(userId, request.query);
+      if (!live) return reply.code(403).send(ADMIN_REQUIRED);
+      return { ok: true as const, ...live };
+    }
+  );
 
   app.get(
     '/api/admin/rooms/history',

@@ -6,6 +6,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { Done, Failure, IdParams, RoomIdParams, UserIdParams } from '@voiceroom/shared/contracts/http';
 import {
   BlockApplied,
+  BlockBody,
   BlockList,
   FriendList,
   FriendRequestAnswered,
@@ -13,6 +14,7 @@ import {
   FriendRequestSent,
   FriendSearch,
   FriendSearchQuery,
+  PairSummaryAnswer,
   RingBody,
   SendFriendRequestBody
 } from '@voiceroom/shared/contracts/social';
@@ -156,13 +158,16 @@ export function registerFriendsRoutes(
 
   app.put(
     '/api/blocks/:userId',
-    { schema: { params: UserIdParams, response: answers(BlockApplied) } },
+    {
+      preValidation: optionalJsonBody,
+      schema: { params: UserIdParams, body: BlockBody, response: answers(BlockApplied) }
+    },
     async (request, reply) => {
       const user = await signedIn(request, reply);
       if (!user) return reply;
       const id = cleanUuid(request.params.userId);
       if (!id || id === user.id) return reply.code(400).send(CANNOT_BLOCK);
-      const result = await friends.block(user.id, id);
+      const result = await friends.block(user.id, id, request.body.deleteConversation);
       if (result.status === 'not_found') return reply.code(404).send(USER_NOT_FOUND);
       if (result.status === 'invalid') return reply.code(400).send(CANNOT_BLOCK);
       return { ok: true as const, status: result.result };
@@ -180,6 +185,19 @@ export function registerFriendsRoutes(
       if ((await friends.unblock(user.id, id)).status === 'not_found')
         return reply.code(404).send(failure('Пользователь не заблокирован', { code: 'user_not_blocked' }));
       return { ok: true as const };
+    }
+  );
+
+  app.get(
+    '/api/friends/:userId/together',
+    { schema: { params: UserIdParams, response: answers(PairSummaryAnswer) } },
+    async (request, reply) => {
+      const user = await signedIn(request, reply);
+      if (!user) return reply;
+      const id = cleanUuid(request.params.userId);
+      const result = id ? await friends.together(user.id, id) : null;
+      if (!result || result.status === 'not_found') return reply.code(404).send(USER_NOT_FOUND);
+      return { ok: true as const, together: result.together };
     }
   );
 
@@ -215,8 +233,10 @@ export function registerFriendsRoutes(
         return reply.code(400).send(failure('Invalid ring target', { code: 'invalid_ring_target' }));
       const result = await friends.ring(user, roomId, targetUserId);
       switch (result.status) {
-        case 'not_friends':
-          return reply.code(403).send(failure('You are not friends', { code: 'not_friends' }));
+        case 'calls_closed':
+          return reply
+            .code(403)
+            .send(failure('Recipient does not accept calls from this account', { code: 'calls_closed' }));
         case 'blocked':
           return reply.code(403).send(failure('Invite is unavailable', { code: 'relationship_blocked' }));
         case 'account_deleted':

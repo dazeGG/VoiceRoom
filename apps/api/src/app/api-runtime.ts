@@ -20,7 +20,12 @@ import { createSessionResolver } from './session.ts';
 import { createServiceRegistry, type StoreOverrides } from './service-registry.ts';
 import { createRequestLog } from '../platform/http/request-log.ts';
 import { liveKitConnectSources, securityHeaders } from '../platform/http/security-headers.ts';
-import { readApiConfig, readNativeVoicePolicy, resolveCursorHmacKeys as resolveCursorHmacKeysFor } from './config.ts';
+import {
+  readApiConfig,
+  readLiveKitPublicProbes,
+  readNativeVoicePolicy,
+  resolveCursorHmacKeys as resolveCursorHmacKeysFor
+} from './config.ts';
 import { registerApiRoutes } from './api-routes.ts';
 import { createLogger, hashIp } from '../lib/logger.ts';
 import { getClientIp } from '../lib/rate-limit.ts';
@@ -47,7 +52,7 @@ import { createActivityTracker } from '../domains/account/activity.service.ts';
 import { createProductSampler } from '../domains/ops/product-snapshot.service.ts';
 import { createSystemSampler } from '../domains/ops/system-snapshot.service.ts';
 import { staffToken } from '../domains/staff/staff.routes.ts';
-import { MAX_UPLOAD_BYTES } from '../domains/media/media.service.ts';
+import { MAX_UPLOAD_BYTES } from '../domains/media/image-input.policy.ts';
 
 // The process logger is pino until an app hands over its Fastify logger.
 type Logger = FastifyBaseLogger;
@@ -70,17 +75,29 @@ export function createApiRuntime({
     disconnectModeratedPeer: (room, peer, type, options) => domain.peerEviction.disconnect(room, peer, type, options),
     liveKitGatePrincipalForPeer: (roomId, peer) => hub.liveKitGatePrincipalForPeer(roomId, peer),
     getLiveKitConfig: () => liveKit.config(),
+    resolveLiveKitTarget: (roomId) => liveKit.resolveTarget(roomId),
     roomMembershipPresenceSnapshot: (roomId) => hub.roomMembershipPresenceSnapshot(roomId),
     broadcastRoomLinkPreview: (input) => hub.linkPreviews.broadcastRoomLinkPreview(input),
     broadcastDirectLinkPreview: (input) => hub.linkPreviews.broadcastDirectLinkPreview(input)
   });
 
-  const liveKit = createLiveKit(config, env, () => getProcessLogger());
+  const liveKit = createLiveKit(
+    config,
+    env,
+    () => getProcessLogger(),
+    async (roomId) => {
+      const room = await services.getRoomStore().getRoom(roomId);
+      return room && roomAllowsSurface(room, 'main')
+        ? { region: room.mediaRegion ?? 'spb', revision: room.mediaRevision ?? 0 }
+        : null;
+    }
+  );
   const hub = createRealtimeHub({
     config,
     services,
     liveKit: { ...liveKit, ...callLiveKitAdmin },
     logger: () => getProcessLogger(),
+    defaultMediaRegion: liveKit.defaultRegion,
     onVoiceRosterChange: () => nativeVoice.rosterChanged(),
     onCallVoiceChange: (roomId, userId, departed) => callRings?.rosterChanged(roomId, userId, departed),
     removeAvatar: (key, log) => domain.avatars.removeFile(key, log)
@@ -216,6 +233,9 @@ export function createApiRuntime({
     activity
   });
   const sfuProbe = createSfuProbe({ url: config.LIVEKIT_METRICS_URL });
+  const secondarySfuProbe = config.LIVEKIT_SECONDARY_METRICS_URL
+    ? createSfuProbe({ url: config.LIVEKIT_SECONDARY_METRICS_URL })
+    : null;
   const systemSampler = createSystemSampler({
     host: createHostProbe(),
     http: httpTotals,
@@ -225,6 +245,7 @@ export function createApiRuntime({
     }),
     snapshots: services.getSystemSnapshotRepository,
     sfu: () => sfuProbe.read(),
+    ...(secondarySfuProbe ? { secondarySfu: () => secondarySfuProbe.read() } : {}),
     media: () => hub.runtime()?.takeMediaMinute() ?? null
   });
 
@@ -329,6 +350,8 @@ export function createApiRuntime({
       clock: realtimeNow,
       graceMs: realtimeReconnectLeaseMs,
       limits: { count: config.RING_RATE_LIMIT, windowMs: config.RING_RATE_WINDOW_MS },
+      dailyNewChatLimit: services.contactLimits.daily,
+      invalidateTyping: hub.invalidateTyping,
       notify: hub.broadcastToUser,
       report: (err) => appLogger.warn({ err }, 'call reconciliation failed'),
       voice: {
@@ -442,6 +465,21 @@ export function createApiRuntime({
       getRoom: hub.getRoom,
       findRoomBan: hub.findRoomBan,
       lobbyRoom: hub.roomLifecycle.lobbyRoom,
+      roomMedia: {
+        regions: liveKit.regions,
+        defaultRegion: liveKit.defaultRegion,
+        switchLimit: limits.roomMediaSwitch,
+        getRoom: hub.getRoom,
+        findRoomBan: hub.findRoomBan,
+        switchRoomMediaRegion: (input) => services.getRoomStore().switchRoomMediaRegion(input),
+        announceRoomUpdate: (roomId, room) => {
+          hub.presence.syncMediaAssignment(room);
+          return hub.roomLifecycle.announceRoomUpdate(roomId, room);
+        },
+        probeRegion: liveKit.probeRegion,
+        retireRoom: liveKit.retireRoom,
+        probes: readLiveKitPublicProbes(env)
+      },
       presenceRooms: hub.presenceRooms,
       roomRuntime,
       wsHandler,
@@ -472,6 +510,7 @@ export function createApiRuntime({
     services,
     closeStores,
     pruneRooms: hub.presence.prune,
+    defaultMediaRegion: liveKit.defaultRegion,
     resolveCursorHmacKeys,
     startPruneTimer,
     sockets: () => hub.registry.allConnections(),

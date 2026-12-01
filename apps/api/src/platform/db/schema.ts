@@ -74,6 +74,13 @@ export interface CallFeedback {
   user_id: string | null;
 }
 
+export interface ContactAllowList {
+  allowed_id: string;
+  created_at: Generated<Timestamp>;
+  kind: string;
+  owner_id: string;
+}
+
 export interface ContentReports {
   comment: Generated<string>;
   created_at: Generated<Timestamp>;
@@ -84,6 +91,7 @@ export interface ContentReports {
   resolved_at: Timestamp | null;
   resolved_by_user_id: string | null;
   room_id: string | null;
+  snapshot: Json | null;
   status: Generated<string>;
   target_kind: string;
 }
@@ -136,6 +144,16 @@ export interface DirectMessages {
   recipient_id: string;
   reply_to_message_id: string | null;
   sender_id: string;
+}
+
+export interface DmPairState {
+  first_message_at: Timestamp;
+  initiator_id: string;
+  last_sender_id: string;
+  started_as_strangers: Generated<boolean>;
+  unanswered_count: number;
+  user_high: string;
+  user_low: string;
 }
 
 export interface FriendRequests {
@@ -291,6 +309,8 @@ export interface NativeVoiceLeases {
   expires_at: Timestamp;
   generation: string;
   id: string;
+  media_region: Generated<string>;
+  media_revision: Generated<number>;
   peer_id: string;
   retired_at: Timestamp | null;
   room_id: string;
@@ -561,6 +581,8 @@ export interface Rooms {
   id: string;
   is_static: Generated<boolean>;
   kind: Generated<string>;
+  media_region: Generated<string>;
+  media_revision: Generated<number>;
   metadata: Generated<Json>;
   name: Generated<string>;
   owner_id: string | null;
@@ -597,6 +619,28 @@ export interface StaffSessions {
   user_id: string;
 }
 
+export interface SupportNotes {
+  author_id: string | null;
+  body: string;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  user_id: string;
+}
+
+export interface SupportReplies {
+  message_id: string;
+  staff_id: string | null;
+}
+
+export interface SupportThreads {
+  last_user_message_at: Timestamp | null;
+  resolved_at: Timestamp | null;
+  resolved_by: string | null;
+  staff_read_at: Timestamp | null;
+  status: Generated<string>;
+  user_id: string;
+}
+
 export interface SystemSnapshots {
   api_rss_bytes: Generated<Int8>;
   at: Timestamp;
@@ -623,6 +667,16 @@ export interface SystemSnapshots {
   sfu_packets_out: Int8 | null;
   sfu_retransmit_out: Int8 | null;
   sfu_rss_bytes: Int8 | null;
+  sfu2_bytes_in: Int8 | null;
+  sfu2_bytes_out: Int8 | null;
+  sfu2_cpu_pct: number | null;
+  sfu2_lost_in: Int8 | null;
+  sfu2_lost_out: Int8 | null;
+  sfu2_packets_in: Int8 | null;
+  sfu2_packets_out: Int8 | null;
+  sfu2_retransmit_out: Int8 | null;
+  sfu2_rss_bytes: Int8 | null;
+  sfu2_sampled: boolean | null;
   video_budget_mbps: number | null;
   video_cameras_max: number | null;
   video_mbps_max: number | null;
@@ -681,6 +735,7 @@ export interface Users {
   block_reason: Generated<string>;
   blocked_at: Timestamp | null;
   blocked_until: Timestamp | null;
+  calls_from: Generated<string>;
   created_at: Generated<Timestamp>;
   deleted_at: Timestamp | null;
   deletion_requested_at: Timestamp | null;
@@ -688,6 +743,7 @@ export interface Users {
   dnd: Generated<boolean>;
   id: string;
   login: string;
+  messages_from: Generated<string>;
   metadata: Generated<Json>;
   password_hash: string;
   presence_active_until: Timestamp | null;
@@ -726,6 +782,8 @@ export interface VoiceSessions {
   joined_at: Timestamp;
   left_at: Timestamp;
   location: string | null;
+  media_region: string | null;
+  media_switched: boolean | null;
   network: Json | null;
   os: string | null;
   room_id: string | null;
@@ -800,12 +858,14 @@ export interface DB {
   account_recovery_codes: AccountRecoveryCodes;
   admin_actions: AdminActions;
   call_feedback: CallFeedback;
+  contact_allow_list: ContactAllowList;
   content_reports: ContentReports;
   device_tokens: DeviceTokens;
   direct_message_reaction_revisions: DirectMessageReactionRevisions;
   direct_message_reactions: DirectMessageReactions;
   direct_message_read_cursors: DirectMessageReadCursors;
   direct_messages: DirectMessages;
+  dm_pair_state: DmPairState;
   friend_requests: FriendRequests;
   friendships: Friendships;
   link_previews: LinkPreviews;
@@ -844,6 +904,9 @@ export interface DB {
   rooms: Rooms;
   sessions: Sessions;
   staff_sessions: StaffSessions;
+  support_notes: SupportNotes;
+  support_replies: SupportReplies;
+  support_threads: SupportThreads;
   system_snapshots: SystemSnapshots;
   user_activity_days: UserActivityDays;
   user_blocks: UserBlocks;

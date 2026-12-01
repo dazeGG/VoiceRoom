@@ -15,11 +15,13 @@ export const useRoomPanelToggleStore = defineStore('room-panel-toggle', () => {
 
   function isRoomPanelOpen(tab: RoomPanelTab): boolean {
     const roomUi = useRoomUiStore();
-    return roomUi.chatOpen && roomUi.activePanel === tab;
+    const activeTab = roomClientState.roomIsStatic ? roomUi.activePanel : 'chat';
+    return roomUi.chatOpen && activeTab === tab;
   }
 
   /** Opens that panel, or closes it when it is the one already open. */
   function toggleRoomPanel(tab: RoomPanelTab): void {
+    if (tab === 'participants' && !roomClientState.roomIsStatic) return;
     const roomUi = useRoomUiStore();
     if (isRoomPanelOpen(tab)) {
       roomUi.closeChat();

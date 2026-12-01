@@ -2,6 +2,7 @@
 // lifecycle and the purge of what was deleted long enough ago.
 
 import { sql, type Selectable } from 'kysely';
+import type { RoomMediaRegion } from '@voiceroom/shared/contracts/rooms';
 import type { Database } from '../../platform/db/kysely.ts';
 import type { Rooms } from '../../platform/db/schema.ts';
 import { createRoomId, createRowId } from '../../platform/db/ids.ts';
@@ -9,8 +10,10 @@ import { toDate, toMillis } from '../../platform/epoch-millis.ts';
 import type { RoomKind, RoomSurface } from './room-surface.policy.ts';
 
 /** A room row, plus the per-user columns some listings add. */
-export type RoomRow = Omit<Selectable<Rooms>, 'kind' | 'widget_chat_enabled'> &
-  Partial<Pick<Selectable<Rooms>, 'kind' | 'widget_chat_enabled'>> & {
+type OptionalRoomColumns = 'kind' | 'widget_chat_enabled' | 'media_region' | 'media_revision';
+
+export type RoomRow = Omit<Selectable<Rooms>, OptionalRoomColumns> &
+  Partial<Pick<Selectable<Rooms>, OptionalRoomColumns>> & {
     last_message_at?: Date | null;
     unread_count?: number;
   };
@@ -40,6 +43,10 @@ export function mapRoom(row: RoomRow) {
     isStatic: Boolean(row.is_static),
     kind: storedRoomKind(row.kind),
     widgetChatEnabled: row.widget_chat_enabled ?? false,
+    ...(row.media_region !== undefined && {
+      mediaRegion: row.media_region === 'moscow' ? ('moscow' as const) : ('spb' as const),
+      mediaRevision: row.media_revision ?? 0
+    }),
     lastMessageAt: Object.hasOwn(row, 'last_message_at')
       ? row.last_message_at
         ? toMillis(row.last_message_at)
@@ -116,8 +123,13 @@ type NewRoom = {
   isStatic: boolean;
   ownerId: string | null;
   name: string;
+  mediaRegion?: RoomMediaRegion;
   at: Date;
 };
+
+function storedMediaRegion(room: NewRoom): RoomMediaRegion {
+  return room.kind === 'main' && room.mediaRegion === 'moscow' ? 'moscow' : 'spb';
+}
 
 function insertRoom(db: Database, room: NewRoom) {
   return db
@@ -130,6 +142,7 @@ function insertRoom(db: Database, room: NewRoom) {
       is_static: room.isStatic,
       owner_id: room.ownerId,
       name: room.name,
+      media_region: storedMediaRegion(room),
       created_at: room.at,
       updated_at: room.at,
       empty_since: room.at
@@ -167,6 +180,7 @@ export function createRoomRepository({ db, roomIdleTtlMs = 15 * 60 * 1000 }: { d
     isStatic = false,
     ownerId = null,
     name = '',
+    mediaRegion,
     now = Date.now()
   }: {
     roomId?: string;
@@ -176,6 +190,7 @@ export function createRoomRepository({ db, roomIdleTtlMs = 15 * 60 * 1000 }: { d
     isStatic?: boolean;
     ownerId?: string | null;
     name?: unknown;
+    mediaRegion?: RoomMediaRegion;
     now?: number;
   }) {
     const id = String(roomId || '').trim();
@@ -190,6 +205,7 @@ export function createRoomRepository({ db, roomIdleTtlMs = 15 * 60 * 1000 }: { d
       isStatic: Boolean(isStatic),
       ownerId: ownerId || null,
       name: typeof name === 'string' ? name : '',
+      ...(mediaRegion ? { mediaRegion } : {}),
       at: toDate(now)
     });
     return mapRoom(row);
@@ -203,6 +219,7 @@ export function createRoomRepository({ db, roomIdleTtlMs = 15 * 60 * 1000 }: { d
     isStatic = false,
     ownerId = null,
     name = '',
+    mediaRegion,
     maxOwnedStaticRoomsPerUser = 3,
     maxQuotaRoomsPerIp = 0,
     maxRooms = 100,
@@ -216,6 +233,7 @@ export function createRoomRepository({ db, roomIdleTtlMs = 15 * 60 * 1000 }: { d
     isStatic?: boolean;
     ownerId?: string | null;
     name?: unknown;
+    mediaRegion?: RoomMediaRegion;
     maxOwnedStaticRoomsPerUser?: number;
     maxQuotaRoomsPerIp?: number;
     maxRooms?: number;
@@ -260,6 +278,7 @@ export function createRoomRepository({ db, roomIdleTtlMs = 15 * 60 * 1000 }: { d
         isStatic: Boolean(isStatic),
         ownerId: ownerId || null,
         name: typeof name === 'string' ? name : '',
+        ...(mediaRegion ? { mediaRegion } : {}),
         at
       });
       if (isStatic && ownerId) {
@@ -303,6 +322,45 @@ export function createRoomRepository({ db, roomIdleTtlMs = 15 * 60 * 1000 }: { d
       .returningAll()
       .executeTakeFirst();
     return mapRoomOrNull(row);
+  }
+
+  async function switchRoomMediaRegion(input: {
+    roomId: string;
+    region: RoomMediaRegion;
+    revision: number;
+    ownerId: string | null;
+  }): Promise<StoredRoom | null> {
+    const { roomId, region, revision, ownerId } = input;
+    const row = await db
+      .updateTable('rooms')
+      .set({ media_region: region, media_revision: revision + 1 })
+      .where('id', '=', roomId)
+      .where('kind', '=', 'main')
+      .where('deleted_at', 'is', null)
+      .where('media_revision', '=', revision)
+      .where('is_static', '=', ownerId !== null)
+      .where('owner_id', ownerId === null ? 'is' : '=', ownerId)
+      .returningAll()
+      .executeTakeFirst();
+    return mapRoomOrNull(row);
+  }
+
+  /**
+   * The media server is chosen per call: once a room is empty it returns to
+   * the default. Only rooms still marked empty change, so a call that started
+   * meanwhile keeps its server. Answers the rooms that changed.
+   */
+  async function resetEmptyRoomMediaRegion(region: RoomMediaRegion, roomId?: string): Promise<StoredRoom[]> {
+    let query = db
+      .updateTable('rooms')
+      .set((eb) => ({ media_region: region, media_revision: eb('media_revision', '+', 1) }))
+      .where('kind', '=', 'main')
+      .where('deleted_at', 'is', null)
+      .where('empty_since', 'is not', null)
+      .where('media_region', '!=', region);
+    if (roomId !== undefined) query = query.where('id', '=', roomId);
+    const rows = await query.returningAll().execute();
+    return rows.map(mapRoom);
   }
 
   async function updateRoomAvatar(roomId: string, avatarKey: string | null = null, now: number = Date.now()) {
@@ -563,6 +621,8 @@ export function createRoomRepository({ db, roomIdleTtlMs = 15 * 60 * 1000 }: { d
     pruneRooms,
     purgeDeleted,
     roomIdExists,
+    resetEmptyRoomMediaRegion,
+    switchRoomMediaRegion,
     swapRoomAvatar,
     updateRoom,
     updateRoomAvatar

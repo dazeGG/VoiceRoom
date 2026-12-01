@@ -46,6 +46,10 @@ export const ERROR_CODES = [
   'friend_request_rate_limited',
   'friend_not_found',
   'not_friends',
+  'messages_closed',
+  'calls_closed',
+  'chat_cap_reached',
+  'unanswered_cap_reached',
   'relationship_blocked',
   'cannot_block_user',
   'block_failed',
@@ -53,6 +57,9 @@ export const ERROR_CODES = [
 
   // Rooms, membership and moderation
   'room_not_found',
+  'room_media_unavailable',
+  'room_media_revision_conflict',
+  'room_media_switch_cooldown',
   'room_gone',
   'invalid_room',
   'room_name_required',
@@ -81,6 +88,7 @@ export const ERROR_CODES = [
   'ban_not_found',
   'invalid_ring_target',
   'call_disabled',
+  'conversation_call_active',
   'call_rate_limited',
   'call_request_conflict',
   'invite_cooldown',
@@ -179,6 +187,8 @@ export const ERROR_CODES = [
   'media_too_large',
   'media_type_mismatch',
   'media_type_unsupported',
+  'media_diagnostics_invalid',
+  'media_diagnostics_official_only',
   'avatar_field_required',
   'avatar_too_large',
   'upload_rate_limited',
@@ -196,6 +206,12 @@ export const ERROR_CODES = [
   'cannot_moderate_admin',
   'confirmation_mismatch',
   'deletion_not_by_admin',
+  'official_account',
+
+  // Support inbox in the admin app
+  'support_thread_not_found',
+  'support_conversation_deleted',
+  'support_thread_changed',
 
   // Staff roles and the admin app
   'staff_session_required',

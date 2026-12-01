@@ -20,6 +20,7 @@ import type { AdmissionService } from '../domains/admission/admission.service.ts
 import { createAvatarsService } from '../domains/media/avatars.service.ts';
 import { createContentRepository } from '../domains/messaging/content.repository.ts';
 import { createDirectMessagesService } from '../domains/messaging/direct-messages.service.ts';
+import { createDmConversationDeleteService } from '../domains/messaging/dm-conversation-delete.service.ts';
 import { createReplyRepository } from '../domains/messaging/reply.repository.ts';
 import { createRoomChatService } from '../domains/messaging/room-chat.service.ts';
 import { createNotificationSettingsService } from '../domains/notifications/notification-settings.service.ts';
@@ -28,11 +29,19 @@ import { createDesktopReleaseService } from '../domains/ops/desktop-release.serv
 import { createCallFeedbackService } from '../domains/feedback/call-feedback.service.ts';
 import { createReportService } from '../domains/reports/report.service.ts';
 import { createStaffService } from '../domains/staff/staff.service.ts';
+import { createSupportService, recordSupportThread } from '../domains/support/support.service.ts';
+import { authorizeOfficialReply, hasLiveDirectMessage } from '../domains/messaging/dm-thread.repository.ts';
+import { OFFICIAL_ACCOUNT_ID } from '@voiceroom/shared/official-account';
 import { createPeerEviction } from '../domains/rooms/peer-eviction.ts';
 import { createPeerModerationService } from '../domains/rooms/peer-moderation.service.ts';
 import { publicPeer } from '../domains/rooms/room-views.ts';
 import { createRoomsService } from '../domains/rooms/rooms.service.ts';
 import { createFriendsService } from '../domains/social/friends.service.ts';
+import { authorizeMessage, authorizeMessageEdit } from '../domains/social/contact.service.ts';
+import { recordPairMessage } from '../domains/social/dm-pair-state.repository.ts';
+import { createPrivacyService } from '../domains/social/privacy.service.ts';
+import { kyselyOn } from '../platform/db/kysely.ts';
+import { transaction } from '../platform/db/pool.ts';
 import { createRingService } from '../domains/rings/ring.service.ts';
 import type { readApiConfig } from './config.ts';
 import type { LiveKit } from './livekit.ts';
@@ -112,7 +121,7 @@ export function createDomainServices(deps: DomainServiceDeps) {
     announcePeerUpdated: (room, peer) =>
       hub.presence.publish(
         room.id,
-        buildServerEnvelope('room.peer.updated', { roomId: room.id, peer: publicPeer(peer) })
+        buildServerEnvelope('room.peer.updated', { roomId: room.id, peer: publicPeer(peer, room.id) })
       ),
     maxBans: config.MAX_ROOM_BANS,
     logger: () => deps.logger()
@@ -164,6 +173,7 @@ export function createDomainServices(deps: DomainServiceDeps) {
   });
   const rings = createRingService({
     repository: services.getRingRepository,
+    invalidateTyping: hub.invalidateTyping,
     findUser: (userId) => services.getUserStore().getUserById(userId),
     findRoom: async (roomId) => {
       const room = await services.getRoomStore().getRoom(roomId);
@@ -171,15 +181,39 @@ export function createDomainServices(deps: DomainServiceDeps) {
     },
     notifyUser: (userId, event) => hub.broadcastToUser(userId, event),
     answerInvitation: (input) => services.getMessageService().direct.respondInvite(input),
-    queueWebPush: (userId, payload, context) => hub.notifications.queuePush(userId, payload, context),
+    prepareWebPush: (userId, payload, context) => hub.notifications.preparedPush(userId, payload, context),
+    whileMessageLive: hub.fenceDirectMessage,
     nativePush: (userId, payload, context) => services.getNativePushService().sendToUser(userId, payload, context),
     preferences: (userId) => services.getNotificationPreferences().getPreferences(userId),
     ttlMs: config.RING_TTL_MS,
     windowMs: config.RING_RATE_WINDOW_MS,
     maxCount: config.RING_RATE_LIMIT
   });
+  const conversationPool = () => {
+    const pool = services.getPool();
+    if (!pool) throw databaseUnavailable();
+    return pool;
+  };
+  const conversationDeletion = createDmConversationDeleteService({
+    pool: conversationPool,
+    notifyUser: (userId, event) => hub.broadcastToUser(userId, event),
+    refreshCallMisses: (userId, peerId) => deps.refreshCallMisses?.(userId, peerId)
+  });
   const friendsService = createFriendsService({
     friends: services.getFriendStore,
+    blockAndDelete: async (input) => {
+      const { userId, targetId } = input;
+      const { result, deleted } = await transaction(conversationPool(), async (client) => {
+        const result = await services.getFriendStore().blockUser(input, client);
+        const deleted = 'unfriended' in result && (await conversationDeletion.removeLocked(client, userId, targetId));
+        return { result, deleted };
+      });
+      if (deleted) conversationDeletion.publish(userId, targetId);
+      return result;
+    },
+    contactStatus: services.contact.status,
+    callRefusal: services.callRefusal,
+    invalidateTyping: hub.invalidateTyping,
     ringInvitation: rings.create,
     isOnline: (userId) => hub.isUserOnline(userId),
     notifyUser: (userId, event) => hub.broadcastToUser(userId, event),
@@ -190,7 +224,16 @@ export function createDomainServices(deps: DomainServiceDeps) {
   const directMessages = createDirectMessagesService({
     messages: services.getMessageService,
     readService: () => services.getHistoryServices().read,
-    friends: services.getFriendStore,
+    contactStatus: services.contact.status,
+    authorizeMessage: (client, sender, recipient) =>
+      authorizeMessage(kyselyOn(client), sender, recipient, services.contactLimits),
+    authorizeMessageEdit: (facts) => authorizeMessageEdit(facts, services.contactLimits),
+    invalidateTyping: hub.invalidateTyping,
+    recordPairMessage: (client, sender, recipient, startedAsStrangers) =>
+      recordPairMessage(kyselyOn(client), sender, recipient, startedAsStrangers),
+    afterDirectMessage: recordSupportThread,
+    officialAccountId: OFFICIAL_ACCOUNT_ID,
+    authorizeOfficialReply: (client, recipientId) => authorizeOfficialReply(kyselyOn(client), recipientId),
     findUser: (userId) => services.getUserStore().getUserById(userId),
     isDmMuted: (userId, peerUserId) => services.getNotificationPreferences().isDmMuted({ userId, peerUserId }),
     roomExists: async (roomId) => roomAllowsSurface(await hub.getRoom(roomId), 'main'),
@@ -202,6 +245,7 @@ export function createDomainServices(deps: DomainServiceDeps) {
     projectMedia: hub.projection.projectMedia,
     projectReply: hub.projection.projectReply,
     directEmit: config.MESSAGE_DIRECT_EMIT_ENABLED,
+    broadcastDirectMessage: hub.broadcastDirectMessage,
     notifyUser: (userId, event) => hub.broadcastToUser(userId, event),
     ...(deps.refreshCallMisses ? { callMessageDeleted: deps.refreshCallMisses } : {}),
     notifyRecipient: (recipientId, sender, message) =>
@@ -217,6 +261,14 @@ export function createDomainServices(deps: DomainServiceDeps) {
     notifyUser: (userId, event) => hub.broadcastToUser(userId, event),
     broadcastProfileToFriends: (user, log) => hub.broadcastUserProfileToFriends(user, { log })
   });
+  const privacy = createPrivacyService(
+    () => {
+      const pool = services.getPool();
+      if (!pool) throw databaseUnavailable();
+      return kyselyOn(pool);
+    },
+    (userId, event) => hub.broadcastToUser(userId, event)
+  );
   const deviceTokens = createDeviceTokenService({
     tokens: services.getDeviceTokens,
     enabled: () => config.RUSTORE_PUSH.enabled,
@@ -271,25 +323,39 @@ export function createDomainServices(deps: DomainServiceDeps) {
     reportsChanged: (filed) => void announceReports(filed)
   });
 
+  const support = createSupportService({
+    pool: conversationPool,
+    staff,
+    sendAsOfficial: directMessages.sendAsOfficial,
+    hasLiveConversation: (userId) => hasLiveDirectMessage(kyselyOn(conversationPool()), userId, OFFICIAL_ACCOUNT_ID),
+    projectMedia: hub.projection.projectMedia,
+    visibility: () => services.getMediaServices()?.visibility ?? null
+  });
+
   const callFeedback = createCallFeedbackService({
     repository: () => required(services.getCallFeedbackRepository()),
     staff,
     stays: (asks) => required(services.getAdminRoomsRepository()).lastStays(asks)
   });
 
-  const liveCalls = () =>
-    [...hub.presenceRooms.values()].filter(isAdminPresenceRoom).flatMap((room) => {
-      const since = room.peers.size > 0 ? callSince(room) : null;
-      return since === null ? [] : [{ roomId: room.id, since }];
-    });
+  const liveRooms = () =>
+    [...hub.presenceRooms.values()]
+      .filter((room) => isAdminPresenceRoom(room) && room.peers.size > 0)
+      .map((room) => ({
+        roomId: room.id,
+        since: callSince(room),
+        mediaRegion: room.mediaRegion ?? 'spb',
+        voicePeers: room.peers.size
+      }));
   const admin = createAdminService({
     staff,
     stats: () => required(services.getAdminStatsRepository()),
     systemSnapshots: () => required(services.getSystemSnapshotRepository()),
     live: deps.liveNumbers,
-    liveCalls,
+    liveRooms,
     feedback: () => required(services.getCallFeedbackRepository()),
     livekitEnabled: () => deps.liveKit.config().enabled,
+    secondaryMediaConfigured: deps.liveKit.regions.includes('moscow') || Boolean(config.LIVEKIT_SECONDARY_METRICS_URL),
     version: packageJson.version,
     startedAt: Date.now()
   });
@@ -326,7 +392,7 @@ export function createDomainServices(deps: DomainServiceDeps) {
     staff,
     rooms: () => required(services.getAdminRoomsRepository()),
     stats: () => required(services.getAdminStatsRepository()),
-    liveCalls,
+    liveCalls: () => liveRooms().flatMap(({ roomId, since }) => (since === null ? [] : [{ roomId, since }])),
     flagEnabled: config.WIDGET_ENABLED,
     limits: {
       maxRoomPeers: config.MAX_ROOM_PEERS,
@@ -358,8 +424,10 @@ export function createDomainServices(deps: DomainServiceDeps) {
     sessionCookies,
     account: accountService,
     friends: friendsService,
+    privacy,
     rings,
     directMessages,
+    deleteConversation: conversationDeletion.remove,
     notificationSettings,
     deviceTokens,
     avatars: avatarsService,
@@ -370,6 +438,7 @@ export function createDomainServices(deps: DomainServiceDeps) {
     adminRooms,
     adminWidgets,
     staff,
+    support,
     desktopRelease: desktopReleaseService
   };
 }

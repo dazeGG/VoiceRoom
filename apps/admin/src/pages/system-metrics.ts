@@ -1,4 +1,4 @@
-import type { SystemSample } from '@voiceroom/shared/contracts/admin';
+import type { SystemNode, SystemNodeSample } from '@voiceroom/shared/contracts/admin';
 
 export function percent(used: number | null, total: number | null): number | null {
   return used !== null && total ? (used / total) * 100 : null;
@@ -14,7 +14,17 @@ function lossShare(lost: number | null, packets: number | null): number | null {
 }
 
 /** On the way in LiveKit counts what arrived; the lost packets come on top. */
-export const lossIn = (sample: SystemSample) =>
+export const lossIn = (sample: SystemNodeSample) =>
   lossShare(sample.sfuLostIn, sample.sfuPacketsIn === null ? null : sample.sfuPacketsIn + (sample.sfuLostIn ?? 0));
 /** On the way out the listeners' receivers report what never reached them of all that was sent. */
-export const lossOut = (sample: SystemSample) => lossShare(sample.sfuLostOut, sample.sfuPacketsOut);
+export const lossOut = (sample: SystemNodeSample) => lossShare(sample.sfuLostOut, sample.sfuPacketsOut);
+
+export function primaryNode(latest: SystemNodeSample | null): SystemNode {
+  return { region: 'spb', role: 'primary', resourceScope: 'host', latest };
+}
+
+export function worstLoss(sample: SystemNodeSample): number | null {
+  const incoming = lossIn(sample);
+  const outgoing = lossOut(sample);
+  return incoming === null ? outgoing : outgoing === null ? incoming : Math.max(incoming, outgoing);
+}

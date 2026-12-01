@@ -3,6 +3,7 @@ import { t } from '@/shared/i18n';
 import { onMounted, ref } from 'vue';
 import { createDesktopDownload } from '@/platform/desktop-download';
 import { Button, Dialog } from '@voiceroom/ui-kit/components';
+import { Download, ExternalLink, Globe } from '@lucide/vue';
 
 const emit = defineEmits<{ retry: []; continue: [] }>();
 
@@ -25,7 +26,7 @@ async function download(): Promise<void> {
 </script>
 
 <template>
-  <Dialog layer="raised" open size="sm" :title="t('Открываем в приложении')" :on-close="() => emit('continue')">
+  <Dialog layer="raised" open :title="t('Открываем в приложении')" :on-close="() => emit('continue')">
     <p class="open-in-app__text">
       {{
         t('Если VoiceRoom установлен, комната откроется в нём. Разрешите браузеру открыть приложение, если он спросит.')
@@ -35,9 +36,22 @@ async function download(): Promise<void> {
       {{ t('Приложения ещё нет? Скачайте его: в нём оверлей поверх игр, горячие клавиши и Push-to-talk.') }}
     </p>
     <template #footer>
-      <Button variant="ghost" type="button" @click="emit('retry')">{{ t('Открыть снова') }}</Button>
-      <Button variant="ghost" type="button" @click="emit('continue')">{{ t('Продолжить в браузере') }}</Button>
-      <Button variant="primary" :busy="downloading" @click="download">{{ t('Скачать приложение') }}</Button>
+      <div class="open-in-app__actions">
+        <div class="open-in-app__choices">
+          <Button variant="outline" fill wrap @click="emit('retry')">
+            <template #icon><ExternalLink aria-hidden="true" /></template>
+            {{ t('Открыть снова') }}
+          </Button>
+          <Button variant="ghost" fill wrap @click="emit('continue')">
+            <template #icon><Globe aria-hidden="true" /></template>
+            {{ t('Продолжить в браузере') }}
+          </Button>
+        </div>
+        <Button variant="primary" fill wrap :busy="downloading" @click="download">
+          <template #icon><Download aria-hidden="true" /></template>
+          {{ t('Скачать приложение') }}
+        </Button>
+      </div>
     </template>
   </Dialog>
 </template>

@@ -4,6 +4,7 @@
 // peer's transport, and the snapshot and roster events that follow.
 
 import crypto from 'node:crypto';
+import { resolveGuestAvatar } from '../domains/rooms/guest-avatar.policy.ts';
 import { roomAllowsSurface } from '../domains/rooms/room-surface.policy.ts';
 import type { PublicPeer } from '@voiceroom/shared/contracts/rooms';
 import type { ErrorCode } from '@voiceroom/shared/contracts/errors';
@@ -40,7 +41,7 @@ export interface VoiceJoinDeps {
   wsRegistry: ConnectionRegistry;
   getRoomStore: () => CallRoomStore;
   getRoom: (roomId: string) => Promise<PresenceRoom | null>;
-  publicPeer: (peer: Peer) => PublicPeer;
+  publicPeer: (peer: Peer, roomId: string) => PublicPeer;
   publishRoomEvent: (roomId: string, envelope: ServerEnvelope, exceptPeerId?: string) => void;
   closePeer: (roomId: string, peerId: string, transportId: string | undefined, reason: PeerLeaveReason) => void;
   avatarColorForPeerId: (peerId: unknown) => string;
@@ -385,6 +386,10 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
       }
 
       const transport = attachVoiceTransport(connection, roomId, peerId, sessionToken);
+      const guestAvatar =
+        !sessionUser && roomAllowsSurface(room, 'main')
+          ? resolveGuestAvatar(payload.guestAvatar ?? null, payload.guestAvatarAccent, previous?.guestAvatar)
+          : null;
       const peer = {
         closed: false,
         replaced: false,
@@ -393,6 +398,7 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
         avatarAccent: sessionUser?.avatarAccent || null,
         avatarColorKey,
         avatarUrl: avatarUrl(sessionUser?.avatarKey),
+        guestAvatar,
         id: peerId,
         gateGuestPrincipalId: identityResult.identity?.id || '',
         client: connection.client,
@@ -428,7 +434,8 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
         sessionToken,
         transport
       };
-      const reconnectProfileChanged = Boolean(
+      const guestAvatarChanged = previous && (previous.guestAvatar ?? null) !== guestAvatar;
+      const accountProfileChanged = Boolean(
         previous &&
         sessionUser &&
         (previous.accountUserId !== peer.accountUserId ||
@@ -453,11 +460,15 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
         // this transport while occupancy persistence is pending; deferring the
         // announcement until afterward could leave a real peer undiscoverable.
         summaries?.invalidateRecipients(roomId);
-        publishRoomEvent(roomId, buildServerEnvelope('room.peer.joined', { roomId, peer: publicPeer(peer) }), peerId);
+        publishRoomEvent(
+          roomId,
+          buildServerEnvelope('room.peer.joined', { roomId, peer: publicPeer(peer, roomId) }),
+          peerId
+        );
         summaries?.schedule(roomId);
-      } else if (reconnectProfileChanged) {
+      } else if (guestAvatarChanged || accountProfileChanged) {
         summaries?.invalidateRecipients(roomId);
-        publishRoomEvent(roomId, buildServerEnvelope('room.peer.updated', { roomId, peer: publicPeer(peer) }));
+        publishRoomEvent(roomId, buildServerEnvelope('room.peer.updated', { roomId, peer: publicPeer(peer, roomId) }));
         summaries?.schedule(roomId);
       }
 

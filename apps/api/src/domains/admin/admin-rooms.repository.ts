@@ -23,7 +23,13 @@ import {
   type VoiceMinuteHeard,
   type VoiceQuality
 } from '@voiceroom/shared/contracts/admin';
-import { NetworkPoint, ProcessingRelief, type CpuPressure, type NetworkLevel } from '@voiceroom/shared/contracts/rooms';
+import {
+  NetworkPoint,
+  ProcessingRelief,
+  type CpuPressure,
+  type NetworkLevel,
+  type RoomMediaRegion
+} from '@voiceroom/shared/contracts/rooms';
 import { concealedSpeechPct, gapsPerSpeechMin, speechSeconds, type HeardCounts } from '@voiceroom/shared/voice-quality';
 import { kyselyOn } from '../../platform/db/kysely.ts';
 import { escapeLike } from '../../platform/db/like.ts';
@@ -75,6 +81,8 @@ export interface StoredCall {
   feedbackUntil?: number;
   /** Its first stay's room kind; absent for stays recorded before it was kept. */
   kind?: RoomKind;
+  mediaRegion: RoomMediaRegion | null;
+  switched: boolean;
 }
 
 /** What the database holds of the widget boundary and the processes serving it. */
@@ -494,6 +502,7 @@ export function createAdminRoomsRepository({ pool }: { pool: pg.Pool }) {
     clientId?: string | undefined;
     ipKey?: string | undefined;
     kind?: RoomKind | undefined;
+    region?: RoomMediaRegion | undefined;
     /** One call by its first stay's id. */
     callId?: string | undefined;
     after?: HistoryAfter | undefined;
@@ -515,6 +524,8 @@ export function createAdminRoomsRepository({ pool }: { pool: pg.Pool }) {
             'id',
             'room_id',
             'room_kind',
+            'media_region',
+            'media_switched',
             'user_id',
             'client_id',
             'guest_id',
@@ -565,6 +576,8 @@ export function createAdminRoomsRepository({ pool }: { pool: pg.Pool }) {
           'id',
           'room_id',
           'room_kind',
+          'media_region',
+          'media_switched',
           'user_id',
           'client_id',
           'guest_id',
@@ -584,6 +597,10 @@ export function createAdminRoomsRepository({ pool }: { pool: pg.Pool }) {
             'call_no',
             sql<string>`(array_agg(id order by joined_at, id))[1]`.as('call_id'),
             sql<string | null>`(array_agg(room_kind order by joined_at, id))[1]`.as('call_kind'),
+            sql<RoomMediaRegion | null>`(array_agg(media_region order by left_at desc, joined_at desc, id desc))[1]`.as(
+              'media_region'
+            ),
+            sql<boolean>`coalesce(bool_or(media_switched), false) OR count(distinct media_region) > 1`.as('switched'),
             sql<Date>`min(joined_at)`.as('started_at'),
             sql<Date>`max(left_at)`.as('ended_at'),
             sql<Date | null>`lead(min(joined_at)) over (partition by room_id order by min(joined_at))`.as(
@@ -607,6 +624,8 @@ export function createAdminRoomsRepository({ pool }: { pool: pg.Pool }) {
         'c.ended_at',
         'c.next_started_at',
         'c.call_kind',
+        'c.media_region',
+        'c.switched',
         'r.name as room_name',
         'r.deleted_at as room_deleted_at',
         'r.is_static',
@@ -616,6 +635,7 @@ export function createAdminRoomsRepository({ pool }: { pool: pg.Pool }) {
     if (query.clientId || query.ipKey) pageQuery = pageQuery.where('c.has_origin', '=', true);
     if (query.callId) pageQuery = pageQuery.where('c.call_id', '=', query.callId);
     if (query.kind) pageQuery = pageQuery.where('c.call_kind', '=', query.kind);
+    if (query.region) pageQuery = pageQuery.where('c.media_region', '=', query.region);
     if (query.from !== undefined) pageQuery = pageQuery.where('c.ended_at', '>', new Date(query.from));
     if (query.to !== undefined) pageQuery = pageQuery.where('c.started_at', '<', new Date(query.to));
     const after = query.after;
@@ -640,6 +660,8 @@ export function createAdminRoomsRepository({ pool }: { pool: pg.Pool }) {
         avatarUrl: row.room_deleted_at === null ? avatarUrl(row.room_avatar_key) : null,
         startedAt: toMillis(row.started_at),
         endedAt: toMillis(row.ended_at),
+        mediaRegion: row.media_region,
+        switched: row.switched,
         feedbackUntil: feedbackUntil(
           toMillis(row.ended_at),
           row.next_started_at ? toMillis(row.next_started_at) : null

@@ -21,12 +21,14 @@ export type AccountMessage =
   | Tagged<'dm-message' | 'dm.message.edited', ServerEvents['dm.message']>
   | Tagged<'dm-read', ServerEvents['dm.read']>
   | Tagged<'dm.message.deleted', ServerEvents['dm.message.deleted']>
+  | Tagged<'dm.conversation.deleted', ServerEvents['dm.conversation.deleted']>
   | Tagged<'notification.dm.message', ServerEvents['notification.dm.message']>
   | Tagged<'notification.room.message', ServerEvents['notification.room.message']>
   | Tagged<'notification.friend.request', ServerEvents['notification.friend.request']>
   | Tagged<'notification.friend.accepted', ServerEvents['notification.friend.accepted']>
   | Tagged<'room.kicked' | 'room.banned', ServerEvents['room.kicked']>
   | Tagged<'account.login.new', ServerEvents['account.login.new']>
+  | Tagged<'account.privacy.updated', ServerEvents['account.privacy.updated']>
   | Tagged<'account.login.resolved', ServerEvents['account.login.resolved']>
   | Tagged<'admin.reports', ServerEvents['admin.reports']>;
 
@@ -103,6 +105,8 @@ function toWsAccountEvent(message: AccountMessage): ServerEnvelope {
       return buildServerEnvelope('dm.message.edited', {
         message: message.message
       });
+    case 'dm.conversation.deleted':
+      return buildServerEnvelope(message.type, { peerId: message.peerId });
     case 'room.kicked':
     case 'room.banned':
       return buildServerEnvelope(message.type, {
@@ -111,6 +115,8 @@ function toWsAccountEvent(message: AccountMessage): ServerEnvelope {
       });
     case 'account.login.new':
       return buildServerEnvelope('account.login.new', { alert: message.alert });
+    case 'account.privacy.updated':
+      return buildServerEnvelope('account.privacy.updated', { privacy: message.privacy });
     case 'account.login.resolved':
       return buildServerEnvelope('account.login.resolved', {
         alertId: message.alertId,

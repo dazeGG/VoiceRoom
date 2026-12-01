@@ -29,7 +29,7 @@ const emit = defineEmits<{ retry: [localId: string]; discard: [localId: string] 
       <div class="outgoing-messages__bubble">
         <p v-if="textOf(item.payload)" class="outgoing-messages__text">{{ textOf(item.payload) }}</p>
         <p v-if="attachmentsOf(item.payload)" class="outgoing-messages__meta">
-          {{ t('Изображений:') }} {{ attachmentsOf(item.payload) }}
+          {{ t('Вложений:') }} {{ attachmentsOf(item.payload) }}
         </p>
       </div>
       <div v-if="item.state === 'failed'" class="outgoing-messages__status" role="alert">

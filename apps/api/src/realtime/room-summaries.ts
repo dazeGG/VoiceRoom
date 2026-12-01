@@ -14,7 +14,7 @@ export interface RoomSummaryDeps {
   presenceRooms: Map<string, PresenceRoom>;
   wsRegistry: Pick<ConnectionRegistry, 'sendToUser'>;
   getRoomStore: () => RuntimeRoomStore;
-  publicPeer: (peer: Peer) => PublicPeer;
+  publicPeer: (peer: Peer, roomId: string) => PublicPeer;
   publicLobbyRoom: (room: StoredRoom) => LobbyRoom;
   avatarColorForPeerId: (peerId: unknown) => string;
   logger: RuntimeLogger;
@@ -63,7 +63,7 @@ export function createRoomSummaries(deps: RoomSummaryDeps) {
     const dbRoom = await getRoomStore().getRoom(roomId);
     if (!dbRoom || dbRoom.kind === 'call') return;
     const presence = presenceRooms.get(roomId);
-    const peers = presence ? Array.from(presence.peers.values()).map(publicPeer) : [];
+    const peers = presence ? Array.from(presence.peers.values(), (peer) => publicPeer(peer, roomId)) : [];
     const recipients = await resolveSummaryRecipients(roomId);
     await Promise.all(recipients.map((userId) => sendRoomSummaryToUser(roomId, userId, dbRoom, peers)));
   }
@@ -78,7 +78,8 @@ export function createRoomSummaries(deps: RoomSummaryDeps) {
     const dbRoom = room || (await getRoomStore().getRoom(roomId));
     if (!dbRoom || dbRoom.kind === 'call') return false;
     const presence = presenceRooms.get(roomId);
-    const peers = roomPeers || (presence ? Array.from(presence.peers.values()).map(publicPeer) : []);
+    const peers =
+      roomPeers || (presence ? Array.from(presence.peers.values(), (peer) => publicPeer(peer, roomId)) : []);
     const unreadCount = await resolveRoomUnreadCount(roomId, userId);
     const summary = buildRoomRealtimeSummary(publicLobbyRoom({ ...dbRoom, unreadCount }), peers, avatarColorForPeerId);
     wsRegistry.sendToUser(userId, buildServerEnvelope('room.summary', { room: summary }));

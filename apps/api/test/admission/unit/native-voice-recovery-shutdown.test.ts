@@ -10,7 +10,9 @@ type RecoveryDeps = Parameters<typeof createNativeVoiceRecovery>[0];
 test('stopping recovery discards a pending retirement sweep; restarting reconciles the outstanding lease', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const id = '00000000-0000-4000-8000-000000000001';
-  const rows = [{ id, room_id: 'room', peer_id: 'peer', retired_at: new Date() }];
+  const rows = [
+    { id, room_id: 'room', peer_id: 'peer', retired_at: new Date(), media_region: 'spb', media_revision: 0 }
+  ];
   const pending = Promise.withResolvers<typeof rows>();
   const sweeps: string[][] = [];
   const retirements: string[] = [];

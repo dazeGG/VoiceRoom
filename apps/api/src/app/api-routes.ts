@@ -37,9 +37,13 @@ import { registerPeerModerationRoutes } from '../domains/rooms/peer-moderation.r
 import { registerCallFeedbackRoutes } from '../domains/feedback/call-feedback.routes.ts';
 import { registerReportRoutes } from '../domains/reports/reports.routes.ts';
 import { registerAdminRoutes } from '../domains/admin/admin.routes.ts';
+import { registerSupportRoutes } from '../domains/support/support.routes.ts';
+import { registerGuestAvatarRoutes } from '../domains/rooms/guest-avatar.routes.ts';
 import { registerRoomRoutes } from '../domains/rooms/rooms.routes.ts';
+import { registerRoomMediaRoutes, type RoomMediaRouteDeps } from '../domains/rooms/room-media.routes.ts';
 import { createStaffActorResolver, registerStaffRoutes } from '../domains/staff/staff.routes.ts';
 import { registerFriendsRoutes } from '../domains/social/friends.routes.ts';
+import { registerPrivacyRoutes } from '../domains/social/privacy.routes.ts';
 import { registerRingRoutes } from '../domains/rings/rings.routes.ts';
 import { registerCallRingRoutes } from '../domains/rings/call-rings.routes.ts';
 import { registerCallWebSocket } from './call-ws.routes.ts';
@@ -70,9 +74,11 @@ export interface ApiRouteDeps {
     peerModeration: Parameters<typeof registerPeerModerationRoutes>[2]['moderation'];
     roomChat: Parameters<typeof registerRoomChatRoutes>[2];
     friends: Parameters<typeof registerFriendsRoutes>[2]['friends'];
+    privacy: Parameters<typeof registerPrivacyRoutes>[2];
     rings: Parameters<typeof registerRingRoutes>[2];
     callRings: Parameters<typeof registerCallRingRoutes>[2];
     directMessages: Parameters<typeof registerDirectMessageRoutes>[2];
+    deleteConversation: Parameters<typeof registerDirectMessageRoutes>[3];
     notificationSettings: Parameters<typeof registerNotificationSettingsRoutes>[2];
     deviceTokens: Parameters<typeof registerDeviceTokenRoutes>[2];
     avatars: Parameters<typeof registerAvatarRoutes>[2]['avatars'];
@@ -84,6 +90,7 @@ export interface ApiRouteDeps {
     adminRooms: Parameters<typeof registerAdminRoutes>[2]['rooms'];
     adminWidgets: Parameters<typeof registerAdminRoutes>[2]['widgets'];
     staff: Parameters<typeof registerStaffRoutes>[2]['staff'];
+    support: Parameters<typeof registerSupportRoutes>[2]['support'];
     desktopRelease: OpsRouteDeps['desktopRelease'];
   };
   limits: RateLimits;
@@ -92,6 +99,7 @@ export interface ApiRouteDeps {
   getRoom: RoomRouteDeps['getRoom'];
   findRoomBan: RoomRouteDeps['findRoomBan'];
   lobbyRoom: RoomRouteDeps['lobbyRoom'];
+  roomMedia: RoomMediaRouteDeps;
   presenceRooms: Map<string, { peers: Map<string, PresencePeer> }>;
   roomRuntime: FullRoomRealtimeRuntime;
   wsHandler: ReturnType<typeof createWsHandler>;
@@ -144,14 +152,20 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
     pow: deps.limits.pow,
     ipKeyOf: deps.services.ipKeyOf,
     maxRooms: deps.config.MAX_ROOMS,
-    maxRoomPeers: deps.config.MAX_ROOM_PEERS
+    maxRoomPeers: deps.config.MAX_ROOM_PEERS,
+    defaultMediaRegion: deps.roomMedia.defaultRegion
+  });
+  registerRoomMediaRoutes(app, ctx, deps.roomMedia);
+  registerGuestAvatarRoutes(app, ctx, {
+    findPeer: (roomId, peerId) => deps.presenceRooms.get(roomId)?.peers.get(peerId)
   });
   registerPeerModerationRoutes(app, ctx, { rooms: deps.domain.rooms, moderation: deps.domain.peerModeration });
   registerRoomChatRoutes(app, ctx, deps.domain.roomChat);
   registerFriendsRoutes(app, ctx, { friends: deps.domain.friends, requestLimiter: deps.limits.friendRequests });
+  registerPrivacyRoutes(app, ctx, deps.domain.privacy);
   registerRingRoutes(app, ctx, deps.domain.rings);
   registerCallRingRoutes(app, ctx, deps.domain.callRings);
-  registerDirectMessageRoutes(app, ctx, deps.domain.directMessages);
+  registerDirectMessageRoutes(app, ctx, deps.domain.directMessages, deps.domain.deleteConversation);
   registerNotificationSettingsRoutes(app, ctx, deps.domain.notificationSettings);
   registerDeviceTokenRoutes(app, ctx, deps.domain.deviceTokens);
   registerAvatarRoutes(app, ctx, {
@@ -238,6 +252,7 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
     widgets: deps.domain.adminWidgets,
     staffUserId
   });
+  registerSupportRoutes(app, ctx, { support: deps.domain.support, staffUserId });
   registerMediaRoutes(app, ctx, {
     media: database.media.service,
     visibility: database.media.visibility

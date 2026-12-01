@@ -54,7 +54,7 @@ import { readDesktopNativeVoicePreference, writeDesktopNativeVoicePreference } f
 import type { ToastOptions } from '../../model/toasts.store';
 import HotkeyRow from './HotkeyRow.vue';
 
-const props = defineProps<{ desktopApp: boolean; nativeVoiceDefaultEnabled?: boolean | undefined }>();
+const props = defineProps<{ desktopApp: boolean; guest?: boolean; nativeVoiceDefaultEnabled?: boolean | undefined }>();
 
 const emit = defineEmits<{ toast: [message: string, options?: ToastOptions] }>();
 
@@ -275,10 +275,10 @@ function previewNotificationSound(): void {
 
 <template>
   <div class="settings__sound">
-    <div class="settings__sound-devices">
-      <SettingsGroup role="region" :aria-label="t('Микрофон')">
-        <SettingRow :label="t('Микрофон')" stacked>
-          <template #control>
+    <SettingsGroup :heading="t('Микрофон')">
+      <SettingRow :label="t('Устройство')">
+        <template #control>
+          <div class="settings__sound-field">
             <Select
               v-model="micId"
               :options="microphoneOptions"
@@ -287,32 +287,33 @@ function previewNotificationSound(): void {
               @value-change="onMicChange"
               ><template #option-label="{ text }"><EmojiText :text="text" /></template
             ></Select>
-          </template>
-        </SettingRow>
-        <SettingRow
-          :label="t('Громкость микрофона')"
-          :description="t('Усиление после шумодава и гейта. Выше 100% работает лимитер.')"
-          stacked
-        >
-          <template #control>
-            <div class="settings__sound-control">
-              <Slider
-                v-model="micVolume"
-                :min="0"
-                :max="200"
-                :default-value="100"
-                :step="1"
-                :aria-label="t('Громкость микрофона')"
-                :aria-value-text="`${Math.round(micVolume)}%`"
-                @value-change="onMicrophoneVolumeChange"
-              />
-              <output class="settings__sound-value">{{ Math.round(micVolume) }}%</output>
-            </div>
-          </template>
-        </SettingRow>
+          </div>
+        </template>
+      </SettingRow>
+      <SettingRow
+        :label="t('Громкость микрофона')"
+        :description="t('Усиление после шумодава и гейта. Выше 100% работает лимитер.')"
+      >
+        <template #control>
+          <div class="settings__sound-field settings__sound-control">
+            <Slider
+              v-model="micVolume"
+              :min="0"
+              :max="200"
+              :default-value="100"
+              :step="1"
+              :aria-label="t('Громкость микрофона')"
+              :aria-value-text="`${Math.round(micVolume)}%`"
+              @value-change="onMicrophoneVolumeChange"
+            />
+            <output class="settings__sound-value">{{ Math.round(micVolume) }}%</output>
+          </div>
+        </template>
+      </SettingRow>
 
-        <SettingRow :label="t('Шумоподавление')" stacked>
-          <template #control>
+      <SettingRow :label="t('Шумоподавление')">
+        <template #control>
+          <div class="settings__sound-field">
             <SegmentControl
               layout="equal"
               class="settings__segment"
@@ -321,49 +322,51 @@ function previewNotificationSound(): void {
               v-bind="{ ariaLabel: t('Шумоподавление') }"
               @change="onNoiseChange"
             />
-          </template>
-        </SettingRow>
-
-        <SettingRow :label="t('Гейт')">
-          <template #control>
-            <Switch :model-value="gateOn" v-bind="{ ariaLabel: t('Шумовой гейт') }" @update:model-value="toggleGate" />
-          </template>
-        </SettingRow>
-
-        <div class="settings__gate-body" :class="{ 'settings__gate-body--disabled': !gateOn }">
-          <div class="settings__gate">
-            <Slider
-              v-model="gateDb"
-              :min="GATE_THRESHOLD_MIN_DB"
-              :max="GATE_THRESHOLD_MAX_DB"
-              :step="1"
-              :default-value="GATE_ON_DEFAULT_DB"
-              :disabled="!gateOn"
-              :show-fill="false"
-              :aria-label="t('Порог гейта в децибелах')"
-              :aria-value-text="gateLabel"
-              @value-change="onGateChange"
-            >
-              <template #background>
-                <span
-                  class="settings__gate-fill"
-                  :class="{ 'settings__gate-fill--closed': !gateOpen }"
-                  :style="{ transform: `scaleX(${levelScale})` }"
-                >
-                </span>
-              </template>
-            </Slider>
-            <span class="settings__gate-value">{{ gateLabel }}</span>
           </div>
-          <div class="settings__gate-hint">
-            {{ t('Микрофон открывается, только когда звук громче порога — отсекает фоновый шум и дыхание.') }}
-          </div>
+        </template>
+      </SettingRow>
+
+      <SettingRow
+        :label="t('Гейт')"
+        :description="t('Микрофон открывается, только когда звук громче порога — отсекает фоновый шум и дыхание.')"
+      >
+        <template #control>
+          <Switch :model-value="gateOn" v-bind="{ ariaLabel: t('Шумовой гейт') }" @update:model-value="toggleGate" />
+        </template>
+      </SettingRow>
+
+      <div class="settings__gate-body settings__sound-field" :class="{ 'settings__gate-body--disabled': !gateOn }">
+        <div class="settings__gate">
+          <Slider
+            v-model="gateDb"
+            :min="GATE_THRESHOLD_MIN_DB"
+            :max="GATE_THRESHOLD_MAX_DB"
+            :step="1"
+            :default-value="GATE_ON_DEFAULT_DB"
+            :disabled="!gateOn"
+            :show-fill="false"
+            :aria-label="t('Порог гейта в децибелах')"
+            :aria-value-text="gateLabel"
+            @value-change="onGateChange"
+          >
+            <template #background>
+              <span
+                class="settings__gate-fill"
+                :class="{ 'settings__gate-fill--closed': !gateOpen }"
+                :style="{ transform: `scaleX(${levelScale})` }"
+              >
+              </span>
+            </template>
+          </Slider>
+          <span class="settings__gate-value">{{ gateLabel }}</span>
         </div>
-      </SettingsGroup>
+      </div>
+    </SettingsGroup>
 
-      <SettingsGroup role="region" :aria-label="t('Динамик')">
-        <SettingRow :label="t('Динамик')" stacked>
-          <template #control>
+    <SettingsGroup :heading="t('Динамик')">
+      <SettingRow :label="t('Устройство')">
+        <template #control>
+          <div class="settings__sound-field">
             <Select
               v-model="speakerId"
               :options="speakerOptions"
@@ -372,32 +375,33 @@ function previewNotificationSound(): void {
               @value-change="onSpeakerChange"
               ><template #option-label="{ text }"><EmojiText :text="text" /></template
             ></Select>
-          </template>
-        </SettingRow>
-        <SettingRow
-          :label="t('Общая громкость')"
-          :description="t('Голоса, стримы и интерфейс. Выше 100% работает лимитер.')"
-          stacked
-        >
-          <template #control>
-            <div class="settings__sound-control">
-              <Slider
-                v-model="masterVolume"
-                :min="0"
-                :max="200"
-                :default-value="100"
-                :step="1"
-                :aria-label="t('Общая громкость')"
-                :aria-value-text="`${Math.round(masterVolume)}%`"
-                @value-change="onMasterVolumeChange"
-              />
-              <output class="settings__sound-value">{{ Math.round(masterVolume) }}%</output>
-            </div>
-          </template>
-        </SettingRow>
+          </div>
+        </template>
+      </SettingRow>
+      <SettingRow
+        :label="t('Общая громкость')"
+        :description="t('Голоса, стримы и интерфейс. Выше 100% работает лимитер.')"
+      >
+        <template #control>
+          <div class="settings__sound-field settings__sound-control">
+            <Slider
+              v-model="masterVolume"
+              :min="0"
+              :max="200"
+              :default-value="100"
+              :step="1"
+              :aria-label="t('Общая громкость')"
+              :aria-value-text="`${Math.round(masterVolume)}%`"
+              @value-change="onMasterVolumeChange"
+            />
+            <output class="settings__sound-value">{{ Math.round(masterVolume) }}%</output>
+          </div>
+        </template>
+      </SettingRow>
 
-        <SettingRow :label="t('Звуки интерфейса')" stacked>
-          <template #control>
+      <SettingRow :label="t('Звуки интерфейса')">
+        <template #control>
+          <div class="settings__sound-field">
             <div class="settings__sound-control">
               <Slider
                 v-model="notificationVolume"
@@ -422,12 +426,12 @@ function previewNotificationSound(): void {
                 {{ previewingSoundSet ? t('Проверяем…') : t('Проверить набор') }}
               </Button>
             </div>
-          </template>
-        </SettingRow>
-      </SettingsGroup>
-    </div>
+          </div>
+        </template>
+      </SettingRow>
+    </SettingsGroup>
 
-    <SettingsGroup>
+    <SettingsGroup v-if="!guest" :heading="t('Комнаты')">
       <SettingRow
         :label="t('Спрашивать перед переходом в другую комнату')"
         :description="t('Когда вы уже в голосе, VoiceRoom уточнит, прежде чем переключить звонок.')"

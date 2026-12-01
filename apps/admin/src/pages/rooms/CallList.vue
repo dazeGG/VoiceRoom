@@ -5,6 +5,7 @@ import type { RoomCall } from '@voiceroom/shared/contracts/admin';
 import { formatClock, formatCount, formatDayHeading, formatDuration, formatPeople, plural } from '../../format.ts';
 import { getAvatarPresentation } from '@voiceroom/ui/avatar-presentation';
 import { AvatarStack, Button, IconButton } from '../../ui';
+import ServerRegion from '../../ui/ServerRegion.vue';
 import type { OriginPick } from './call-filters.ts';
 import CallPeople from './CallPeople.vue';
 import QualityCell from './QualityCell.vue';
@@ -18,6 +19,7 @@ const props = defineProps<{
   now: number;
   open: ReadonlySet<string>;
   filterRoom?: boolean;
+  showRegion?: boolean;
   pick?: OriginPick | undefined;
 }>();
 const emit = defineEmits<{
@@ -69,7 +71,7 @@ const days = computed(() => {
 </script>
 
 <template>
-  <div class="admin-call-list">
+  <div class="admin-call-list" :class="{ 'admin-call-list--regional': showRegion }">
     <section
       v-for="{ day, rows, total } in days"
       :key="day"
@@ -84,7 +86,11 @@ const days = computed(() => {
           {{ formatDuration(total) }}
         </span>
       </header>
-      <div class="admin-rooms-scroll">
+      <div class="admin-rooms-scroll" role="region" :aria-label="`Список: ${formatDayHeading(day, now)}`" tabindex="0">
+        <div v-if="showRegion" class="admin-call-list__head" aria-hidden="true">
+          <span /><span>Время</span><span>Комната</span><span>Участники</span
+          ><span :id="uid + '-' + day + '-server'">Сервер</span><span>Связь</span><span />
+        </div>
         <ul class="admin-call-list__rows">
           <li
             v-for="{ call, when, length, avatars, matchedNames } in rows"
@@ -135,6 +141,9 @@ const days = computed(() => {
                   'совпадение: ' + matchedNames.join(', ')
                 }}</span>
               </span>
+              <div v-if="showRegion" role="group" :aria-labelledby="uid + '-' + day + '-server'">
+                <ServerRegion :region="call.mediaRegion" />
+              </div>
               <QualityCell :quality="qualityOfCall(call)" />
               <IconButton
                 :label="`Подробно о звонке ${when}`"

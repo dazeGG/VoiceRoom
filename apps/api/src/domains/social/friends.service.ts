@@ -8,12 +8,15 @@ import type {
   FriendLastMessage,
   IncomingRequest,
   OutgoingRequest,
+  PairSummary,
   Relationship,
   SendRequestStatus
 } from '@voiceroom/shared/contracts/social';
 import type { PublicUser } from '@voiceroom/shared/contracts/users';
+import { isOfficialAccount } from '@voiceroom/shared/official-account';
 import type { PushPayload } from '../notifications/notification-dispatch.ts';
 import { notificationActor, type SocialUser } from './social-views.ts';
+import type { callRefusal, createContactService } from './contact.service.ts';
 
 type Status<T extends string> = T extends string ? { status: T } : never;
 
@@ -54,6 +57,7 @@ export interface FriendStore {
     requestId: string;
   }): Promise<Status<'not_found'> | { status: 'cancelled'; addresseeId: string }>;
   removeFriend(input: { userId: string; friendId: string }): Promise<Status<'removed' | 'not_found'>>;
+  pairSummary(userId: string, peerId: string): Promise<PairSummary>;
   listBlockedUserIds(userId: string): Promise<string[]>;
   listBlockedUsers(userId: string): Promise<PublicUser[]>;
   blockUser(input: {
@@ -61,12 +65,14 @@ export interface FriendStore {
     targetId: string;
   }): Promise<Status<'not_found' | 'invalid'> | { status: 'blocked' | 'already_blocked'; unfriended: boolean }>;
   unblockUser(input: { userId: string; targetId: string }): Promise<Status<'unblocked' | 'not_found' | 'invalid'>>;
-  areFriends(a: string, b: string): Promise<boolean>;
-  isBlockedBetween(a: string, b: string): Promise<boolean>;
 }
 
 export interface FriendsDeps {
   friends(): FriendStore;
+  blockAndDelete: FriendStore['blockUser'];
+  contactStatus: ReturnType<typeof createContactService>['status'];
+  callRefusal(userId: string, peerId: string): Promise<ReturnType<typeof callRefusal>>;
+  invalidateTyping(userId: string, peerId?: string): void;
   ringInvitation: RingService['create'];
   isOnline(userId: string): boolean;
   notifyUser(userId: string, event: AccountMessage): void;
@@ -143,11 +149,14 @@ export function createFriendsService(deps: FriendsDeps) {
     const incoming = new Set(requests.incoming.map((row) => row.user.id));
     const relationship = (id: string): Relationship =>
       friendSet.has(id) ? 'friend' : outgoing.has(id) ? 'outgoing' : incoming.has(id) ? 'incoming' : 'none';
-    return results.map((candidate) => ({
-      user: candidate,
-      online: deps.isOnline(candidate.id),
-      relationship: relationship(candidate.id)
-    }));
+    return Promise.all(
+      results.map(async (candidate) => ({
+        user: candidate,
+        online: deps.isOnline(candidate.id),
+        relationship: relationship(candidate.id),
+        messageReason: (await deps.contactStatus(userId, candidate.id))?.messageReason ?? ('blocked' as const)
+      }))
+    );
   }
 
   async function requests(userId: string) {
@@ -231,11 +240,15 @@ export function createFriendsService(deps: FriendsDeps) {
   // applied: their UI simply shows the person is no longer a friend.
   async function block(
     userId: string,
-    targetId: string
+    targetId: string,
+    deleteConversation = false
   ): Promise<{ status: 'applied'; result: 'blocked' | 'already_blocked' } | Status<'not_found' | 'invalid'>> {
-    const result = await deps.friends().blockUser({ userId, targetId });
+    const result = await (deleteConversation
+      ? deps.blockAndDelete({ userId, targetId })
+      : deps.friends().blockUser({ userId, targetId }));
     if (result.status === 'not_found') return { status: 'not_found' };
     if (result.status === 'invalid') return { status: 'invalid' };
+    deps.invalidateTyping(userId, targetId);
     deps.invalidateCalls?.(userId, targetId);
     if (result.unfriended) {
       deps.notifyUser(targetId, { type: 'friend-removed', userId });
@@ -246,20 +259,30 @@ export function createFriendsService(deps: FriendsDeps) {
 
   async function unblock(userId: string, targetId: string): Promise<Status<'unblocked' | 'not_found'>> {
     const result = await deps.friends().unblockUser({ userId, targetId });
+    if (result.status === 'unblocked') deps.invalidateTyping(userId, targetId);
     return { status: result.status === 'not_found' ? 'not_found' : 'unblocked' };
   }
 
   // The persisted operation is also used by the new HTTP lifecycle routes.
   async function ring(caller: SocialUser, roomId: string, targetUserId: string) {
-    // Keep the legacy early relationship refusal even on an app using test
-    // stores; the persisted operation repeats the checks under its pair lock.
-    if (!(await deps.friends().areFriends(caller.id, targetUserId))) return { status: 'not_friends' as const };
-    if (await deps.friends().isBlockedBetween(caller.id, targetUserId)) return { status: 'blocked' as const };
+    const refusal = await deps.callRefusal(caller.id, targetUserId);
+    if (refusal) return { status: refusal };
     const result = await deps.ringInvitation(caller, roomId, targetUserId);
     return result.status === 'rung' ? { status: 'rung' as const } : result;
   }
 
-  return { list, search, requests, sendRequest, respond, cancel, remove, blocked, block, unblock, ring };
+  // A profile's «Вы вдвоём», for an account the viewer may see: not themselves, not the official account, not across a block.
+  async function together(
+    userId: string,
+    peerId: string
+  ): Promise<Status<'not_found'> | { status: 'ok'; together: PairSummary }> {
+    if (userId === peerId || isOfficialAccount({ id: peerId })) return { status: 'not_found' };
+    const contact = await deps.contactStatus(userId, peerId);
+    if (!contact || contact.messageReason === 'blocked') return { status: 'not_found' };
+    return { status: 'ok', together: await deps.friends().pairSummary(userId, peerId) };
+  }
+
+  return { list, search, requests, sendRequest, respond, cancel, remove, blocked, block, unblock, ring, together };
 }
 
 export type FriendsService = ReturnType<typeof createFriendsService>;

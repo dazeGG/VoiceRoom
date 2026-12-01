@@ -4,11 +4,17 @@
 // order the legacy handlers ran them.
 
 import type { AccountMessage } from '../../realtime/account-events.ts';
-import type { DirectMessage as DirectMessageView, DirectRead } from '@voiceroom/shared/contracts/messages';
+import type {
+  ConversationSummary,
+  DirectMessage as DirectMessageView,
+  DirectRead
+} from '@voiceroom/shared/contracts/messages';
 import type { PublicUser } from '@voiceroom/shared/contracts/users';
 import { publicUser } from '../account/user-records.ts';
 import { isStoredDirectMessage } from '../social/social-records.ts';
-import { isActiveAccount, type SocialUser } from '../social/social-views.ts';
+import type { SocialUser } from '../social/social-views.ts';
+import { messageRefusal, type authorizeMessage, type createContactService } from '../social/contact.service.ts';
+import type { ContactFacts } from '../social/contact.policy.ts';
 import { cleanMessageText, messageFingerprint, normalizeAttachmentIds } from './message-input.ts';
 import { sendUnitOfWork, type DbClient, type SendDelivery } from './message-send.ts';
 import type { DirectReplyTarget } from './reply.repository.ts';
@@ -32,6 +38,7 @@ type ReadResult = Omit<DirectRead, 'ok'>;
 export type DirectMessage = DirectMessageView & { idempotencyReplay?: boolean; deletedAt?: number | null };
 
 export interface DirectMessageStore {
+  listConversations(userId: string): Promise<ConversationSummary[]>;
   listThread(input: { userId: string; peerId: string }): Promise<DirectMessage[]>;
   markRead(input: { userId: string; peerId: string }): Promise<{ count: number }>;
   sendMessage(input: {
@@ -54,6 +61,7 @@ export interface DirectMessageStore {
     senderId: string;
     recipientId: string;
     body: string;
+    authorize: (facts: ContactFacts | null) => void;
   }): Promise<DirectMessage | null>;
 }
 
@@ -68,10 +76,23 @@ export interface DirectMessagesDeps {
   readService(): {
     advanceDm(input: { cursor: string; peerId: string; userId: string }): Promise<ReadResult>;
   };
-  friends(): {
-    areFriends(a: string, b: string): Promise<boolean>;
-    isBlockedBetween(a: string, b: string): Promise<boolean>;
-  };
+  contactStatus: ReturnType<typeof createContactService>['status'];
+  authorizeMessage(client: DbClient, sender: string, recipient: string): ReturnType<typeof authorizeMessage>;
+  authorizeMessageEdit(this: void, facts: ContactFacts | null): void;
+  recordPairMessage(client: DbClient, sender: string, recipient: string, startedAsStrangers: boolean): Promise<void>;
+  /**
+   * Runs inside every person's send, after the message is stored, in its
+   * transaction. The support inbox records the person's thread here, so
+   * messaging never imports support.
+   */
+  afterDirectMessage?(client: DbClient, message: DirectMessage): Promise<void>;
+  /** The id of the official VoiceRoom account, the sender of staff answers. */
+  officialAccountId: string;
+  /**
+   * With the pair lock taken: why the official account may not answer this
+   * person now (no live conversation, account gone), or null.
+   */
+  authorizeOfficialReply(client: DbClient, recipientId: string): Promise<Error | null>;
   findUser(userId: string): Promise<SocialUser | null>;
   isDmMuted(userId: string, peerUserId: string): Promise<boolean>;
   roomExists(roomId: string): Promise<boolean>;
@@ -95,6 +116,9 @@ export interface DirectMessagesDeps {
   projectMedia: Projection;
   projectReply: Projection;
   directEmit: boolean;
+  /** Sends to both participants unless the conversation was deleted meanwhile. */
+  broadcastDirectMessage(message: DirectMessage, type?: 'dm-message' | 'dm.message.edited'): Promise<boolean>;
+  invalidateTyping(userId: string, peerId?: string): void;
   notifyUser(userId: string, event: AccountMessage): void;
   callMessageDeleted?(recipientId: string, senderId: string): void;
   /** The recipient's notification and push, unless they muted the sender. */
@@ -136,12 +160,16 @@ export function createDirectMessagesService(deps: DirectMessagesDeps) {
     user: SocialUser,
     peerId: string
   ): Promise<
-    | { status: 'listed'; peer: PublicUser; messages: DirectMessage[]; muted: boolean }
-    | Status<'not_friends' | 'user_not_found'>
+    | ({ status: 'listed'; peer: PublicUser; messages: DirectMessage[]; muted: boolean } & Omit<
+        NonNullable<Awaited<ReturnType<DirectMessagesDeps['contactStatus']>>>,
+        'canRead'
+      >)
+    | Status<'user_not_found'>
   > {
-    if (!(await deps.friends().areFriends(user.id, peerId))) return { status: 'not_friends' };
-    const peer = await deps.findUser(peerId);
-    if (!peer) return { status: 'user_not_found' };
+    const [peer, contact] = await Promise.all([deps.findUser(peerId), deps.contactStatus(user.id, peerId)]);
+    if (!peer || !contact) return { status: 'user_not_found' };
+    const { canRead, peer: _profile, ...permissions } = contact;
+    if (!canRead && permissions.messageReason !== 'allowed') throw messageRefusal(permissions.messageReason);
     const stored = await deps.messages().direct.listThread({ userId: user.id, peerId });
     const messages = await Promise.all(
       stored.map(async (message) =>
@@ -150,7 +178,13 @@ export function createDirectMessagesService(deps: DirectMessagesDeps) {
     );
     const read = await deps.messages().direct.markRead({ userId: user.id, peerId });
     if (read.count > 0) deps.notifyUser(peerId, { type: 'dm-read', userId: user.id });
-    return { status: 'listed', peer: publicUser(peer), messages, muted: await deps.isDmMuted(user.id, peerId) };
+    return {
+      status: 'listed',
+      peer: publicUser(peer),
+      messages,
+      muted: await deps.isDmMuted(user.id, peerId),
+      ...permissions
+    };
   }
 
   async function send(
@@ -160,21 +194,10 @@ export function createDirectMessagesService(deps: DirectMessagesDeps) {
   ): Promise<
     | { status: 'sent'; message: DirectMessage }
     | RateLimited
-    | Status<
-        | 'not_friends'
-        | 'blocked'
-        | 'account_deleted'
-        | 'invalid_attachments'
-        | 'reply_unavailable'
-        | 'empty'
-        | 'media_unavailable'
-      >
+    | Status<'invalid_attachments' | 'reply_unavailable' | 'empty' | 'media_unavailable'>
   > {
     const limited = rateLimited(sender.id);
     if (limited) return limited;
-    if (!(await deps.friends().areFriends(sender.id, recipientId))) return { status: 'not_friends' };
-    if (await deps.friends().isBlockedBetween(sender.id, recipientId)) return { status: 'blocked' };
-    if (!isActiveAccount(await deps.findUser(recipientId))) return { status: 'account_deleted' };
 
     const text = cleanDmText(input.text);
     const attachmentIds = normalizeAttachmentIds(input.attachmentIds);
@@ -186,6 +209,7 @@ export function createDirectMessagesService(deps: DirectMessagesDeps) {
     const media = attachmentIds.length > 0 ? deps.media() : null;
     if (attachmentIds.length > 0 && !media) return { status: 'media_unavailable' };
     const replies = replyToMessageId ? deps.replies() : null;
+    let startedAsStrangers = false;
     const send = sendUnitOfWork({
       delivery: deps.delivery(),
       idempotencyKey,
@@ -194,6 +218,11 @@ export function createDirectMessagesService(deps: DirectMessagesDeps) {
       fingerprint: messageFingerprint({ text, attachmentIds, replyToMessageId }),
       isStored: isReplayedMessage,
       replayMissing: 'The idempotent replay holds no direct message',
+      authorize: async (client) => {
+        const authorization = await deps.authorizeMessage(client, sender.id, recipientId);
+        startedAsStrangers = authorization.startedAsStrangers;
+        return authorization.refusal;
+      },
       lockReply: replies
         ? (client) =>
             replies.lockDirectTarget({ userId: sender.id, peerId: recipientId, messageId: replyToMessageId, client })
@@ -201,11 +230,21 @@ export function createDirectMessagesService(deps: DirectMessagesDeps) {
       bindAttachments: media
         ? (client, inserted) =>
             media.attachments.bindReady(
-              { ownerId: sender.id, context: 'dm', messageId: inserted.id, attachmentIds },
+              {
+                ownerId: sender.id,
+                context: 'dm',
+                messageId: inserted.id,
+                attachmentIds,
+                // The diagnostics file goes to VoiceRoom and nowhere else.
+                allowDiagnostics: recipientId === deps.officialAccountId
+              },
               client
             )
         : null,
-      afterInsert: null,
+      afterInsert: async (client, inserted) => {
+        await deps.recordPairMessage(client, sender.id, recipientId, startedAsStrangers);
+        await deps.afterDirectMessage?.(client, inserted);
+      },
       outboxMessage: (inserted) => inserted
     });
 
@@ -217,19 +256,75 @@ export function createDirectMessagesService(deps: DirectMessagesDeps) {
       beforeUnitOfWork: send.beforeUnitOfWork,
       unitOfWork: send.unitOfWork
     });
+    if (!stored.idempotencyReplay) deps.invalidateTyping(sender.id, startedAsStrangers ? undefined : recipientId);
     const projectedBase = await deps.projectMedia('dm', stored);
     const message = stored.idempotencyReplay
       ? await deps.projectReply('dm', projectedBase, { userId: sender.id, peerId: recipientId })
       : { ...projectedBase, replyPreview: send.replyPreview() };
     if (!stored.idempotencyReplay) {
       // To the recipient and the sender's other tabs; clients dedupe by id.
-      if (deps.directEmit) {
-        deps.notifyUser(recipientId, { type: 'dm-message', message });
+      // Nobody reads the official account's notifications: staff see the inbox.
+      if (deps.directEmit && (await deps.broadcastDirectMessage(message)) && recipientId !== deps.officialAccountId) {
         await deps.notifyRecipient(recipientId, sender, message);
-        deps.notifyUser(sender.id, { type: 'dm-message', message });
       }
       deps.scheduleLinkPreview({ messageId: stored.id, senderId: sender.id, recipientId, text });
     }
+    return { status: 'sent', message };
+  }
+
+  // Staff answer a person as VoiceRoom from the admin app. Only into a live
+  // conversation the person started, under the pair lock like every writer,
+  // rate-limited per staff member. The message is an ordinary DM from the
+  // official account: who on staff wrote it stays with the caller's
+  // `afterInsert` (the support inbox's side table), never in the payload.
+  // An Idempotency-Key is scoped to the staff member, so a retried answer is
+  // stored and delivered once.
+  async function sendAsOfficial(input: {
+    staffId: string;
+    recipientId: string;
+    body: unknown;
+    idempotencyKey?: string;
+    afterInsert?: (client: DbClient, inserted: DirectMessage) => Promise<unknown>;
+  }): Promise<{ status: 'sent'; message: DirectMessage } | RateLimited | Status<'empty' | 'official_missing'>> {
+    const limited = rateLimited(`staff:${input.staffId}`);
+    if (limited) return limited;
+    const text = cleanDmText(input.body);
+    if (!text) return { status: 'empty' };
+    const sender = await deps.findUser(deps.officialAccountId);
+    if (!sender) return { status: 'official_missing' };
+    const { recipientId } = input;
+    const send = sendUnitOfWork({
+      delivery: deps.delivery(),
+      idempotencyKey: input.idempotencyKey ?? '',
+      actor: { type: 'account', id: `staff:${input.staffId}` },
+      conversation: { type: 'dm', id: recipientId },
+      fingerprint: messageFingerprint({ text, attachmentIds: [], replyToMessageId: '' }),
+      isStored: isReplayedMessage,
+      replayMissing: 'The idempotent replay holds no direct message',
+      authorize: (client) => deps.authorizeOfficialReply(client, recipientId),
+      lockReply: null,
+      bindAttachments: null,
+      afterInsert: async (client, inserted) => {
+        await deps.recordPairMessage(client, sender.id, recipientId, false);
+        await input.afterInsert?.(client, inserted);
+      },
+      outboxMessage: (inserted) => inserted
+    });
+    const stored = await deps.messages().direct.sendMessage({
+      senderId: sender.id,
+      recipientId,
+      body: text,
+      replyToMessageId: null,
+      beforeUnitOfWork: send.beforeUnitOfWork,
+      unitOfWork: send.unitOfWork
+    });
+    const message = await deps.projectMedia('dm', stored);
+    if (stored.idempotencyReplay) return { status: 'sent', message };
+    // Like any DM: the live event, then the notification and push.
+    if (deps.directEmit && (await deps.broadcastDirectMessage(message))) {
+      await deps.notifyRecipient(recipientId, sender, message);
+    }
+    deps.scheduleLinkPreview({ messageId: stored.id, senderId: sender.id, recipientId, text });
     return { status: 'sent', message };
   }
 
@@ -253,9 +348,7 @@ export function createDirectMessagesService(deps: DirectMessagesDeps) {
     }
     const message = await deps.messages().direct.respondInvite({ messageId, recipientId: user.id, status: action });
     if (!message) return { status: 'already_answered' };
-    const event: AccountMessage = { type: 'dm.message.edited', message };
-    deps.notifyUser(peerId, event);
-    deps.notifyUser(user.id, event);
+    await deps.broadcastDirectMessage(message, 'dm.message.edited');
     return { status: 'answered', message };
   }
 
@@ -343,18 +436,22 @@ export function createDirectMessagesService(deps: DirectMessagesDeps) {
     if (current.invite) return { status: 'invitation' };
     const limited = rateLimited(userId);
     if (limited) return limited;
-    const message = await deps
-      .messages()
-      .direct.editMessage({ messageId, senderId: userId, recipientId: peerId, body: text });
+    const message = await deps.messages().direct.editMessage({
+      messageId,
+      senderId: userId,
+      recipientId: peerId,
+      body: text,
+      authorize: deps.authorizeMessageEdit
+    });
     if (!message) return { status: 'not_found' };
     deps.scheduleLinkPreview({ messageId, senderId: userId, recipientId: peerId, text, edited: true });
-    const event: AccountMessage = { type: 'dm.message.edited', message };
-    deps.notifyUser(peerId, event);
-    deps.notifyUser(userId, event);
+    await deps.broadcastDirectMessage(message, 'dm.message.edited');
     return { status: 'edited', message };
   }
 
-  return { thread, send, respondInvite, markRead, remove, removeAsOperator, edit };
+  const listConversations = (userId: string) => deps.messages().direct.listConversations(userId);
+
+  return { listConversations, thread, send, sendAsOfficial, respondInvite, markRead, remove, removeAsOperator, edit };
 }
 
 export type DirectMessagesService = ReturnType<typeof createDirectMessagesService>;

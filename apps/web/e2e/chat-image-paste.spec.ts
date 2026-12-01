@@ -7,6 +7,7 @@ const PNG_BASE64 =
 test('image attachments support picker, removal, drag-and-drop, paste, and sending', async ({ page }) => {
   const login = uniqueLogin('paste');
   await registerViaUi(page, login);
+  const dropLabel = 'Перетащите файлы сюда';
 
   await page.getByRole('button', { name: 'Создать комнату' }).click();
   const dialog = page.getByRole('dialog', { name: 'Новая комната' });
@@ -44,6 +45,8 @@ test('image attachments support picker, removal, drag-and-drop, paste, and sendi
       /\/api\/media\/attachments\/[^/]+\/content$/.test(response.url()) && response.request().method() === 'PUT'
   );
   await addButton.click();
+  const fileItem = page.getByRole('menuitem', { name: 'Прикрепить файл' });
+  await expect(fileItem).toBeVisible();
   const fileChooser = page.waitForEvent('filechooser');
   await page.getByRole('menuitem', { name: 'Загрузить фото' }).click();
   await (
@@ -111,7 +114,7 @@ test('image attachments support picker, removal, drag-and-drop, paste, and sendi
       })
     );
   }, droppedTransfer);
-  await expect(page.getByText('Перетащите фото сюда')).toBeVisible();
+  await expect(page.getByText(dropLabel)).toBeVisible();
   await chat.evaluate((element, transfer) => {
     element.dispatchEvent(
       new DragEvent('drop', {
@@ -121,7 +124,7 @@ test('image attachments support picker, removal, drag-and-drop, paste, and sendi
       })
     );
   }, droppedTransfer);
-  await expect(page.getByText('Перетащите фото сюда')).toHaveCount(0);
+  await expect(page.getByText(dropLabel)).toHaveCount(0);
 
   const slot = await slotResponse;
   const upload = await uploadResponse;

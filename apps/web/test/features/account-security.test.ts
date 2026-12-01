@@ -73,8 +73,8 @@ test('sign-in alerts say how the account was entered, when and where, oldest fir
 test('what is new appears once per release and has a few slides', () => {
   expect(shouldShowWhatsNew({ lastSeen: null })).toBe(true);
   expect(shouldShowWhatsNew({ lastSeen: '2.8.0' })).toBe(true);
-  expect(shouldShowWhatsNew({ lastSeen: 'web/1.4.2' })).toBe(true);
+  expect(shouldShowWhatsNew({ lastSeen: 'web/1.5.0' })).toBe(true);
   expect(shouldShowWhatsNew({ lastSeen: WHATS_NEW_RELEASE })).toBe(false);
   expect(shouldShowWhatsNew({ lastSeen: 'web/1.10.0' })).toBe(false);
-  expect(WHATS_NEW_SLIDES).toHaveLength(4);
+  expect(WHATS_NEW_SLIDES).toHaveLength(5);
 });

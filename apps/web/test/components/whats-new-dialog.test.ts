@@ -8,12 +8,11 @@ import { beforeEach, expect, test, vi, type MockInstance } from 'vitest';
 import { defineComponent, h, ref, type VNode } from 'vue';
 import { Dialog } from '@voiceroom/ui-kit/components';
 import { WHATS_NEW_RELEASE } from '@/shared/whats-new-release';
-import { useFriendCallStore } from '@/features/friend-call/friend-call.store';
 import WhatsNewDialog from '@/features/home/components/WhatsNewDialog.vue';
-import { WHATS_NEW_SLIDES, WHATS_NEW_SLIDE_MS } from '@/features/home/model/whats-new';
+import { WHATS_NEW_SLIDES, WHATS_NEW_SLIDE_MS, type WhatsNewAction } from '@/features/home/model/whats-new';
 import { stubFetch } from '../fixtures/fetch';
 import { stubMatchMedia } from '../helpers/match-media';
-import { renderWithApp, type AppRenderOptions } from '../helpers/render';
+import { renderWithApp } from '../helpers/render';
 
 let playVideo: MockInstance<HTMLMediaElement['play']>;
 let pauseVideo: MockInstance<HTMLMediaElement['pause']>;
@@ -23,14 +22,6 @@ beforeEach(() => {
   playVideo = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
   pauseVideo = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
 });
-
-async function renderStory<C>(component: C, options?: AppRenderOptions<C>, callsEnabled = true) {
-  const view = await renderWithApp(component, options);
-  const calls = useFriendCallStore(view.pinia);
-  calls.enabled = callsEnabled;
-  calls.missedLoaded = true;
-  return view;
-}
 
 function stubRelease(lastSeen: string | null) {
   return stubFetch({
@@ -56,7 +47,7 @@ function currentVideo(label: string): HTMLVideoElement {
 
 test('each slide shows a single labeled, muted, inline and looping video with its poster', async () => {
   stubRelease(null);
-  await renderStory(WhatsNewDialog);
+  await renderWithApp(WhatsNewDialog);
   await screen.findByRole('dialog');
   for (const [i, slide] of WHATS_NEW_SLIDES.entries()) {
     if (i > 0) await userEvent.keyboard('{ArrowRight}');
@@ -75,7 +66,7 @@ test('each slide shows a single labeled, muted, inline and looping video with it
 test('reduced motion keeps the poster visible and the slides turn by hand', async () => {
   stubRelease(null);
   stubMatchMedia(['(prefers-reduced-motion: reduce)']);
-  await renderStory(WhatsNewDialog);
+  await renderWithApp(WhatsNewDialog);
   await screen.findByRole('dialog');
   const first = WHATS_NEW_SLIDES[0];
   const video = currentVideo(first.alt);
@@ -89,30 +80,18 @@ test('reduced motion keeps the poster visible and the slides turn by hand', asyn
   expect(title()).toBe(WHATS_NEW_SLIDES[1].title);
 });
 
-test('the calls slide is skipped when the account has calls disabled', async () => {
+test('the story counts every slide and does not turn back from the first', async () => {
   stubRelease(null);
-  await renderStory(WhatsNewDialog, undefined, false);
-  await screen.findByRole('dialog', { name: WHATS_NEW_SLIDES[1].title });
-  expect(screen.queryByLabelText(WHATS_NEW_SLIDES[0].alt)).toBeNull();
-  expect(screen.getByText('Что нового в VoiceRoom · 1 из 3')).toBeTruthy();
+  await renderWithApp(WhatsNewDialog);
+  await screen.findByRole('dialog', { name: WHATS_NEW_SLIDES[0].title });
+  expect(screen.getByText(`Что нового в VoiceRoom · 1 из ${WHATS_NEW_SLIDES.length}`)).toBeTruthy();
   await userEvent.keyboard('{ArrowLeft}');
-  expect(title()).toBe(WHATS_NEW_SLIDES[1].title);
-});
-
-test('the story waits for the calls bootstrap before choosing its first slide', async () => {
-  const { calls } = stubRelease(null);
-  const view = await renderWithApp(WhatsNewDialog);
-  await vi.waitFor(() => expect(calls.some((call) => call.url === '/api/auth/whats-new')).toBe(true));
-  expect(screen.queryByRole('dialog')).toBeNull();
-  const friendCalls = useFriendCallStore(view.pinia);
-  friendCalls.enabled = true;
-  friendCalls.missedLoaded = true;
-  expect(await screen.findByRole('dialog', { name: WHATS_NEW_SLIDES[0].title })).toBeTruthy();
+  expect(title()).toBe(WHATS_NEW_SLIDES[0].title);
 });
 
 test('progress waits for playback and hover holds the slide while the clip keeps playing', async () => {
   stubRelease(null);
-  await renderStory(WhatsNewDialog);
+  await renderWithApp(WhatsNewDialog);
   const first = WHATS_NEW_SLIDES[0];
   const dialog = await screen.findByRole('dialog', { name: first.title });
   expect(document.getElementById(dialog.getAttribute('aria-describedby') ?? '')?.textContent).toBe(first.text);
@@ -139,7 +118,7 @@ test('progress waits for playback and hover holds the slide while the clip keeps
 
 test('focusing a control holds the slide while the clip keeps playing', async () => {
   stubRelease(null);
-  await renderStory(WhatsNewDialog);
+  await renderWithApp(WhatsNewDialog);
   await screen.findByRole('dialog');
   const video = currentVideo(WHATS_NEW_SLIDES[0].alt);
   await fireEvent.playing(video);
@@ -152,20 +131,20 @@ test('focusing a control holds the slide while the clip keeps playing', async ()
 test('the story waits behind a more urgent dialog and tells the lobby when it is up', async () => {
   stubRelease(null);
   const onOpenChange = vi.fn();
-  const view = await renderStory(WhatsNewDialog, {
-    props: { paused: true, onOpenAppearance: vi.fn(), onOpenChange }
+  const view = await renderWithApp(WhatsNewDialog, {
+    props: { paused: true, onOpenChange }
   });
   await vi.waitFor(() => expect(document.querySelector('.stories__fill')).toBeNull());
   expect(screen.queryByRole('dialog')).toBeNull();
 
-  await view.rerender({ paused: false, onOpenAppearance: vi.fn(), onOpenChange });
+  await view.rerender({ paused: false, onOpenChange });
   expect(await screen.findByRole('dialog')).toBeTruthy();
   expect(onOpenChange).toHaveBeenLastCalledWith(true);
 });
 
 test('Escape closes it and records the release as seen', async () => {
   const { calls } = stubRelease(null);
-  await renderStory(WhatsNewDialog, { props: { onOpenAppearance: vi.fn() } });
+  await renderWithApp(WhatsNewDialog);
   await screen.findByRole('dialog');
 
   await userEvent.keyboard('{Escape}');
@@ -178,22 +157,32 @@ test('Escape closes it and records the release as seen', async () => {
   );
 });
 
-test('the last slide can open the appearance settings', async () => {
-  stubRelease(null);
-  const onOpenAppearance = vi.fn();
-  await renderStory(WhatsNewDialog, { props: { onOpenAppearance } });
-  await screen.findByRole('dialog');
-  for (let i = 1; i < WHATS_NEW_SLIDES.length; i += 1) await userEvent.keyboard('{ArrowRight}');
-  expect(title()).toBe(WHATS_NEW_SLIDES.at(-1)?.title);
+async function goToSlideWith(action: WhatsNewAction): Promise<void> {
+  const target = WHATS_NEW_SLIDES.findIndex((slide) => slide.action === action);
+  expect(target).toBeGreaterThan(0);
+  for (let i = 0; i < target; i += 1) await userEvent.keyboard('{ArrowRight}');
+  expect(title()).toBe(WHATS_NEW_SLIDES.at(target)?.title);
+}
 
-  await userEvent.click(screen.getByRole('button', { name: 'Настроить' }));
-  expect(onOpenAppearance).toHaveBeenCalledOnce();
+test.each([
+  ['privacy', 'Настроить'],
+  ['support', 'Написать']
+] as const)('the %s slide closes the story and asks the lobby to open it', async (action, label) => {
+  const { calls } = stubRelease(null);
+  const onAct = vi.fn();
+  await renderWithApp(WhatsNewDialog, { props: { onAct } });
+  await screen.findByRole('dialog');
+  await goToSlideWith(action);
+
+  await userEvent.click(screen.getByRole('button', { name: label }));
+  expect(onAct).toHaveBeenCalledExactlyOnceWith(action);
   expect(screen.queryByRole('dialog')).toBeNull();
+  await vi.waitFor(() => expect(calls.filter((call) => call.url === '/api/auth/whats-new/seen')).toHaveLength(1));
 });
 
 test('a release already seen is not shown', async () => {
   stubRelease(WHATS_NEW_RELEASE);
-  await renderStory(WhatsNewDialog, { props: { onOpenAppearance: vi.fn() } });
+  await renderWithApp(WhatsNewDialog);
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(screen.queryByRole('dialog')).toBeNull();
 });
@@ -201,7 +190,7 @@ test('a release already seen is not shown', async () => {
 test('reverse Tab from the focused final slide stays inside the modal', async () => {
   stubRelease(null);
   const Host = host(() => [h('button', 'Background action'), h(WhatsNewDialog)]);
-  await renderStory(Host);
+  await renderWithApp(Host);
   const dialog = await screen.findByRole('dialog');
   await vi.waitFor(() => expect(document.activeElement).toBe(dialog.querySelector('.stories__stage')));
   for (let i = 1; i < WHATS_NEW_SLIDES.length; i += 1) await userEvent.keyboard('{ArrowRight}');
@@ -214,11 +203,11 @@ test('pausing for a real dialog does not mark seen and appearance receives final
   const urgent = ref(false);
   const appearance = ref(false);
   const Host = host(() => [
-    h(WhatsNewDialog, { paused: urgent.value, onOpenAppearance: () => (appearance.value = true) }),
+    h(WhatsNewDialog, { paused: urgent.value, onAct: () => (appearance.value = true) }),
     h(Dialog, { open: urgent.value, title: 'Urgent', onClose: () => (urgent.value = false) }),
     h(Dialog, { open: appearance.value, title: 'Appearance', onClose: () => (appearance.value = false) })
   ]);
-  await renderStory(Host);
+  await renderWithApp(Host);
   await screen.findByRole('dialog');
   urgent.value = true;
   const urgentDialog = await screen.findByRole('dialog', { name: 'Urgent' });
@@ -226,7 +215,7 @@ test('pausing for a real dialog does not mark seen and appearance receives final
   expect(calls.filter((call) => call.url === '/api/auth/whats-new/seen')).toHaveLength(0);
   await userEvent.keyboard('{Escape}');
   await vi.waitFor(() => expect(document.activeElement).toBe(document.querySelector('.stories__stage')));
-  for (let i = 1; i < WHATS_NEW_SLIDES.length; i += 1) await userEvent.keyboard('{ArrowRight}');
+  await goToSlideWith('privacy');
   await userEvent.click(screen.getByRole('button', { name: 'Настроить' }));
   const settings = await screen.findByRole('dialog', { name: 'Appearance' });
   await vi.waitFor(() => expect(settings.contains(document.activeElement)).toBe(true));

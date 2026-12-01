@@ -85,21 +85,24 @@ function liveRoom(overrides: Partial<LiveRoom> = {}, peers: PresencePeer[] = [])
 test('room views keep the shapes the web client mirrors', () => {
   assert.equal(avatarUrl(null), null);
   assert.equal(avatarUrl('room/a b.webp'), '/api/avatars/room%2Fa%20b.webp');
-  const peer = publicPeer({
-    id: 'peer0001',
-    name: 'A',
-    serverMuted: true,
-    sessionToken: 'secret',
-    ip: '10.0.0.1'
-  });
+  const peer = publicPeer(
+    {
+      id: 'peer0001',
+      name: 'A',
+      serverMuted: true,
+      sessionToken: 'secret',
+      ip: '10.0.0.1'
+    },
+    'room-1'
+  );
   assert.equal(peer.accountUserId, '');
   assert.equal(peer.serverMuted, true);
-  assert.equal(publicPeer({ id: 'p' }).serverMuted, false);
+  assert.equal(publicPeer({ id: 'p' }, 'room-1').serverMuted, false);
   assert.equal(peer.avatarAccent, null);
   assert.ok(peer.avatarColorKey);
   assert.equal('sessionToken' in peer, false);
   assert.equal('ip' in peer, false);
-  assert.equal(publicPeer({ id: 'p', avatarColorKey: 'blue' }).avatarColorKey, 'blue');
+  assert.equal(publicPeer({ id: 'p', avatarColorKey: 'blue' }, 'room-1').avatarColorKey, 'blue');
 
   const base = { id: 'room-1', createdAt: 1, emptySince: null, isStatic: true, name: 'Room', avatarKey: 'k' };
   assert.deepEqual(publicLobbyRoom(base, 2), {
@@ -170,7 +173,7 @@ function roomsHarness({
   withRoomIdExists?: boolean;
 } = {}) {
   const calls: {
-    created: unknown[];
+    created: Array<Parameters<RoomsStore['createRoomWithQuota']>[0]>;
     announced: string[];
     finished: Array<{ roomId: string; avatarKey?: string | null; request?: unknown }>;
   } = { created: [], announced: [], finished: [] };
@@ -209,6 +212,19 @@ function roomsHarness({
 
 test('room ids use the unambiguous alphabet', () => {
   assert.match(createRoomId(), /^[abcdefghijkmnpqrstuvwxyz23456789]{10}$/);
+});
+
+test('a new main room keeps the requested media region', async () => {
+  const { calls, service } = roomsHarness();
+  const result = await service.createRoom({
+    creatorIp: '1.2.3.4',
+    isStatic: false,
+    ownerId: null,
+    name: 'n',
+    mediaRegion: 'moscow'
+  });
+  assert.equal(result.status, 'created');
+  assert.equal(calls.created[0]?.mediaRegion, 'moscow');
 });
 
 test('creating a room skips taken ids and passes the quotas to the store', async () => {

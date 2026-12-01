@@ -61,6 +61,7 @@
         "apps/api/src/domains/account/session.repository.ts",
         "apps/api/src/domains/account/account-standing.repository.ts",
         "apps/api/src/domains/notifications/notification-preferences.repository.ts",
+        "apps/api/src/domains/social/privacy.repository.ts",
         "apps/api/src/domains/staff/staff.repository.ts"
       ],
       "staff_sessions": ["apps/api/src/domains/staff/staff.repository.ts"],
@@ -97,7 +98,10 @@
       "user_activity_days": ["apps/api/src/domains/account/activity.repository.ts"],
       "product_snapshots": ["apps/api/src/domains/ops/product-snapshot.repository.ts"],
       "system_snapshots": ["apps/api/src/domains/ops/system-snapshot.repository.ts"],
-      "admin_actions": ["apps/api/src/domains/admin/admin-action.repository.ts"]
+      "admin_actions": ["apps/api/src/domains/admin/admin-action.repository.ts"],
+      "support_threads": ["apps/api/src/domains/support/support.repository.ts"],
+      "support_notes": ["apps/api/src/domains/support/support.repository.ts"],
+      "support_replies": ["apps/api/src/domains/support/support.repository.ts"]
     },
     "crossDomainWriters": {
       "apps/api/src/domains/account/account-deletion.repository.ts": [
@@ -117,7 +121,18 @@
         "voice_sessions",
         "user_activity_days",
         "call_feedback"
-      ]
+      ],
+      "apps/api/src/domains/messaging/dm-conversation-delete.repository.ts": [
+        "direct_messages",
+        "direct_message_read_cursors",
+        "message_attachments",
+        "message_send_idempotency",
+        "message_delivery_outbox",
+        "notification_outbox",
+        "room_rings",
+        "ring_delivery_outbox"
+      ],
+      "apps/api/src/domains/support/support.repository.ts": ["admin_actions"]
     },
     "ownerPathPrefixes": ["apps/api/src/migrations/"]
   },

@@ -63,6 +63,7 @@ type HarnessOptions = {
   roster?: { waitMs: number; pollMs: number };
   sessions?: Parameters<typeof createVoiceStays>[0]['sessions'];
   now?: () => number;
+  defaultMediaRegion?: 'spb' | 'moscow';
 };
 
 function harness({
@@ -71,7 +72,8 @@ function harness({
   retry = { baseMs: 1, maxMs: 4 },
   roster = { waitMs: 30, pollMs: 5 },
   sessions,
-  now
+  now,
+  defaultMediaRegion
 }: HarnessOptions = {}) {
   const logger = recordingLogger();
   const calls = {
@@ -112,7 +114,8 @@ function harness({
     onPeerLeft: stays.recordPeerLeft,
     logger: () => logger,
     occupancyRetry: retry,
-    roster
+    roster,
+    defaultMediaRegion
   });
   return { calls, presence, stays };
 }
@@ -432,6 +435,29 @@ test('a stay keeps the kind of the room it was in', async () => {
   );
 });
 
+test('a switch while the same seat stays is recorded with the finished call and resets when the room empties', async () => {
+  const sink = sessionSink();
+  let at = 5000;
+  const { presence, stays } = harness({ sessions: sink.sessions, now: () => at });
+  const oldRoom = { id: 'kitchen', mediaRegion: 'spb', mediaRevision: 0 } as const;
+  const room = presence.room(oldRoom.id);
+  presence.attach(oldRoom);
+  room.peers.set('a', { id: 'a', joinedAt: 1000, transport: transport('ta') });
+  presence.syncMediaAssignment({ id: room.id, mediaRegion: 'moscow', mediaRevision: 1 });
+  presence.attach(oldRoom);
+  presence.closePeer(room.id, 'a', 'ta');
+  room.peers.set('b', { id: 'b', joinedAt: 6000, transport: transport('tb') });
+  at = 7000;
+  await stays.recordOpenSessions();
+  assert.deepEqual(
+    sink.recorded.flat().map(({ mediaRegion, mediaSwitched }) => [mediaRegion, mediaSwitched]),
+    [
+      ['moscow', true],
+      ['moscow', false]
+    ]
+  );
+});
+
 test('stopping records every stay still in voice once; a leave after that is not recorded again', async () => {
   const sink = sessionSink();
   const { presence, stays } = harness({ sessions: sink.sessions, now: () => 9000 });
@@ -509,4 +535,34 @@ test('admission roster snapshots are immutable and disconnected or replaced seat
     sockets.removeConnection(connection);
     presence.reset();
   }
+});
+
+test('an emptied room returns to the default media server, so the next call starts there', async () => {
+  const resets: string[] = [];
+  const reset = (region: 'spb' | 'moscow', roomId: string) => {
+    resets.push(`${region}:${roomId}`);
+    return Promise.resolve([{ id: roomId, mediaRegion: region, mediaRevision: 2 }]);
+  };
+  const { calls, presence } = harness({ defaultMediaRegion: 'moscow', store: { resetEmptyRoomMediaRegion: reset } });
+  const room = presence.attach({ id: 'r1', mediaRegion: 'spb', mediaRevision: 1 });
+  assert.ok(room);
+  room.peers.set('a', seat('a', transport('ta')));
+  room.peers.set('b', seat('b', transport('tb')));
+  presence.closePeer('r1', 'a', 'ta');
+  await settle();
+  assert.deepEqual(resets, []);
+  presence.closePeer('r1', 'b', 'tb');
+  await settle();
+  assert.deepEqual(calls.empty, ['r1']);
+  assert.deepEqual(resets, ['moscow:r1']);
+  assert.deepEqual([presence.room('r1').mediaRegion, presence.room('r1').mediaRevision], ['moscow', 2]);
+
+  // Without a default (one media server) the room keeps its assignment.
+  const single = harness({ store: { resetEmptyRoomMediaRegion: reset } });
+  const other = single.presence.attach({ id: 'r2', mediaRegion: 'spb', mediaRevision: 1 });
+  other?.peers.set('c', seat('c', transport('tc')));
+  single.presence.closePeer('r2', 'c', 'tc');
+  await settle();
+  assert.deepEqual(single.calls.empty, ['r2']);
+  assert.deepEqual(resets, ['moscow:r1']);
 });

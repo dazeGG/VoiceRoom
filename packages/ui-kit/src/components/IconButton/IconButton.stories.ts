@@ -13,7 +13,8 @@ const meta = {
         component: [
           'Own icon-only button that always has a Tooltip.',
           '',
-          '- Use sizes 24, 28, 32 (the default), 40 and 44.',
+          '- Use sizes 20, 24, 28, 32 (the default), 40 and 44.',
+          '- Use 20 for a badge over a larger surface when there is also a full-size action.',
           '- Use 24 inside rows and fields.',
           '- Use 28 in message toolbars and tags.',
           '- Use 32 to close a dialog and for actions in headers.',
@@ -30,7 +31,7 @@ const meta = {
   },
   args: { label: 'Выключить микрофон', size: 32, variant: 'default', tooltip: true, disabled: false },
   argTypes: {
-    size: { control: 'inline-radio', options: [24, 28, 32, 40, 44] },
+    size: { control: 'inline-radio', options: [20, 24, 28, 32, 40, 44] },
     variant: {
       control: 'select',
       options: ['default', 'filled', 'outline', 'soft', 'primary', 'danger', 'danger-solid']
@@ -52,6 +53,7 @@ export const Outline: Story = { args: { variant: 'outline' } };
 export const Soft: Story = { args: { variant: 'soft' } };
 export const Primary: Story = { args: { variant: 'primary' } };
 export const Danger: Story = { args: { variant: 'danger' } };
+export const CompactBadge: Story = { args: { size: 20, variant: 'danger-solid', pill: true } };
 export const Size24: Story = { args: { size: 24 } };
 export const Size28: Story = { args: { size: 28 } };
 export const Size32: Story = { args: { size: 32 } };

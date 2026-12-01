@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isOfficialAccount } from '@voiceroom/shared/official-account';
 import { badgeOf } from '@/shared/badges';
 import { t } from '@/shared/i18n';
 import { ChevronLeft, User } from '@lucide/vue';
@@ -10,7 +11,7 @@ import { AttachmentDrop } from '@/shared/chat/attachment-drop';
 import EmojiText from '@/shared/chat/EmojiText.vue';
 import { DEFAULT_FREQUENT_REACTIONS, loadFrequentReactions } from '@/shared/chat/frequent-reactions';
 import { effectivePresenceStatus, presenceStatusLabel } from '@/shared/presence';
-import { AccountBadge, Avatar, IconButton, Pressable, Splitter } from '@voiceroom/ui-kit/components';
+import { AccountBadge, Avatar, IconButton, Splitter } from '@voiceroom/ui-kit/components';
 import { useCallEntry } from '@/features/friend-call/use-call-entry';
 import CallEntryIcon from '@/features/friend-call/CallEntryIcon.vue';
 import FriendCallStage from '@/features/friend-call/FriendCallStage.vue';
@@ -65,6 +66,13 @@ const peer = computed(() => {
 const headerPeer = computed(() => peer.value ?? (stageCall.value && callPeer(stageCall.value.call, calls.userId)));
 const peerName = computed(() => (peer.value ? displayNameOf(peer.value) : (headerPeer.value?.displayName ?? '')));
 const online = computed(() => lobby.friends.find((entry) => entry.user.id === peerId.value)?.online ?? false);
+const canCompose = computed(() => lobby.thread.contact?.canMessage !== false && !lobby.thread.historyError);
+const canCall = computed(
+  () => lobby.thread.contact?.canCall ?? Boolean(lobby.friends.find((entry) => entry.user.id === peerId.value))
+);
+const stranger = computed(() => lobby.thread.contact?.isFriend === false);
+// The official VoiceRoom account has no profile, friendship, block or calls.
+const official = computed(() => isOfficialAccount({ id: peerId.value }));
 const call = useCallEntry(
   () => headerPeer.value?.id,
   () => online.value
@@ -95,9 +103,10 @@ function openCall(): void {
   if (portrait && activeCall.value) mobileChat.value = false;
   else void call.value.open();
 }
+
 // One compose store per conversation, kept across switches so a half-written
 // message's attachments are still there on return.
-const media = computed(() => (peerId.value ? getAttachmentComposeStore('dm', peerId.value) : null));
+const media = computed(() => (peerId.value ? getAttachmentComposeStore('dm', peerId.value, self.id) : null));
 
 onMounted(() => {
   void loadFrequentReactions('chat', self.id).then((emoji) => {
@@ -117,33 +126,34 @@ const drop = new AttachmentDrop({
     :class="{ 'dm-view--portrait': portrait }"
     role="region"
     :aria-label="t('Личные сообщения')"
-    @dragenter="chatVisible && drop.enter($event)"
-    @dragover="chatVisible && drop.over($event)"
+    @dragenter="chatVisible && canCompose && drop.enter($event)"
+    @dragover="chatVisible && canCompose && drop.over($event)"
     @dragleave="drop.leave"
-    @drop="chatVisible && drop.drop($event)"
+    @drop="chatVisible && canCompose && drop.drop($event)"
   >
-    <AttachmentDropOverlay v-if="chatVisible && drop.active" />
+    <AttachmentDropOverlay v-if="chatVisible && canCompose && drop.active" />
     <div class="dm-view__col">
       <div v-if="headerPeer" v-show="!mobileStage" class="dm-view__header">
         <IconButton v-if="portrait" :label="t('Назад')" :size="44" @click="back">
           <ChevronLeft aria-hidden="true" />
         </IconButton>
-        <Pressable class="dm-view__head" :disabled="!peer" @click="lobby.toggleProfile">
+        <div class="dm-view__head">
           <Avatar
             :name="peerName"
             :src="headerPeer.avatarUrl"
             :color-key="headerPeer.avatarColorKey"
             :background="headerPeer.avatarAccent || undefined"
+            :brand="official"
             :size="40"
             :online="presence === 'online'"
             :afk="presence === 'away'"
             :dnd="presence === 'dnd'"
-            show-dot
+            :show-dot="!official"
             ring="var(--vr-bg)"
           />
           <div class="dm-view__head-text">
             <div class="dm-view__head-name">
-              <EmojiText :text="peerName" /><AccountBadge :badge="badgeOf(headerPeer.id)" />
+              <EmojiText :text="peerName" /><AccountBadge :badge="official ? 'official' : badgeOf(headerPeer.id)" />
             </div>
             <div
               :class="[
@@ -154,13 +164,19 @@ const drop = new AttachmentDrop({
             >
               {{
                 status?.subtitle ??
-                (call.visible && call.peerInCall ? t('в звонке') : presenceStatusLabel(presence).toLowerCase())
+                (official
+                  ? t('Отвечает разработчик')
+                  : call.visible && call.peerInCall
+                    ? t('в звонке')
+                    : stranger && peer
+                      ? t('@{login} · не в друзьях', { login: peer.login })
+                      : presenceStatusLabel(presence).toLowerCase())
               }}
             </div>
           </div>
-        </Pressable>
+        </div>
         <IconButton
-          v-if="call.visible"
+          v-if="!official && call.visible && (canCall || call.mode !== 'start')"
           :label="call.label"
           :tooltip-description="call.description"
           :variant="call.accent ? 'soft' : 'default'"
@@ -171,6 +187,7 @@ const drop = new AttachmentDrop({
           <CallEntryIcon :mode="call.mode" />
         </IconButton>
         <IconButton
+          v-if="!official"
           :label="t('Профиль')"
           :aria-pressed="lobby.thread.profileOpen"
           :size="portrait ? 44 : 40"
@@ -220,11 +237,12 @@ const drop = new AttachmentDrop({
     </div>
 
     <DmProfilePanel
-      v-if="chatVisible && lobby.thread.profileOpen && peer"
+      v-if="chatVisible && lobby.thread.profileOpen && peer && !official"
+      :key="peer.id"
       :peer="peer"
-      :presence="presence"
       :online="online"
-      :message-count="lobby.thread.messages.length"
+      :is-friend="lobby.thread.contact?.isFriend ?? false"
+      @toast="pushToast()"
     />
   </div>
 </template>

@@ -81,7 +81,7 @@ export function setRoomRecoveryLiveKitAdapter(adapter: RoomRecoveryLiveKitAdapte
   liveKitAdapter = adapter;
 }
 
-export function startRoomRecovery(appEpoch: number, appConnected: boolean): number {
+export function startRoomRecovery(appEpoch: number, appConnected: boolean, onReconnected?: () => void): number {
   controller?.cancel();
   let reportedFailedEpoch = 0;
   controller = new RealtimeRecoveryController({
@@ -100,6 +100,7 @@ export function startRoomRecovery(appEpoch: number, appConnected: boolean): numb
       const enteredFailed = event.trigger === 'recovery_failed' && event.epoch !== reportedFailedEpoch;
       if (enteredFailed) reportedFailedEpoch = event.epoch;
       logTransition(event, enteredFailed);
+      if (event.phase === 'healthy' && event.result === 'succeeded') onReconnected?.();
     }
   });
   getCallPorts().transport.realtime.setResyncFailureHandler(({ code }) =>

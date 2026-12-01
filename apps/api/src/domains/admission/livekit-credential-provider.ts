@@ -5,6 +5,7 @@ import { isLiveKitOnlyIdentity, nativeVoiceIdentity } from '@voiceroom/shared/va
 import type { RoomSurface } from '../rooms/room-surface.policy.ts';
 import type { CompanionCredential, CredentialIssue } from './credential-boundary.service.ts';
 import type { GatePrincipal } from './gate-principal.ts';
+import type { LiveKitTarget, RoomMediaAssignment } from './livekit-config.ts';
 import { liveKitPublishSources } from './livekit-publish.policy.ts';
 import { NATIVE_VOICE_LEASE_ATTRIBUTE } from './livekit-token-binding.mts';
 
@@ -28,6 +29,7 @@ function createLiveKitCredentialProvider({
   apiSecret,
   boundary,
   gateUrl,
+  resolveTarget,
   tokenTtlSeconds = 6 * 60 * 60
 }: {
   apiKey?: string;
@@ -42,6 +44,7 @@ function createLiveKitCredentialProvider({
     }): Promise<CredentialIssue>;
   };
   gateUrl?: string;
+  resolveTarget?: ((roomId: string) => Promise<LiveKitTarget>) | undefined;
   tokenTtlSeconds?: unknown;
 }) {
   const credentials = boundary;
@@ -57,6 +60,7 @@ function createLiveKitCredentialProvider({
     canPublishMicrophone = true,
     canPublishScreen = true,
     companion,
+    companionMedia,
     call,
     e2ee
   }: {
@@ -69,6 +73,7 @@ function createLiveKitCredentialProvider({
     canPublishMicrophone?: boolean;
     canPublishScreen?: boolean;
     companion?: CompanionCredential;
+    companionMedia?: RoomMediaAssignment;
     call?: true;
     /** A call client that agrees its E2EE key over participant attributes; only a call may ask. */
     e2ee?: true;
@@ -88,6 +93,17 @@ function createLiveKitCredentialProvider({
     ) {
       return { status: 'unavailable', admission: null };
     }
+    const target = surface === 'main' && !call ? await resolveTarget?.(roomId) : undefined;
+    if (
+      (target && !target.enabled) ||
+      (companionMedia &&
+        (companionMedia.region !== (target?.region ?? 'spb') || companionMedia.revision !== (target?.revision ?? 0)))
+    ) {
+      return { status: 'unavailable', admission: null };
+    }
+    const liveRoom = target?.roomName ?? livekitRoom;
+    const signingKey = target?.apiKey ?? apiKey;
+    const signingSecret = target?.apiSecret ?? apiSecret;
     const gate = await credentials.issueCredential({
       roomId,
       peerId,
@@ -104,13 +120,18 @@ function createLiveKitCredentialProvider({
         : Math.max(1, Math.ceil((companion.expiresAt - Date.now()) / 1000))
       : ttlSeconds;
     const token = companion
-      ? await signCompanion(apiKey, apiSecret, { roomId, livekitRoom, peerId, id: companion.id }, tokenTtl)
+      ? await signCompanion(
+          signingKey,
+          signingSecret,
+          { roomId, livekitRoom: liveRoom, peerId, id: companion.id },
+          tokenTtl
+        )
       : await signParticipant(
           {
-            apiKey,
-            apiSecret,
+            apiKey: signingKey,
+            apiSecret: signingSecret,
             roomId,
-            livekitRoom,
+            livekitRoom: liveRoom,
             peerId,
             name,
             surface,
@@ -120,13 +141,13 @@ function createLiveKitCredentialProvider({
           },
           tokenTtl
         );
-    const publicUrl = new URL(normalizeLiveKitServerUrl(gateUrl));
+    const publicUrl = new URL(normalizeLiveKitServerUrl(target?.gateUrl ?? gateUrl));
     publicUrl.searchParams.set('vr_gate_credential', credential.value);
     return {
       status: 'issued',
       admission: {
         gateCredentialId: credential.id,
-        room: livekitRoom,
+        room: liveRoom,
         token,
         ttlSeconds: tokenTtl,
         url: publicUrl.toString()
@@ -136,7 +157,14 @@ function createLiveKitCredentialProvider({
 
   async function refreshCompanionToken(input: CompanionTokenInput): Promise<string | null> {
     if (!apiKey || !apiSecret) return null;
-    return signCompanion(apiKey, apiSecret, input, SLIDING_COMPANION_TOKEN_TTL_SECONDS);
+    const target = await resolveTarget?.(input.roomId);
+    if (target && (!target.enabled || target.roomName !== input.livekitRoom)) return null;
+    return signCompanion(
+      target?.apiKey ?? apiKey,
+      target?.apiSecret ?? apiSecret,
+      input,
+      SLIDING_COMPANION_TOKEN_TTL_SECONDS
+    );
   }
 
   return Object.freeze({ issueAdmission, refreshCompanionToken });

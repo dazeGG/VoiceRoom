@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { Switch, SettingRow, SettingsGroup, Avatar, Button } from '@voiceroom/ui-kit/components';
+import { isOfficialAccount } from '@voiceroom/shared/official-account';
+import { Switch, SettingRow, SettingsGroup, Avatar } from '@voiceroom/ui-kit/components';
 import { t } from '@/shared/i18n';
 import { BellOff } from '@lucide/vue';
-import { computed, onMounted, ref } from 'vue';
+import { computed, ref } from 'vue';
 import type { OwnedRoom } from '@/api/auth';
-import { fetchBlockedUsers, unblockUser, type PublicUser } from '@/api/friends';
+import type { PublicUser } from '@/api/friends';
 import { useNotificationPreferencesStore } from '@/shared/notifications/preferences.store';
 import { showBrowserNotification } from '@/shared/notifications/router';
 import EmojiText from '@/shared/chat/EmojiText.vue';
@@ -28,10 +29,11 @@ const pushNotifications = usePushNotificationsStore();
 
 const notificationSaving = ref(false);
 const notificationTargetSaving = ref('');
-const blockedUsers = ref<PublicUser[]>([]);
-const blockedUsersLoading = ref(true);
-const blockedUserSaving = ref('');
 
+const showSystemNotifications = computed(
+  () =>
+    !props.support.mac && (props.support.desktopApp || (pushNotifications.supported && pushNotifications.serverEnabled))
+);
 const browserNotificationsEnabled = computed(() =>
   pushNotifications.supported
     ? pushNotifications.active
@@ -40,39 +42,6 @@ const browserNotificationsEnabled = computed(() =>
 const notificationToggleLabel = computed(() =>
   props.support.desktopApp ? t('Уведомления приложения') : t('Push этого браузера')
 );
-
-onMounted(() => {
-  void loadBlockedUsers();
-});
-
-function failure(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message ? error.message : fallback;
-}
-
-async function loadBlockedUsers(): Promise<void> {
-  blockedUsersLoading.value = true;
-  try {
-    blockedUsers.value = await fetchBlockedUsers();
-  } catch (error) {
-    emit('toast', failure(error, t('Не удалось загрузить блокировки')), { variant: 'error' });
-  } finally {
-    blockedUsersLoading.value = false;
-  }
-}
-
-async function unblockBlockedUser(userId: string): Promise<void> {
-  if (blockedUserSaving.value) return;
-  blockedUserSaving.value = userId;
-  try {
-    await unblockUser(userId);
-    blockedUsers.value = blockedUsers.value.filter((entry) => entry.id !== userId);
-    emit('toast', t('Пользователь разблокирован'));
-  } catch (error) {
-    emit('toast', failure(error, t('Не удалось разблокировать')), { variant: 'error' });
-  } finally {
-    blockedUserSaving.value = '';
-  }
-}
 
 async function toggleBrowserNotifications(): Promise<void> {
   try {
@@ -98,13 +67,7 @@ async function toggleBrowserNotifications(): Promise<void> {
     } else if (permission === 'denied') emit('toast', t('Разрешите уведомления в настройках браузера'));
     else emit('toast', t('Системные уведомления недоступны'));
   } catch {
-    emit(
-      'toast',
-      pushNotifications.serverEnabled
-        ? t('Не удалось изменить push-уведомления')
-        : t('Push-уведомления не настроены на сервере'),
-      { variant: 'error' }
-    );
+    emit('toast', t('Не удалось изменить push-уведомления'), { variant: 'error' });
   }
 }
 
@@ -153,22 +116,15 @@ function toggleRoomNotifications(roomId: string): Promise<void> {
 
 <template>
   <div class="settings__sound">
-    <SettingsGroup v-if="!support.mac">
+    <SettingsGroup v-if="showSystemNotifications" :heading="t('Системные уведомления')">
       <!-- The desktop app keeps this switch in «Приложение». -->
-      <SettingRow :hidden="support.desktopApp && support.autostart" :label="notificationToggleLabel">
+      <SettingRow v-if="!(support.desktopApp && support.autostart)" :label="notificationToggleLabel">
         <template #description>
-          <template v-if="pushNotifications.supported && pushNotifications.active">{{
-            t('Включены. События будут доставляться, когда вкладка закрыта.')
-          }}</template>
-          <template
-            v-else-if="pushNotifications.supported && pushNotifications.loaded && !pushNotifications.serverEnabled"
-            >{{ t('Отключены на сервере: настройте VAPID-ключи.') }}</template
-          >
-          <template v-else-if="support.desktopApp && notificationPreferences.deliveryPermission === 'granted'">{{
-            t('Включены для открытого приложения.')
+          <template v-if="!support.desktopApp">{{
+            t('Сообщения и звонки приходят, даже когда вкладка закрыта.')
           }}</template>
           <template v-else-if="notificationPreferences.deliveryPermission === 'granted'">{{
-            t('Включены для открытой вкладки.')
+            t('Включены для открытого приложения.')
           }}</template>
           <template v-else-if="notificationPreferences.browserPermission === 'denied'">{{
             t('Запрещены браузером — измените разрешение сайта.')
@@ -212,14 +168,7 @@ function toggleRoomNotifications(roomId: string): Promise<void> {
       </SettingRow>
     </SettingsGroup>
 
-    <div class="settings__notification-ignore">
-      <div>
-        <span class="settings__section-title">{{ t('Получать уведомления') }}</span>
-        <div class="settings__gate-hint">
-          {{ t('Выберите диалоги и комнаты, от которых хотите получать системные уведомления и звуковые сигналы.') }}
-        </div>
-      </div>
-
+    <SettingsGroup :heading="t('От кого получать')" :description="t('Системные уведомления и звуковые сигналы.')">
       <div class="settings__notification-targets">
         <SettingsGroup :heading="t('Пользователи')">
           <template v-if="users.length > 0">
@@ -230,6 +179,7 @@ function toggleRoomNotifications(roomId: string): Promise<void> {
                   :src="peer.avatarUrl"
                   :color-key="peer.avatarColorKey"
                   :background="peer.avatarAccent || undefined"
+                  :brand="isOfficialAccount(peer)"
                   :size="32"
                 />
               </template>
@@ -303,40 +253,6 @@ function toggleRoomNotifications(roomId: string): Promise<void> {
           <div v-else class="settings__notification-empty">{{ t('Сохранённых комнат пока нет.') }}</div>
         </SettingsGroup>
       </div>
-    </div>
-
-    <SettingsGroup
-      :heading="t('Заблокированные пользователи')"
-      :description="t('Разблокировка не восстанавливает дружбу и историю отношений.')"
-    >
-      <div v-if="blockedUsersLoading" class="settings__notification-empty" role="status">{{ t('Загружаем…') }}</div>
-      <template v-else-if="blockedUsers.length > 0">
-        <SettingRow v-for="blocked in blockedUsers" :key="blocked.id">
-          <template #leading>
-            <Avatar
-              :name="displayNameOf(blocked)"
-              :src="blocked.avatarUrl"
-              :color-key="blocked.avatarColorKey"
-              :background="blocked.avatarAccent || undefined"
-              :size="32"
-            />
-          </template>
-          <template #title><EmojiText :text="displayNameOf(blocked)" /> </template>
-          <template v-if="blocked.login" #description>@{{ blocked.login }}</template>
-          <template #control>
-            <Button
-              variant="ghost"
-              size="sm"
-              class="settings__unblock-button"
-              :disabled="Boolean(blockedUserSaving)"
-              @click="void unblockBlockedUser(blocked.id)"
-            >
-              {{ blockedUserSaving === blocked.id ? t('Разблокируем…') : t('Разблокировать') }}
-            </Button>
-          </template>
-        </SettingRow>
-      </template>
-      <div v-else class="settings__notification-empty">{{ t('Заблокированных пользователей нет.') }}</div>
     </SettingsGroup>
   </div>
 </template>

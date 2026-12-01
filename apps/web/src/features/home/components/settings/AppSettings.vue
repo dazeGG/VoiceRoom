@@ -186,9 +186,64 @@ async function toggleSystemNotifications(): Promise<void> {
 
 <template>
   <div class="settings__sound">
+    <SettingsGroup v-if="support.autostart" :heading="t('Запуск')">
+      <SettingRow :label="t('Автозапуск')">
+        <template #description>
+          <template v-if="autostartSupported">{{ t('VoiceRoom откроется при входе в систему.') }}</template>
+          <template v-else>{{ t('Автозапуск недоступен в этой сборке приложения.') }}</template>
+        </template>
+        <template #control>
+          <Switch
+            :model-value="openAtLogin"
+            v-bind="{ ariaLabel: t('Автозапуск') }"
+            :disabled="autostartSaving || !autostartSupported"
+            @update:model-value="void changeAutostart({ openAtLogin: !openAtLogin })"
+          />
+        </template>
+      </SettingRow>
+
+      <SettingRow
+        class="settings__notification-dependent"
+        :class="{ 'settings__notification-dependent--disabled': !openAtLogin }"
+        :label="t('Автозапуск свёрнутым')"
+      >
+        <template #description>
+          <template v-if="support.mac">{{
+            t('При автозапуске окно не откроется — VoiceRoom будет ждать в Dock.')
+          }}</template>
+          <template v-else>{{ t('При автозапуске окно не откроется — VoiceRoom будет ждать в трее.') }}</template>
+        </template>
+        <template #control>
+          <Switch
+            :model-value="startMinimized"
+            v-bind="{ ariaLabel: t('Автозапуск свёрнутым') }"
+            :disabled="autostartSaving || !autostartSupported || !openAtLogin"
+            @update:model-value="void changeAutostart({ startMinimized: !startMinimized })"
+          />
+        </template>
+      </SettingRow>
+
+      <SettingRow v-if="!support.mac" :label="t('Системные уведомления')">
+        <template #description>
+          {{
+            t(
+              'Уведомления Windows о сообщениях и заявках в друзья, без системного звука. Звуки VoiceRoom и счётчик на панели задач от этого не зависят.'
+            )
+          }}
+        </template>
+        <template #control>
+          <Switch
+            :model-value="systemNotificationsEnabled"
+            v-bind="{ ariaLabel: t('Системные уведомления') }"
+            @update:model-value="void toggleSystemNotifications()"
+          />
+        </template>
+      </SettingRow>
+    </SettingsGroup>
+
     <template v-if="support.overlay">
-      <SettingsGroup>
-        <SettingRow :label="t('Оверлей в игре')">
+      <SettingsGroup :heading="t('Оверлей в игре')">
+        <SettingRow :label="t('Показывать оверлей')">
           <template #description>
             {{ t('Панель только поверх') }} <strong>{{ t('игры') }}</strong>
             {{
@@ -200,7 +255,7 @@ async function toggleSystemNotifications(): Promise<void> {
           <template #control>
             <Switch
               :model-value="overlayEnabled"
-              v-bind="{ ariaLabel: t('Оверлей в игре') }"
+              v-bind="{ ariaLabel: t('Показывать оверлей') }"
               :disabled="overlaySaving"
               @update:model-value="void changeOverlay({ enabled: !overlayEnabled })"
             />
@@ -321,61 +376,6 @@ async function toggleSystemNotifications(): Promise<void> {
         </ul>
       </SettingsGroup>
     </template>
-
-    <SettingsGroup v-if="support.autostart">
-      <SettingRow :label="t('Автозапуск')">
-        <template #description>
-          <template v-if="autostartSupported">{{ t('VoiceRoom откроется при входе в систему.') }}</template>
-          <template v-else>{{ t('Автозапуск недоступен в этой сборке приложения.') }}</template>
-        </template>
-        <template #control>
-          <Switch
-            :model-value="openAtLogin"
-            v-bind="{ ariaLabel: t('Автозапуск') }"
-            :disabled="autostartSaving || !autostartSupported"
-            @update:model-value="void changeAutostart({ openAtLogin: !openAtLogin })"
-          />
-        </template>
-      </SettingRow>
-
-      <SettingRow
-        class="settings__notification-dependent"
-        :class="{ 'settings__notification-dependent--disabled': !openAtLogin }"
-        :label="t('Автозапуск свёрнутым')"
-      >
-        <template #description>
-          <template v-if="support.mac">{{
-            t('При автозапуске окно не откроется — VoiceRoom будет ждать в Dock.')
-          }}</template>
-          <template v-else>{{ t('При автозапуске окно не откроется — VoiceRoom будет ждать в трее.') }}</template>
-        </template>
-        <template #control>
-          <Switch
-            :model-value="startMinimized"
-            v-bind="{ ariaLabel: t('Автозапуск свёрнутым') }"
-            :disabled="autostartSaving || !autostartSupported || !openAtLogin"
-            @update:model-value="void changeAutostart({ startMinimized: !startMinimized })"
-          />
-        </template>
-      </SettingRow>
-
-      <SettingRow v-if="!support.mac" :label="t('Системные уведомления')">
-        <template #description>
-          {{
-            t(
-              'Уведомления Windows о сообщениях и заявках в друзья, без системного звука. Звуки VoiceRoom и счётчик на панели задач от этого не зависят.'
-            )
-          }}
-        </template>
-        <template #control>
-          <Switch
-            :model-value="systemNotificationsEnabled"
-            v-bind="{ ariaLabel: t('Системные уведомления') }"
-            @update:model-value="void toggleSystemNotifications()"
-          />
-        </template>
-      </SettingRow>
-    </SettingsGroup>
 
     <SettingsGroup
       v-if="support.diagnostics"

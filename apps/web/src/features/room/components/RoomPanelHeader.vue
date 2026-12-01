@@ -8,6 +8,7 @@ const props = withDefaults(
   defineProps<{
     activeTab: 'chat' | 'participants';
     unread: number;
+    showParticipants?: boolean;
     /** People in the room, shown beside «Участники». */
     participantCount?: number | undefined;
     /** On a phone the panel is the whole screen, so it closes instead of collapsing. */
@@ -18,6 +19,7 @@ const props = withDefaults(
     participantsPanelId?: string | undefined;
   }>(),
   {
+    showParticipants: true,
     participantCount: 0,
     chatTabId: undefined,
     participantsTabId: undefined,
@@ -52,6 +54,7 @@ function select(tab: string): void {
 <template>
   <header class="room-panel-header">
     <Tabs
+      v-if="showParticipants"
       class="room-panel-header__tabs"
       :items="items"
       :model-value="activeTab"
@@ -60,6 +63,7 @@ function select(tab: string): void {
       stretch
       @update:model-value="select"
     />
+    <h2 v-else :id="chatTabId" class="room-panel-header__title">{{ t('Чат') }}</h2>
     <IconButton
       :label="mobile ? t('Закрыть панель') : t('Свернуть панель')"
       :size="mobile ? 44 : 32"

@@ -2,7 +2,7 @@
 
 .account-security {
   display: grid;
-  gap: var(--space-20);
+  gap: var(--space-32);
 }
 
 .account-security__icon {
@@ -50,12 +50,7 @@
 
 .account-security__password-foot {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: var(--space-12);
   margin-top: var(--space-12);
-}
-
-.account-security__password-foot .settings__gate-hint {
-  margin-top: 0;
 }

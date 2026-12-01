@@ -92,3 +92,35 @@
   padding-inline: var(--space-8);
   font-size: 13px;
 }
+
+.ui-segment--attached {
+  align-items: stretch;
+  flex-wrap: nowrap;
+  gap: 0;
+  min-height: 0;
+  padding: 0;
+  border-radius: var(--radius-8);
+
+  > :is(.ui-button, .ui-icon-button) {
+    border: 0;
+    border-radius: 0;
+
+    &:first-child {
+      border-start-start-radius: calc(var(--radius-8) - 1px);
+      border-end-start-radius: calc(var(--radius-8) - 1px);
+    }
+
+    &:last-child {
+      border-start-end-radius: calc(var(--radius-8) - 1px);
+      border-end-end-radius: calc(var(--radius-8) - 1px);
+    }
+
+    + :is(.ui-button, .ui-icon-button) {
+      border-inline-start: 1px solid var(--vr-line);
+    }
+
+    &:focus-visible {
+      outline-offset: calc(-1 * var(--space-2));
+    }
+  }
+}

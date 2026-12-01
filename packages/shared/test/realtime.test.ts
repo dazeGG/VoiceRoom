@@ -134,6 +134,10 @@ test('native voice preference and lifecycle telemetry extend legacy commands wit
   assert.equal(validateClientCommand(poll).ok, true);
   const modern = { ...poll, payload: { ...poll.payload, nativeVoice: telemetry } };
   assert.deepEqual(validateClientCommand(modern), { ok: true, envelope: modern });
+  for (const fallback of ['admission_unreachable', 'renewal_unreachable']) {
+    const unreachable = { ...poll, payload: { ...poll.payload, nativeVoice: { fallback } } };
+    assert.deepEqual(validateClientCommand(unreachable), { ok: true, envelope: unreachable });
+  }
   for (const nativeVoice of [{ fallback: 'arbitrary-helper-message' }, { started: false }, { handedOff: 1 }]) {
     assert.equal(validateClientCommand({ ...poll, payload: { ...poll.payload, nativeVoice } }).ok, false);
     assert.equal(validateClientCommand({ ...leave, payload: { ...target, nativeVoice } }).ok, false);

@@ -14,6 +14,8 @@ import { createParticipant } from '@voiceroom/call/engine/room/participants';
 import RoomStage from '@/features/room/components/RoomStage.vue';
 import { useParticipantsUiStore } from '@voiceroom/call/engine/core/participants-ui.store';
 import { useAppearanceStore, DOCK_AUTOHIDE_STORAGE_KEY } from '@/shared/appearance/appearance.store';
+import { useSessionStore } from '@/features/auth/session.store';
+import { authUser } from '../fixtures/users';
 
 const demand = vi.hoisted(() => ({ runs: 0, seen: '' }));
 
@@ -63,6 +65,7 @@ test('they are re-picked when a field of a peer it reads changes without the hea
 test('the room dock follows the appearance setting and stays pinned during media setup or a picker', async () => {
   const pinia = createPinia();
   useCallPageStore(pinia).screen = 'room';
+  useSessionStore(pinia).user = authUser();
   const appearance = useAppearanceStore(pinia);
   const devices = useRoomDeviceUiStore(pinia);
   const screenSource = useScreenSourceUiStore(pinia);
@@ -108,6 +111,27 @@ test('the room dock follows the appearance setting and stays pinned during media
   await nextTick();
   expect(autoHides()).toBe(false);
   state.screenStarting = false;
+  await nextTick();
+  expect(autoHides()).toBe(true);
+});
+
+test('signing out does not carry the account dock preference into a guest room', async () => {
+  const pinia = createPinia();
+  const session = useSessionStore(pinia);
+  const appearance = useAppearanceStore(pinia);
+  session.user = authUser();
+  useCallPageStore(pinia).screen = 'room';
+  appearance.dockAutoHide = true;
+  Object.assign(state, { joined: true, voiceConnection: 'connected' });
+  renderStage(pinia);
+  const autoHides = () => screen.getByRole('main').classList.contains('room-layout--dock-autohide');
+  expect(autoHides()).toBe(true);
+
+  session.clearSession();
+  await nextTick();
+  expect(autoHides()).toBe(false);
+
+  appearance.guestDockAutoHide = true;
   await nextTick();
   expect(autoHides()).toBe(true);
 });

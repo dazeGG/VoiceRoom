@@ -8,11 +8,12 @@ beforeEach(stubOverlayDom);
 
 test('an icon button has its required accessible label and forwards its click', async () => {
   const onclick = vi.fn();
-  render(IconButton, { props: { label: 'Закрыть' }, attrs: { onClick: onclick } });
+  render(IconButton, { props: { label: 'Закрыть', size: 20, pill: true }, attrs: { onClick: onclick } });
   const button = screen.getByRole('button', { name: 'Закрыть' });
   expect(button.getAttribute('aria-label')).toBe('Закрыть');
   expect(button.hasAttribute('title')).toBe(false);
   expect(button.getAttribute('type')).toBe('button');
+  expect(button.classList.contains('ui-icon-button--size-20')).toBe(true);
   await userEvent.click(button);
   expect(onclick).toHaveBeenCalledTimes(1);
 });

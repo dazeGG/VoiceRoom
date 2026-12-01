@@ -13,6 +13,7 @@ import {
   Bold,
   Italic,
   KeyRound,
+  MessageSquare,
   Mic,
   Phone,
   PhoneOff,
@@ -38,6 +39,7 @@ defineProps<{
     | 'bold'
     | 'italic'
     | 'key-round'
+    | 'message-square'
     | 'mic'
     | 'phone'
     | 'phone-off'
@@ -62,6 +64,7 @@ const icons = {
   bold: Bold,
   italic: Italic,
   'key-round': KeyRound,
+  'message-square': MessageSquare,
   mic: Mic,
   phone: Phone,
   'phone-off': PhoneOff,

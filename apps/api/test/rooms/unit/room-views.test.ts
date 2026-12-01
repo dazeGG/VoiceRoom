@@ -25,7 +25,7 @@ test('a sharing peer keeps its screen metadata; session token, IP and gate princ
     transport: { id: 't1', connection: null }
   };
 
-  const shown = publicPeer(peer);
+  const shown = publicPeer(peer, 'room-ada');
 
   assert.equal(shown.screen, true);
   assert.equal(shown.screenAudio, true);
@@ -37,8 +37,8 @@ test('a sharing peer keeps its screen metadata; session token, IP and gate princ
 });
 
 test('a guest without an account is shown with an empty account id and a stable colour', () => {
-  const first = publicPeer({ id: 'guest-1', name: 'Гость' });
-  const again = publicPeer({ id: 'guest-1', name: 'Гость' });
+  const first = publicPeer({ id: 'guest-1', name: 'Гость' }, 'guest-room');
+  const again = publicPeer({ id: 'guest-1', name: 'Гость' }, 'guest-room');
   assert.equal(first.accountUserId, '');
   assert.equal(first.serverMuted, false);
   assert.ok(first.avatarColorKey);

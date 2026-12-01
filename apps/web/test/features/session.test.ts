@@ -26,13 +26,14 @@ test('the first load asks the server once, even for concurrent callers', async (
   expect(calls).toHaveLength(1);
 });
 
-test('reading the signed-in account fills the room name without announcing an account change', async () => {
+test('reading the signed-in account leaves the remembered guest name and auth marker intact', async () => {
+  localStorage.setItem('voice-room:name', 'Ada');
   stubFetch({ '/api/auth/me': { body: { ok: true, user: authUser({ displayName: '  ', login: 'boris' }) } } });
   const { loadSession } = await loadSessionModule();
 
-  await loadSession();
+  expect(await loadSession()).toMatchObject({ login: 'boris' });
 
-  expect(localStorage.getItem('voice-room:name')).toBe('boris');
+  expect(localStorage.getItem('voice-room:name')).toBe('Ada');
   expect(Object.keys(localStorage).sort()).toEqual(['voice-room:name']);
 });
 
@@ -46,7 +47,8 @@ test('a failed session check is reported, not shown as a signed-out visitor', as
   expect(session.user).toBeNull();
 });
 
-test('a forced reload asks again and signing out forgets the room name', async () => {
+test('a forced reload asks again and signing out preserves the remembered guest name', async () => {
+  localStorage.setItem('voice-room:name', 'Ada');
   const { calls } = stubFetch({ '/api/auth/me': { body: { ok: true, user: authUser() } } });
   const session = await loadSessionModule();
   const { clearSession, loadSession } = session;
@@ -57,7 +59,7 @@ test('a forced reload asks again and signing out forgets the room name', async (
 
   clearSession();
   expect(session).toMatchObject({ loaded: true, user: null });
-  expect(localStorage.getItem('voice-room:name')).toBeNull();
+  expect(localStorage.getItem('voice-room:name')).toBe('Ada');
 });
 
 test('signing out forgets attachment drafts, so the next person on this computer cannot see them', async () => {

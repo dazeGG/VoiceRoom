@@ -32,6 +32,8 @@
   --vr-accent-soft: oklch(90% 0.19 125 / 0.09);
   --vr-accent-soft-hover: oklch(90% 0.19 125 / 0.16);
   --vr-accent-line: oklch(90% 0.19 125 / 0.32);
+  // The VoiceRoom volt itself; themes change the accent, never the brand.
+  --vr-brand: oklch(90% 0.19 125);
 
   --vr-online: var(--vr-accent);
   --vr-away: oklch(80% 0.12 80);

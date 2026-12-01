@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { createPermanentRoom, incomingFriendRequestIds, registerViaUi, uniqueLogin } from './helpers';
+import { createPermanentRoom, incomingFriendRequestIds, openFriendChat, registerViaUi, uniqueLogin } from './helpers';
 
 async function registerFriend(
   browser: Browser,
@@ -40,7 +40,7 @@ test('unsent direct message text stays with its own thread across switches and p
 
     const composer = page.getByPlaceholder('Написать сообщение…');
     const openThread = async (login: string) => {
-      await page.locator('.sidebar__row', { hasText: login }).first().click();
+      await openFriendChat(page, login);
       await expect(composer).toBeVisible();
     };
 
@@ -95,4 +95,30 @@ test('unsent room chat text survives leaving the page and is gone once sent', as
   await page.goto('/app');
   await openRoomChat();
   await expect(composer).toHaveText('');
+});
+
+test('support opens from the sidebar before the first message', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await registerViaUi(page, uniqueLogin('support'));
+  await page.goto('/app');
+  await expect(page.getByRole('heading', { name: 'Как вам VoiceRoom?' })).toBeVisible();
+  await page.getByRole('button', { name: 'Написать разработчику' }).click();
+  await expect(page.getByText('Расскажите, что думаете')).toBeVisible();
+  await expect(page.getByText('Отвечает разработчик', { exact: true })).toBeVisible();
+  await expect(page.getByPlaceholder('Напишите, что улучшить или что работает не так…')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Подробнее' })).toHaveAttribute(
+    'href',
+    'https://docs.voiceroom.ru/account/support/'
+  );
+
+  await page.getByRole('button', { name: 'Свернуть боковую панель' }).click();
+  await expect(page.getByRole('button', { name: 'Написать разработчику' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'VoiceRoom', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Написать разработчику' }).click();
+  await expect(page.getByText('Расскажите, что думаете')).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByText('Расскажите, что думаете')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Подробнее' })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

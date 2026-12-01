@@ -4,9 +4,10 @@
 import { Type, type Static } from 'typebox';
 import { Value } from 'typebox/value';
 import { Failure, Nullable, Ok } from './http.ts';
-import { AttachmentContext, AttachmentState } from './media.ts';
+import { AttachmentContext, AttachmentKind, AttachmentState } from './media.ts';
+import { ContactDecision } from './privacy.ts';
 import { DirectMessageCall } from './rings.ts';
-import { PublicUser } from './users.ts';
+import { AccountBadge, PublicUser } from './users.ts';
 
 // --- the parts of a message --------------------------------------------------
 
@@ -22,10 +23,13 @@ export const MessageContent = Type.Object({
 });
 export type MessageContent = Static<typeof MessageContent>;
 
-/** The most images one message carries. */
+/** The most attachments one message carries. */
 export const MAX_ATTACHMENTS = 4;
 
-/** An image on a message: public fields only; `url` is set once it is ready. */
+/**
+ * A file on a message: public fields only. `url` is set once it is ready: an
+ * image's preview or a file's download.
+ */
 export const Attachment = Type.Object({
   id: Type.String(),
   context: AttachmentContext,
@@ -35,7 +39,11 @@ export const Attachment = Type.Object({
   width: Nullable(Type.Number()),
   height: Nullable(Type.Number()),
   state: AttachmentState,
-  url: Nullable(Type.String())
+  url: Nullable(Type.String()),
+  /** Absent from servers before 1.6.0, where every attachment is an image. */
+  kind: Type.Optional(AttachmentKind),
+  /** The stored file name; null for an image. */
+  name: Type.Optional(Nullable(Type.String()))
 });
 export type Attachment = Static<typeof Attachment>;
 
@@ -179,8 +187,44 @@ export type DirectMessage = Static<typeof DirectMessage>;
 export const PeerParams = Type.Object({ userId: Type.String() });
 export const DirectMessageParams = Type.Object({ userId: Type.String(), messageId: Type.String() });
 
-export const DirectThread = Ok({ peer: PublicUser, messages: Type.Array(DirectMessage), muted: Type.Boolean() });
+export const DirectThread = Ok({
+  peer: PublicUser,
+  messages: Type.Array(DirectMessage),
+  muted: Type.Boolean(),
+  isFriend: Type.Optional(Type.Boolean()),
+  canMessage: Type.Optional(Type.Boolean()),
+  messageReason: Type.Optional(ContactDecision),
+  canCall: Type.Optional(Type.Boolean())
+});
+export const DirectContact = Type.Object({
+  peer: PublicUser,
+  isFriend: Type.Boolean(),
+  canMessage: Type.Boolean(),
+  messageReason: ContactDecision,
+  canCall: Type.Boolean()
+});
+export type DirectContact = Static<typeof DirectContact>;
 export type DirectThread = Static<typeof DirectThread>;
+
+export const ConversationSummary = Type.Object({
+  peer: Type.Object({ ...PublicUser.properties, badge: Nullable(AccountBadge) }),
+  lastMessage: Type.Object({
+    preview: Type.String(),
+    kind: Type.Union([Type.Literal('text'), Type.Literal('call'), Type.Literal('attachment')]),
+    /** The first live chat file on an attachment-only message, if it has one. */
+    fileName: Type.Optional(Type.String()),
+    at: Type.Number(),
+    fromMe: Type.Boolean()
+  }),
+  unreadCount: Type.Integer({ minimum: 0 }),
+  isFriend: Type.Boolean(),
+  muted: Type.Boolean(),
+  canCall: Type.Optional(Type.Boolean())
+});
+export type ConversationSummary = Static<typeof ConversationSummary>;
+
+export const ConversationList = Ok({ conversations: Type.Array(ConversationSummary) });
+export type ConversationList = Static<typeof ConversationList>;
 
 export const SendDirectMessageBody = Type.Object({
   text: Type.Optional(Type.String()),
@@ -319,8 +363,16 @@ function HistoryPage<Message extends typeof RoomHistoryMessage | typeof DirectHi
 export const RoomHistoryPage = HistoryPage(RoomHistoryMessage);
 export type RoomHistoryPage = Static<typeof RoomHistoryPage>;
 
-export const DirectHistoryPage = HistoryPage(DirectHistoryMessage);
+export const DirectHistoryPage = Type.Object({
+  ...HistoryPage(DirectHistoryMessage).properties,
+  contact: Type.Optional(DirectContact)
+});
 export type DirectHistoryPage = Static<typeof DirectHistoryPage>;
+
+export const DirectHistoryFailure = Type.Object({
+  ...Failure.properties,
+  messageReason: Type.Optional(ContactDecision)
+});
 
 // --- reactions ---------------------------------------------------------------------
 

@@ -19,6 +19,7 @@ import Notice from '../Notice.vue';
 import type { CallRef } from '../tabs.ts';
 import { useAdminResource } from '../use-admin-resource.ts';
 import { Button, Callout, EmptyState, IconButton, Panel, Pill, RoomAvatar, Stat, Stats } from '../ui';
+import ServerRegion from '../ui/ServerRegion.vue';
 import CallAxis from './call/CallAxis.vue';
 import CallEvents from './call/CallEvents.vue';
 import CallFeedback from './call/CallFeedback.vue';
@@ -185,7 +186,7 @@ function spanStyle(from: number, to: number, call: RoomCall) {
   <div class="admin-call">
     <template v-if="failure && !data">
       <div class="admin-call__head">
-        <IconButton label="Назад к комнатам" :size="32" @click="emit('back')"
+        <IconButton label="Назад к звонкам" :size="32" @click="emit('back')"
           ><ArrowLeft aria-hidden="true"
         /></IconButton>
       </div>
@@ -195,7 +196,7 @@ function spanStyle(from: number, to: number, call: RoomCall) {
     <template v-else-if="data && currentCall && stats">
       <Callout v-if="failure && !ended" :title="failure.message" tone="danger" role="alert" />
       <section class="admin-call__head" aria-label="Звонок">
-        <IconButton label="Назад к комнатам" :size="32" @click="emit('back')"
+        <IconButton label="Назад к звонкам" :size="32" @click="emit('back')"
           ><ArrowLeft aria-hidden="true"
         /></IconButton>
         <RoomAvatar
@@ -212,6 +213,8 @@ function spanStyle(from: number, to: number, call: RoomCall) {
             <Pill v-if="currentCall.roomName === null" tone="danger" compact>удалена</Pill>
             <Pill v-else-if="currentCall.isStatic" tone="accent" compact>постоянная</Pill>
             <Pill v-else compact>временная</Pill>
+            <ServerRegion v-if="currentCall.mediaRegion" :region="currentCall.mediaRegion" />
+            <Pill v-if="currentCall.switched" compact>сервер менялся</Pill>
             <Pill v-if="ended" compact>звонок закончился</Pill>
             <Pill v-else-if="live" tone="success" dot compact>идёт сейчас</Pill>
             <Pill v-if="trouble" tone="danger" dot compact>связь хуже нормы</Pill>

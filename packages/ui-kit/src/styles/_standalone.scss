@@ -8,6 +8,7 @@
 @use 'pkg:@voiceroom/ui-kit/styles/components/avatar';
 @use 'pkg:@voiceroom/ui-kit/styles/components/avatar-stack';
 @use 'pkg:@voiceroom/ui-kit/styles/components/list-item';
+@use 'pkg:@voiceroom/ui-kit/styles/components/file-attachment';
 @use 'pkg:@voiceroom/ui-kit/styles/components/settings-group';
 @use 'pkg:@voiceroom/ui-kit/styles/components/card';
 @use 'pkg:@voiceroom/ui-kit/styles/components/button';
@@ -25,6 +26,7 @@
 @use 'pkg:@voiceroom/ui-kit/styles/components/kbd';
 @use 'pkg:@voiceroom/ui-kit/styles/components/safety-code';
 @use 'pkg:@voiceroom/ui-kit/styles/components/spinner';
+@use 'pkg:@voiceroom/ui-kit/styles/components/signal-bars';
 @use 'pkg:@voiceroom/ui-kit/styles/components/skeleton';
 @use 'pkg:@voiceroom/ui-kit/styles/components/menu';
 @use 'pkg:@voiceroom/ui-kit/styles/components/hovercard';
@@ -46,6 +48,7 @@
 @use 'pkg:@voiceroom/ui-kit/styles/components/ui-alert-dialog';
 @use 'pkg:@voiceroom/ui-kit/styles/components/ui-toast';
 @use 'pkg:@voiceroom/ui-kit/styles/components/callout';
+@use 'pkg:@voiceroom/ui-kit/styles/components/disclosure';
 @use 'pkg:@voiceroom/ui-kit/styles/components/badge';
 @use 'pkg:@voiceroom/ui-kit/styles/components/account-badge';
 @use 'pkg:@voiceroom/ui-kit/styles/components/mascot-icon';

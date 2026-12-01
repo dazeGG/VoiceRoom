@@ -12,6 +12,10 @@ export interface AvatarProps {
   dnd?: boolean | undefined;
   afk?: boolean | undefined;
   ring?: string | undefined;
+  /** Shows the current speaker. */
+  speaking?: boolean | undefined;
   /** Decorative call halo. Adjacent text carries the call state. */
   ringing?: 'ringing' | 'silenced' | undefined;
+  /** The VoiceRoom mark in brand volt in place of a picture, for the official account. */
+  brand?: boolean | undefined;
 }

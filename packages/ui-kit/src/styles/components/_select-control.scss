@@ -65,6 +65,7 @@
     white-space: nowrap;
   }
 
+  &__icon,
   &__chevron {
     display: inline-flex;
     flex: none;
@@ -77,12 +78,12 @@
     }
   }
 
-  &--sm &__chevron svg {
+  &--sm :is(&__icon, &__chevron) svg {
     width: var(--icon-16);
     height: var(--icon-16);
   }
 
-  &--lg &__chevron svg {
+  &--lg :is(&__icon, &__chevron) svg {
     width: var(--icon-20);
     height: var(--icon-20);
   }

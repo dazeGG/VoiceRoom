@@ -16,7 +16,10 @@ const screenUi = useScreenUiStore();
 const tiles = computed(() => {
   // Streams change in place, which only the revision announces; it never is negative.
   if (screenUi.revision < 0) return [];
-  return getScreenParticipants().filter((participant) => participant.id !== state.viewedScreenPeerId);
+  // Your own stream leads the others; the rest keep the order they started in.
+  return getScreenParticipants()
+    .filter((participant) => participant.id !== state.viewedScreenPeerId)
+    .sort((first, second) => Number(second.isLocal) - Number(first.isLocal));
 });
 </script>
 

@@ -1,27 +1,15 @@
 <script setup lang="ts">
-import {
-  Field,
-  IconButton,
-  Spinner,
-  SettingRow,
-  SettingsGroup,
-  TextField,
-  Tooltip,
-  Avatar,
-  Pressable,
-  Button,
-  FileDrop
-} from '@voiceroom/ui-kit/components';
+import { SettingsGroup } from '@voiceroom/ui-kit/components';
 import { t } from '@/shared/i18n';
-import { Pencil, X } from '@lucide/vue';
 import { computed, type UnwrapNestedRefs } from 'vue';
 import type { AuthUser } from '@/api/auth';
-import EmojiText from '@/shared/chat/EmojiText.vue';
 import { AvatarCropDialog } from '@/shared/components/AvatarCropDialog';
-import { iconSm } from '@voiceroom/ui-kit/icon-defaults';
+import { ProfileCard, type ProfileCardPerson } from '@/shared/components/profile-card';
 import { displayNameOf } from '@/shared/utils/display-name';
 import type { useProfileDraft } from '../../model/use-profile-draft';
 import type { ToastOptions } from '../../model/toasts.store';
+import SettingsAvatar from './SettingsAvatar.vue';
+import SettingsName from './SettingsName.vue';
 
 const props = defineProps<{
   user: AuthUser | null;
@@ -33,24 +21,47 @@ const props = defineProps<{
 const name = defineModel<string>('name', { required: true });
 
 const emit = defineEmits<{
-  close: [];
   toast: [message: string, options?: ToastOptions];
 }>();
 
 const label = computed(() => (props.user ? displayNameOf(props.user) : ''));
-const avatarSrc = computed(() => props.draft.shownAvatar(props.user));
-const avatarAction = computed(() => (props.user?.avatarUrl ? t('Изменить аватар') : t('Загрузить аватар')));
+const canSave = computed(() => props.draft.canSaveName(props.user));
+const person = computed<ProfileCardPerson | null>(() => {
+  const { user } = props;
+  if (!user) return null;
+  return {
+    userId: user.id,
+    name: label.value,
+    login: user.login,
+    avatarUrl: user.avatarUrl,
+    avatarColorKey: user.avatarColorKey,
+    avatarAccent: user.avatarAccent,
+    createdAt: user.createdAt,
+    presence: user.doNotDisturb ? 'dnd' : user.presenceStatus
+  };
+});
 
 function onAvatarFile([selected]: File[]): void {
-  if (!selected) return;
+  if (!selected || props.draft.saving) return;
   const problem = props.draft.pickFile(selected);
   if (problem) emit('toast', problem);
 }
 
-async function save(): Promise<void> {
+async function saveName(): Promise<void> {
   try {
-    if (await props.draft.save(props.user)) emit('toast', t('Изменения сохранены'));
-    emit('close');
+    if (await props.draft.saveName(props.user)) emit('toast', t('Имя сохранено'));
+  } catch (error) {
+    emit('toast', error instanceof Error && error.message ? error.message : t('Не удалось сохранить'));
+  }
+}
+
+async function saveAvatar(blob: Blob): Promise<void> {
+  if (await props.draft.saveAvatar(props.user, blob)) emit('toast', t('Изменения сохранены'));
+}
+
+async function removeAvatar(): Promise<void> {
+  try {
+    if (await props.draft.saveAvatar(props.user, null)) emit('toast', t('Изменения сохранены'));
   } catch (error) {
     emit('toast', error instanceof Error && error.message ? error.message : t('Не удалось сохранить'));
   }
@@ -58,62 +69,23 @@ async function save(): Promise<void> {
 </script>
 
 <template>
-  <SettingsGroup>
-    <SettingRow :description="user?.login ? '@' + user.login : ''">
-      <template #leading
-        ><div class="settings__avatar-control">
-          <FileDrop
-            v-slot="{ choose }"
-            variant="trigger"
-            :input-label="t('Аватар')"
-            accept="image/jpeg,image/png,image/webp"
-            :validate-accept="false"
-            @files="onAvatarFile"
-          >
-            <Tooltip :text="avatarAction">
-              <Pressable class="settings__avatar-edit" :aria-label="avatarAction" @click="choose">
-                <Avatar
-                  :name="label"
-                  :src="avatarSrc"
-                  :color-key="user?.avatarColorKey"
-                  :background="user?.avatarAccent || undefined"
-                  :size="56"
-                />
-                <span class="settings__avatar-overlay" aria-hidden="true">
-                  <Pencil v-bind="iconSm" />
-                </span>
-              </Pressable>
-            </Tooltip>
-          </FileDrop>
-          <IconButton
-            v-if="avatarSrc"
-            class="settings__avatar-remove"
-            :size="24"
-            variant="danger"
-            :label="t('Удалить аватар')"
-            @click="draft.removeAvatar"
-          >
-            <X aria-hidden="true" />
-          </IconButton></div
-      ></template>
-      <template #title><EmojiText :text="label" /></template>
-    </SettingRow>
-    <SettingRow>
-      <template #title>
-        <Field :label="t('Имя')">
-          <TextField v-model="name" maxlength="40" autocomplete="nickname" />
-        </Field>
-      </template>
-    </SettingRow>
-  </SettingsGroup>
-
-  <div class="settings__actions">
-    <Button variant="plain" class="settings__cancel" :disabled="draft.saving" @click="emit('close')">
-      {{ t('Отмена') }}
-    </Button>
-    <Button variant="primary" class="settings__save" :disabled="draft.saving" @click="save">
-      <Spinner v-if="draft.saving" aria-hidden="true" /> {{ t('Сохранить') }}
-    </Button>
+  <div class="settings__profile">
+    <div class="settings__profile-form">
+      <SettingsAvatar
+        :name="label"
+        :login="user?.login"
+        :src="user?.avatarUrl || null"
+        :color-key="user?.avatarColorKey"
+        :background="user?.avatarAccent || undefined"
+        :disabled="draft.saving"
+        @files="onAvatarFile"
+        @remove="removeAvatar"
+      />
+      <SettingsName v-model="name" :can-save="canSave" :saving="draft.savingName" @save="saveName" />
+    </div>
+    <SettingsGroup v-if="person" :heading="t('Так вас видят другие')">
+      <ProfileCard :person="person" relationship="self" class="profile-card--preview" />
+    </SettingsGroup>
   </div>
 
   <AvatarCropDialog
@@ -124,6 +96,6 @@ async function save(): Promise<void> {
     kind="user"
     :title="t('Аватар профиля')"
     :on-close="draft.cancelCrop"
-    :on-save="async (blob: Blob) => draft.setAvatar(blob)"
+    :on-save="saveAvatar"
   />
 </template>

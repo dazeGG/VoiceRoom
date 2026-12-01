@@ -1,4 +1,5 @@
 import type { StoredRoom } from '../domains/rooms/room-views.ts';
+import { resolveGuestAvatar } from '../domains/rooms/guest-avatar.policy.ts';
 import { roomAllowsChat, roomAllowsSurface, ROOM_SURFACE_CEILINGS } from '../domains/rooms/room-surface.policy.ts';
 import type { ErrorCode } from '@voiceroom/shared/contracts/errors';
 import type { ClientCommands, PeerLeaveReason, VoiceTarget } from '@voiceroom/shared/contracts/realtime';
@@ -48,7 +49,7 @@ export type RoomRuntimeDeps = {
   wsRegistry: ConnectionRegistry;
   getRoomStore: () => CallRoomStore;
   getRoom: (roomId: string) => Promise<PresenceRoom | null>;
-  publicPeer: (peer: Peer) => PublicPeer;
+  publicPeer: (peer: Peer, roomId: string) => PublicPeer;
   publicLobbyRoom: (room: StoredRoom) => LobbyRoom;
   readHistory?: ((room: StoredRoom) => Promise<RoomSnapshot['recentMessages']>) | undefined;
   nativeVoice?: Pick<NativeVoiceService, 'capability' | 'mapping'>;
@@ -228,7 +229,7 @@ function createRoomRealtimeRuntime(
     // Presence is the last synchronous read: no awaited work may let this
     // snapshot overwrite a newer peer update that was already broadcast.
     const presence = presenceRooms.get(roomId);
-    const peers = presence ? Array.from(presence.peers.values()).map(publicPeer) : [];
+    const peers = presence ? Array.from(presence.peers.values(), (peer) => publicPeer(peer, roomId)) : [];
     const nativeVoiceCompanions = roomAllowsSurface(dbRoom, 'main') ? nativeVoice?.mapping(roomId) : undefined;
     return {
       roomId,
@@ -449,6 +450,12 @@ function createRoomRealtimeRuntime(
     }
 
     if (Object.hasOwn(patch, 'name') && !peer.accountUserId) peer.name = cleanGuestName(patch.name);
+    let guestAvatarChanged = false;
+    if (patch.guestAvatar !== undefined && !peer.accountUserId && roomAllowsSurface(room, 'main')) {
+      const previous = peer.guestAvatar ?? null;
+      peer.guestAvatar = resolveGuestAvatar(patch.guestAvatar, patch.guestAvatarAccent, previous);
+      guestAvatarChanged = peer.guestAvatar !== previous;
+    }
     // A moderator mute outranks the client: the participant may still mute
     // itself, but an unmute is dropped until the owner lifts the server mute.
     if (Object.hasOwn(patch, 'muted')) {
@@ -472,20 +479,26 @@ function createRoomRealtimeRuntime(
     if (Object.hasOwn(patch, 'viewedScreenPeerId')) {
       peer.viewedScreenPeerId = resolveViewedScreenPeerId(room, peer.id, patch.viewedScreenPeerId);
     }
-    // A tab from before room.voice.report still sends its own read of the
-    // network alone; the server judges the voice itself, so it changes nothing.
-    if (Object.hasOwn(patch, 'network') && Object.keys(patch).length === 1)
-      return { ok: true as const, peer: publicPeer(peer) };
+    // Older tabs still send their own network verdict. Only the server's
+    // verdict is used, so it does not count as a peer state change.
+    const hasStatePatch = Object.keys(patch).some(
+      (key) => key !== 'network' && key !== 'guestAvatar' && key !== 'guestAvatarAccent'
+    );
+    if (!guestAvatarChanged && !hasStatePatch) return { ok: true as const, peer: publicPeer(peer, roomId) };
 
     if (stoppedScreen) {
       for (const viewer of clearViewedScreenPeerReferences(room, peer.id)) {
-        publishRoomEvent(roomId, buildServerEnvelope('room.peer.updated', { roomId, peer: publicPeer(viewer) }));
+        publishRoomEvent(
+          roomId,
+          buildServerEnvelope('room.peer.updated', { roomId, peer: publicPeer(viewer, roomId) })
+        );
       }
     }
 
-    publishRoomEvent(roomId, buildServerEnvelope('room.peer.updated', { roomId, peer: publicPeer(peer) }));
+    const shownPeer = publicPeer(peer, roomId);
+    publishRoomEvent(roomId, buildServerEnvelope('room.peer.updated', { roomId, peer: shownPeer }));
     summaries?.schedule(roomId);
-    return { ok: true as const, peer: publicPeer(peer) };
+    return { ok: true as const, peer: shownPeer };
   }
 
   // A stats poll of a peer in voice: the room is judged again and every peer

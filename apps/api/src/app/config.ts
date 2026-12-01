@@ -67,6 +67,7 @@ export function readNativeVoicePolicy(env: Env, maxRoomPeers: number) {
 }
 
 export function readLiveKitGateConfig(env: Env = process.env) {
+  const secondary = readLiveKitSecondaryConfig(env);
   return {
     apiKey: (env.LIVEKIT_API_KEY || '').trim(),
     apiSecret: (env.LIVEKIT_API_SECRET || '').trim(),
@@ -74,10 +75,66 @@ export function readLiveKitGateConfig(env: Env = process.env) {
     roomPrefix: normalizeLiveKitRoomPrefix(env.LIVEKIT_ROOM_PREFIX),
     secret: env.LIVEKIT_GATE_SECRET,
     upstreamUrl: env.LIVEKIT_INTERNAL_URL || 'ws://127.0.0.1:7880',
+    secondaryUpstreamUrl: secondary?.url,
+    secondaryApiKey: secondary?.apiKey,
+    secondaryApiSecret: secondary?.apiSecret,
     port: Number(env.LIVEKIT_GATE_PORT || 3080),
     host: env.LIVEKIT_GATE_HOST || '0.0.0.0',
     superviseWidgets: readEnvBool('LIVEKIT_GATE_WIDGET_SUPERVISION', true, env)
   };
+}
+
+export function readLiveKitSecondaryConfig(env: Env = process.env) {
+  const rawUrl = (env.LIVEKIT_SECONDARY_INTERNAL_URL || '').trim();
+  const apiKey = (env.LIVEKIT_SECONDARY_API_KEY || '').trim();
+  const apiSecret = (env.LIVEKIT_SECONDARY_API_SECRET || '').trim();
+  if (!rawUrl && !apiKey && !apiSecret) return null;
+
+  const url = URL.parse(rawUrl);
+  if (url?.protocol !== 'ws:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+    throw new Error('LIVEKIT_SECONDARY_INTERNAL_URL must be an internal ws:// origin');
+  }
+  if (!apiKey || !apiSecret || apiKey === env.LIVEKIT_API_KEY?.trim() || apiSecret === env.LIVEKIT_API_SECRET?.trim()) {
+    throw new Error('The secondary LiveKit node requires its own API key and secret');
+  }
+  return { url: url.origin, apiKey, apiSecret };
+}
+
+export type LiveKitPublicProbe = { region: 'spb' | 'moscow'; stunUrl: string };
+
+function readStunUrl(raw: string | undefined, name: string): string | null {
+  const value = (raw || '').trim();
+  if (!value) return null;
+  const hierarchical = value.startsWith('stun://') ? value : value.replace(/^stun:/, 'stun://');
+  const url = URL.parse(hierarchical);
+  const port = Number(url?.port);
+  if (
+    !url ||
+    url.protocol !== 'stun:' ||
+    url.username ||
+    url.password ||
+    !url.hostname ||
+    url.search ||
+    url.hash ||
+    (url.pathname !== '' && url.pathname !== '/') ||
+    !Number.isInteger(port) ||
+    port < 1 ||
+    port > 65535
+  ) {
+    throw new Error(`${name} must be a stun: host and port`);
+  }
+  const host = url.hostname.includes(':') ? `[${url.hostname}]` : url.hostname;
+  return `stun:${host}:${port}`;
+}
+
+/** Public STUN addresses the browser uses to measure a region. Absent until configured. */
+export function readLiveKitPublicProbes(env: Env = process.env): LiveKitPublicProbe[] {
+  const probes: LiveKitPublicProbe[] = [];
+  const primary = readStunUrl(env.LIVEKIT_PUBLIC_STUN_URL, 'LIVEKIT_PUBLIC_STUN_URL');
+  if (primary) probes.push({ region: 'spb', stunUrl: primary });
+  const secondary = readStunUrl(env.LIVEKIT_SECONDARY_PUBLIC_STUN_URL, 'LIVEKIT_SECONDARY_PUBLIC_STUN_URL');
+  if (secondary && readLiveKitSecondaryConfig(env)) probes.push({ region: 'moscow', stunUrl: secondary });
+  return probes;
 }
 
 export function resolveRealtimeReconnectLeaseMs(env: Env = process.env): number {
@@ -100,8 +157,11 @@ export function readLogConfig(env: Env = process.env): { level: string; environm
 }
 
 /** LiveKit's Prometheus endpoint for the admin panel's media numbers; empty unless an http(s) URL. */
-export function readLiveKitMetricsUrl(env: Env = process.env): string {
-  const value = (env.LIVEKIT_METRICS_URL || '').trim();
+export function readLiveKitMetricsUrl(
+  env: Env = process.env,
+  name: 'LIVEKIT_METRICS_URL' | 'LIVEKIT_SECONDARY_METRICS_URL' = 'LIVEKIT_METRICS_URL'
+): string {
+  const value = (env[name] || '').trim();
   try {
     const url = new URL(value);
     return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : '';
@@ -223,6 +283,8 @@ export function readApiConfig(env: Env = process.env) {
     // reconnecting and return to the sign-in screen instead.
     SESSION_REVOKED_CLOSE_CODE: SESSION_ENDED_CLOSE_CODE,
     DM_RATE_LIMIT: int('DM_RATE_LIMIT', 30, 0),
+    DM_NEW_CHAT_DAILY_LIMIT: int('DM_NEW_CHAT_DAILY_LIMIT', 10, 0),
+    DM_UNANSWERED_LIMIT: int('DM_UNANSWERED_LIMIT', 3, 0),
     DM_RATE_WINDOW_MS: int('DM_RATE_WINDOW_MS', 10000, 1000),
     FRIEND_REQUEST_RATE_LIMIT: int('FRIEND_REQUEST_RATE_LIMIT', 20, 0),
     FRIEND_REQUEST_RATE_WINDOW_MS: int('FRIEND_REQUEST_RATE_WINDOW_MS', 60000, 1000),
@@ -279,6 +341,7 @@ export function readApiConfig(env: Env = process.env) {
     ANDROID_MIN_VERSION: readAndroidMinVersion(env),
     ANDROID_CALL_PUSH_MIN_VERSION: readAndroidMinVersion(env, 'ANDROID_CALL_PUSH_MIN_VERSION'),
     LIVEKIT_METRICS_URL: readLiveKitMetricsUrl(env),
+    LIVEKIT_SECONDARY_METRICS_URL: readLiveKitMetricsUrl(env, 'LIVEKIT_SECONDARY_METRICS_URL'),
     // Desktop downloads come from the latest GitHub release; the metadata is
     // cached so visitors never hit GitHub's per-IP rate limit.
     DESKTOP_RELEASE_REPO: (env.DESKTOP_RELEASE_REPO || 'dazeGG/VoiceRoomDesktop').trim(),

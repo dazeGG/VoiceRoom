@@ -3,6 +3,7 @@
 // HTTP and realtime suites cover the database.
 
 import test, { type TestContext } from 'node:test';
+import { DomainError } from '../../../src/platform/http/domain-error.ts';
 import assert from 'node:assert/strict';
 import fastify, { type FastifyInstance } from 'fastify';
 
@@ -61,6 +62,7 @@ type HarnessOptions = {
   media?: null;
   directEmit?: boolean;
   replyTargetGone?: boolean;
+  officialRefusal?: Error;
 };
 
 // The stores hand the unit-of-work callbacks a transaction marker, not a client.
@@ -81,7 +83,11 @@ function harness(options: HarnessOptions = {}) {
     outbox: new Array<unknown>(),
     completed: new Array<string>(),
     expired: new Array<unknown[]>(),
-    sent: new Array<Parameters<DirectMessageStore['sendMessage']>[0]>()
+    sent: new Array<Parameters<DirectMessageStore['sendMessage']>[0]>(),
+    limiterKeys: new Array<string>(),
+    afterSend: new Array<string>(),
+    pairs: new Array<string>(),
+    reservedBy: new Array<unknown>()
   };
   const messages = options.messages || {};
   const stored = (messageId: string) => {
@@ -90,6 +96,9 @@ function harness(options: HarnessOptions = {}) {
     return message;
   };
   const direct: DirectMessageStore = {
+    async listConversations() {
+      return [];
+    },
     async listThread() {
       return [
         directMessage({ id: 'm1', senderId: 'user-1', recipientId: PEER }),
@@ -128,7 +137,8 @@ function harness(options: HarnessOptions = {}) {
     async softDeleteMessage() {
       return options.deleteResult ?? true;
     },
-    async editMessage({ messageId, body }) {
+    async editMessage({ messageId, body, authorize }) {
+      authorize(null);
       return options.editResult === null ? null : { ...stored(messageId), body };
     }
   };
@@ -137,7 +147,8 @@ function harness(options: HarnessOptions = {}) {
       ? null
       : {
           idempotency: {
-            async reserve() {
+            async reserve(_client, input) {
+              calls.reservedBy.push(input.actorId);
               return options.replay
                 ? {
                     kind: 'replay',
@@ -177,10 +188,30 @@ function harness(options: HarnessOptions = {}) {
           return { cursor: input.cursor, readThrough: 3 };
         }
       },
-    friends: () => ({
-      areFriends: async () => options.friends ?? true,
-      isBlockedBetween: async () => options.blocked ?? false
+    contactStatus: async (_userId, peerId) => ({
+      peer: publicUser(peerId),
+      canRead: options.friends ?? true,
+      canMessage: options.friends ?? true,
+      messageReason: options.friends === false ? 'friends_only' : 'allowed',
+      isFriend: options.friends ?? true,
+      canCall: true
     }),
+    authorizeMessage: async () => {
+      if (options.friends === false) throw new DomainError('messages_closed', 403, 'Messages closed');
+      if (options.blocked) throw new DomainError('relationship_blocked', 403, 'Blocked');
+      if (options.deleted) throw new DomainError('account_deleted', 403, 'Deleted');
+      return { startedAsStrangers: false, refusal: null };
+    },
+    recordPairMessage: async (_client, sender, recipient) => {
+      calls.pairs.push(`${sender}->${recipient}`);
+    },
+    afterDirectMessage: async (_client, message) => {
+      calls.afterSend.push(message.id);
+    },
+    officialAccountId: 'official',
+    authorizeOfficialReply: async () => options.officialRefusal ?? null,
+    authorizeMessageEdit: () => {},
+    invalidateTyping: () => {},
     findUser: async (userId) =>
       options.noPeer
         ? null
@@ -196,7 +227,12 @@ function harness(options: HarnessOptions = {}) {
     expireRoomInvitations: async (senderId, roomId) => {
       calls.expired.push([senderId, roomId]);
     },
-    limiter: { check: () => options.rate || { allowed: true, retryAfterSeconds: 0 } },
+    limiter: {
+      check: (key) => {
+        calls.limiterKeys.push(key);
+        return options.rate || { allowed: true, retryAfterSeconds: 0 };
+      }
+    },
     media: () =>
       options.media === null
         ? null
@@ -241,6 +277,10 @@ function harness(options: HarnessOptions = {}) {
     projectMedia: async (context, message) => ({ ...message, attachments: [] }),
     projectReply: async (context, message) => (message.replyTo ? { ...message, replyPreview: QUOTE } : message),
     directEmit: options.directEmit ?? true,
+    broadcastDirectMessage: async ({ senderId, recipientId }, type = 'dm-message') => {
+      calls.events.push([recipientId, type], [senderId, type]);
+      return true;
+    },
     notifyUser: (userId, event) => calls.events.push([userId, event.type]),
     notifyRecipient: async (recipientId) => {
       calls.recipients.push(recipientId);
@@ -250,8 +290,8 @@ function harness(options: HarnessOptions = {}) {
   return { calls, service };
 }
 
-test('the thread needs a friendship and a live account, and marks the thread read', async () => {
-  assert.equal((await harness({ friends: false }).service.thread(ME, PEER)).status, 'not_friends');
+test('the thread requires read permission and marks the thread read', async () => {
+  await assert.rejects(harness({ friends: false }).service.thread(ME, PEER), { code: 'messages_closed' });
   assert.equal((await harness({ noPeer: true }).service.thread(ME, PEER)).status, 'user_not_found');
   const { calls, service } = harness();
   const listed = await service.thread(ME, PEER);
@@ -277,12 +317,9 @@ const sendBase: SendInput = {
   idempotencyKey: ''
 };
 
-test('send refuses in the legacy order', async () => {
+test('send validates input and authorizes inside the write transaction', async () => {
   const cases: Array<[HarnessOptions, Partial<SendInput>, string]> = [
     [{ rate: { allowed: false, retryAfterSeconds: 3 } }, {}, 'rate_limited'],
-    [{ friends: false }, {}, 'not_friends'],
-    [{ blocked: true }, {}, 'blocked'],
-    [{ deleted: true }, {}, 'account_deleted'],
     [{}, { attachmentIds: 'x' }, 'invalid_attachments'],
     [{}, { replyTo: {} }, 'reply_unavailable'],
     [{}, { text: '  ' }, 'empty'],
@@ -295,6 +332,9 @@ test('send refuses in the legacy order', async () => {
       JSON.stringify(input)
     );
   }
+  await assert.rejects(harness({ friends: false }).service.send(ME, PEER, sendBase), { code: 'messages_closed' });
+  await assert.rejects(harness({ blocked: true }).service.send(ME, PEER, sendBase), { code: 'relationship_blocked' });
+  await assert.rejects(harness({ deleted: true }).service.send(ME, PEER, sendBase), { code: 'account_deleted' });
   const limited = await harness({ rate: { allowed: false, retryAfterSeconds: 0 } }).service.send(ME, PEER, sendBase);
   assert.ok('retryAfterSeconds' in limited);
   assert.equal(limited.retryAfterSeconds, 0);
@@ -324,8 +364,8 @@ test('a send binds attachments, locks the reply and records delivery in one unit
 
   const plain = harness({ delivery: false });
   await plain.service.send(ME, PEER, sendBase);
-  assert.equal(plain.calls.sent[0]?.unitOfWork, null);
-  assert.equal(plain.calls.sent[0].beforeUnitOfWork, null);
+  assert.equal(typeof plain.calls.sent[0]?.unitOfWork, 'function');
+  assert.equal(typeof plain.calls.sent[0]?.beforeUnitOfWork, 'function');
 
   const relayed = harness({ directEmit: false });
   await relayed.service.send(ME, PEER, sendBase);
@@ -409,9 +449,10 @@ test('answering a room invitation', async () => {
   const answered = await service.respondInvite(ME, PEER, 'inv', 'accepted');
   assert.ok('message' in answered);
   assert.equal(answered.message.invite?.status, 'accepted');
+  // The answered invitation goes out through the fenced fan-out: recipient, then sender.
   assert.deepEqual(calls.events, [
-    [PEER, 'dm.message.edited'],
-    ['user-1', 'dm.message.edited']
+    ['user-1', 'dm.message.edited'],
+    [PEER, 'dm.message.edited']
   ]);
 });
 
@@ -488,7 +529,16 @@ function routeApp(
   const app = fastify();
   registerHttpKit(app, { securityHeaders: () => ({}), recordRequest() {}, logRequest() {}, logHandlerFailure() {} });
   const { service, seen } = recordingService<DirectMessagesService>({
-    thread: { status: 'listed', peer: publicUser(PEER), messages: [], muted: false },
+    thread: {
+      status: 'listed',
+      peer: publicUser(PEER),
+      messages: [],
+      muted: false,
+      isFriend: true,
+      canMessage: true,
+      messageReason: 'allowed',
+      canCall: true
+    },
     send: {
       status: 'sent',
       message: directMessage({ id: 'm', senderId: 'user-1', recipientId: PEER })
@@ -510,7 +560,8 @@ function routeApp(
       resolveSession: async () => (signedIn ? { user: ME } : null),
       hashIp: (ip: string) => ip
     },
-    service
+    service,
+    async () => {}
   );
   t.after(() => app.close());
   return { app, seen };
@@ -576,11 +627,7 @@ test('every DM route needs a session, a valid peer and answers', async (t) => {
 test('DM refusals keep their texts and codes', async (t) => {
   const post: Route = ['POST', `/api/dm/${PEER}`, { text: 'x' }];
   const cases: Array<[Answers<DirectMessagesService>, Route, number, string]> = [
-    [{ thread: { status: 'not_friends' } }, ['GET', `/api/dm/${PEER}`], 403, 'Вы не друзья'],
     [{ thread: { status: 'user_not_found' } }, ['GET', `/api/dm/${PEER}`], 404, 'Пользователь не найден'],
-    [{ send: { status: 'not_friends' } }, post, 403, 'Вы не друзья'],
-    [{ send: { status: 'blocked' } }, post, 403, 'Сообщение недоступно'],
-    [{ send: { status: 'account_deleted' } }, post, 403, 'Аккаунт удалён'],
     [{ send: { status: 'invalid_attachments' } }, post, 400, 'Invalid attachments'],
     [{ send: { status: 'reply_unavailable' } }, post, 409, 'Reply target is unavailable'],
     [{ send: { status: 'empty' } }, post, 400, 'Пустое сообщение'],
@@ -660,8 +707,6 @@ test('DM refusals keep their texts and codes', async (t) => {
   }
   const limited = await call(routeApp(t, { send: { status: 'rate_limited', retryAfterSeconds: 5 } }).app, ...post);
   assert.deepEqual([limited.retryAfter, limited.body.retryAfterSeconds], ['5', 5]);
-  const blocked = await call(routeApp(t, { send: { status: 'blocked' } }).app, ...post);
-  assert.equal(blocked.body.code, 'relationship_blocked');
 });
 
 test('a failing DM read store answers 500 without its text; a bad cursor still answers 400', async (t) => {
@@ -702,7 +747,8 @@ test('a failing DM read store answers 500 without its text; a bad cursor still a
       resolveSession: async () => ({ user: ME }),
       hashIp: (ip: string) => ip
     },
-    service
+    service,
+    async () => {}
   );
   t.after(() => app.close());
 
@@ -718,4 +764,103 @@ test('a failing DM read store answers 500 without its text; a bad cursor still a
     [bad.status, bad.body],
     [400, { ok: false, error: 'Invalid read cursor', code: 'invalid_read_cursor' }]
   );
+});
+
+test('a person send runs the injected after-send hook inside the unit of work', async () => {
+  const { calls, service } = harness();
+  assert.equal((await service.send(ME, PEER, sendBase)).status, 'sent');
+  assert.deepEqual(calls.afterSend, ['dm-new']);
+  assert.deepEqual(calls.pairs, [`user-1->${PEER}`]);
+});
+
+test('staff answer as the official account: limited per staff member, authorized, delivered like any DM', async () => {
+  const limited = harness({ rate: { allowed: false, retryAfterSeconds: 4 } });
+  const refused = await limited.service.sendAsOfficial({ staffId: 'staff-1', recipientId: PEER, body: 'hi' });
+  assert.deepEqual(refused, { status: 'rate_limited', retryAfterSeconds: 4 });
+  assert.deepEqual(limited.calls.limiterKeys, ['staff:staff-1']);
+  assert.equal(
+    (await harness().service.sendAsOfficial({ staffId: 'staff-1', recipientId: PEER, body: '  ' })).status,
+    'empty'
+  );
+  assert.equal(
+    (await harness({ noPeer: true }).service.sendAsOfficial({ staffId: 'staff-1', recipientId: PEER, body: 'hi' }))
+      .status,
+    'official_missing'
+  );
+  await assert.rejects(
+    harness({ officialRefusal: new DomainError('support_conversation_deleted', 409, 'gone') }).service.sendAsOfficial({
+      staffId: 'staff-1',
+      recipientId: PEER,
+      body: 'hi'
+    }),
+    { code: 'support_conversation_deleted' }
+  );
+
+  const { calls, service } = harness();
+  const replied = new Array<string>();
+  const sent = await service.sendAsOfficial({
+    staffId: 'staff-1',
+    recipientId: PEER,
+    body: 'Thanks for the log',
+    afterInsert: async (_client, inserted) => {
+      replied.push(inserted.id);
+    }
+  });
+  assert.equal(sent.status, 'sent');
+  assert.ok('message' in sent);
+  assert.equal(sent.message.senderId, 'official');
+  assert.equal(JSON.stringify(sent.message).includes('staff-1'), false);
+  assert.deepEqual(replied, ['dm-new']);
+  assert.deepEqual(calls.afterSend, []);
+  assert.deepEqual(calls.pairs, [`official->${PEER}`]);
+  assert.deepEqual(calls.recipients, [PEER]);
+  assert.deepEqual(calls.outbox, ['message.created']);
+  assert.equal(calls.sent[0]?.senderId, 'official');
+
+  const quiet = harness({ directEmit: false });
+  assert.equal(
+    (await quiet.service.sendAsOfficial({ staffId: 'staff-1', recipientId: PEER, body: 'hi' })).status,
+    'sent'
+  );
+  assert.deepEqual(quiet.calls.recipients, []);
+});
+
+test('a message to the official account is delivered live but builds no notification for it', async () => {
+  const { calls, service } = harness();
+  assert.equal((await service.send(ME, 'official', sendBase)).status, 'sent');
+  assert.deepEqual(calls.events, [
+    ['official', 'dm-message'],
+    ['user-1', 'dm-message']
+  ]);
+  assert.deepEqual(calls.recipients, []);
+  assert.equal((await service.send(ME, PEER, sendBase)).status, 'sent');
+  assert.deepEqual(calls.recipients, [PEER]);
+});
+
+test('a staff answer keys its Idempotency-Key to the staff member; a replay is not delivered again', async () => {
+  const fresh = harness();
+  const sent = await fresh.service.sendAsOfficial({
+    staffId: 'staff-1',
+    recipientId: PEER,
+    body: 'hi',
+    idempotencyKey: 'reply-key-1'
+  });
+  assert.equal(sent.status, 'sent');
+  assert.deepEqual(fresh.calls.reservedBy, ['staff:staff-1']);
+  assert.deepEqual(fresh.calls.completed, ['ledger-1']);
+
+  const replayed = storedDirectMessage('old', { senderId: 'official', recipientId: PEER });
+  const { calls, service } = harness({ replay: true, replayed });
+  const replay = await service.sendAsOfficial({
+    staffId: 'staff-1',
+    recipientId: PEER,
+    body: 'hi',
+    idempotencyKey: 'reply-key-1',
+    afterInsert: async () => {
+      throw new Error('a replay stores nothing');
+    }
+  });
+  assert.ok('message' in replay);
+  assert.equal(replay.message.id, 'old');
+  assert.deepEqual([calls.events, calls.recipients, calls.previews, calls.outbox], [[], [], [], []]);
 });

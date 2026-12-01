@@ -1,18 +1,35 @@
 <script setup lang="ts">
 import { IconButton, DropdownMenu, MenuItem, FileDrop } from '@voiceroom/ui-kit/components';
 import { t } from '@/shared/i18n';
-import { Image as ImageIcon, Plus } from '@lucide/vue';
+import { FileText, Image as ImageIcon, Paperclip, Plus } from '@lucide/vue';
+import { MAX_ATTACHMENTS } from '@voiceroom/shared/contracts/messages';
 import { iconSm } from '@voiceroom/ui-kit/icon-defaults';
 import type { AttachmentComposeStore } from './attachment-compose';
+import { IMAGE_ATTACHMENT_ACCEPT } from './image-attachment';
 
-const { store, disabled } = defineProps<{
+const {
+  store,
+  disabled,
+  buildDiagnostics = null
+} = defineProps<{
   store: AttachmentComposeStore;
   disabled?: boolean;
+  buildDiagnostics?: ((signal: AbortSignal) => Promise<File>) | null | undefined;
 }>();
 
 const emit = defineEmits<{ error: [message: string] }>();
 
 let closeMenu: ((restoreFocus?: boolean) => void) | undefined;
+
+async function attachDiagnostics(close: () => void): Promise<void> {
+  if (!buildDiagnostics) return;
+  close();
+  try {
+    await store.addDiagnostics(buildDiagnostics);
+  } catch (cause) {
+    emit('error', cause instanceof Error ? cause.message : t('Не удалось приложить диагностику'));
+  }
+}
 
 function chooseFile(choose: () => void, close: (restoreFocus?: boolean) => void): void {
   closeMenu = close;
@@ -25,7 +42,7 @@ async function addSelectedFiles(files: File[]): Promise<void> {
   try {
     await store.addFiles(files);
   } catch (cause) {
-    emit('error', cause instanceof Error ? cause.message : t('Не удалось загрузить изображение'));
+    emit('error', cause instanceof Error ? cause.message : t('Не удалось загрузить файл'));
   }
 }
 </script>
@@ -35,9 +52,9 @@ async function addSelectedFiles(files: File[]): Promise<void> {
     v-slot="{ choose }"
     class="attachment-upload"
     variant="trigger"
-    accept="image/jpeg,image/png,image/webp"
+    :accept="IMAGE_ATTACHMENT_ACCEPT"
     multiple
-    :disabled="disabled || store.drafts.length >= 4"
+    :disabled="disabled || store.busy || store.drafts.length >= MAX_ATTACHMENTS"
     :validate-accept="false"
     @files="void addSelectedFiles($event)"
   >
@@ -45,7 +62,7 @@ async function addSelectedFiles(files: File[]): Promise<void> {
       side="top"
       align="start"
       :aria-label="t('Добавить вложение')"
-      :disabled="disabled || store.drafts.length >= 4"
+      :disabled="disabled || store.busy || store.drafts.length >= MAX_ATTACHMENTS"
     >
       <template #trigger>
         <IconButton :label="t('Добавить вложение')" :size="32">
@@ -55,10 +72,34 @@ async function addSelectedFiles(files: File[]): Promise<void> {
       <template #content="{ close }">
         <MenuItem
           :label="t('Загрузить фото')"
-          :disabled="disabled || store.drafts.length >= 4"
+          :disabled="disabled || store.busy || store.drafts.length >= MAX_ATTACHMENTS"
           @select.prevent="chooseFile(choose, close)"
         >
           <template #icon><ImageIcon v-bind="iconSm" /></template>
+        </MenuItem>
+        <FileDrop
+          v-slot="{ choose: chooseAnyFile }"
+          variant="trigger"
+          :input-label="t('Прикрепить файл')"
+          multiple
+          :disabled="disabled || store.busy || store.drafts.length >= MAX_ATTACHMENTS"
+          @files="void addSelectedFiles($event)"
+        >
+          <MenuItem
+            :label="t('Прикрепить файл')"
+            :disabled="disabled || store.busy || store.drafts.length >= MAX_ATTACHMENTS"
+            @select.prevent="chooseFile(chooseAnyFile, close)"
+          >
+            <template #icon><Paperclip v-bind="iconSm" /></template>
+          </MenuItem>
+        </FileDrop>
+        <MenuItem
+          v-if="buildDiagnostics"
+          :label="t('Приложить диагностику')"
+          :description="t('Версия, система и журнал приложения')"
+          @select.prevent="void attachDiagnostics(close)"
+        >
+          <template #icon><FileText v-bind="iconSm" /></template>
         </MenuItem>
       </template>
     </DropdownMenu>

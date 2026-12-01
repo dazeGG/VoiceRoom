@@ -1,4 +1,4 @@
-// The rooms section: who is in which room's voice now (a row per room that
+// The calls section: who is in which room's voice now (a row per room that
 // opens its people: accounts by login, guests by the name they gave),
 // refreshed every few seconds; an account opens its card; the finished calls
 // load by day a page at a time, open to who was there and when, and narrow to
@@ -18,9 +18,9 @@ import type {
   RoomStay,
   VoiceMinute
 } from '@voiceroom/shared/contracts/admin';
-import RoomsPage from '../src/pages/RoomsPage.vue';
+import CallsPage from '../src/pages/CallsPage.vue';
 import type { HistoryRoom } from '../src/pages/rooms/history-room.ts';
-import { stubApi as stubRoutes, type Call, type Reply, type Route } from './helpers/api.ts';
+import { stubApi, type Call, type Reply } from './helpers/api.ts';
 import { renderAsStaff } from './helpers/render.ts';
 
 const MINUTE = 60_000;
@@ -30,14 +30,6 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
 });
-
-const NO_STATIC_ROOMS: Reply = {
-  body: { ok: true, rooms: [], total: 0, page: 1, pageSize: 50, counts: { all: 0, active: 0, trouble: 0, quiet: 0 } }
-};
-
-/** Every test here is about the calls; the persistent rooms answer with nothing unless it says otherwise. */
-const stubApi = (routes: Record<string, Route>) =>
-  stubRoutes({ 'GET /api/admin/rooms/static': NO_STATIC_ROOMS, ...routes });
 
 const alice = {
   id: 'u-alice',
@@ -149,7 +141,7 @@ test('a live room opens its people: accounts by login, guests by name, and an ac
     'GET /api/admin/rooms/calls': history([])
   });
   const onOpenAccount = vi.fn();
-  renderAsStaff(RoomsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: onOpenAccount } });
+  renderAsStaff(CallsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: onOpenAccount } });
 
   // Closed, the row sums the room up.
   const row = within(await screen.findByRole('list', { name: 'Сейчас в звонках' })).getByRole('listitem');
@@ -202,7 +194,7 @@ test('someone in the Android app shows as Android', async () => {
     ]),
     'GET /api/admin/rooms/calls': history([])
   });
-  renderAsStaff(RoomsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
+  renderAsStaff(CallsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
 
   const people = await openLiveRoom('Кухня');
   const [peer] = within(people).getAllByRole('listitem');
@@ -217,7 +209,7 @@ test('the list of who is in voice refreshes every few seconds', async () => {
     'GET /api/admin/rooms': () => live(rooms),
     'GET /api/admin/rooms/calls': history([])
   });
-  renderAsStaff(RoomsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
+  renderAsStaff(CallsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
   expect(within(await screen.findByRole('list', { name: 'Сейчас в звонках' })).getByText('2 человека')).toBeTruthy();
 
   rooms = [];
@@ -233,7 +225,7 @@ test('a failed refresh keeps the rooms already shown and says why', async () => 
       failing ? { status: 500, body: { ok: false, error: 'boom', code: 'internal_error' } } : live([kitchen()]),
     'GET /api/admin/rooms/calls': history([])
   });
-  renderAsStaff(RoomsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
+  renderAsStaff(CallsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
   expect(within(await screen.findByRole('list', { name: 'Сейчас в звонках' })).getByText('2 человека')).toBeTruthy();
 
   failing = true;
@@ -249,7 +241,7 @@ test('an unnamed temporary room that is still there goes by its code and is not 
       call('c-tmp', [stay('s-tmp', { roomId: '8vjx8udrdu', roomName: '', isStatic: false })])
     ])
   });
-  renderAsStaff(RoomsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
+  renderAsStaff(CallsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
 
   const room = await screen.findByRole('button', { name: /8vjx8udrdu/ });
   expect(within(room).getByText('временная')).toBeTruthy();
@@ -279,7 +271,7 @@ test('the calls come by day, a page at a time, and narrow to one room', async ()
       return history([latest, earlier, gone], NEXT_PAGE);
     }
   });
-  renderAsStaff(RoomsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
+  renderAsStaff(CallsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
 
   // Today's two calls under today, the call in the room that is gone under yesterday.
   const todays = await screen.findByRole('region', { name: /^Сегодня, / });
@@ -326,7 +318,7 @@ test('a call shows its span and length, and opens to who was there and when', as
       ])
     ])
   });
-  renderAsStaff(RoomsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
+  renderAsStaff(CallsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
 
   expect(await screen.findByText('14:30–15:55')).toBeTruthy();
   expect(screen.getByText('1 ч 25 мин')).toBeTruthy();
@@ -364,7 +356,7 @@ test("an older stay's bar is coloured by its client's own changes, and grey wher
       ])
     ])
   });
-  renderAsStaff(RoomsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
+  renderAsStaff(CallsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
 
   await userEvent.click(await screen.findByRole('button', { name: 'Кто был в звонке 14:30–15:30' }));
   const table = screen.getByRole('table', { name: 'Участники звонка' });
@@ -431,7 +423,7 @@ test("a stay's bar shows its voice minute by minute with the minute's numbers, g
       ])
     ])
   });
-  renderAsStaff(RoomsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
+  renderAsStaff(CallsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
 
   await userEvent.click(await screen.findByRole('button', { name: 'Кто был в звонке 14:30–14:34' }));
   const table = screen.getByRole('table', { name: 'Участники звонка' });
@@ -464,7 +456,7 @@ test('each seat says its device and where from, by place and address key, never 
       ])
     ])
   });
-  renderAsStaff(RoomsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
+  renderAsStaff(CallsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
 
   const people = await openLiveRoom('Кухня');
   const [alicePeer, guestPeer] = within(people).getAllByRole('listitem');
@@ -474,6 +466,10 @@ test('each seat says its device and where from, by place and address key, never 
   expect(within(alicePeer).getByText('ip·012345')).toBeTruthy();
   expect(within(guestPeer).getByText('iOS · Safari')).toBeTruthy();
   expect(within(guestPeer).getByText('#6f1c2a')).toBeTruthy();
+  // The address and browser keys have their own column, so they line up from row to row.
+  const cellOf = (row: HTMLElement, text: string) => [...row.children].find((cell) => cell.textContent?.includes(text));
+  expect(cellOf(alicePeer, 'ip·012345')).toBeTruthy();
+  expect(cellOf(alicePeer, 'ip·012345')).not.toBe(cellOf(alicePeer, 'Windows · Москва, Россия'));
 
   await userEvent.click(await screen.findByRole('button', { name: /^Кто был в звонке/ }));
   const [, row] = within(screen.getByRole('table', { name: 'Участники звонка' })).getAllByRole('row');
@@ -495,7 +491,7 @@ test('a role that is not told where people came from sees only what the server s
     ]),
     'GET /api/admin/rooms/calls': history([call('c-anon', [stay('s-anon')])])
   });
-  renderAsStaff(RoomsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } }, 'moderator');
+  renderAsStaff(CallsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } }, 'moderator');
 
   const people = await openLiveRoom('Кухня');
   // Nothing to narrow the history by.
@@ -528,7 +524,7 @@ test('a slow answer is waited for: the refresh does not ask again until it comes
     'GET /api/admin/rooms/calls': history([])
   });
   const liveCalls = () => calls.filter((one) => one.url.pathname === '/api/admin/rooms').length;
-  renderAsStaff(RoomsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
+  renderAsStaff(CallsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
   await waitFor(() => expect(liveCalls()).toBe(1));
 
   await vi.advanceTimersByTimeAsync(20_000);
@@ -549,7 +545,7 @@ test('a room filter that could not be loaded does not stand over the calls of an
         ? { status: 500, body: { ok: false, error: 'boom', code: 'internal_error' } }
         : history([call('c-before', [stay('s-before', { guestName: 'Раньше' })])])
   });
-  renderAsStaff(RoomsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
+  renderAsStaff(CallsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
   await screen.findByRole('button', { name: /^Кто был в звонке/ });
 
   await userEvent.click(within(liveTable()).getByRole('button', { name: 'История звонков: Кухня' }));
@@ -566,7 +562,7 @@ test('a failed history load is told even when no calls are shown', async () => {
     'GET /api/admin/rooms/calls': () =>
       failing ? { status: 500, body: { ok: false, error: 'boom', code: 'internal_error' } } : history([])
   });
-  renderAsStaff(RoomsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
+  renderAsStaff(CallsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
   await screen.findByText('Завершённых звонков пока нет');
 
   failing = true;
@@ -584,7 +580,7 @@ test('a view switch that fails shows only why and a retry, not the other view as
         ? { status: 500, body: { ok: false, error: 'boom', code: 'internal_error' } }
         : history([call('c-before', [stay('s-before', { guestName: 'Раньше' })])])
   });
-  renderAsStaff(RoomsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
+  renderAsStaff(CallsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
   await screen.findByRole('button', { name: /^Кто был в звонке/ });
 
   await userEvent.click(screen.getByRole('radio', { name: 'Лента дня' }));
@@ -612,7 +608,7 @@ test("the day's timeline asks for today's calls, and a call's bar shows who was 
           ])
         : history([])
   });
-  renderAsStaff(RoomsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
+  renderAsStaff(CallsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
   await screen.findByText('Завершённых звонков пока нет');
 
   await userEvent.click(screen.getByRole('radio', { name: 'Лента дня' }));
@@ -639,7 +635,7 @@ test("a room's picture shows in the call history and on the day's line", async (
     'GET /api/admin/rooms': live([]),
     'GET /api/admin/rooms/calls': history([pictured])
   });
-  const { container } = renderAsStaff(RoomsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
+  const { container } = renderAsStaff(CallsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
   await screen.findByText('01:00–01:30');
   expect(container.querySelector('.admin-call-list__room img')?.getAttribute('src')).toBe(
     '/media/avatars/kitchen.webp'
@@ -664,7 +660,7 @@ test("the day's line goes to another day: a day back, any day on the calendar, a
         : history([]);
     }
   });
-  renderAsStaff(RoomsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
+  renderAsStaff(CallsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
   await userEvent.click(await screen.findByRole('radio', { name: 'Лента дня' }));
   const picker = await screen.findByRole('group', { name: 'День ленты' });
   expect(within(picker).getByRole('button', { name: 'Следующий день' }).hasAttribute('disabled')).toBe(true);
@@ -700,7 +696,7 @@ test('a room picked elsewhere narrows the history to it', async () => {
     'GET /api/admin/rooms': live([]),
     'GET /api/admin/rooms/calls': history([])
   });
-  renderAsStaff(RoomsPage, {
+  renderAsStaff(CallsPage, {
     props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn(), focusRoom: { id: 'kitchen', name: 'Кухня' } }
   });
   expect(await screen.findByRole('button', { name: /Кухня/ })).toBeTruthy();
@@ -732,7 +728,7 @@ test("a room picked elsewhere while the day's timeline is on screen narrows the 
           },
           'Найти Кухню'
         ),
-        h(RoomsPage, { focusRoom: room.value })
+        h(CallsPage, { focusRoom: room.value })
       ];
     }
   });
@@ -764,7 +760,7 @@ test("a participant's ip· and # narrow the history from the first page on, and 
     'GET /api/admin/rooms/calls': (url) =>
       history([call('c-page', [stay('s-page')])], url.searchParams.has('after') ? null : NEXT_PAGE)
   });
-  renderAsStaff(RoomsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
+  renderAsStaff(CallsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
   await userEvent.click(await screen.findByRole('button', { name: 'Дальше' }));
   await screen.findByText('Страница 2');
   const params = () => callRequests(calls).at(-1)?.url.searchParams;
@@ -830,7 +826,7 @@ test('filters survive room narrowing, timeline and day changes, matching both ID
     'GET /api/admin/rooms': live([matches, split]),
     'GET /api/admin/rooms/calls': history([])
   });
-  renderAsStaff(RoomsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
+  renderAsStaff(CallsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
   await screen.findByText('Завершённых звонков пока нет');
   const people = await openLiveRoom('Подходит');
   await userEvent.click(ipToken(people));
@@ -866,7 +862,7 @@ test('an address someone else in the call came from too is marked on both', asyn
     'GET /api/admin/rooms': live([{ ...room, peers: [first, { ...second, ipKey: first.ipKey }] }]),
     'GET /api/admin/rooms/calls': history([])
   });
-  renderAsStaff(RoomsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
+  renderAsStaff(CallsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
   const people = await openLiveRoom('Кухня');
   for (const peer of within(people).getAllByRole('listitem')) {
     expect(within(peer).getByRole('button', { name: 'ip·012345' }).getAttribute('title')).toContain(
@@ -898,7 +894,7 @@ test('a call row opens its people, the arrow its page, and a filtered row names 
       call('c-widget', [guest, other], { roomId: 'P8NZ4T', roomName: '', isStatic: false, kind: 'widget' })
     ])
   });
-  renderAsStaff(RoomsPage, { props: { onOpenCall: onOpenCall, onOpenAccount: vi.fn() } });
+  renderAsStaff(CallsPage, { props: { onOpenCall: onOpenCall, onOpenAccount: vi.fn() } });
 
   const row = (await screen.findByText('14:30–14:50')).closest('li');
   if (!(row instanceof HTMLElement)) throw new Error('the call row expected');
@@ -947,8 +943,8 @@ test('the widget calls of today show beside the other numbers', async () => {
       }
     }
   });
-  renderAsStaff(RoomsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
-  const stats = await screen.findByRole('list', { name: 'Главное о комнатах' });
+  renderAsStaff(CallsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
+  const stats = await screen.findByRole('list', { name: 'Главное о звонках' });
   const widgets = await within(stats).findByText('Из виджетов сегодня');
   const cell = widgets.closest('[role="listitem"]');
   if (!(cell instanceof HTMLElement)) throw new Error('the widgets cell expected');
@@ -969,7 +965,7 @@ test('clearing a filter drops its late response and keeps the newer unfiltered c
     'GET /api/admin/rooms': live([kitchen()]),
     'GET /api/admin/rooms/calls': (url) => (url.searchParams.has('clientId') ? pending : history([]))
   });
-  renderAsStaff(RoomsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
+  renderAsStaff(CallsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
   await screen.findByText('Завершённых звонков пока нет');
   const people = await openLiveRoom('Кухня');
   await userEvent.click(clientToken(people));
@@ -981,4 +977,44 @@ test('clearing a filter drops its late response and keeps the newer unfiltered c
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
   expect(screen.queryByText('Устаревшая комната')).toBeNull();
   expect(screen.getByText('Завершённых звонков пока нет')).toBeTruthy();
+});
+
+test('the live and history server selectors filter independently and older history has no server', async () => {
+  const moscow = { ...kitchen(), mediaRegion: 'moscow' as const };
+  const spb = { ...kitchen(), roomId: 'lobby', name: 'Лобби', mediaRegion: 'spb' as const };
+  const finished = call('now', [stay('now')], { roomName: 'Новый звонок', mediaRegion: 'moscow' });
+  const older = call('old', [stay('old')], { roomName: 'Старый звонок', mediaRegion: null });
+  const requests = stubApi({
+    'GET /api/admin/rooms': (url) => live(url.searchParams.has('region') ? [moscow] : [moscow, spb]),
+    'GET /api/admin/rooms/calls': (url) => history(url.searchParams.has('region') ? [finished] : [finished, older])
+  });
+  renderAsStaff(CallsPage);
+  const current = within(await screen.findByRole('region', { name: 'Сейчас в звонках' }));
+  const past = within(screen.getByRole('region', { name: 'История звонков' }));
+  expect(
+    await within(await current.findByRole('list', { name: 'Сейчас в звонках' })).findByText('Петербург')
+  ).toBeTruthy();
+  expect(within(current.getByRole('list', { name: 'Сейчас в звонках' })).getByText('Москва')).toBeTruthy();
+  expect(await past.findByText('Сервер')).toBeTruthy();
+  const oldRow = await past.findByText('Старый звонок');
+  const old = oldRow.closest<HTMLElement>('li');
+  if (!old) throw new Error('Missing history row');
+  expect(within(old).getByText('—')).toBeTruthy();
+
+  const liveServers = within(current.getByRole('radiogroup', { name: 'Сервер текущих звонков' }));
+  const historyServers = within(past.getByRole('radiogroup', { name: 'Сервер истории звонков' }));
+  await userEvent.click(liveServers.getByRole('radio', { name: 'Москва' }));
+  await waitFor(() => expect(current.queryByText('Лобби')).toBeNull());
+  expect(
+    requests.some(({ url }) => url.pathname === '/api/admin/rooms' && url.searchParams.get('region') === 'moscow')
+  ).toBe(true);
+  expect(past.getByText('Старый звонок')).toBeTruthy();
+
+  await userEvent.click(historyServers.getByRole('radio', { name: 'Москва' }));
+  expect(await past.findByText('Новый звонок')).toBeTruthy();
+  expect(past.queryByText('Старый звонок')).toBeNull();
+  expect(callRequests(requests).at(-1)?.url.searchParams.get('region')).toBe('moscow');
+  await userEvent.click(historyServers.getByRole('radio', { name: 'Все серверы' }));
+  expect(await past.findByText('Старый звонок')).toBeTruthy();
+  expect(callRequests(requests).at(-1)?.url.searchParams.has('region')).toBe(false);
 });

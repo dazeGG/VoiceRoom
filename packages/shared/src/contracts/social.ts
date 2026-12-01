@@ -4,6 +4,7 @@ import { Type, type Static } from 'typebox';
 import { Done, Nullable, Ok } from './http.ts';
 import { PublicUser } from './users.ts';
 import { DirectMessageInvite } from './messages.ts';
+import { ContactDecision } from './privacy.ts';
 
 export const FriendLastMessage = Type.Object({
   id: Type.String(),
@@ -36,7 +37,12 @@ export const Relationship = Type.Union([
 ]);
 export type Relationship = Static<typeof Relationship>;
 
-export const SearchResult = Type.Object({ user: PublicUser, online: Type.Boolean(), relationship: Relationship });
+export const SearchResult = Type.Object({
+  user: PublicUser,
+  online: Type.Boolean(),
+  relationship: Relationship,
+  messageReason: Type.Optional(ContactDecision)
+});
 export type SearchResult = Static<typeof SearchResult>;
 
 export const FriendSearchQuery = Type.Object({ q: Type.Optional(Type.String()) });
@@ -86,9 +92,35 @@ export type FriendRequestAnswered = Static<typeof FriendRequestAnswered>;
 export const BlockList = Ok({ blocked: Type.Array(Type.String()), users: Type.Array(PublicUser) });
 export type BlockList = Static<typeof BlockList>;
 
+export const BlockBody = Type.Object({ deleteConversation: Type.Optional(Type.Boolean()) });
+export type BlockBody = Static<typeof BlockBody>;
+
 export const BlockApplied = Ok({ status: Type.Union([Type.Literal('blocked'), Type.Literal('already_blocked')]) });
 export type BlockApplied = Static<typeof BlockApplied>;
 
 export const RingBody = Type.Object({ userId: Type.Optional(Type.String()) });
 
 export { Done };
+
+/** What two accounts share, shown in a profile's «Вы вдвоём». Mutual friends come only between friends. */
+export const PairSharedRoom = Type.Object({
+  roomId: Type.String(),
+  name: Type.String(),
+  avatarUrl: Nullable(Type.String()),
+  members: Type.Integer({ minimum: 0 })
+});
+export type PairSharedRoom = Static<typeof PairSharedRoom>;
+
+export const PairSummary = Type.Object({
+  friendsSince: Nullable(Type.Number()),
+  /** Time in 1:1 calls together, and the longest one, in milliseconds. */
+  callMs: Type.Integer({ minimum: 0 }),
+  longestCallMs: Type.Integer({ minimum: 0 }),
+  sharedRooms: Type.Array(PairSharedRoom),
+  mutualFriends: Type.Array(PublicUser),
+  mutualFriendCount: Type.Integer({ minimum: 0 })
+});
+export type PairSummary = Static<typeof PairSummary>;
+
+export const PairSummaryAnswer = Ok({ together: PairSummary });
+export type PairSummaryAnswer = Static<typeof PairSummaryAnswer>;

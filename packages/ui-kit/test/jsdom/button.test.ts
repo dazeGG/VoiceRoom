@@ -1,7 +1,12 @@
 import { render, screen } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
-import { expect, test, vi } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { Button } from '@voiceroom/ui-kit/components';
+import buttonCss from '../../src/styles/components/_button.scss?inline';
+
+const buttonStyle = document.createElement('style');
+buttonStyle.textContent = buttonCss;
+afterEach(() => buttonStyle.remove());
 
 test('a button is disabled and does not fire its handler while disabled', async () => {
   const onclick = vi.fn();
@@ -28,6 +33,25 @@ test('the small plain button keeps its size and variant classes', () => {
   expect(button.classList.contains('ui-button--plain')).toBe(true);
 });
 
+test('a highlighted action keeps its label and activates from the keyboard', async () => {
+  document.head.append(buttonStyle);
+  const onClick = vi.fn();
+  render(Button, {
+    props: { variant: 'highlight' },
+    attrs: { onClick },
+    slots: { default: 'Написать разработчику', icon: '<svg aria-hidden="true"><path stroke="currentColor" /></svg>' }
+  });
+  const button = screen.getByRole('button', { name: 'Написать разработчику' });
+  expect(button.classList.contains('ui-button--highlight')).toBe(true);
+  expect(getComputedStyle(button).color).toBe('var(--vr-accent)');
+  expect(button.querySelector('path')?.getAttribute('stroke')).toBe('currentColor');
+  const user = userEvent.setup();
+  await user.tab();
+  expect(document.activeElement).toBe(button);
+  await user.keyboard('{Enter}');
+  expect(onClick).toHaveBeenCalledOnce();
+});
+
 test('a busy button is announced as busy, replaces its icon and ignores clicks', async () => {
   const onclick = vi.fn();
   const view = render(Button, {
@@ -50,4 +74,9 @@ test('a busy button is announced as busy, replaces its icon and ignores clicks',
   expect(screen.queryByRole('status', { hidden: true })).toBeNull();
   await userEvent.click(button);
   expect(onclick).toHaveBeenCalledTimes(1);
+});
+
+test('a hint is part of the button and its accessible name', () => {
+  render(Button, { props: { hint: 'Вы покинете «123»' }, slots: { default: 'Позвонить' } });
+  expect(screen.getByRole('button', { name: 'Позвонить Вы покинете «123»' })).toBeTruthy();
 });

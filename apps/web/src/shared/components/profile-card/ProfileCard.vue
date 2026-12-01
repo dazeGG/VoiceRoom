@@ -6,7 +6,7 @@ import { Check, MessageSquare, UserMinus, UserPlus } from '@lucide/vue';
 import { computed } from 'vue';
 import { AccountBadge, Avatar, Button, Ellipsis } from '@voiceroom/ui-kit/components';
 import { iconSm } from '@voiceroom/ui-kit/icon-defaults';
-import { dayMonthYear } from '@/shared/utils/date-format';
+import { dayMonthYear, monthYear } from '@/shared/utils/date-format';
 import { getAvatarColor } from '@voiceroom/ui-kit/avatar-colors';
 import type { ProfileCardProps } from './types';
 
@@ -20,6 +20,7 @@ const friendsSinceLabel = computed(() => {
   if (props.relationship !== 'friend' || !props.friendsSince) return '';
   return dayMonthYear(props.friendsSince);
 });
+const memberSinceLabel = computed(() => (props.person.createdAt == null ? '' : monthYear(props.person.createdAt)));
 </script>
 
 <template>
@@ -52,6 +53,10 @@ const friendsSinceLabel = computed(() => {
           ><EmojiText :text="`@${person.login}`"
         /></Ellipsis>
       </span>
+
+      <p v-if="memberSinceLabel" class="profile-card__member-since">
+        {{ t('В VoiceRoom с {date}', { date: memberSinceLabel }) }}
+      </p>
 
       <span v-if="friendsSinceLabel" class="profile-card__since">
         <span class="profile-card__since-label">{{ t('Знакомы с') }}</span>

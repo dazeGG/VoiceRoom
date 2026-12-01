@@ -1,7 +1,7 @@
 import type { ConnectionQuality, LocalTrackPublication, Room } from 'livekit-client';
 import type { MicrophoneMode, NoiseMode } from './config';
 import type { Participant } from '../model/participants';
-import type { LobbyRoom } from '@voiceroom/shared/contracts/rooms';
+import type { LobbyRoom, RoomMediaRegion } from '@voiceroom/shared/contracts/rooms';
 import type { VoiceVerdict } from '@voiceroom/shared/voice-quality';
 import type { KeyAgreementFailure } from '../e2ee/key-agreement';
 import type { SafetyEmoji } from '../e2ee/safety-code';
@@ -158,6 +158,8 @@ export interface RoomSessionState {
   /** The call's end-to-end encryption: agreeing the key, secured with this code, or failed (no cleartext fallback). */
   callE2ee: CallE2eeState | null;
   roomAvatarUrl: string;
+  roomMediaRegion: RoomMediaRegion | null;
+  roomMediaRevision: number | null;
   roomName: string;
   /** Permanent rooms survive being empty; temporary ones are deleted once idle. */
   roomIsStatic: boolean;

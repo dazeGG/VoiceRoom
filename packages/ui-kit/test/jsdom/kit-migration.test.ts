@@ -3,12 +3,14 @@ import userEvent from '@testing-library/user-event';
 import {
   AccountBadge,
   BrandIcon,
+  Button,
   ColorField,
   ControlGroup,
   createWidgetLauncher,
   Dialog,
   Field,
   FileDrop,
+  IconButton,
   MascotIcon,
   Pressable,
   RadioGroup,
@@ -136,6 +138,30 @@ test('the control group names its actions and account badges announce the accoun
   });
   expect(screen.getByRole('group', { name: 'Разделы комнаты' })).toBeTruthy();
   expect(screen.getByRole('img', { name: 'Официальный аккаунт VoiceRoom' })).toBeTruthy();
+});
+
+test('attached controls remain independently reachable and actionable with the keyboard', async () => {
+  const change = vi.fn();
+  const remove = vi.fn();
+  render(ControlGroup, {
+    props: { label: 'Аватар профиля', variant: 'attached' },
+    slots: {
+      default: () => [
+        h(Button, { onClick: change }, () => 'Изменить аватар'),
+        h(IconButton, { label: 'Удалить аватар', onClick: remove, tooltip: false })
+      ]
+    }
+  });
+  expect(screen.getByRole('group', { name: 'Аватар профиля' }).classList.contains('ui-segment--attached')).toBe(true);
+  const user = userEvent.setup();
+  await user.tab();
+  await user.keyboard('{Enter}');
+  expect(change).toHaveBeenCalledOnce();
+  expect(remove).not.toHaveBeenCalled();
+  await user.tab();
+  await user.keyboard('{Enter}');
+  expect(change).toHaveBeenCalledOnce();
+  expect(remove).toHaveBeenCalledOnce();
 });
 
 test('the brand icon and mascot stay decorative', () => {

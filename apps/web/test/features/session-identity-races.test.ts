@@ -16,7 +16,7 @@ import { useProfileDraft } from '@/features/home/model/use-profile-draft';
 import { syncLocalProfile } from '@voiceroom/call/engine';
 import { resolveRoomEntryName } from '@voiceroom/call/engine/room/room-entry';
 import { state } from '@voiceroom/call/engine/core/room-runtime.store';
-import { persistName, requestGuestNameForRoom } from '@voiceroom/call/engine/ui/names';
+import { setCurrentName, requestGuestNameForRoom } from '@voiceroom/call/engine/ui/names';
 import { useRoomSettingsStore } from '@/features/room/room-settings.store';
 import { authUser } from '../fixtures/users';
 
@@ -30,7 +30,7 @@ vi.mock('@/api/auth', async (original) => ({
   fetchOwnedRooms: vi.fn()
 }));
 vi.mock('@voiceroom/call/engine', () => ({ syncLocalProfile: vi.fn() }));
-vi.mock('@voiceroom/call/engine/ui/names', () => ({ persistName: vi.fn(), requestGuestNameForRoom: vi.fn() }));
+vi.mock('@voiceroom/call/engine/ui/names', () => ({ setCurrentName: vi.fn(), requestGuestNameForRoom: vi.fn() }));
 vi.mock('@voiceroom/call/engine/ui/toast', () => ({ showToast: vi.fn() }));
 vi.mock('@voiceroom/call/engine/core/embed', () => ({ getRoomShell: () => shell, isRoomEmbedded: () => false }));
 const shell = vi.hoisted(() => ({ roomsChanged: vi.fn() }));
@@ -96,29 +96,29 @@ for (const kind of ['switch', 'logout', 'invalidation']) {
     transition(kind);
     old.resolve(A);
     expect(await entering).toBe('failure');
-    expect(persistName).not.toHaveBeenCalled();
+    expect(setCurrentName).not.toHaveBeenCalled();
     expect(addRoomByCode).not.toHaveBeenCalled();
     expect(fetchOwnedRooms).not.toHaveBeenCalled();
     expect(requestGuestNameForRoom).not.toHaveBeenCalled();
   });
   for (const action of ['rename', 'upload', 'delete'])
-    test(`obsolete ${action} after ${kind} cannot update or continue the profile save`, async () => {
+    test(`obsolete ${action} after ${kind} cannot update the profile`, async () => {
       const session = useSessionStore();
       session.setUser(A);
       const draft = useProfileDraft(A);
       const old = deferred<AuthUser>();
       if (action === 'rename') {
         draft.name.value = 'Renamed';
-        draft.removeAvatar();
         vi.mocked(updateDisplayName).mockReturnValueOnce(old.promise);
       } else if (action === 'upload') {
-        draft.pendingAvatar.value = new Blob(['avatar']);
         vi.mocked(uploadUserAvatar).mockReturnValueOnce(old.promise);
       } else {
-        draft.removeAvatar();
         vi.mocked(deleteUserAvatar).mockReturnValueOnce(old.promise);
       }
-      const saving = draft.save(A);
+      const saving =
+        action === 'rename'
+          ? draft.saveName(A)
+          : draft.saveAvatar(A, action === 'upload' ? new Blob(['avatar']) : null);
       transition(kind);
       old.resolve({ ...A, displayName: 'OLD' });
       expect(await saving).toBe(false);
@@ -136,7 +136,7 @@ test('post-commit refresh context accepts initial unresolved to A and stale room
   vi.mocked(addRoomByCode).mockReturnValueOnce(bookmark.promise);
   vi.mocked(fetchOwnedRooms).mockReturnValueOnce(owned.promise);
   expect(await resolveRoomEntryName()).toBe('authenticated');
-  expect(persistName).toHaveBeenCalled();
+  expect(setCurrentName).toHaveBeenCalled();
   useSessionStore().setUser(B);
   bookmark.resolve({
     roomId: 'room',
@@ -165,12 +165,29 @@ test('same-account profile commit retains membership while mismatched profile id
   const draft = useProfileDraft(A);
   draft.name.value = 'New';
   vi.mocked(updateDisplayName).mockResolvedValueOnce({ ...A, displayName: 'New' });
-  expect(await draft.save(A)).toBe(true);
+  expect(await draft.saveName(A)).toBe(true);
   expect(session.isCurrent(captured)).toBe(true);
   expect(store.getRoomMembership('room')).toBe(entry);
   expect(session.commitProfile(captured, B)).toBe(false);
   session.setUser(B);
   expect(session.user?.id).toBe(B.id);
+});
+
+test('profile fields cannot save at the same time', async () => {
+  useSessionStore().setUser(A);
+  const draft = useProfileDraft(A);
+  const pending = deferred<AuthUser>();
+  draft.name.value = 'New name';
+  vi.mocked(updateDisplayName).mockReturnValueOnce(pending.promise);
+
+  const saving = draft.saveName(A);
+  expect(draft.savingName.value).toBe(true);
+  expect(await draft.saveAvatar(A, new Blob(['avatar']))).toBe(false);
+  expect(uploadUserAvatar).not.toHaveBeenCalled();
+
+  pending.resolve({ ...A, displayName: 'New name' });
+  expect(await saving).toBe(true);
+  expect(draft.savingName.value).toBe(false);
 });
 
 test('visibility return clears immediately even when browser storage is unavailable', async () => {

@@ -28,6 +28,7 @@ const props = defineProps<{ roomId: string }>();
 // lobby only once the session says this visit is signed in.
 const LobbyPage = lazyPage(() => import('@/features/home/LobbyPage.vue'));
 const RoomPage = lazyPage(loadRoomPage);
+const GuestCallSettings = lazyPage(() => import('@/features/home/components/settings/GuestCallSettings.vue'));
 
 usePageHead('VoiceRoom');
 
@@ -169,7 +170,11 @@ async function handleLogout(): Promise<void> {
   />
   <OpenInAppScreen v-else-if="guestOpenInApp" @retry="openGuestRoomInApp" @continue="guestContinuedInBrowser = true" />
   <template v-else>
-    <RoomPage :key="`${roomId}:${session.user?.id ?? ''}`" :room-id="roomId" auto-join />
+    <RoomPage :key="`${roomId}:${session.user?.id ?? ''}`" :room-id="roomId" auto-join>
+      <template #callSettings="{ open, close }">
+        <GuestCallSettings v-if="open" @close="close" />
+      </template>
+    </RoomPage>
     <!-- The lobby mounts its own host; a second one would fight it for the card. -->
     <ProfileCardHost @toast="(message: string) => showToast(message)" />
   </template>

@@ -1,5 +1,15 @@
 import { expect, test } from '@playwright/test';
-import { boxOf, createPermanentRoom, incomingFriendRequestIds, registerViaUi, uniqueLogin } from './helpers';
+import { Me } from '@voiceroom/shared/contracts/account';
+import { defined, parse } from '../test/helpers/assert';
+import {
+  boxOf,
+  chatRow,
+  createPermanentRoom,
+  incomingFriendRequestIds,
+  registerViaUi,
+  seedFriendChat,
+  uniqueLogin
+} from './helpers';
 
 test('room context menu supports pointer, keyboard navigation, focus restore, and viewport edges', async ({ page }) => {
   const login = uniqueLogin('context');
@@ -99,14 +109,17 @@ test('friend rows open an actions menu with a context click or keyboard and open
     });
     expect(acceptResponse.ok()).toBe(true);
 
+    await seedFriendChat(secondPage, firstLogin);
     await page.reload();
-    const friendRow = page.locator('.sidebar__row', { hasText: secondLogin }).first();
+    const friendRow = chatRow(page, secondLogin);
     await expect(friendRow).toBeVisible();
 
     const profile = page.getByRole('dialog', { name: `Профиль ${secondLogin}` });
     const menu = page.getByRole('menu', { name: `Действия для ${secondLogin}` });
     await friendRow.click({ button: 'right' });
-    await expect(menu.getByRole('menuitem', { name: 'Написать', exact: true })).toBeFocused();
+    await expect(menu.getByRole('menuitem').first()).toBeFocused();
+    await expect(menu.getByRole('menuitem', { name: 'Отметить прочитанным' })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Удалить переписку' })).toBeVisible();
     await expect(menu.getByRole('menuitem', { name: 'Удалить из друзей' })).toBeVisible();
     await expect(menu.getByRole('menuitem', { name: 'Выключить уведомления' })).toBeVisible();
     await expect(menu.getByRole('menuitem', { name: 'Заблокировать' })).toBeVisible();
@@ -129,8 +142,12 @@ test('friend rows open an actions menu with a context click or keyboard and open
     await friendRow.click({ button: 'right' });
     await expect(menu.getByRole('menuitem', { name: 'Включить уведомления' })).toBeVisible();
     await menu.getByRole('menuitem', { name: 'Заблокировать' }).click();
-    const confirm = page.getByRole('dialog', { name: `Заблокировать ${secondLogin}?` });
+    const confirm = page.getByRole('alertdialog', { name: 'Заблокировать пользователя?' });
     await expect(confirm.getByRole('button', { name: 'Отмена' })).toBeFocused();
+    const deleteOnBlock = confirm.getByRole('checkbox', { name: 'Удалить переписку' });
+    await expect(deleteOnBlock).not.toBeChecked();
+    await deleteOnBlock.check();
+    await expect(confirm.getByRole('button', { name: 'Заблокировать и удалить' })).toBeVisible();
     await confirm.getByRole('button', { name: 'Отмена' }).click();
     await expect(confirm).toBeHidden();
     await friendRow.click();
@@ -146,18 +163,18 @@ test('friend rows open an actions menu with a context click or keyboard and open
 
     await page.getByRole('button', { name: 'Свернуть боковую панель' }).click();
     await expect(separator).toBeHidden();
-    await page.locator('.lobby-shell__sidebar-rail').locator('.sidebar__brand-mark').hover({ force: true });
+    await page.locator('.sidebar-rail').locator('.sidebar__brand-mark').hover({ force: true });
     await expect(page.locator('#lobby-sidebar')).toHaveCSS('opacity', '1');
     await friendRow.click({ button: 'right' });
     await expect(menu).toBeVisible();
     await expect(separator).toBeHidden();
     await menu.hover();
     await expect(friendRow).toBeVisible();
-    await menu.getByRole('menuitem', { name: 'Написать', exact: true }).click();
+    await menu.getByRole('menuitem', { name: 'Отметить непрочитанным' }).click();
     await expect(menu).toBeHidden();
     await expect(friendRow).toBeHidden();
 
-    await page.locator('.lobby-shell__sidebar-rail').hover({ force: true, position: { x: 24, y: 28 } });
+    await page.locator('.sidebar-rail').hover({ force: true, position: { x: 24, y: 28 } });
     await expect(page.locator('#lobby-sidebar')).toHaveCSS('opacity', '1');
     await friendRow.click({ button: 'right' });
     await menu.getByRole('menuitem', { name: 'Заблокировать' }).click();
@@ -169,6 +186,98 @@ test('friend rows open an actions menu with a context click or keyboard and open
     await expect(friendRow).toHaveCount(0);
   } finally {
     await secondContext.close();
+  }
+});
+
+test('a stranger can open a chat and see privacy changes in search and the conversation', async ({
+  browser,
+  page,
+  baseURL
+}) => {
+  const alice = uniqueLogin('alice');
+  const bob = uniqueLogin('bob');
+  await registerViaUi(page, alice);
+  const second = await browser.newContext(baseURL ? { baseURL } : {});
+  try {
+    const secondPage = await second.newPage();
+    await registerViaUi(secondPage, bob);
+    const requester = page.context().request;
+    const peerResponse = await second.request.get('/api/auth/me');
+    expect(peerResponse.ok()).toBe(true);
+    const peer = defined(parse(Me, await peerResponse.json()).user, 'Bob has a session');
+    expect(peer.login).toBe(bob);
+
+    const search = async () => {
+      await page.getByRole('region', { name: 'Чаты', exact: true }).getByLabel('Новый чат', { exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'Новый чат' });
+      await dialog.getByRole('searchbox', { name: 'Логин или имя' }).fill(bob);
+      return dialog.getByRole('button', { name: new RegExp(bob) });
+    };
+    await (await search()).click();
+    await expect(page.getByText(`${bob} не в ваших друзьях`)).toBeVisible();
+    const composer = page.getByPlaceholder('Написать сообщение…');
+    await expect(composer).toBeVisible();
+    expect((await requester.post(`/api/dm/${peer.id}`, { data: { text: 'Hello' } })).ok()).toBe(true);
+    const row = chatRow(page, bob);
+    await expect(row).toBeVisible();
+    await row.click({ button: 'right' });
+    const menu = page.getByRole('menu', { name: `Действия для ${bob}` });
+    await expect(menu.getByRole('menuitem', { name: 'Добавить в друзья' })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Удалить переписку' })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Позвонить' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    await secondPage.getByRole('button', { name: 'Открыть настройки' }).click();
+    await secondPage.getByRole('button', { name: 'Конфиденциальность' }).click();
+    const save = secondPage.waitForResponse(
+      (response) => response.request().method() === 'PUT' && response.url().endsWith('/api/privacy')
+    );
+    await secondPage
+      .getByRole('radiogroup', { name: 'Писать мне' })
+      .getByRole('radio', { name: 'Только друзья' })
+      .click();
+    expect((await save).ok()).toBe(true);
+    await secondPage.setViewportSize({ width: 390, height: 844 });
+    const settings = secondPage.getByRole('dialog', { name: 'Настройки' });
+    const tabs = await boxOf(settings.locator('.settings__nav-main'));
+    const legal = await boxOf(settings.getByRole('navigation', { name: 'Правовая информация' }));
+    const logout = await boxOf(settings.getByRole('button', { name: /^Выйти/ }));
+    expect(tabs.y + tabs.height).toBeLessThanOrEqual(legal.y);
+    expect(legal.x + legal.width).toBeLessThanOrEqual(logout.x);
+
+    await page.reload();
+    await row.click();
+    const reason = `@${bob} принимает сообщения только от друзей`;
+    await expect(page.getByText(reason)).toBeVisible();
+    await expect(composer).toHaveCount(0);
+    await expect(page.getByText('Hello', { exact: true }).last()).toBeVisible();
+    const refused = await search();
+    await expect(refused).toBeDisabled();
+    await expect(refused.getByText(reason)).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    const peerRow = chatRow(secondPage, alice);
+    // The compact layout starts with the chats sidebar collapsed; the chat row
+    // is clicked in the desktop layout.
+    await secondPage.setViewportSize({ width: 1280, height: 720 });
+    await secondPage.reload();
+    await peerRow.click();
+    await expect(secondPage.getByText('Hello', { exact: true }).last()).toBeVisible();
+    // The chat header has no menu; deleting the conversation lives in the profile.
+    await page.getByRole('button', { name: 'Профиль', exact: true }).click();
+    await page.getByRole('button', { name: 'Удалить переписку', exact: true }).click();
+    const deletion = page.getByRole('alertdialog', { name: 'Удалить переписку?' });
+    await expect(deletion).toContainText(`Все сообщения и файлы исчезнут у вас и у @${bob}.`);
+    const erased = page.waitForResponse(
+      (response) => response.request().method() === 'DELETE' && response.url().endsWith(`/api/dm/${peer.id}`)
+    );
+    await deletion.getByRole('button', { name: 'Удалить', exact: true }).click();
+    expect((await erased).status()).toBe(204);
+    await expect(row).toHaveCount(0);
+    await expect(peerRow).toHaveCount(0);
+    await expect(secondPage.getByText('Hello', { exact: true })).toHaveCount(0);
+  } finally {
+    await second.close();
   }
 });
 

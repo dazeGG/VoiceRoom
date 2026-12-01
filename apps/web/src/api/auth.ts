@@ -9,6 +9,7 @@ import { normalizeReleaseVersion } from '@voiceroom/shared/account-security';
 import { isUuid } from '@voiceroom/shared/validation';
 import {
   AppPromptSeen,
+  FeedbackCardHidden,
   DeletionPreview,
   DeletionScheduled,
   LoginAlertResolved,
@@ -155,6 +156,10 @@ export async function markWhatsNewSeen(): Promise<void> {
 
 export async function markAppPromptSeen(): Promise<void> {
   await api.post('/api/auth/app-prompt/seen', AppPromptSeen);
+}
+
+export async function hideFeedbackCard(): Promise<void> {
+  await api.post('/api/auth/feedback-card/hidden', FeedbackCardHidden);
 }
 
 // The contract lets any string id and any number through; an alert or device

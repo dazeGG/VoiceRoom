@@ -3,7 +3,9 @@
 // computer's overload are what the stays kept (voice_call_events).
 
 import type { CallEvent, VoiceMinute } from '@voiceroom/shared/contracts/admin';
+import { NativeVoiceFallbackReasonV1 } from '@voiceroom/shared/contracts/admission';
 import type { NetworkLevel, NetworkPoint } from '@voiceroom/shared/contracts/rooms';
+import { Value } from 'typebox/value';
 import type { StayEvent } from '../rooms/voice-session.repository.ts';
 
 export interface EventfulStay {
@@ -47,7 +49,11 @@ export function callEvents(
         kind,
         stayId: stay.id,
         ...(event.kind === 'relief' && { relief: { kind: event.reliefKind, outcome: event.outcome } }),
-        ...(event.kind === 'native_fallback' && { nativeFallback: event.reason })
+        // Version 1 admin tabs can show the event without a reason while the expanded contract ships.
+        ...(event.kind === 'native_fallback' &&
+          Value.Check(NativeVoiceFallbackReasonV1, event.reason) && {
+            nativeFallback: event.reason
+          })
       });
     }
   }

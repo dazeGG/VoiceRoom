@@ -65,8 +65,8 @@ export function normalizeLiveKitRoomPrefix(value: string | null | undefined): st
   return raw.replace(/[^A-Za-z0-9_.:-]/g, '-');
 }
 
-export function getLiveKitRoomName(roomId: string, prefix: string): string {
-  return `${prefix}${roomId}`;
+export function getLiveKitRoomName(roomId: string, prefix: string, revision = 0): string {
+  return revision === 0 ? `${prefix}${roomId}` : `${prefix}${roomId}~${revision}`;
 }
 
 export function decodeJwtPayload(token: string): LiveKitJwtPayload | null {
@@ -117,12 +117,14 @@ export function verifyAccessTokenBinding({
   claims,
   requestUrl,
   headers = {},
-  roomPrefix = DEFAULT_ROOM_PREFIX
+  roomPrefix = DEFAULT_ROOM_PREFIX,
+  roomRevision = 0
 }: {
   claims?: GateClaims | null;
   requestUrl?: string | undefined;
   headers?: IncomingHttpHeaders;
   roomPrefix?: string;
+  roomRevision?: number;
 } = {}): BindingResult {
   if (!claims || typeof claims !== 'object') return { ok: false, code: 'missing_claims' };
   const extracted = extractAccessToken(requestUrl, headers);
@@ -135,7 +137,7 @@ export function verifyAccessTokenBinding({
     return { ok: false, code: 'identity_mismatch' };
   }
   const { room } = payload;
-  if (typeof room !== 'string' || room !== getLiveKitRoomName(claims.room, roomPrefix)) {
+  if (typeof room !== 'string' || room !== getLiveKitRoomName(claims.room, roomPrefix, roomRevision)) {
     return { ok: false, code: 'room_mismatch' };
   }
   // livekit-server-sdk stamps `nbf` with the signing time, and tokens LiveKit

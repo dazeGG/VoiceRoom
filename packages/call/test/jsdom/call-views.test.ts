@@ -197,3 +197,40 @@ test('the microphone chooser is keyboard accessible and restores focus after Esc
   await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(document.activeElement).toBe(chooser);
 });
+
+test('the connection bars open the cause and the line measurements one per row', async () => {
+  stubOverlayDom();
+  const user = userEvent.setup();
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  render(RoomDock, {
+    props: {
+      ...dock,
+      connection: {
+        stateName: 'warning',
+        label: 'Голос нестабилен · 20 мс',
+        title: 'Разрывы в голосе · Пинг до LiveKit 20 мс · потери к вам 3%',
+        note: 'Разрывы в голосе',
+        details: [
+          { label: 'Пинг до LiveKit', value: '20 мс' },
+          { label: 'Потери к вам', value: '3%' }
+        ]
+      }
+    },
+    global: { plugins: [pinia] }
+  });
+  const bars = screen.getByRole('button', { name: 'Голос нестабилен · 20 мс' });
+  expect(screen.queryByText('Потери к вам')).toBeNull();
+
+  await user.click(bars);
+  const panel = await screen.findByRole('dialog', { name: 'Голос нестабилен · 20 мс' });
+  expect(bars.getAttribute('aria-expanded')).toBe('true');
+  expect(within(panel).getByText('Разрывы в голосе')).toBeTruthy();
+  const rows = within(panel)
+    .getAllByRole('term')
+    .map((term) => [term.textContent, term.nextElementSibling?.textContent]);
+  expect(rows).toEqual([
+    ['Пинг до LiveKit', '20 мс'],
+    ['Потери к вам', '3%']
+  ]);
+});

@@ -105,7 +105,7 @@ async function sections(): Promise<string[]> {
 test('a moderator sees accounts, rooms and reports, and no numbers or staff', async () => {
   signedInAs('moderator');
   renderWithApp(App);
-  expect(await sections()).toEqual(['Пользователи', 'Комнаты', 'Виджеты', 'Жалобы']);
+  expect(await sections()).toEqual(['Пользователи', 'Звонки', 'Комнаты', 'Виджеты', 'Жалобы']);
   // A group with nothing the role may open is not shown at all.
   expect(within(await menu()).queryByText('Аналитика')).toBeNull();
   // "/" is the overview, which a moderator may not open: the first allowed section opens instead.
@@ -122,8 +122,10 @@ test('a superadmin sees every section in the menu order, the staff one included'
     'Отзывы',
     'Сервер',
     'Пользователи',
+    'Звонки',
     'Комнаты',
     'Виджеты',
+    'Поддержка',
     'Жалобы',
     'Сотрудники'
   ]);
@@ -401,7 +403,7 @@ test('the search finds accounts and rooms in voice, and Enter opens the first', 
   expect(window.location.pathname).toBe('/accounts/u-alice');
 });
 
-test('a room found by the search opens the rooms section with its call history', async () => {
+test('a room found by the search opens the calls section with its call history', async () => {
   window.history.replaceState(null, '', '/accounts');
   const calls = signedInAs('moderator', 0, {
     'GET /api/admin/accounts': { body: { ok: true, accounts: [], total: 0, page: 1, pageSize: 50 } },
@@ -411,7 +413,7 @@ test('a room found by the search opens the rooms section with its call history',
   renderWithApp(App);
   await userEvent.type(await screen.findByRole('combobox', { name: 'Поиск по аккаунтам и комнатам' }), 'kitchen');
   await userEvent.click(await screen.findByRole('option', { name: /Кухня/ }));
-  expect(window.location.pathname).toBe('/rooms');
+  expect(window.location.pathname).toBe('/calls/history/kitchen');
   expect(await screen.findByRole('button', { name: /Показать все комнаты/ })).toBeTruthy();
   const asked = calls.filter((call) => call.url.pathname === '/api/admin/rooms/calls');
   expect(asked.at(-1)?.url.searchParams.get('roomId')).toBe('kitchen');
@@ -447,7 +449,7 @@ test('search highlights the first result and navigates across result groups with
   await user.keyboard('{ArrowDown}');
   expect(search.getAttribute('aria-activedescendant')).toBe(room.id);
   await user.keyboard('{Enter}');
-  expect(window.location.pathname).toBe('/rooms');
+  expect(window.location.pathname).toBe('/calls/history/kitchen');
 });
 
 test('Ctrl+K puts the cursor in the search', async () => {
@@ -456,4 +458,66 @@ test('Ctrl+K puts the cursor in the search', async () => {
   const search = await screen.findByRole('combobox', { name: 'Поиск по аккаунтам и комнатам' });
   await userEvent.keyboard('{Control>}k{/Control}');
   expect(document.activeElement).toBe(search);
+});
+
+test('a legacy history link opens the filtered calls section at its new address', async () => {
+  window.history.replaceState(null, '', '/rooms?roomId=kitchen');
+  const calls = signedInAs('moderator', 0, {
+    'GET /api/admin/rooms': { body: { ok: true, rooms: [] } },
+    'GET /api/admin/rooms/calls': { body: { ok: true, calls: [], next: null, keepDays: 90 } }
+  });
+  renderWithApp(App);
+  const link = within(await menu()).getByRole('link', { name: 'Звонки' });
+  expect(link.getAttribute('href')).toBe('/calls');
+  expect(link.getAttribute('aria-current')).toBe('page');
+  expect(window.location.pathname).toBe('/calls/history/kitchen');
+  expect(window.location.search).toBe('');
+  const clear = await screen.findByRole('button', { name: 'kitchen Показать все комнаты' });
+  expect(calls.find(({ url }) => url.pathname === '/api/admin/rooms/calls')?.url.searchParams.get('roomId')).toBe(
+    'kitchen'
+  );
+  await userEvent.click(clear);
+  expect(window.location.pathname).toBe('/calls');
+});
+
+test('the rooms section shows only persistent rooms and its history link opens calls', async () => {
+  window.history.replaceState(null, '', '/rooms');
+  const calls = signedInAs('moderator', 0, {
+    'GET /api/admin/rooms': { body: { ok: true, rooms: [kitchen] } },
+    'GET /api/admin/rooms/static': {
+      body: {
+        ok: true,
+        total: 1,
+        page: 1,
+        pageSize: 50,
+        counts: { all: 1, active: 1, trouble: 0, quiet: 0 },
+        rooms: [
+          {
+            id: 'kitchen',
+            name: 'Кухня',
+            avatarUrl: null,
+            owner: null,
+            members: 2,
+            createdAt: Date.now(),
+            calls30d: 1,
+            voiceMinutes30d: 30,
+            lastCallAt: null,
+            live: true,
+            quality30d: null
+          }
+        ]
+      }
+    },
+    'GET /api/admin/rooms/calls': { body: { ok: true, calls: [], next: null, keepDays: 90 } }
+  });
+  renderWithApp(App);
+  const rooms = await screen.findByRole('table', { name: 'Постоянные комнаты' });
+  expect(within(rooms).getByText('Кухня')).toBeTruthy();
+  const stats = screen.getByRole('list', { name: 'Главное о комнатах' });
+  expect(within(stats).getByText('Сейчас в звонке').closest('[role="listitem"]')?.textContent).toContain('1');
+  expect(screen.queryByRole('region', { name: 'Сейчас в звонках' })).toBeNull();
+  expect(calls.some(({ url }) => url.pathname === '/api/admin/rooms/calls')).toBe(false);
+  await userEvent.click(within(rooms).getByRole('button', { name: /История звонков/ }));
+  expect(await screen.findByRole('region', { name: 'История звонков' })).toBeTruthy();
+  expect(window.location.pathname).toBe('/calls/history/kitchen');
 });

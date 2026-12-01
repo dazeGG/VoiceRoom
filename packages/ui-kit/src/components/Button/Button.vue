@@ -51,5 +51,9 @@ const emit = defineEmits<{ click: [event: MouseEvent] }>();
       <slot v-else name="icon" />
     </span>
     <slot />
+    <!-- The space keeps the label and the note two words apart in the accessible name. -->
+    <template v-if="hint"
+      >{{ ' ' }}<span class="ui-button__hint">{{ hint }}</span></template
+    >
   </component>
 </template>

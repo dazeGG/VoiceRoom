@@ -26,13 +26,16 @@ import {
   RenameRoomBody,
   RoomCard,
   RoomCreated,
+  RoomMediaSettings,
   RoomStatus as RoomStatusAnswer,
   ServerMuteBody,
   ServerMuted,
+  UpdateRoomMediaRegionBody,
   type LobbyRoom,
   type PublicPeer
 } from '@voiceroom/shared/contracts/rooms';
 import { RingBody } from '@voiceroom/shared/contracts/social';
+import type { PeerSession } from '@voiceroom/call/engine/core/types';
 import { api, orNull } from './client';
 import { createRoomProof } from './pow';
 import type { ReplyTarget } from '@/shared/chat/reply-store';
@@ -133,6 +136,24 @@ export async function updateRoom(roomId: string, options: Required<RenameRoomBod
     { bodySchema: RenameRoomBody }
   );
   return payload.room;
+}
+
+function mediaRegionHeaders(session: PeerSession | undefined): Record<string, string> | undefined {
+  return session ? { 'x-vr-peer-id': session.peerId, 'x-vr-session-token': session.sessionToken } : undefined;
+}
+
+export function fetchRoomMediaSettings(roomId: string, session?: PeerSession, signal?: AbortSignal) {
+  return api.get(`/api/rooms/${encodeURIComponent(roomId)}/media-region`, RoomMediaSettings, {
+    headers: mediaRegionHeaders(session),
+    signal
+  });
+}
+
+export function updateRoomMediaRegion(roomId: string, input: UpdateRoomMediaRegionBody, session?: PeerSession) {
+  return api.patch(`/api/rooms/${encodeURIComponent(roomId)}/media-region`, RoomMediaSettings, input, {
+    bodySchema: UpdateRoomMediaRegionBody,
+    headers: mediaRegionHeaders(session)
+  });
 }
 
 export async function deleteRoom(roomId: string): Promise<void> {

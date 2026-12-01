@@ -46,6 +46,7 @@ import { markJoinStage } from '../room/join-timing';
 import { isMicrophonePublication } from './livekit/publication-kinds';
 import {
   isNativeVoiceReceiving,
+  markNativeVoiceMediaReplaced,
   resetNativeVoiceReceive,
   syncNativeVoiceReceive,
   syncNativeVoiceSpeakers
@@ -246,6 +247,7 @@ export async function attemptFreshLiveKitReplacement({
   const roomId = state.roomId;
   const peerId = state.peerId;
   const sessionToken = state.sessionToken;
+  const mediaRevision = state.roomMediaRevision;
   const microphoneIntentRevision = getMicrophoneIntentRevision();
   const screenTrackIds =
     screenStream
@@ -259,6 +261,7 @@ export async function attemptFreshLiveKitReplacement({
     state.roomId === roomId &&
     state.peerId === peerId &&
     state.sessionToken === sessionToken &&
+    state.roomMediaRevision === mediaRevision &&
     state.localStream === microphoneStream &&
     state.localScreenStream === screenStream &&
     (state.localScreenStream
@@ -319,6 +322,7 @@ export async function attemptFreshLiveKitReplacement({
     committed = true;
     cancelCaptureProgressObservation();
     state.livekitRoom = candidate;
+    markNativeVoiceMediaReplaced();
     state.localMicPublication = microphonePublication;
     state.localScreenPublications = screenPublications;
     state.localCameraPublication = null;

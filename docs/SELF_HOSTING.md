@@ -169,6 +169,10 @@ The GitHub equivalent of GitLab CI/CD variables is here:
 | `LIVEKIT_DOMAIN` | `livekit.${DOMAIN}` | LiveKit domain. |
 | `LIVEKIT_GATE_PUBLIC_URL` | `wss://livekit.example.com` | Public browser-facing auth-gate URL. By default it is built from `LIVEKIT_DOMAIN`. |
 | `LIVEKIT_INTERNAL_URL` | `ws://livekit:7880` | Internal LiveKit SFU address for the API when it is not started with the production compose. Production compose fixes the service URL itself. |
+| `LIVEKIT_PUBLIC_STUN_URL` | optional | Primary node's public STUN endpoint, returned to clients for a media server ping that the web client does not show yet. Example: `stun:livekit.example.com:3478`. |
+| `LIVEKIT_SECONDARY_PUBLIC_STUN_URL` | optional | Secondary node's public STUN endpoint for the same list. Use its public host and TURN UDP port, for example `stun:livekit-secondary.example.com:3488`. |
+| `LIVEKIT_SECONDARY_INTERNAL_URL`, `LIVEKIT_SECONDARY_API_KEY`, `LIVEKIT_SECONDARY_API_SECRET` | optional | The secondary node's private `ws://` origin and its own API credentials. Set all three to enable it. |
+| `LIVEKIT_SECONDARY_METRICS_URL` | optional | Secondary LiveKit's private HTTP(S) Prometheus endpoint, for example `http://livekit-secondary:6789/metrics`. Enable `prometheus_port` on that node and give the API network access to it. The admin records media traffic, process CPU as a percentage of one logical core, and resident memory. Host memory capacity and disk usage stay unknown. |
 | `LIVEKIT_METRICS_URL` | `http://livekit:6789/metrics` | LiveKit Prometheus metrics, which the API records once a minute for the «Система» (System) page in the admin app: traffic, packet loss in both directions, retransmissions, and LiveKit CPU and memory. Production compose sets the address inside its own network itself; without it these charts are empty. |
 | `LIVEKIT_FORWARD_STATS_SUMMARY_INTERVAL` | `1s` | How often LiveKit drains forwarding samples into its Prometheus histogram. |
 | `LIVEKIT_FORWARD_STATS_REPORT_INTERVAL` | `15s` | How often LiveKit updates the forwarding latency p90 gauge. |
@@ -182,6 +186,7 @@ The GitHub equivalent of GitLab CI/CD variables is here:
 | `LIVEKIT_ROSTER_WAIT_MS` | `5000` | How long `/api/livekit-token` waits for the participant's realtime join to reach the room roster. A token is issued only to a roster participant. |
 | `TURN_ENABLED` | `false` | Turns on TURN/TLS on the shared `:443` and TURN/UDP on `3478` (see "TURN/TLS on 443"). |
 | `TURN_DOMAIN` | empty | TURN DNS name, required when `TURN_ENABLED=true`. |
+| `LIVEKIT_TURN_UDP_PORT` | `3478` | Public and container UDP port used by the LiveKit TURN listener. |
 | `LIVEKIT_MAX_PARTICIPANTS` | `24` | Participant limit on the SFU side — a backstop on top of `MAX_ROOM_PEERS`, with room for reconnects. Keep it at least `2 × MAX_ROOM_PEERS`, or LiveKit refuses entry before the API does. |
 | `LIVEKIT_ROOM_PREFIX` | `voice-room-` | Room id prefix in LiveKit. It must match between the API and the auth-gate: the gate checks the room in the JWT against the room in the pass. |
 | `MAX_ROOM_PEERS` | `12` | Max peers per room. |
@@ -450,6 +455,17 @@ Without TURN, media travels only over UDP `7882` and TCP `7881`. Networks where 
 4. Check: open a room with `?forceRelay=1`. Media then goes only through TURN, the voice-status hint must say «через ретранслятор» (via repeater), and sound must pass.
 
 If relay through the Docker bridge does not work (hairpin NAT to the node's public IP depends on the host), the next step is `network_mode: host` for the `livekit` service.
+
+### Media server ping
+
+The web client does not show a ping in the room's media server list yet. The API already returns a STUN endpoint per region when it is set in the app server's `.env`:
+
+```dotenv
+LIVEKIT_PUBLIC_STUN_URL=stun:livekit.example.com:3478
+LIVEKIT_SECONDARY_PUBLIC_STUN_URL=stun:livekit-secondary.example.com:3488
+```
+
+Replace each host with the public LiveKit host for that region and use that node's `LIVEKIT_TURN_UDP_PORT` (default `3478`). Set `TURN_ENABLED=true` on each probed node and allow inbound UDP to that port. LiveKit's built-in TURN listener answers STUN Binding requests.
 
 ### Extra sites through Caddy
 

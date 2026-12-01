@@ -2,6 +2,7 @@
 // mutation starts with. Quotas are enforced by the store inside the insert.
 
 import type { Logger } from 'pino';
+import type { RoomMediaRegion } from '@voiceroom/shared/contracts/rooms';
 import type { LiveRoom, LobbyRoom, StoredRoom } from './room-views.ts';
 import { createRoomId } from '../../platform/db/ids.ts';
 import { isRoomOwner } from './room.policy.ts';
@@ -22,6 +23,7 @@ export interface RoomsStore {
     isStatic: boolean;
     ownerId: string | null;
     name: string;
+    mediaRegion?: RoomMediaRegion;
     maxOwnedStaticRoomsPerUser: number;
     maxRooms: number;
     maxTempRoomsPerIp: number;
@@ -71,11 +73,14 @@ export function createRoomCreation(
     isStatic: boolean;
     ownerId: string | null;
     name: string;
+    mediaRegion?: RoomMediaRegion;
   }): Promise<CreateRoomResult> {
     let roomId = newRoomId();
     while (await isTaken(roomId)) roomId = newRoomId();
+    const { mediaRegion, ...room } = input;
     return deps.store().createRoomWithQuota({
-      ...input,
+      ...room,
+      ...(mediaRegion ? { mediaRegion } : {}),
       maxOwnedStaticRoomsPerUser: deps.limits.maxOwnedStaticRoomsPerUser,
       maxRooms: deps.limits.maxRooms,
       maxTempRoomsPerIp: deps.limits.maxTempRoomsPerIp,

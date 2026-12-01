@@ -13,7 +13,8 @@ import type { Logger } from 'pino';
 import { tokensMatch } from '../../platform/crypto/tokens-match.ts';
 import type { AdmissionPeer } from './admission.service.ts';
 import type { LiveKitCredentialProvider } from './livekit-credential-provider.ts';
-import type { NativeVoiceLease, NativeVoiceRepository } from './native-voice.repository.ts';
+import type { RoomMediaAssignment } from './livekit-config.ts';
+import { nativeVoiceMedia, type NativeVoiceLease, type NativeVoiceRepository } from './native-voice.repository.ts';
 
 const LEASE_MS = 60_000;
 const SWEEP_MS = 1_000;
@@ -31,6 +32,7 @@ type Caller = { accountId: string; authSessionHash: string; ip: string };
 type LiveLease = NativeVoiceLease & {
   authSessionHash: string;
   sliding: boolean;
+  livekitRoom: string;
   attempt: NativeVoiceAttempt;
   policyRevoked?: true;
 };
@@ -53,7 +55,7 @@ export function createNativeVoiceService(deps: {
   mainRoom(roomId: string): Promise<boolean>;
   banned(roomId: string, accountId: string, ip: string): Promise<unknown>;
   roomName(roomId: string): string;
-  removeParticipant(roomId: string, identity: string): Promise<void>;
+  removeParticipant(roomId: string, identity: string, media: RoomMediaAssignment): Promise<void>;
   publish(roomId: string, mapping: NativeVoiceCompanions): void;
   noteIssued?(roomId: string, peerId: string, generation: string, attempt: NativeVoiceAttempt): void;
   publishRevocation?(roomId: string, peerId: string, generation: string): void;
@@ -135,7 +137,7 @@ export function createNativeVoiceService(deps: {
       live.delete(id);
       deps.publish(roomId, mapping(roomId));
     }
-    if (retired) await deps.removeParticipant(roomId, nativeVoiceIdentity(peerId, id));
+    if (retired) await deps.removeParticipant(roomId, nativeVoiceIdentity(peerId, id), nativeVoiceMedia(lease));
   }
 
   function report(error: unknown): void {
@@ -227,14 +229,13 @@ export function createNativeVoiceService(deps: {
     const id = randomUUID();
     const sliding = initialStage === 'receive';
     const expiresAt = Date.now() + LEASE_MS;
-    const lease = {
+    const reservation = {
       id,
       room_id: roomId,
       peer_id: peerId,
       generation,
       account_id: accountId,
-      expires_at: new Date(expiresAt),
-      cleanup_exhausted_at: null
+      expires_at: new Date(expiresAt)
     };
     const eligible = () => {
       const peer = roster();
@@ -242,11 +243,11 @@ export function createNativeVoiceService(deps: {
     };
     if (!eligible()) return { status: 'stale' };
     issuing.add(id);
-    let reserved = false;
+    let lease: NativeVoiceLease | null = null;
     let issued = false;
     try {
-      reserved = await repo.reserve(lease, deps.policy().cap, COMPANIONS_PER_ACCOUNT);
-      if (!reserved) return { status: 'capacity' };
+      lease = await repo.reserve(reservation, deps.policy().cap, COMPANIONS_PER_ACCOUNT);
+      if (!lease) return { status: 'capacity' };
       slots += 1;
       if (!eligible()) return { status: 'stale' };
       const result = await provider.issueAdmission({
@@ -254,7 +255,8 @@ export function createNativeVoiceService(deps: {
         livekitRoom: deps.roomName(roomId),
         peerId,
         principal: { principalType: 'account', principalId: accountId },
-        companion: { id, expiresAt, sliding }
+        companion: { id, expiresAt, sliding },
+        companionMedia: nativeVoiceMedia(lease)
       });
       if (result.status !== 'issued') return { status: 'unavailable' };
       if (await deps.banned(roomId, accountId, ip)) return { status: 'banned' };
@@ -264,7 +266,7 @@ export function createNativeVoiceService(deps: {
       if (!eligible()) return { status: 'stale' };
       const { room, token, ttlSeconds, url } = result.admission;
       const attempt: NativeVoiceAttempt = {};
-      live.set(id, { ...lease, authSessionHash, sliding, attempt, valid_until: validUntil, retired_at: null });
+      live.set(id, { ...lease, authSessionHash, sliding, livekitRoom: room, attempt, valid_until: validUntil });
       deps.publish(roomId, mapping(roomId));
       if (!eligible()) return { status: 'stale' };
       issued = true;
@@ -285,7 +287,7 @@ export function createNativeVoiceService(deps: {
         }
       };
     } finally {
-      if (reserved && !issued) scheduleRetirement(repo, { ...lease, valid_until: null, retired_at: null });
+      if (lease && !issued) scheduleRetirement(repo, lease);
       issuing.delete(id);
     }
   }
@@ -317,7 +319,7 @@ export function createNativeVoiceService(deps: {
     if (!repo || !provider) return { status: 'unavailable' };
     const token = await provider.refreshCompanionToken({
       roomId,
-      livekitRoom: deps.roomName(roomId),
+      livekitRoom: lease.livekitRoom,
       peerId,
       id: leaseId
     });

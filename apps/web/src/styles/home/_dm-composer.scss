@@ -54,3 +54,16 @@
 .dm-composer__send {
   margin: var(--space-6) var(--space-6) var(--space-6) 0;
 }
+
+.dm-composer:has(.dm-composer__disclaimer) {
+  padding-bottom: 0;
+}
+
+.dm-composer__disclaimer {
+  min-height: var(--space-20);
+  align-content: center;
+  margin: 0;
+  color: var(--vr-text-muted);
+  font-size: 12px;
+  text-align: center;
+}

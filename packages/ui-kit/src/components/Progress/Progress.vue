@@ -18,7 +18,7 @@ const percent = computed(() =>
       :class="{ 'ui-progress-row__head--compact': hideLabel }"
     >
       <span :id="labelId" :class="{ 'ui-progress-row__label--hidden': hideLabel }">{{ label }}</span>
-      <span v-if="percent !== null" class="ui-progress-row__percent" aria-hidden="true"
+      <span v-if="!hidePercent && percent !== null" class="ui-progress-row__percent" aria-hidden="true"
         >{{ Math.round(percent) }}%</span
       >
     </div>

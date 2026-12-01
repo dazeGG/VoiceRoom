@@ -6,7 +6,7 @@
 import type { CpuTimes, HostProbe } from '../../platform/host-probe.ts';
 import type { SfuTotals } from '../../platform/livekit-metrics.ts';
 import type { MediaMinute } from '../../realtime/media-minute.ts';
-import type { SystemSnapshot, SystemSnapshotRepository } from './system-snapshot.repository.ts';
+import type { SfuMinute, SystemSnapshot, SystemSnapshotRepository } from './system-snapshot.repository.ts';
 
 export const SYSTEM_SNAPSHOT_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
@@ -27,6 +27,7 @@ export interface SystemSamplerDeps {
   snapshots(): Pick<SystemSnapshotRepository, 'record' | 'pruneBefore'> | null;
   /** LiveKit's totals; when it answers null the minute has no media numbers. */
   sfu(): Promise<SfuTotals | null>;
+  secondarySfu?: () => Promise<SfuTotals | null>;
   /** The server's video over the minute; null before the room runtime starts. */
   media(): MediaMinute | null;
   now?: () => number;
@@ -40,19 +41,6 @@ export function cpuPercent(previous: CpuTimes | null, current: CpuTimes): number
   const busy = total - (current.idle - previous.idle);
   return Math.min(100, Math.max(0, (busy / total) * 100));
 }
-
-type SfuMinute = Pick<
-  SystemSnapshot,
-  | 'sfuBytesIn'
-  | 'sfuBytesOut'
-  | 'sfuPacketsIn'
-  | 'sfuLostIn'
-  | 'sfuPacketsOut'
-  | 'sfuLostOut'
-  | 'sfuRetransmitOut'
-  | 'sfuCpuPct'
-  | 'sfuRssBytes'
->;
 
 const NO_SFU: SfuMinute = {
   sfuBytesIn: null,
@@ -81,11 +69,17 @@ export function sfuMinute(
   previous: SfuTotals | null,
   current: SfuTotals | null,
   hostCpuMs: number | null,
-  spanMs: number
+  spanMs: number,
+  cpuScope: 'host' | 'process' = 'host'
 ): SfuMinute {
   if (!current) return NO_SFU;
   if (!previous || spanMs <= 0) return { ...NO_SFU, sfuRssBytes: current.rssBytes };
-  const cpuMs = growth(current.cpuSeconds, previous.cpuSeconds) * 1000;
+  const cpuMs =
+    current.cpuSeconds === null || previous.cpuSeconds === null
+      ? null
+      : growth(current.cpuSeconds, previous.cpuSeconds) * 1000;
+  const cpuWindow = cpuScope === 'process' ? spanMs : hostCpuMs;
+  const cpuPct = cpuMs !== null && cpuWindow !== null && cpuWindow > 0 ? (cpuMs / cpuWindow) * 100 : null;
   const perMinute = (bytes: number) => (bytes * MINUTE_MS) / spanMs;
   return {
     sfuBytesIn: perMinute(growth(current.bytesIn, previous.bytesIn)),
@@ -95,8 +89,24 @@ export function sfuMinute(
     sfuPacketsOut: growth(current.packetsOut, previous.packetsOut),
     sfuLostOut: growth(current.lostOut, previous.lostOut),
     sfuRetransmitOut: growth(current.retransmitOut, previous.retransmitOut),
-    sfuCpuPct: hostCpuMs !== null && hostCpuMs > 0 ? Math.min(100, (cpuMs / hostCpuMs) * 100) : null,
+    sfuCpuPct: cpuScope === 'host' && cpuPct !== null ? Math.min(100, cpuPct) : cpuPct,
     sfuRssBytes: current.rssBytes
+  };
+}
+
+function createSfuSampler(read: () => Promise<SfuTotals | null>, now: () => number, scope: 'host' | 'process') {
+  let previousAt = now();
+  const fetchTotals = () => read().catch(() => null);
+  // Start the baseline now so the first maintenance tick can measure growth.
+  let previous = fetchTotals();
+  return async (at: number, hostCpuMs: number | null) => {
+    const current = fetchTotals();
+    const baseline = previous;
+    const spanMs = at - previousAt;
+    previous = current;
+    previousAt = at;
+    const [before, totals] = await Promise.all([baseline, current]);
+    return sfuMinute(before, totals, hostCpuMs, spanMs, scope);
   };
 }
 
@@ -105,16 +115,8 @@ export function createSystemSampler(deps: SystemSamplerDeps) {
   const keepMs = deps.keepMs ?? SYSTEM_SNAPSHOT_KEEP_MS;
   let previousCpu: CpuTimes | null = deps.host.cpuTimes();
   let previousHttp: HttpTotals = deps.http();
-  let previousSfu: SfuTotals | null = null;
-  let previousSfuAt = now();
-  // LiveKit's baseline is taken at once, like the CPU and request counters
-  // above, so the first tick after a deploy already has media numbers.
-  void deps
-    .sfu()
-    .then((totals) => {
-      previousSfu ??= totals;
-    })
-    .catch(() => {});
+  const sampleSfu = createSfuSampler(() => deps.sfu(), now, 'host');
+  const sampleSecondarySfu = deps.secondarySfu && createSfuSampler(deps.secondarySfu, now, 'process');
 
   /** What this minute looks like; also advances the counters. */
   async function read(): Promise<SystemSnapshot> {
@@ -124,8 +126,11 @@ export function createSystemSampler(deps: SystemSamplerDeps) {
     const requests = Math.max(0, http.count - previousHttp.count);
     const seconds = Math.max(0, http.durationSecondsSum - previousHttp.durationSecondsSum);
     const memory = deps.host.memory();
-    const disk = await deps.host.disk();
-    const sfu = await deps.sfu();
+    const [disk, sfu, secondarySfu] = await Promise.all([
+      deps.host.disk(),
+      sampleSfu(at, previousCpu ? cpu.total - previousCpu.total : null),
+      sampleSecondarySfu?.(at, null)
+    ]);
     const media = deps.media();
     const snapshot: SystemSnapshot = {
       at: new Date(at - (at % MINUTE_MS)),
@@ -141,7 +146,8 @@ export function createSystemSampler(deps: SystemSamplerDeps) {
       httpRequests: requests,
       http5xx: Math.max(0, http.errors5xx - previousHttp.errors5xx),
       httpAvgMs: requests > 0 ? (seconds / requests) * 1000 : null,
-      ...sfuMinute(previousSfu, sfu, previousCpu ? cpu.total - previousCpu.total : null, at - previousSfuAt),
+      ...sfu,
+      ...(secondarySfu ? { secondarySfu } : {}),
       videoScreensMax: media?.screensMax ?? null,
       videoCamerasMax: media?.camerasMax ?? null,
       videoMbpsMax: media?.videoMbpsMax ?? null,
@@ -150,8 +156,6 @@ export function createSystemSampler(deps: SystemSamplerDeps) {
       mediaRefused: media?.refused ?? null
     };
     previousCpu = cpu;
-    previousSfu = sfu;
-    previousSfuAt = at;
     previousHttp = http;
     return snapshot;
   }

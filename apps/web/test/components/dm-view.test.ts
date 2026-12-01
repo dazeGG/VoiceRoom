@@ -1,18 +1,29 @@
-import { render, screen, within } from '@testing-library/vue';
+import { cleanup, render, screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { createPinia, setActivePinia, type Pinia } from 'pinia';
 import { nextTick } from 'vue';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import DmView from '@/features/home/components/lobby/DmView.vue';
+import SupportShortcut from '@/features/home/components/lobby/SupportShortcut.vue';
+import ChatContextMenu from '@/features/home/components/lobby/ChatContextMenu.vue';
+import { useFriendCallStore } from '@/features/friend-call/friend-call.store';
+import { useSessionStore } from '@/features/auth/session.store';
 import { LOBBY_KEY } from '@/features/home/model/lobby-context';
 import { useLobbyStore, type LobbyStore } from '@/features/home/model/lobby.store';
 import { useToastsStore } from '@/features/home/model/toasts.store';
 import type { DirectMessage } from '@/api/dm';
 import { loadChatDraft } from '@/shared/chat/chat-drafts';
-import { SendDirectMessageBody } from '@voiceroom/shared/contracts/messages';
+import {
+  SendDirectMessageBody,
+  type ConversationSummary,
+  type DirectContact
+} from '@voiceroom/shared/contracts/messages';
 import { stubFetch } from '../fixtures/fetch.ts';
 import { FakeWebSocket, installFakeWebSocket } from '../fixtures/fake-websocket.ts';
 import { authUser } from '../fixtures/users.ts';
+import { OFFICIAL_ACCOUNT_ID } from '@voiceroom/shared/official-account';
+import { AttachmentAnswer } from '@voiceroom/shared/contracts/media';
+import type { Attachment } from '@voiceroom/shared/contracts/messages';
 import { instanceOf, parse, defined } from '../helpers/assert.ts';
 
 const self = authUser({ id: 'me', login: 'me', displayName: 'Я' });
@@ -59,6 +70,272 @@ async function renderDm(peer = ada, messages: DirectMessage[] = []): Promise<Lob
 }
 
 const composer = () => screen.getByRole('textbox', { name: /Написать сообщение|^$/ });
+
+const allowedContact: DirectContact = {
+  peer: ada,
+  isFriend: false,
+  canMessage: true,
+  messageReason: 'allowed',
+  canCall: false
+};
+
+function emptyHistory(contact: DirectContact) {
+  return {
+    contractVersion: 1,
+    mode: 'latest',
+    messages: [],
+    pageInfo: { hasMoreBefore: false, hasMoreAfter: false },
+    contact
+  };
+}
+
+function conversation(isFriend: boolean): ConversationSummary {
+  return {
+    peer: { ...ada, badge: null },
+    lastMessage: { preview: 'Old message', kind: 'text', at: 1000, fromMe: false },
+    unreadCount: 2,
+    isFriend,
+    muted: false
+  };
+}
+
+test('the profile offers a delete confirmation and closes the deleted conversation', async () => {
+  const { calls } = stubFetch({ 'DELETE /api/dm/ada': { status: 204 } });
+  const lobby = await renderDm(ada, [message('old-message', ada.id, 'Old message')]);
+  lobby.conversations = [conversation(true)];
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Профиль' }));
+  await user.click(await screen.findByRole('button', { name: 'Удалить переписку' }));
+  const dialog = screen.getByRole('alertdialog', { name: 'Удалить переписку?' });
+  expect(dialog.textContent).toContain('Все сообщения и файлы исчезнут у вас и у @ada. Отменить это нельзя.');
+  await user.click(within(dialog).getByRole('button', { name: 'Отмена' }));
+  expect(calls.some(({ method }) => method === 'DELETE')).toBe(false);
+  await user.click(screen.getByRole('button', { name: 'Удалить переписку' }));
+  await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Удалить' }));
+  expect(calls).toContainEqual({ method: 'DELETE', url: '/api/dm/ada', body: undefined });
+  expect(lobby.selectedFriendId).toBeNull();
+  expect(lobby.conversations).toEqual([]);
+});
+
+test('blocking without deleting keeps the chat open and in the list', async () => {
+  const { calls } = stubFetch({ 'PUT /api/blocks/ada': { body: { ok: true, status: 'blocked' } } });
+  const lobby = await renderDm(ada, [message('old-message', ada.id, 'Old message')]);
+  lobby.conversations = [conversation(true)];
+  await lobby.blockUser(ada.id);
+  expect(calls).toContainEqual({ method: 'PUT', url: '/api/blocks/ada', body: { deleteConversation: false } });
+  expect(lobby.view).toBe('dm');
+  expect(lobby.selectedFriendId).toBe(ada.id);
+  expect(lobby.conversations.map(({ peer }) => peer.id)).toEqual(['ada']);
+});
+
+test('the DM header only names the person; the profile opens from its own button', async () => {
+  const lobby = await renderDm();
+  expect(screen.queryByRole('button', { name: /^Ада/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Ещё' })).toBeNull();
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Профиль' }));
+  expect(lobby.thread.profileOpen).toBe(true);
+});
+
+test('an account without the sending capability can see a file-only direct message', async () => {
+  const file: Attachment = {
+    id: 'att-1',
+    context: 'dm',
+    order: 0,
+    kind: 'file',
+    name: 'archive.zip',
+    mimeType: 'application/zip',
+    bytes: 1000,
+    width: null,
+    height: null,
+    state: 'ready',
+    url: '/api/media/attachments/att-1/file'
+  };
+  stubFetch({ 'GET /api/reactions/dm/ada?ids=file-message': { body: { ok: true, messages: {} } } });
+  useSessionStore(pinia).setUser(self);
+  await renderDm(ada, [message('file-message', ada.id, '', { attachments: [file] })]);
+
+  expect(screen.getByTitle('archive.zip')).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Скачать файл' }).getAttribute('href')).toBe(file.url);
+});
+
+test('the outbox counts attachments without the sending capability', async () => {
+  const lobby = await renderDm();
+  lobby.outboxFor(ada.id).items = [
+    {
+      localId: 'm1',
+      state: 'failed',
+      error: 'Ошибка',
+      payload: { text: '', attachmentIds: ['att-1'], replyTo: undefined }
+    }
+  ];
+
+  const outbox = await screen.findByRole('list', { name: 'Неотправленные сообщения' });
+  expect(within(outbox).getByText('Вложений: 1')).toBeTruthy();
+});
+
+test.each([true, false])('chat row menu offers deletion and block confirmation (friend: %s)', async (isFriend) => {
+  const { calls } = stubFetch({ 'PUT /api/blocks/ada': { body: { ok: true, status: 'blocked' } } });
+  const lobby = useLobbyStore(pinia);
+  const anchor = document.createElement('button');
+  render(ChatContextMenu, {
+    props: { modelValue: { anchor, x: 0, y: 0, isFriend, friend: { user: ada, online: false } } },
+    global: { plugins: [pinia], provide: { [LOBBY_KEY]: lobby } }
+  });
+  expect(await screen.findByRole('menuitem', { name: 'Удалить переписку' })).toBeTruthy();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('menuitem', { name: 'Заблокировать' }));
+  const dialog = screen.getByRole('alertdialog', { name: 'Заблокировать пользователя?' });
+  expect(within(dialog).getByText('@ada')).toBeTruthy();
+  const checkbox = within(dialog).getByRole('checkbox', { name: 'Удалить переписку' });
+  expect(checkbox.getAttribute('aria-checked')).toBe('false');
+  expect(within(dialog).getByRole('button', { name: /^Заблокировать$/ })).toBeTruthy();
+  expect(within(dialog).queryByRole('button', { name: 'Заблокировать и удалить' })).toBeNull();
+  await user.click(checkbox);
+  await user.click(within(dialog).getByRole('button', { name: 'Заблокировать и удалить' }));
+  expect(calls).toContainEqual({ method: 'PUT', url: '/api/blocks/ada', body: { deleteConversation: true } });
+});
+
+test('the deletion event closes the peer thread and clears its unread and missed-call badges', async () => {
+  let deleted = false;
+  stubFetch({
+    '/api/dm/conversations': { body: { ok: true, conversations: [] } },
+    'GET /api/dm/ada/history?mode=latest&limit=50': () => ({
+      body: { ...emptyHistory(allowedContact), messages: deleted ? [] : [historyMessage('old-message', 'c1')] }
+    }),
+    '/api/call-rings': { body: { ok: true, enabled: true, activeCalls: [], incoming: [], missed: [], serverNow: 0 } }
+  });
+  const lobby = useLobbyStore(pinia);
+  const calls = useFriendCallStore(pinia);
+  const stop = lobby.init(self.id);
+  const stopCalls = calls.startSession(self.id, { prepareVoice: async () => {}, openCall: () => {} });
+  try {
+    const socket = FakeWebSocket.latest();
+    socket.open();
+    socket.receive({ type: 'ready', payload: { userId: self.id } });
+    await lobby.openDm(ada.id);
+    expect(lobby.thread.messages.map(({ id }) => id)).toEqual(['old-message']);
+    lobby.conversations = [conversation(true)];
+    lobby.friends = [{ user: ada, unreadCount: 2, online: false, friendsSince: null, lastMessage: null }];
+    socket.receive({
+      type: 'call.missed.updated',
+      payload: {
+        peerUserId: ada.id,
+        count: 1,
+        revision: 4,
+        serverNow: 1000,
+        watermark: { missedAt: 1000, messageId: 'e023cd93-1b2e-4ec3-9144-a60844c862c1' }
+      }
+    });
+    expect(calls.missedForPeer(ada.id)?.count).toBe(1);
+
+    deleted = true;
+    socket.receive({ type: 'dm.conversation.deleted', payload: { peerId: ada.id } });
+
+    expect(lobby.view).toBe('home');
+    expect(lobby.selectedFriendId).toBeNull();
+    expect(lobby.thread.messages).toEqual([]);
+    expect(lobby.conversations).toEqual([]);
+    expect(lobby.friends[0]?.unreadCount).toBe(0);
+    expect(calls.missedForPeer(ada.id)?.count).toBe(0);
+    const reopening = lobby.openDm(ada.id);
+    expect(lobby.thread.messages).toEqual([]);
+    await reopening;
+  } finally {
+    stopCalls();
+    stop();
+  }
+});
+
+test('a send refusal closes the composer when the empty thread can no longer be read', async () => {
+  let closed = false;
+  stubFetch({
+    'GET /api/dm/ada/history?mode=latest&limit=50': () =>
+      closed
+        ? {
+            status: 403,
+            body: {
+              ok: false,
+              code: 'thread_forbidden',
+              error: 'Thread is not available',
+              messageReason: 'not_selected'
+            }
+          }
+        : { body: emptyHistory(allowedContact) },
+    'POST /api/dm/ada': { status: 403, body: { ok: false, code: 'messages_closed', error: 'Messages closed' } }
+  });
+  const lobby = useLobbyStore(pinia);
+  await lobby.openDm(ada.id);
+  mount(lobby);
+  expect(composer()).toBeTruthy();
+
+  closed = true;
+  await userEvent.type(composer(), 'первое сообщение{Enter}');
+  expect(await screen.findByText('@ada принимает сообщения только от выбранных пользователей')).toBeTruthy();
+  expect(screen.queryByRole('textbox', { name: /Написать сообщение|^$/ })).toBeNull();
+});
+
+test('a live call card edit refreshes the open composer after a peer re-ring', async () => {
+  let contact: DirectContact = { ...allowedContact, canMessage: false, messageReason: 'unanswered_cap' };
+  stubFetch({ 'GET /api/dm/ada/history?mode=latest&limit=50': () => ({ body: emptyHistory(contact) }) });
+  const lobby = useLobbyStore(pinia);
+  const stop = lobby.init(self.id);
+  try {
+    const socket = FakeWebSocket.latest();
+    socket.open();
+    socket.receive({ type: 'ready', payload: { userId: self.id } });
+    await lobby.openDm(ada.id);
+    mount(lobby);
+    expect(await screen.findByText('Дождитесь ответа, чтобы отправить ещё одно сообщение')).toBeTruthy();
+
+    contact = allowedContact;
+    socket.receive({
+      type: 'dm.message.edited',
+      payload: {
+        message: message('call', self.id, '', {
+          call: {
+            callId: '52bc51a6-b4f9-4149-bc0b-c3aced36e223',
+            revision: 4,
+            outcome: 'live',
+            startedAt: 1_000,
+            firstConnectedAt: 2_000,
+            endedAt: null,
+            durationMs: 0,
+            endReason: null,
+            endedByUserId: null,
+            missedAt: null,
+            missedRevision: null,
+            missedSeenRevision: null
+          }
+        })
+      }
+    });
+    expect(await screen.findByRole('textbox', { name: /Написать сообщение|^$/ })).toBeTruthy();
+  } finally {
+    stop();
+  }
+});
+
+test('a stranger sees the contact actions and a refusal replaces the composer without hiding history', async () => {
+  const lobby = await renderDm(ada, [message('m1', 'ada', 'предыдущее сообщение')]);
+  lobby.thread.contact = { peer: ada, isFriend: false, canMessage: true, messageReason: 'allowed', canCall: false };
+  expect(await screen.findByText('Ада не в ваших друзьях')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Добавить в друзья' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Заблокировать' })).toBeTruthy();
+  expect(composer()).toBeTruthy();
+  lobby.thread.contact = {
+    peer: ada,
+    isFriend: false,
+    canMessage: false,
+    messageReason: 'friends_only',
+    canCall: false
+  };
+  expect(await screen.findByText('@ada принимает сообщения только от друзей')).toBeTruthy();
+  expect(screen.getByText('Ада не в ваших друзьях')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Заблокировать' })).toBeTruthy();
+  expect(screen.getAllByRole('button', { name: 'Добавить в друзья' })).toHaveLength(2);
+  expect(screen.queryByRole('textbox', { name: /Написать сообщение|^$/ })).toBeNull();
+  expect(screen.getByText('предыдущее сообщение')).toBeTruthy();
+});
 
 test('ArrowUp in an empty composer edits the latest own message, and Escape leaves it as it was', async () => {
   await renderDm(ada, [
@@ -110,8 +387,8 @@ test('switching threads closes an open editor', async () => {
   expect(screen.queryByRole('textbox', { name: 'Текст сообщения' })).toBeNull();
 });
 
-test('only the author is offered edit and delete in the message menu', async () => {
-  await renderDm(ada, [message('m1', 'ada', 'от Ады'), message('m2', 'me', 'от меня')]);
+test('the author is offered delete, with edit available only when messaging is allowed', async () => {
+  const lobby = await renderDm(ada, [message('m1', 'ada', 'от Ады'), message('m2', 'me', 'от меня')]);
 
   const menuItems = async (text: string): Promise<string[]> => {
     const row = instanceOf(screen.getByText(text).closest('[data-message-id]'), HTMLElement, 'message row');
@@ -131,6 +408,12 @@ test('only the author is offered edit and delete in the message menu', async () 
   const mine = await menuItems('от меня');
   expect(mine.some((label) => label.includes('Изменить'))).toBe(true);
   expect(mine.some((label) => label.includes('Удалить'))).toBe(true);
+
+  lobby.thread.contact = { peer: ada, isFriend: false, canCall: false, canMessage: false, messageReason: 'blocked' };
+  await nextTick();
+  const readOnly = await menuItems('от меня');
+  expect(readOnly.some((label) => label.includes('Изменить'))).toBe(false);
+  expect(readOnly.some((label) => label.includes('Удалить'))).toBe(true);
 });
 
 test('an invitation is answered from the card by the invited side only', async () => {
@@ -408,4 +691,301 @@ test('a hidden conversation reports nothing as read, and a shown one does again'
   arrive('m3');
   await vi.waitFor(() => expect(reads()).toBeGreaterThan(1));
   stop();
+});
+
+const voiceroom = authUser({ id: OFFICIAL_ACCOUNT_ID, login: 'voiceroom', displayName: 'VoiceRoom' });
+
+test('the official VoiceRoom chat opens without call, profile, friendship or block actions', async () => {
+  const lobby = await renderDm(voiceroom, [
+    message('m1', OFFICIAL_ACCOUNT_ID, 'Спасибо, чиним', { recipientId: 'me' }),
+    message('m2', 'me', 'Жду', { recipientId: OFFICIAL_ACCOUNT_ID })
+  ]);
+  lobby.thread.contact = {
+    peer: voiceroom,
+    isFriend: false,
+    canMessage: true,
+    messageReason: 'allowed',
+    canCall: false
+  };
+  expect(await screen.findByText('Спасибо, чиним')).toBeTruthy();
+  expect(screen.getByText('Отвечает разработчик')).toBeTruthy();
+  expect(screen.getByRole('img', { name: 'Официальный аккаунт VoiceRoom' })).toBeTruthy();
+  expect(screen.queryByText('VoiceRoom не в ваших друзьях')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Профиль' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Добавить в друзья' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Заблокировать' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Позвонить/ })).toBeNull();
+  expect(screen.getByPlaceholderText('Напишите, что улучшить или что работает не так…')).toBeTruthy();
+  // The chat row's menu keeps «Отметить непрочитанным» and the rest; the header has none.
+  expect(screen.queryByRole('button', { name: 'Ещё' })).toBeNull();
+});
+
+test.each([false, true])('the shortcut opens empty support without pinning it (rail: %s)', async (compact) => {
+  const lobby = useLobbyStore(pinia);
+  const { calls } = stubFetch({
+    ['GET /api/dm/' + OFFICIAL_ACCOUNT_ID + '/history?mode=latest&limit=50']: {
+      body: emptyHistory({ ...allowedContact, peer: voiceroom })
+    }
+  });
+  const shortcut = render(SupportShortcut, {
+    props: { userId: self.id, hidden: false, compact },
+    global: { plugins: [pinia], provide: { [LOBBY_KEY]: lobby } }
+  });
+  const label = 'Написать разработчику';
+  if (!compact) {
+    expect(screen.getByRole('heading', { name: 'Как вам VoiceRoom?' })).toBeTruthy();
+    expect(screen.getByText(/Я делаю его один и читаю каждое сообщение/)).toBeTruthy();
+  }
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: label }));
+  await vi.waitFor(() => expect(lobby.thread.peer?.id).toBe(OFFICIAL_ACCOUNT_ID));
+  expect(calls.some((call) => call.url.startsWith('/api/dm/' + OFFICIAL_ACCOUNT_ID))).toBe(true);
+  expect(lobby.conversations).toEqual([]);
+  await shortcut.rerender({ userId: OFFICIAL_ACCOUNT_ID });
+  expect(screen.queryByRole('button', { name: label })).toBeNull();
+});
+
+test('the card hides for good from its cross, and is gone once the chat with VoiceRoom exists', async () => {
+  const lobby = useLobbyStore(pinia);
+  const { calls } = stubFetch({
+    'POST /api/auth/feedback-card/hidden': { body: { ok: true, feedbackCardHidden: true } }
+  });
+  const global = { plugins: [pinia], provide: { [LOBBY_KEY]: lobby } };
+  const card = render(SupportShortcut, { props: { userId: self.id, hidden: false }, global });
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Скрыть' }));
+  expect(screen.queryByRole('button', { name: 'Написать разработчику' })).toBeNull();
+  await vi.waitFor(() => expect(calls.some((call) => call.url === '/api/auth/feedback-card/hidden')).toBe(true));
+  card.unmount();
+
+  // Hidden on another device: the account says so and the card never shows.
+  render(SupportShortcut, { props: { userId: self.id, hidden: true }, global });
+  expect(screen.queryByRole('button', { name: 'Написать разработчику' })).toBeNull();
+  cleanup();
+
+  // The chat appears after the first message: the card has done its job.
+  render(SupportShortcut, { props: { userId: self.id, hidden: false }, global });
+  expect(screen.getByRole('button', { name: 'Написать разработчику' })).toBeTruthy();
+  lobby.conversations.push({
+    peer: { ...voiceroom, badge: 'official' },
+    lastMessage: { at: 1, kind: 'text', preview: 'Привет', fromMe: true },
+    unreadCount: 0,
+    isFriend: false,
+    muted: false
+  });
+  await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Написать разработчику' })).toBeNull());
+});
+
+test('the empty support chat shows the greeting and links to the help page', async () => {
+  await renderDm(voiceroom);
+  expect(screen.getByText('Расскажите, что думаете')).toBeTruthy();
+  expect(screen.getByText(/Отвечу в этом чате/)).toBeTruthy();
+  expect(screen.getByText('VoiceRoom никогда не просит пароли и коды.')).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Подробнее' }).getAttribute('href')).toBe(
+    'https://docs.voiceroom.ru/account/support/'
+  );
+});
+
+test('regular chats offer photo and file uploads', async () => {
+  await renderDm();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Добавить вложение' }));
+  expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual([
+    'Загрузить фото',
+    'Прикрепить файл'
+  ]);
+  expect(screen.queryByText('VoiceRoom никогда не просит пароли и коды.')).toBeNull();
+});
+
+test.each(['send', 'switch accounts'])('the support composer can %s with a diagnostics upload', async (action) => {
+  const id = '00000000-0000-4000-8000-000000000018';
+  const name = 'voiceroom-diagnostics-2026-11-28-1200.txt';
+  const fileUrl = '/api/media/attachments/' + id + '/file';
+  const slot = parse(AttachmentAnswer, {
+    ok: true,
+    attachment: {
+      id,
+      context: 'dm',
+      state: 'pending',
+      mimeType: null,
+      bytes: null,
+      width: null,
+      height: null,
+      failureCode: null,
+      createdAt: 1,
+      updatedAt: 1,
+      kind: 'diagnostics',
+      name: null
+    }
+  });
+  const file: Attachment = {
+    id,
+    context: 'dm',
+    order: 0,
+    state: 'ready',
+    mimeType: 'text/plain',
+    bytes: 18432,
+    width: null,
+    height: null,
+    kind: 'diagnostics',
+    name,
+    url: fileUrl
+  };
+  const { calls } = stubFetch({
+    'POST /api/media/attachments': { body: slot },
+    ['POST /api/dm/' + OFFICIAL_ACCOUNT_ID]: {
+      body: {
+        ok: true,
+        message: message('diagnostics', self.id, '', { recipientId: OFFICIAL_ACCOUNT_ID, attachments: [file] })
+      }
+    },
+    ['POST /api/dm/' + OFFICIAL_ACCOUNT_ID + '/read']: { body: { ok: true } }
+  });
+  const uploaded = vi.fn();
+  const aborted = vi.fn();
+  let finishUpload: (() => void) | undefined;
+  vi.stubGlobal(
+    'XMLHttpRequest',
+    class {
+      upload = {};
+      status = 200;
+      responseText = JSON.stringify({
+        ...slot,
+        attachment: { ...slot.attachment, state: 'ready', mimeType: 'text/plain', bytes: 18432, name }
+      });
+      onload?: () => void;
+      onabort?: () => void;
+      open = uploaded;
+      setRequestHeader() {}
+      abort() {
+        aborted();
+        this.onabort?.();
+      }
+      send(body: FormData) {
+        const content = body.get('file');
+        expect(content).toBeInstanceOf(File);
+        if (content instanceof File) {
+          expect(content.type).toBe('text/plain');
+          expect(content.name).toMatch(/^voiceroom-diagnostics-/);
+        }
+        finishUpload = () => this.onload?.();
+      }
+    }
+  );
+  const session = useSessionStore(pinia);
+  session.setUser(self);
+  const lobby = await renderDm(voiceroom);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Добавить вложение' }));
+  expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual([
+    'Загрузить фото',
+    'Прикрепить файл',
+    'Приложить диагностику'
+  ]);
+  expect(screen.getByText('Версия, система и журнал приложения')).toBeTruthy();
+  await user.click(screen.getByRole('menuitem', { name: 'Приложить диагностику' }));
+  expect(await screen.findByRole('progressbar', { name: 'Загрузка диагностики' })).toBeTruthy();
+  expect(screen.queryByRole('link', { name: 'Скачать файл' })).toBeNull();
+  if (action === 'switch accounts') {
+    session.setUser(bob);
+    expect(aborted).toHaveBeenCalledOnce();
+    expect(Object.keys(localStorage).filter((key) => key.startsWith('voice-room:attachment-drafts:'))).toEqual([]);
+    expect(calls.every((call) => call.method !== 'DELETE')).toBe(true);
+    expect(calls.every((call) => call.url !== '/api/dm/' + OFFICIAL_ACCOUNT_ID)).toBe(true);
+    return;
+  }
+  await user.click(screen.getByPlaceholderText('Напишите, что улучшить или что работает не так…'));
+  await user.keyboard('Журнал{Enter}');
+  expect(calls.some((call) => call.url === '/api/dm/' + OFFICIAL_ACCOUNT_ID)).toBe(false);
+  expect(finishUpload).toBeTypeOf('function');
+  finishUpload?.();
+  const draft = await screen.findByRole('link', { name: 'Скачать файл' });
+  expect(draft.getAttribute('href')).toBe(fileUrl);
+  expect(screen.getByRole('group', { name })).toBeTruthy();
+  expect(uploaded).toHaveBeenCalledWith('PUT', '/api/media/attachments/' + id + '/content');
+  expect(calls.find((call) => call.url === '/api/media/attachments')?.body).toMatchObject({ kind: 'diagnostics' });
+
+  await user.click(screen.getByRole('button', { name: 'Отправить' }));
+  await vi.waitFor(() => {
+    expect(calls.find((call) => call.url === '/api/dm/' + OFFICIAL_ACCOUNT_ID)?.body).toMatchObject({
+      attachmentIds: [id]
+    });
+  });
+  expect(screen.queryByRole('button', { name: 'Удалить файл' })).toBeNull();
+  await vi.waitFor(() => expect(lobby.thread.messages[0]?.attachments).toEqual([file]));
+  expect((await screen.findByRole('link', { name: 'Скачать файл' })).getAttribute('href')).toBe(fileUrl);
+  expect(screen.queryByRole('button', { name: /Открыть изображение/ })).toBeNull();
+});
+
+test.each([false, true])(
+  'the call card sits right above the profile, under the support card (rail: %s)',
+  async (compact) => {
+    const lobby = useLobbyStore(pinia);
+    const { default: Sidebar } = await import('@/features/home/components/lobby/Sidebar.vue');
+    const { default: SidebarRail } = await import('@/features/home/components/lobby/SidebarRail.vue');
+    const activeVoice = {
+      roomName: '123',
+      avatarUrl: null,
+      muted: false,
+      deafened: false,
+      open: vi.fn(),
+      toggleMic: vi.fn(),
+      toggleDeafen: vi.fn(),
+      leave: vi.fn()
+    };
+    const global = { plugins: [pinia], provide: { [LOBBY_KEY]: lobby } };
+    if (compact) render(SidebarRail, { props: { user: self, activeVoice }, global });
+    else render(Sidebar, { props: { user: self, activeVoice, chatMenu: null }, global });
+    const support = screen.getAllByRole('button', { name: 'Написать разработчику' })[0];
+    const call = screen.getByRole('button', { name: compact ? 'Открыть комнату 123' : 'Выйти из голосовой комнаты' });
+    expect(
+      defined(support, 'support card').compareDocumentPosition(call) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  }
+);
+
+test('the profile shows what the two of you share, lists collapsed, and ends with the actions that end contact', async () => {
+  const day = 86_400_000;
+  stubFetch({
+    'GET /api/friends/ada/together': {
+      body: {
+        ok: true,
+        together: {
+          friendsSince: Date.now() - 47 * day,
+          callMs: 38 * 3_600_000,
+          longestCallMs: 3 * 3_600_000 + 12 * 60_000,
+          sharedRooms: [{ roomId: 'r1', name: 'Настолки', avatarUrl: null, members: 12 }],
+          mutualFriends: [authUser({ id: 'misha', login: 'misha', displayName: 'Миша' })],
+          mutualFriendCount: 3
+        }
+      }
+    }
+  });
+  const lobby = await renderDm();
+  lobby.thread.contact = { ...allowedContact, isFriend: true };
+  lobby.thread.profileOpen = true;
+  const profile = await screen.findByRole('complementary', { name: 'Профиль Ада' });
+  const panel = within(profile);
+
+  expect(await panel.findByText('Дружите 47 дней')).toBeTruthy();
+  expect(panel.getByText('38 ч')).toBeTruthy();
+  expect(panel.getByText('3 ч 12 мин')).toBeTruthy();
+  // No presence dot: the chat header already says it.
+  expect(profile.querySelector('.ui-avatar__dot')).toBeNull();
+
+  const rooms = panel.getByRole('button', { name: /Общие комнаты/ });
+  const friends = panel.getByRole('button', { name: /Общие друзья/ });
+  expect(rooms.getAttribute('aria-expanded')).toBe('false');
+  expect(panel.queryByText('Настолки')).toBeNull();
+  await userEvent.click(rooms);
+  expect(panel.getByText('Настолки')).toBeTruthy();
+  expect(panel.getByText('12 участников')).toBeTruthy();
+  await userEvent.click(friends);
+  expect(panel.getByText('Миша')).toBeTruthy();
+  expect(panel.getByText('и ещё 2')).toBeTruthy();
+
+  const buttons = panel.getAllByRole('button').map((button) => button.textContent?.trim());
+  expect(buttons.slice(-3)).toEqual(['Удалить из друзей', 'Заблокировать', 'Пожаловаться']);
+  await userEvent.click(panel.getByRole('button', { name: 'Пожаловаться' }));
+  expect(await screen.findByRole('dialog', { name: 'Пожаловаться на пользователя' })).toBeTruthy();
 });

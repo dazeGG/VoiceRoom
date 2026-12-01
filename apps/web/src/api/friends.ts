@@ -4,12 +4,16 @@
 import { t } from '@/shared/i18n';
 import {
   BlockApplied,
+  BlockBody,
   BlockList,
   Done,
   FriendList,
   FriendRequestAnswered,
   FriendRequests,
+  FriendSearch,
   FriendRequestSent,
+  PairSummaryAnswer,
+  type PairSummary,
   SendFriendRequestBody,
   type IncomingRequest,
   type OutgoingRequest,
@@ -32,6 +36,15 @@ export type { PublicUser } from '@voiceroom/shared/contracts/users';
 export async function fetchFriends(): Promise<Pick<FriendList, 'friends' | 'incomingRequestCount'>> {
   const { friends, incomingRequestCount } = await api.get('/api/friends', FriendList);
   return { friends, incomingRequestCount };
+}
+
+export async function searchPeople(query: string, signal: AbortSignal): Promise<FriendSearch['results']> {
+  const params = new URLSearchParams({ q: query });
+  const { results } = await api.get(`/api/friends/search?${params}`, FriendSearch, {
+    signal,
+    fallback: t('Не удалось найти людей')
+  });
+  return results;
 }
 
 export async function fetchRequests(): Promise<{ incoming: IncomingRequest[]; outgoing: OutgoingRequest[] }> {
@@ -72,9 +85,12 @@ export async function removeFriend(userId: string): Promise<void> {
   await api.delete(`/api/friends/${encodeURIComponent(userId)}`, Done);
 }
 
-// Blocking ends the friendship, cancels pending friend requests in both
-// directions, and — because DM and room invites both require an active
-// friendship — stops those too. It does not prevent sharing a room.
+// What the two of you share, for the profile's «Вы вдвоём».
+export async function fetchPairSummary(userId: string): Promise<PairSummary> {
+  return (await api.get(`/api/friends/${encodeURIComponent(userId)}/together`, PairSummaryAnswer)).together;
+}
+
+// Blocking ends the friendship, cancels pending requests and stops direct contact.
 
 function blockUrl(userId: string): string {
   return `/api/blocks/${encodeURIComponent(userId)}`;
@@ -84,8 +100,8 @@ export async function fetchBlockedUsers(): Promise<PublicUser[]> {
   return (await api.get('/api/blocks', BlockList)).users;
 }
 
-export async function blockUser(userId: string): Promise<BlockApplied['status']> {
-  return (await api.put(blockUrl(userId), BlockApplied)).status;
+export async function blockUser(userId: string, deleteConversation = false): Promise<BlockApplied['status']> {
+  return (await api.put(blockUrl(userId), BlockApplied, { deleteConversation }, { bodySchema: BlockBody })).status;
 }
 
 export async function unblockUser(userId: string): Promise<void> {

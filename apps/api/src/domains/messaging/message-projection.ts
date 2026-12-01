@@ -1,8 +1,9 @@
 // What a stored message carries when it leaves the API: its attachments
 // (public fields only) and, for a reply, the quoted message preview.
 
-import type { AttachmentContext, AttachmentState } from '@voiceroom/shared/contracts/media';
+import type { AttachmentContext, AttachmentKind, AttachmentState } from '@voiceroom/shared/contracts/media';
 import type { Attachment, ReplyPreview } from '@voiceroom/shared/contracts/messages';
+import { attachmentFileName, attachmentKind } from '../media/attachment.policy.ts';
 
 type Context = 'room' | 'dm';
 
@@ -16,6 +17,7 @@ export interface StoredAttachment {
   width?: number | null;
   height?: number | null;
   state: AttachmentState;
+  metadata?: unknown;
   [key: string]: unknown;
 }
 
@@ -34,9 +36,17 @@ export interface MessageProjectionDeps {
   } | null;
 }
 
+/** Where a ready attachment opens: an image's preview or a file's download. */
+function attachmentUrl(attachment: Pick<StoredAttachment, 'id' | 'state'>, kind: AttachmentKind): string | null {
+  if (attachment.state !== 'ready') return null;
+  return `/api/media/attachments/${encodeURIComponent(attachment.id)}/${kind === 'image' ? 'preview' : 'file'}`;
+}
+
 // Never the owner or storage keys: an attachment is visible to everyone who
 // can read the message.
 export function publicAttachment(attachment: StoredAttachment): Attachment {
+  const kind = attachmentKind(attachment);
+  const name = attachmentFileName(attachment);
   return {
     id: attachment.id,
     context: attachment.context,
@@ -46,7 +56,9 @@ export function publicAttachment(attachment: StoredAttachment): Attachment {
     width: attachment.width ?? null,
     height: attachment.height ?? null,
     state: attachment.state,
-    url: attachment.state === 'ready' ? `/api/media/attachments/${encodeURIComponent(attachment.id)}/preview` : null
+    url: attachmentUrl(attachment, kind),
+    kind,
+    name
   };
 }
 

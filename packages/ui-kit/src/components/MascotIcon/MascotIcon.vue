@@ -3,7 +3,7 @@ import { useId } from 'vue';
 
 import type { MascotIconProps } from './types';
 
-withDefaults(defineProps<MascotIconProps>(), { variant: 'blink', size: 44 });
+withDefaults(defineProps<MascotIconProps>(), { variant: 'blink', size: 44, tone: 'accent' });
 
 const uid = useId();
 const maskId = `mascot-band-${uid}`;
@@ -12,7 +12,7 @@ const headPath = 'M20 38 L20 10 L41 29 L59 29 L80 10 L80 38 Q85 46 85 56 Q85 86 
 
 <template>
   <svg
-    :class="['ui-mascot-icon', `ui-mascot-icon--${variant}`]"
+    :class="['ui-mascot-icon', `ui-mascot-icon--${variant}`, { 'ui-mascot-icon--brand': tone === 'brand' }]"
     viewBox="0 0 100 100"
     :width="size"
     :height="size"

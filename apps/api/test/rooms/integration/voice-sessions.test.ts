@@ -23,6 +23,7 @@ type SessionRow = {
   user_id: string | null;
   client_id: string | null;
   guest_id: string | null;
+  media_region: string | null;
   joined_at: Date;
   left_at: Date;
 };
@@ -59,7 +60,7 @@ test('a stay in voice is recorded when the peer leaves and when the API stops', 
   const port = await listen(server);
 
   const roomId = 'voice-session-room';
-  await runtime.services.getRoomStore().createRoom({ roomId, creatorIp: '127.0.0.1' });
+  await runtime.services.getRoomStore().createRoom({ roomId, creatorIp: '127.0.0.1', mediaRegion: 'moscow' });
   const { user } = await runtime.services
     .getUserStore()
     .createUser({ login: 'ada', displayName: 'Ада', password: 'lovelace-1843' });
@@ -83,7 +84,7 @@ test('a stay in voice is recorded when the peer leaves and when the API stops', 
   const rows = () =>
     db
       .query<SessionRow>(
-        'SELECT room_id, user_id, client_id, guest_id, joined_at, left_at FROM voice_sessions ORDER BY left_at'
+        'SELECT room_id, user_id, client_id, guest_id, media_region, joined_at, left_at FROM voice_sessions ORDER BY left_at'
       )
       .then((result) => result.rows);
   assert.deepEqual(await rows(), [], 'nothing is written while the stay goes on');
@@ -105,6 +106,7 @@ test('a stay in voice is recorded when the peer leaves and when the API stops', 
   assert.equal(afterGuestLeft.length, 1);
   const guestRow = defined(afterGuestLeft[0], 'the guest voice session row');
   assert.equal(guestRow.room_id, roomId);
+  assert.equal(guestRow.media_region, 'moscow');
   assert.equal(guestRow.user_id, null, 'a guest has no account');
   assert.equal(guestRow.client_id, guestClientId, 'the explicit installation id wins over the legacy guest id');
   assert.equal(guestRow.guest_id, guestId, 'the feedback guest id retains its own meaning');
@@ -130,6 +132,7 @@ test('a stay in voice is recorded when the peer leaves and when the API stops', 
   const adaRow = defined(afterStop[1], "Ada's voice session row");
   assert.equal(adaRow.user_id, user.id);
   assert.equal(adaRow.room_id, roomId);
+  assert.equal(adaRow.media_region, 'moscow');
   assert.equal(adaRow.client_id, adaClientId, 'older account clients sent their random browser id as guestId');
   assert.equal(adaRow.guest_id, null, 'a signed-in account does not become a guest');
   assert.ok(adaRow.left_at.getTime() >= beforeStop - 1000);

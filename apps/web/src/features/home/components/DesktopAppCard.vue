@@ -1,11 +1,12 @@
 <script setup lang="ts">
 // The desktop app: what it adds and one row per build. The build for this
-// computer is filled with the accent; a click downloads the latest release,
-// or opens the releases page when it cannot be fetched.
+// computer starts filled with the accent; a click selects that build and
+// downloads the latest release, or opens the releases page when it cannot be
+// fetched. The install note under the builds follows the selected system.
 import { t } from '@/shared/i18n';
 import { faApple, faWindows } from '@fortawesome/free-brands-svg-icons';
 import { Check, Clapperboard, Copy, Download, Gamepad2, Keyboard, Power } from '@lucide/vue';
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { fetchDesktopRelease, type DesktopRelease } from '@/api/desktop';
 import {
   DESKTOP_BUILDS,
@@ -53,12 +54,13 @@ const PERKS = [
 const release = ref<DesktopRelease | null>(null);
 const releaseLoading = ref(true);
 const releaseError = ref(false);
-const recommendedId = ref<DesktopBuildId>('mac-arm64');
+const selectedId = ref<DesktopBuildId>('mac-arm64');
+const selectedMac = computed(() => DESKTOP_BUILDS.find((build) => build.id === selectedId.value)?.mac ?? false);
 const downloadingId = ref('');
 const cmdCopied = ref(false);
 
 onMounted(() => {
-  recommendedId.value = detectDesktopBuildId();
+  selectedId.value = detectDesktopBuildId();
   void fetchDesktopRelease()
     .then((value) => (release.value = value))
     .catch(() => (releaseError.value = true))
@@ -67,6 +69,7 @@ onMounted(() => {
 
 function download(buildId: DesktopBuildId): void {
   if (downloadingId.value) return;
+  selectedId.value = buildId;
   downloadingId.value = buildId;
   startDesktopBuildDownload(release.value, buildId);
   window.setTimeout(() => (downloadingId.value = ''), 1500);
@@ -110,7 +113,7 @@ async function copyCommand(): Promise<void> {
         v-for="build in DESKTOP_BUILDS"
         :key="build.id"
         class="desktop-card__build"
-        :class="{ 'desktop-card__build--recommended': build.id === recommendedId }"
+        :class="{ 'desktop-card__build--recommended': build.id === selectedId }"
         :disabled="downloadingId === build.id"
         @click="download(build.id)"
       >
@@ -129,23 +132,26 @@ async function copyCommand(): Promise<void> {
     </div>
 
     <div class="desktop-card__note">
-      <p>
+      <template v-if="selectedMac">
+        <p>{{ t('Приложение не подписано. После установки один раз выполните в Терминале:') }}</p>
+        <div class="desktop-card__cmd">
+          <code>{{ QUARANTINE_CMD }}</code>
+          <Button variant="plain" size="sm" @click="copyCommand">
+            <template #icon
+              ><Check v-if="cmdCopied" v-bind="iconXs" aria-hidden="true" />
+              <Copy v-else v-bind="iconXs" aria-hidden="true"
+            /></template>
+            {{ cmdCopied ? t('Скопировано') : t('Копировать') }}
+          </Button>
+        </div>
+      </template>
+      <p v-else>
         {{
           t(
-            'Приложение не подписано. В macOS после установки выполните в Терминале, в Windows — «Подробнее» → «Выполнить в любом случае».'
+            'Приложение не подписано. Если Windows покажет предупреждение, нажмите «Подробнее» → «Выполнить в любом случае».'
           )
         }}
       </p>
-      <div class="desktop-card__cmd">
-        <code>{{ QUARANTINE_CMD }}</code>
-        <Button variant="plain" size="sm" @click="copyCommand">
-          <template #icon
-            ><Check v-if="cmdCopied" v-bind="iconXs" aria-hidden="true" />
-            <Copy v-else v-bind="iconXs" aria-hidden="true"
-          /></template>
-          {{ cmdCopied ? t('Скопировано') : t('Копировать') }}
-        </Button>
-      </div>
     </div>
   </section>
 </template>

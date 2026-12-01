@@ -29,7 +29,8 @@ const USER: StoredUser = {
   badge: null,
   deletedAt: null,
   desktopAppSeenAt: null,
-  appPromptSeenAt: null
+  appPromptSeenAt: null,
+  feedbackCardHiddenAt: null
 };
 
 function seat(accountUserId: string | null, transportId = 't1'): AdmissionPeer {

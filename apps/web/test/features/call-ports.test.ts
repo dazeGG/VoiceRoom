@@ -238,7 +238,7 @@ test('web derives body classes from the five call-owned page fields', async () =
   expect(document.body.className).toBe('');
 });
 
-test('embedded cached account entry persists its name and starts host effects synchronously', async () => {
+test('embedded cached account entry applies its name and starts host effects synchronously', async () => {
   const pinia = createPinia();
   setActivePinia(pinia);
   const { createWebCallPorts } = await import('@/features/room/adapters/web-call-ports');
@@ -252,13 +252,14 @@ test('embedded cached account entry persists its name and starts host effects sy
     '/api/auth/rooms': { body: { ok: true, rooms: [] } }
   });
   useSessionStore(pinia).setUser(authUser({ displayName: 'Cached account' }));
-  localStorage.removeItem('voice-room:name');
+  localStorage.setItem('voice-room:name', 'Remembered guest');
   setRoomEmbedded(true);
   Object.assign(state, { roomId: 'abc123', roomIsStatic: true });
   onTestFinished(installCallPorts(createWebCallPorts(pinia)));
 
   const entering = resolveRoomEntryName();
-  expect(localStorage.getItem('voice-room:name')).toBe('Cached account');
+  expect(state.savedName).toBe('Cached account');
+  expect(localStorage.getItem('voice-room:name')).toBe('Remembered guest');
   expect(fetch.calls.map(({ method, url }) => `${method} ${url}`)).toEqual([
     'POST /api/auth/rooms',
     'GET /api/auth/rooms'

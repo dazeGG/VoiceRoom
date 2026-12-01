@@ -15,8 +15,8 @@ export interface SfuTotals {
   packetsOut: number;
   lostOut: number;
   retransmitOut: number;
-  cpuSeconds: number;
-  rssBytes: number;
+  cpuSeconds: number | null;
+  rssBytes: number | null;
 }
 
 export interface SfuProbe {
@@ -65,6 +65,7 @@ export function sfuTotalsOf(samples: Sample[]): SfuTotals | null {
       )
       .reduce((total, sample) => total + sample.value, 0);
   if (!samples.some((sample) => sample.name === 'livekit_room_total')) return null;
+  const processMetric = (name: string) => (samples.some((sample) => sample.name === name) ? sum(name) : null);
   return {
     bytesIn: sum('livekit_packet_bytes', { direction: 'incoming' }),
     bytesOut: sum('livekit_packet_bytes', { direction: 'outgoing' }),
@@ -73,8 +74,8 @@ export function sfuTotalsOf(samples: Sample[]): SfuTotals | null {
     packetsOut: sum('livekit_packet_total', { direction: 'outgoing', transmission: 'initial' }),
     lostOut: sum('livekit_packet_loss_total', { direction: 'outgoing' }),
     retransmitOut: sum('livekit_packet_total', { direction: 'outgoing', transmission: 'retransmit' }),
-    cpuSeconds: sum('process_cpu_seconds_total'),
-    rssBytes: sum('process_resident_memory_bytes')
+    cpuSeconds: processMetric('process_cpu_seconds_total'),
+    rssBytes: processMetric('process_resident_memory_bytes')
   };
 }
 

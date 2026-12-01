@@ -19,7 +19,7 @@
       calc(100vw - var(--space-16)),
       max(220px, var(--reka-popper-available-width, 100vw))
     );
-    max-height: min(calc(var(--space-64) * 5), 60dvh, var(--reka-popper-available-height, 100dvh));
+    max-height: min(calc(var(--space-64) * 7), 70dvh, var(--reka-popper-available-height, 100dvh));
     overflow: auto;
     overscroll-behavior: contain;
     outline: none;
@@ -76,6 +76,11 @@
       outline: var(--space-2) solid var(--vr-accent);
       outline-offset: calc(-1 * var(--space-2));
     }
+  }
+
+  // The hint gives way to the label: it stays on one line and ends in an ellipsis.
+  &__item--hint &__text {
+    flex: 1 0 auto;
   }
 
   &__item--two-line {
@@ -160,11 +165,14 @@
   }
 
   &__hint {
-    max-inline-size: 50%;
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
     color: var(--vr-text-muted);
     font-size: 0.75rem;
     text-align: end;
-    overflow-wrap: anywhere;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   &__label {

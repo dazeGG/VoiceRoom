@@ -21,7 +21,7 @@
 .room-cta-slot {
   position: fixed;
   right: 0;
-  bottom: calc(max(var(--space-24), env(safe-area-inset-bottom)) + 80px);
+  bottom: calc(max(var(--space-24), env(safe-area-inset-bottom)) + var(--space-64) + var(--space-16));
   left: 0;
   z-index: 15;
   display: flex;
@@ -30,24 +30,19 @@
   gap: var(--space-8);
   padding-inline: var(--space-16);
   pointer-events: none;
+  translate: 0;
+}
+
+.stage > .room-cta-slot {
+  position: absolute;
 }
 
 .room-cta-slot > * {
-  max-width: min(640px, 100%);
   pointer-events: auto;
 }
 
-body.lobby--embedded .room-cta-slot {
-  left: var(--lobby-sidebar-width, 280px);
-}
-
-@media (min-width: 901px) {
-  body.chat--open .room-cta-slot {
-    right: var(--room-panel-width);
-  }
-}
-
 .room-cta-slot__hint {
+  max-width: min(640px, 100%);
   margin: 0;
   padding: var(--space-6) var(--space-12);
   border-radius: var(--radius-pill);

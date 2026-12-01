@@ -5,6 +5,7 @@ import { computed } from 'vue';
 import { avatarInitial } from '@voiceroom/ui-kit/avatar-initial';
 import { getAvatarColor } from '@voiceroom/ui-kit/avatar-colors';
 
+import MascotIcon from '../MascotIcon/MascotIcon.vue';
 import type { AvatarProps } from './types';
 
 const props = withDefaults(defineProps<AvatarProps>(), {
@@ -17,7 +18,8 @@ const props = withDefaults(defineProps<AvatarProps>(), {
   online: null,
   showDot: false,
   dnd: false,
-  afk: false
+  afk: false,
+  brand: false
 });
 
 const presence = computed(() => (props.dnd ? 'dnd' : props.afk ? 'afk' : props.online ? 'online' : 'offline'));
@@ -34,6 +36,7 @@ defineSlots<{ fallback?(): unknown }>();
       'ui-avatar',
       {
         'ui-avatar--squircle': shape === 'squircle',
+        'ui-avatar--speaking': speaking,
         'ui-avatar--ringing': ringing,
         'ui-avatar--ringing-animated': ringing === 'ringing',
         'ui-avatar--ringing-stage': ringing && size >= 96
@@ -42,14 +45,16 @@ defineSlots<{ fallback?(): unknown }>();
     :style="{
       '--avatar-dimension': size === 80 ? undefined : `var(--size-${size}, ${size}px)`,
       '--ring': ring,
-      background: background || palette.background,
+      background: brand ? 'transparent' : background || palette.background,
       color: foreground || (background ? 'var(--vr-text)' : palette.foreground)
     }"
     aria-hidden="true"
   >
-    <AvatarImage v-if="src" :src="src" alt="" />
+    <AvatarImage v-if="src && !brand" :src="src" alt="" />
     <AvatarFallback
-      ><slot name="fallback">{{ avatarInitial(name) }}</slot></AvatarFallback
+      ><MascotIcon v-if="brand" variant="still" tone="brand" :size="size" /><slot v-else name="fallback">{{
+        avatarInitial(name)
+      }}</slot></AvatarFallback
     >
     <span
       v-if="showDot"

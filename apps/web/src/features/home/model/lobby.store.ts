@@ -25,9 +25,11 @@ import {
   unblockUser as apiUnblockUser
 } from '@/api/friends';
 import {
+  deleteDirectConversation,
   deleteDirectMessage,
   directMessageFromView,
   editDirectMessage,
+  markThreadRead,
   respondRoomInvite,
   sendDirectMessage,
   type DirectMessage
@@ -43,11 +45,14 @@ import { startSystemPresenceIdleTracking } from '@/shared/presence-idle';
 import { useDmThread } from './use-dm-thread';
 import { Outbox } from '@/shared/chat/outbox';
 import { useFriendPresence } from './use-friend-presence';
+import { useConversations } from './use-conversations';
 import { BrowserNotificationRouting } from './browser-notification-routing';
 import type { RoomSocial } from '@/features/room/social';
+import { useFriendCallStore } from '@/features/friend-call/friend-call.store';
 
 export type LobbyMode = 'friends' | 'rooms';
 export type LobbyView = 'home' | 'dm' | 'people';
+export type PeopleTab = 'online' | 'all' | 'requests';
 
 // Invitations used to be mirrored per device in localStorage; they now live in
 // the DM thread itself, so stale local copies are just cleaned up.
@@ -68,13 +73,37 @@ export const useLobbyStore = defineStore('lobby', () => {
   const requests = ref<{ incoming: IncomingRequest[]; outgoing: OutgoingRequest[] }>({ incoming: [], outgoing: [] });
   const mode = ref<LobbyMode>('friends');
   const view = ref<LobbyView>('home');
+  const peopleTab = ref<PeopleTab>('all');
   const selectedFriendId = ref<string | null>(null);
-  const thread = reactive(useDmThread((peerId) => view.value === 'dm' && selectedFriendId.value === peerId));
+  const conversations = useConversations();
+  const thread = reactive(
+    useDmThread(
+      (peerId) => view.value === 'dm' && selectedFriendId.value === peerId,
+      () => void conversations.refresh()
+    )
+  );
   /** Friends currently typing to this account, keyed by their user id. */
   const dmTyping = createTypingTracker();
 
   let stopRealtime: (() => void) | null = null;
   let selfId = '';
+  const manualUnread = ref<string[]>([]);
+  function setManualUnread(userId: string, unread: boolean): void {
+    manualUnread.value = unread
+      ? [...new Set([...manualUnread.value, userId])]
+      : manualUnread.value.filter((id) => id !== userId);
+    try {
+      localStorage.setItem(`voice-room:manual-unread:${selfId}`, JSON.stringify(manualUnread.value));
+    } catch {
+      /* Keep the marker for this session. */
+    }
+  }
+  function isConversationUnread(userId: string): boolean {
+    return (
+      manualUnread.value.includes(userId) ||
+      (conversations.entries.value.find((entry) => entry.peer.id === userId)?.unreadCount ?? 0) > 0
+    );
+  }
   // Enters voice in a room through the page's usual confirmation flow.
   let onEnterRoom: (roomId: string) => void = () => {};
   let onBrowse: (peerId?: string) => void = () => {};
@@ -101,6 +130,21 @@ export const useLobbyStore = defineStore('lobby', () => {
     return friends.value.find((entry) => entry.user.id === userId);
   }
 
+  // Every applied conversation deletion takes the next epoch. A friends
+  // snapshot requested before it must not bring back the deleted chat's
+  // unread count and last message, and a cleanup that the realtime event
+  // already did must not run again over a conversation reopened meanwhile.
+  let deletionEpoch = 0;
+  const conversationDeletedAt = new Map<string, number>();
+
+  function deletedSince(userId: string, epoch: number): boolean {
+    return (conversationDeletedAt.get(userId) ?? 0) > epoch;
+  }
+
+  function isFriendOnline(userId: string): boolean {
+    return presence.onlineOr(userId, findFriend(userId)?.online);
+  }
+
   function applyOnlineToFriends(): void {
     if (!presence.ready.value) return;
     for (const friend of friends.value) {
@@ -118,6 +162,8 @@ export const useLobbyStore = defineStore('lobby', () => {
   // copy — the friend list, pending requests, and the open DM header.
   function applyFriendProfile(user: PublicUser | undefined): void {
     if (!user?.id) return;
+    const conversation = conversations.entries.value.find(({ peer }) => peer.id === user.id);
+    if (conversation) conversation.peer = { ...conversation.peer, ...user };
     const friend = findFriend(user.id);
     if (friend) friend.user = { ...friend.user, ...user };
     requests.value.incoming = requests.value.incoming.map((request) =>
@@ -134,15 +180,20 @@ export const useLobbyStore = defineStore('lobby', () => {
   // --- Loading ------------------------------------------------------------
 
   async function refreshFriends(): Promise<void> {
+    const epoch = deletionEpoch;
     const { friends: fetched, incomingRequestCount: incomingCount } = await fetchFriends();
     // A friend created after the last `ready` snapshot is not represented in the
     // presence cache yet. Seed that one relationship from the fresh HTTP result;
     // subsequent presence events remain authoritative.
     presence.seed(fetched.map((friend) => ({ userId: friend.user.id, online: friend.online })));
-    friends.value = fetched.map((friend) => ({
-      ...friend,
-      online: presence.onlineOr(friend.user.id, friend.online)
-    }));
+    friends.value = fetched.map((friend) => {
+      const merged = { ...friend, online: presence.onlineOr(friend.user.id, friend.online) };
+      if (!deletedSince(friend.user.id, epoch)) return merged;
+      // The server built this snapshot before a deletion applied here; what the
+      // deletion and the live events since left locally is newer.
+      const current = findFriend(friend.user.id);
+      return { ...merged, unreadCount: current?.unreadCount ?? 0, lastMessage: current?.lastMessage ?? null };
+    });
     incomingRequestCount.value = incomingCount;
     loaded.value = true;
   }
@@ -160,9 +211,12 @@ export const useLobbyStore = defineStore('lobby', () => {
     requests.value = { incoming: [], outgoing: [] };
     mode.value = 'friends';
     view.value = 'home';
+    peopleTab.value = 'all';
     selectedFriendId.value = null;
     outboxes.clear();
+    conversationDeletedAt.clear();
     selfId = '';
+    manualUnread.value = [];
   }
 
   // Start the lobby: load the friend list and subscribe to the realtime stream. Returns a
@@ -174,12 +228,20 @@ export const useLobbyStore = defineStore('lobby', () => {
   ): () => void {
     const preferences = useNotificationPreferencesStore();
     selfId = currentUserId;
+    try {
+      const stored: unknown = JSON.parse(localStorage.getItem(`voice-room:manual-unread:${selfId}`) || '[]');
+      const entries: unknown[] = Array.isArray(stored) ? stored : [];
+      manualUnread.value = entries.filter((id): id is string => typeof id === 'string');
+    } catch {
+      manualUnread.value = [];
+    }
     presence.reset();
     clearLegacyResolvedRoomInvitations();
     if (!preferences.areNotificationPreferencesLoadedFor(currentUserId)) {
       preferences.prepareNotificationPreferences(currentUserId, initialDoNotDisturb, initialPresenceStatus);
     }
     stopRealtime = getAppRealtime().subscribe(handleRealtimeEvent);
+    conversations.start();
     void Promise.all([refreshFriends(), refreshRequests()]).catch(() => {
       loaded.value = true;
     });
@@ -203,6 +265,7 @@ export const useLobbyStore = defineStore('lobby', () => {
       presence.reset();
       browserNotifications.stop();
       thread.close();
+      conversations.stop();
       reset();
       preferences.resetNotificationPreferences();
     };
@@ -220,13 +283,16 @@ export const useLobbyStore = defineStore('lobby', () => {
     view.value = 'home';
   }
 
-  function showPeople(): void {
+  function showPeople(tab: PeopleTab = 'all'): void {
     onBrowse();
+    mode.value = 'friends';
+    peopleTab.value = tab;
     view.value = 'people';
     void refreshRequests().catch(() => {});
   }
 
   async function openDm(userId: string): Promise<void> {
+    setManualUnread(userId, false);
     onBrowse(userId);
     mode.value = 'friends';
     selectedFriendId.value = userId;
@@ -234,7 +300,14 @@ export const useLobbyStore = defineStore('lobby', () => {
     // Locally clear the unread badge; the GET also marks read server-side.
     const friend = findFriend(userId);
     if (friend) friend.unreadCount = 0;
-    await thread.open(userId, friend?.user ?? null);
+    const peer = conversations.entries.value.find((entry) => entry.peer.id === userId)?.peer;
+    await thread.open(userId, friend?.user ?? peer ?? null);
+  }
+
+  async function markConversationRead(userId: string): Promise<void> {
+    await markThreadRead(userId);
+    setManualUnread(userId, false);
+    void conversations.refresh();
   }
 
   async function resyncOpenThread(): Promise<void> {
@@ -270,16 +343,28 @@ export const useLobbyStore = defineStore('lobby', () => {
   function outboxFor(peerId: string): Outbox<OutgoingDirectMessage, DirectMessage> {
     let outbox = outboxes.get(peerId);
     if (!outbox) {
-      outbox = markRaw(
+      const created = markRaw(
         new Outbox<OutgoingDirectMessage, DirectMessage>({
-          deliver: ({ text, attachmentIds, replyTo }, idempotencyKey) =>
-            sendDirectMessage(peerId, text, attachmentIds, replyTo, idempotencyKey),
+          deliver: async ({ text, attachmentIds, replyTo }, idempotencyKey) => {
+            try {
+              return await sendDirectMessage(peerId, text, attachmentIds, replyTo, idempotencyKey);
+            } catch (error) {
+              if (selectedFriendId.value === peerId) void thread.resync(peerId).catch(() => {});
+              throw error;
+            }
+          },
           onSent: (message) => {
-            if (selectedFriendId.value === peerId) thread.append(message);
+            if (outboxes.get(peerId) !== created) return;
+            if (selectedFriendId.value === peerId) {
+              thread.append(message);
+              void thread.noteRealtimeRendered(peerId, message);
+            }
             bumpLastMessage(peerId, message);
+            void conversations.refresh();
           }
         })
       );
+      outbox = created;
       outboxes.set(peerId, outbox);
     }
     return outbox;
@@ -292,6 +377,7 @@ export const useLobbyStore = defineStore('lobby', () => {
     // Remove locally; the realtime delete will also arrive for other tabs. Refresh
     // the summary so last-message ordering and unread badges reflect soft-deletes.
     thread.remove(messageId);
+    void conversations.refresh();
     await refreshFriends().catch(() => {});
   }
 
@@ -316,8 +402,14 @@ export const useLobbyStore = defineStore('lobby', () => {
   }
 
   function applyEditedMessage(message: DirectMessage): void {
+    if (!message.call) void conversations.refresh();
     const peerId = message.senderId === selfId ? message.recipientId : message.senderId;
-    if (!message.call || (view.value === 'dm' && selectedFriendId.value === peerId)) thread.replace(message);
+    const isOpenThread = view.value === 'dm' && selectedFriendId.value === peerId;
+    if (isOpenThread) thread.replace(message);
+    // A re-ring edits the existing card, whose sender is still the original caller.
+    if (isOpenThread && message.call?.outcome === 'live' && thread.contact?.messageReason === 'unanswered_cap') {
+      void thread.resync(peerId).catch(() => {});
+    }
     if (message.call) return;
     const friend = findFriend(peerId);
     if (friend?.lastMessage?.id === message.id) {
@@ -358,18 +450,21 @@ export const useLobbyStore = defineStore('lobby', () => {
 
   async function addFriendByLogin(login: string): Promise<{ status: SendRequestStatus; user: PublicUser }> {
     const result = await sendFriendRequest(login);
+    if (result.status === 'accepted') void conversations.refresh();
     await Promise.all([refreshFriends().catch(() => {}), refreshRequests().catch(() => {})]);
     return result;
   }
 
   async function addFriendByUserId(userId: string): Promise<{ status: SendRequestStatus; user: PublicUser }> {
     const result = await sendFriendRequestByUserId(userId);
+    if (result.status === 'accepted') void conversations.refresh();
     await Promise.all([refreshFriends().catch(() => {}), refreshRequests().catch(() => {})]);
     return result;
   }
 
   async function acceptRequest(requestId: string): Promise<void> {
     await acceptFriendRequest(requestId);
+    void conversations.refresh();
     await Promise.all([refreshFriends().catch(() => {}), refreshRequests().catch(() => {})]);
   }
 
@@ -385,22 +480,54 @@ export const useLobbyStore = defineStore('lobby', () => {
 
   async function removeFriend(userId: string): Promise<void> {
     await apiRemoveFriend(userId);
-    if (selectedFriendId.value === userId) {
-      view.value = 'home';
-      selectedFriendId.value = null;
-    }
+    void conversations.refresh();
+    if (selectedFriendId.value === userId) void thread.resync(userId).catch(() => {});
     await refreshFriends().catch(() => {});
   }
 
-  // Blocking is server-side a superset of unfriending, so the local cleanup is the
-  // same: leave the DM view if it was open on them, then resync.
-  async function blockUser(userId: string): Promise<void> {
-    await apiBlockUser(userId);
-    if (selectedFriendId.value === userId) {
-      view.value = 'home';
-      selectedFriendId.value = null;
-    }
+  // A block keeps the chat, as unfriending does: the list and an open thread resync
+  // to the blocked state. Only «Удалить переписку» takes the conversation away.
+  async function blockUser(userId: string, deleteConversation = false): Promise<void> {
+    const epoch = deletionEpoch;
+    await apiBlockUser(userId, deleteConversation);
+    if (!deleteConversation) {
+      void conversations.refresh();
+      if (selectedFriendId.value === userId) void thread.resync(userId).catch(() => {});
+    } else if (!deletedSince(userId, epoch)) applyConversationDeleted(userId);
     await Promise.all([refreshFriends().catch(() => {}), refreshRequests().catch(() => {})]);
+  }
+
+  function applyConversationDeleted(userId: string): void {
+    conversationDeletedAt.set(userId, ++deletionEpoch);
+    browserNotifications.forgetPeer(userId);
+    const friend = findFriend(userId);
+    if (friend) {
+      friend.unreadCount = 0;
+      friend.lastMessage = null;
+    }
+    const outbox = outboxes.get(userId);
+    if (outbox) outbox.items = [];
+    outboxes.delete(userId);
+    dmTyping.clear(userId);
+    useFriendCallStore().clearPeerMisses(userId);
+    dropConversation(userId);
+    thread.forget(userId);
+  }
+
+  async function deleteConversation(userId: string): Promise<void> {
+    const epoch = deletionEpoch;
+    await deleteDirectConversation(userId);
+    if (!deletedSince(userId, epoch)) applyConversationDeleted(userId);
+  }
+
+  function dropConversation(userId: string): void {
+    setManualUnread(userId, false);
+    conversations.remove(userId);
+    if (selectedFriendId.value === userId) {
+      if (view.value === 'dm') view.value = 'home';
+      selectedFriendId.value = null;
+      thread.close();
+    }
   }
 
   async function unblockUser(userId: string): Promise<void> {
@@ -444,6 +571,7 @@ export const useLobbyStore = defineStore('lobby', () => {
         // friend list carries each chat's unread count and last message, and the
         // open thread is re-fetched so its bodies and editedAt markers converge.
         void refreshFriends().catch(() => {});
+        void conversations.refresh();
         void resyncOpenThread().catch(() => {});
         break;
       }
@@ -461,15 +589,20 @@ export const useLobbyStore = defineStore('lobby', () => {
         if (preferences.areNotificationPreferencesLoadedFor(selfId)) playFriendAcceptedCue();
         void refreshFriends().catch(() => {});
         void refreshRequests().catch(() => {});
+        void conversations.refresh();
+        if (selectedFriendId.value === event.payload.userId) void thread.resync(event.payload.userId).catch(() => {});
         break;
       }
       case 'friend.removed': {
+        void conversations.refresh();
+        if (selectedFriendId.value === event.payload.userId) void thread.resync(event.payload.userId).catch(() => {});
         void refreshFriends().catch(() => {});
         void refreshRequests().catch(() => {});
         break;
       }
       case 'friend.updated': {
         applyFriendProfile(event.payload.user);
+        void conversations.refresh();
         break;
       }
       case 'ring.incoming': {
@@ -482,8 +615,13 @@ export const useLobbyStore = defineStore('lobby', () => {
       case 'dm.message': {
         const message = directMessageFromView(event.payload.message);
         const peerId = message.senderId === selfId ? message.recipientId : message.senderId;
+        void conversations.refresh();
         if (message.call) {
-          if (view.value === 'dm' && selectedFriendId.value === peerId) thread.append(message);
+          if (view.value === 'dm' && selectedFriendId.value === peerId) {
+            thread.append(message);
+            if (message.senderId !== selfId && message.readAt == null)
+              void thread.noteRealtimeRendered(peerId, message);
+          }
           break;
         }
         // The message itself ends that friend's "typing" state.
@@ -520,10 +658,14 @@ export const useLobbyStore = defineStore('lobby', () => {
         const mid = event.payload?.messageId;
         if (mid) {
           thread.remove(mid);
+          void conversations.refresh();
           void refreshFriends().catch(() => {});
         }
         break;
       }
+      case 'dm.conversation.deleted':
+        applyConversationDeleted(event.payload.peerId);
+        break;
       case 'dm.typing': {
         if (event.payload?.userId && event.payload.userId !== selfId) {
           dmTyping.note(event.payload.userId, '', typingActivityOf(event.payload.activity));
@@ -559,8 +701,17 @@ export const useLobbyStore = defineStore('lobby', () => {
     requests,
     mode,
     view,
+    peopleTab,
     selectedFriendId,
     thread,
+    conversations: conversations.entries,
+    manualUnread,
+    isConversationUnread,
+    setManualUnread,
+    conversationsLoaded: conversations.loaded,
+    conversationsFailed: conversations.failed,
+    markConversationRead,
+    isFriendOnline,
     dmTyping,
     roomSocial,
     configure,
@@ -577,6 +728,7 @@ export const useLobbyStore = defineStore('lobby', () => {
     respondRoomInvitation,
     outboxFor,
     deleteMessage,
+    deleteConversation,
     editMessage,
     getFriendRelationship,
     getKnownLogin,

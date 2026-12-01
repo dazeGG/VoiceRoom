@@ -14,7 +14,7 @@ import {
 } from '../../../src/platform/livekit-metrics.ts';
 import { createSystemSampler, sfuMinute } from '../../../src/domains/ops/system-snapshot.service.ts';
 import type { SystemSnapshot } from '../../../src/domains/ops/system-snapshot.repository.ts';
-import { readLiveKitMetricsUrl } from '../../../src/app/config.ts';
+import { readApiConfig, readLiveKitMetricsUrl } from '../../../src/app/config.ts';
 import type { CpuTimes } from '../../../src/platform/host-probe.ts';
 import { defined } from '../../helpers/assert-defined.ts';
 
@@ -101,6 +101,18 @@ test('the metrics URL is read only when it is an http(s) URL', () => {
     readLiveKitMetricsUrl({ LIVEKIT_METRICS_URL: ' http://livekit:6789/metrics ' }),
     'http://livekit:6789/metrics'
   );
+});
+
+test('the secondary metrics URL is optional and validated independently from the primary', () => {
+  const primary = { LIVEKIT_METRICS_URL: 'http://livekit:6789/metrics' };
+  assert.equal(readApiConfig(primary).LIVEKIT_SECONDARY_METRICS_URL, '');
+  assert.equal(
+    readApiConfig({ ...primary, LIVEKIT_SECONDARY_METRICS_URL: 'ws://secondary:7880' }).LIVEKIT_SECONDARY_METRICS_URL,
+    ''
+  );
+  const config = readApiConfig({ ...primary, LIVEKIT_SECONDARY_METRICS_URL: ' https://secondary:6789/metrics ' });
+  assert.equal(config.LIVEKIT_METRICS_URL, primary.LIVEKIT_METRICS_URL);
+  assert.equal(config.LIVEKIT_SECONDARY_METRICS_URL, 'https://secondary:6789/metrics');
 });
 
 const MINUTE = 60_000;

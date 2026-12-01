@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 
 import { createFriendStore } from '../../../src/app/friend-store.ts';
+import { loadContactFacts } from '../../../src/domains/social/contact-facts.repository.ts';
+import { authorizeMessageEdit } from '../../../src/domains/social/contact.service.ts';
+import type { ContactFacts } from '../../../src/domains/social/contact.policy.ts';
+import { kyselyOn } from '../../../src/platform/db/kysely.ts';
 import { orderedPair } from '../../../src/domains/social/social-records.ts';
 import { createUserStore } from '../../../src/app/user-store.ts';
 import { runMigrations } from '../../../src/lib/migrate.ts';
@@ -18,7 +22,7 @@ async function createStores(t: TestContext) {
   t.after(async () => {
     await cleanup();
   });
-  return { users, friends };
+  return { users, friends, facts: (a: string, b: string) => loadContactFacts(kyselyOn(pool), a, b) };
 }
 
 async function makeUser(users: ReturnType<typeof createUserStore>, login: string) {
@@ -34,7 +38,7 @@ test('orderedPair is canonical regardless of argument order', () => {
 });
 
 test('sendRequest creates a pending request and lists it both ways', async (t) => {
-  const { users, friends } = await createStores(t);
+  const { users, friends, facts } = await createStores(t);
   const alice = await makeUser(users, 'alice');
   const bob = await makeUser(users, 'bob');
 
@@ -54,7 +58,7 @@ test('sendRequest creates a pending request and lists it both ways', async (t) =
   assert.equal(await friends.countIncomingRequests(bob.id), 1);
 
   // Not friends yet.
-  assert.equal(await friends.areFriends(alice.id, bob.id), false);
+  assert.equal((await facts(alice.id, bob.id))?.friends, false);
 });
 
 test('sendRequest is idempotent and rejects self/missing targets', async (t) => {
@@ -109,7 +113,7 @@ test('concurrent duplicate sendRequest does not throw and stays idempotent', asy
 });
 
 test('reverse request auto-accepts into a friendship', async (t) => {
-  const { users, friends } = await createStores(t);
+  const { users, friends, facts } = await createStores(t);
   const alice = await makeUser(users, 'alice');
   const bob = await makeUser(users, 'bob');
 
@@ -117,13 +121,13 @@ test('reverse request auto-accepts into a friendship', async (t) => {
   const reverse = await friends.sendRequest({ requesterId: bob.id, addresseeLogin: 'alice' });
   assert.equal(reverse.status, 'accepted');
 
-  assert.equal(await friends.areFriends(alice.id, bob.id), true);
+  assert.equal((await facts(alice.id, bob.id))?.friends, true);
   assert.equal((await friends.listRequests(alice.id)).outgoing.length, 0);
   assert.equal((await friends.listFriends(alice.id)).length, 1);
 });
 
 test('accept turns a request into a mutual friendship', async (t) => {
-  const { users, friends } = await createStores(t);
+  const { users, friends, facts } = await createStores(t);
   const alice = await makeUser(users, 'alice');
   const bob = await makeUser(users, 'bob');
 
@@ -133,7 +137,7 @@ test('accept turns a request into a mutual friendship', async (t) => {
   assert.equal(accepted.status, 'accepted');
   assert.equal(accepted.requesterId, alice.id);
 
-  assert.equal(await friends.areFriends(alice.id, bob.id), true);
+  assert.equal((await facts(alice.id, bob.id))?.friends, true);
   const [bobAsFriend, ...others] = await friends.listFriends(alice.id);
   assert.ok(bobAsFriend);
   assert.equal(others.length, 0);
@@ -143,7 +147,7 @@ test('accept turns a request into a mutual friendship', async (t) => {
 });
 
 test('listRequests surfaces the request id (not the joined user id) so accept works', async (t) => {
-  const { users, friends } = await createStores(t);
+  const { users, friends, facts } = await createStores(t);
   const alice = await makeUser(users, 'alice');
   const bob = await makeUser(users, 'bob');
 
@@ -166,11 +170,11 @@ test('listRequests surfaces the request id (not the joined user id) so accept wo
   // Accepting with the id the client actually has (from listRequests) succeeds.
   const accepted = await friends.respondRequest({ userId: bob.id, requestId: incoming.id, action: 'accept' });
   assert.equal(accepted.status, 'accepted');
-  assert.equal(await friends.areFriends(alice.id, bob.id), true);
+  assert.equal((await facts(alice.id, bob.id))?.friends, true);
 });
 
 test('decline and cancel leave no friendship', async (t) => {
-  const { users, friends } = await createStores(t);
+  const { users, friends, facts } = await createStores(t);
   const alice = await makeUser(users, 'alice');
   const bob = await makeUser(users, 'bob');
 
@@ -178,7 +182,7 @@ test('decline and cancel leave no friendship', async (t) => {
   assert.ok(sent.requestId);
   const declined = await friends.respondRequest({ userId: bob.id, requestId: sent.requestId, action: 'decline' });
   assert.equal(declined.status, 'declined');
-  assert.equal(await friends.areFriends(alice.id, bob.id), false);
+  assert.equal((await facts(alice.id, bob.id))?.friends, false);
 
   const resent = await friends.sendRequest({ requesterId: alice.id, addresseeLogin: 'bob' });
   assert.ok(resent.requestId);
@@ -205,7 +209,7 @@ test('respond/cancel reject requests the user does not own', async (t) => {
 });
 
 test('removeFriend deletes the friendship for both sides', async (t) => {
-  const { users, friends } = await createStores(t);
+  const { users, friends, facts } = await createStores(t);
   const alice = await makeUser(users, 'alice');
   const bob = await makeUser(users, 'bob');
 
@@ -215,7 +219,7 @@ test('removeFriend deletes the friendship for both sides', async (t) => {
 
   const removed = await friends.removeFriend({ userId: bob.id, friendId: alice.id });
   assert.equal(removed.status, 'removed');
-  assert.equal(await friends.areFriends(alice.id, bob.id), false);
+  assert.equal((await facts(alice.id, bob.id))?.friends, false);
   assert.equal((await friends.removeFriend({ userId: bob.id, friendId: alice.id })).status, 'not_found');
 });
 
@@ -289,12 +293,14 @@ test('direct messages can only be edited atomically by their original sender', a
 
   const sent = await friends.sendMessage({ senderId: alice.id, recipientId: bob.id, body: 'before' });
   assert.equal(sent.editedAt, null);
+  const authorize = (facts: ContactFacts | null) => authorizeMessageEdit(facts, { daily: 10, unanswered: 3 });
 
   const forbidden = await friends.editMessage({
     messageId: sent.id,
     senderId: bob.id,
     recipientId: alice.id,
-    body: 'hijacked'
+    body: 'hijacked',
+    authorize
   });
   assert.equal(forbidden, null);
 
@@ -302,7 +308,8 @@ test('direct messages can only be edited atomically by their original sender', a
     messageId: sent.id,
     senderId: alice.id,
     recipientId: bob.id,
-    body: 'after'
+    body: 'after',
+    authorize
   });
   assert.ok(edited);
   assert.equal(edited.body, 'after');
@@ -325,7 +332,7 @@ test('searchUsers matches login and display name, excludes self', async (t) => {
 });
 
 test('concurrent friend acceptance and blocking cannot leave a friendship behind', async (t) => {
-  const { users, friends } = await createStores(t);
+  const { users, friends, facts } = await createStores(t);
   const alice = await makeUser(users, 'race-alice');
   const bob = await makeUser(users, 'race-bob');
   const sent = await friends.sendRequest({ requesterId: alice.id, addresseeUserId: bob.id });
@@ -338,8 +345,8 @@ test('concurrent friend acceptance and blocking cannot leave a friendship behind
 
   assert.ok(['accepted', 'blocked', 'not_found'].includes(accepted.status));
   assert.ok(['blocked', 'already_blocked'].includes(blocked.status));
-  assert.equal(await friends.areFriends(alice.id, bob.id), false);
-  assert.equal(await friends.isBlockedBetween(alice.id, bob.id), true);
+  assert.equal((await facts(alice.id, bob.id))?.friends, false);
+  assert.equal((await facts(alice.id, bob.id))?.blocked, true);
 });
 
 test('blocking expires pending room invitations in both directions', async (t) => {
@@ -384,4 +391,81 @@ test('blocked-user projection is public-only and disappears after unblock', asyn
   assert.equal((await friends.unblockUser({ userId: alice.id, targetId: bob.id })).status, 'unblocked');
   assert.deepEqual(await friends.listBlockedUserIds(alice.id), []);
   assert.deepEqual(await friends.listBlockedUsers(alice.id), []);
+});
+
+test('a pair summary counts their calls, shared rooms and, between friends, mutual friends', async (t) => {
+  const { cleanup, databaseUrl, pool } = await createTestDatabase(t);
+  await runMigrations({ databaseUrl, logger: SILENT });
+  t.after(cleanup);
+  const users = createUserStore({ pool, logger: SILENT });
+  const friends = createFriendStore({ pool });
+  const db = kyselyOn(pool);
+  const [ada, bob, cid, dan, eve] = await Promise.all(
+    ['ada', 'bob', 'cid', 'dan', 'eve'].map((login) => makeUser(users, login))
+  );
+  if (!ada || !bob || !cid || !dan || !eve) throw new Error('five accounts expected');
+  const befriend = async (a: string, b: string) => {
+    const [low, high] = orderedPair(a, b);
+    await db.insertInto('friendships').values({ id: crypto.randomUUID(), user_a_id: low, user_b_id: high }).execute();
+  };
+  await befriend(ada.id, bob.id);
+  await befriend(ada.id, cid.id);
+  await befriend(bob.id, cid.id);
+  await befriend(ada.id, dan.id); // only Ada's friend
+  const call = (from: string, to: string, durationMs: number, deleted = false) =>
+    db
+      .insertInto('direct_messages')
+      .values({
+        id: crypto.randomUUID(),
+        sender_id: from,
+        recipient_id: to,
+        body: '',
+        metadata: JSON.stringify({ kind: 'voice-call', call: { durationMs } }),
+        deleted_at: deleted ? new Date() : null
+      })
+      .execute();
+  await call(ada.id, bob.id, 60_000);
+  await call(bob.id, ada.id, 3 * 60_000);
+  await call(bob.id, ada.id, 10 * 60_000, true); // deleted with the conversation
+  await call(ada.id, cid.id, 99 * 60_000); // another pair
+  await db
+    .insertInto('rooms')
+    .values([
+      { id: 'room-shared', name: 'Настолки', kind: 'main' },
+      { id: 'room-ada', name: 'Своя', kind: 'main' },
+      { id: 'room-gone', name: 'Удалённая', kind: 'main', deleted_at: new Date() }
+    ])
+    .execute();
+  const member = (roomId: string, userId: string) =>
+    db.insertInto('room_memberships').values({ id: crypto.randomUUID(), room_id: roomId, user_id: userId });
+  for (const [roomId, userId] of [
+    ['room-shared', ada.id],
+    ['room-shared', bob.id],
+    ['room-shared', eve.id],
+    ['room-ada', ada.id],
+    ['room-gone', ada.id],
+    ['room-gone', bob.id]
+  ] as const)
+    await member(roomId, userId).execute();
+
+  const pair = await friends.pairSummary(ada.id, bob.id);
+  assert.equal(typeof pair.friendsSince, 'number');
+  assert.equal(pair.callMs, 4 * 60_000);
+  assert.equal(pair.longestCallMs, 3 * 60_000);
+  assert.deepEqual(pair.sharedRooms, [{ roomId: 'room-shared', name: 'Настолки', avatarUrl: null, members: 3 }]);
+  assert.deepEqual(
+    pair.mutualFriends.map((user) => user.id),
+    [cid.id]
+  );
+  assert.equal(pair.mutualFriendCount, 1);
+
+  // Not friends: no date and no mutual friends, rooms still count.
+  const strangers = await friends.pairSummary(bob.id, eve.id);
+  assert.equal(strangers.friendsSince, null);
+  assert.deepEqual(strangers.mutualFriends, []);
+  assert.equal(strangers.mutualFriendCount, 0);
+  assert.deepEqual(
+    strangers.sharedRooms.map((room) => room.roomId),
+    ['room-shared']
+  );
 });

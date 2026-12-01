@@ -12,7 +12,8 @@ const meta = {
           'Own surface for grouped content that is not nested inside another card.',
           '',
           '- Use radius 16 and padding 16.',
-          '- Do not nest a card inside a card. Separate the contents with `--vr-line`.'
+          '- Do not nest a card inside a card. Separate the contents with `--vr-line`.',
+          '- `variant: dashed` draws a dashed outline without a fill, for an optional invitation such as the feedback card in the sidebar.'
         ].join('\n')
       }
     }
@@ -31,3 +32,4 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {};
 export const Plain: Story = { args: { as: 'div' } };
 export const Section: Story = { args: { as: 'section' } };
+export const Dashed: Story = { args: { as: 'div', variant: 'dashed' } };

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
+import { nativeVoiceIdentity } from '@voiceroom/shared/validation';
 import type { GateClaims } from '../../../src/domains/admission/gate-credential-signer.ts';
 import { createNativeVoiceRepository } from '../../../src/domains/admission/native-voice.repository.ts';
 import { expectedMigrationCatalog, runMigrations } from '../../../src/lib/migrate.ts';
@@ -33,8 +34,8 @@ test('the native lease migration rolls down and back up without touching existin
     account_id: 'account',
     expires_at: new Date(Date.now() + 60_000)
   };
-  assert.equal(await leases.reserve(lease, 2, 2), true);
-  assert.equal(await leases.reserve({ ...lease, id: randomUUID() }, 2, 2), false);
+  assert.ok(await leases.reserve(lease, 2, 2));
+  assert.equal(await leases.reserve({ ...lease, id: randomUUID() }, 2, 2), null);
   assert.equal((await leases.list()).length, 1);
   const rolledBack = await rollBackThrough(databaseUrl, MIGRATION);
   await assert.rejects(leases.list(), { code: '42P01' });
@@ -48,7 +49,7 @@ test('the native lease migration rolls down and back up without touching existin
     expectedMigrationCatalog().slice(-rolledBack)
   );
   assert.deepEqual(await leases.list(), []);
-  assert.equal(await leases.reserve(lease, 1, 2), true);
+  assert.ok(await leases.reserve(lease, 1, 2));
 });
 
 test('native voice refuses missing admission state and cannot revive a retired lease', async (t) => {
@@ -63,18 +64,20 @@ test('native voice refuses missing admission state and cannot revive a retired l
     generation: 'a'.repeat(32),
     account_id: 'account',
     expires_at: new Date(Date.now() + 60_000),
+    media_region: 'spb',
+    media_revision: 0,
     valid_until: null,
     retired_at: null,
     cleanup_exhausted_at: null
   };
-  assert.equal(await leases.reserve(lease, 1, 2), false);
+  assert.equal(await leases.reserve(lease, 1, 2), null);
   assert.deepEqual(await leases.list(), []);
   const nextExpiry = new Date(Date.now() + 60_000);
   const validUntil = new Date(Date.now() + 30_000);
   assert.equal(await leases.extend(lease.id, validUntil), false);
   assert.equal(await leases.renew(lease.id, nextExpiry, validUntil), null);
   await db.insertInto('rooms').values({ id: lease.room_id }).execute();
-  assert.equal(await leases.reserve(lease, 1, 2), true);
+  assert.ok(await leases.reserve(lease, 1, 2));
   await leases.activate(lease.id, validUntil);
   assert.equal(await leases.renew(lease.id, nextExpiry, validUntil), null, 'missing credential refuses the renewal');
   assert.deepEqual(await leases.list(), [{ ...lease, valid_until: validUntil }]);
@@ -95,4 +98,70 @@ test('native voice refuses missing admission state and cannot revive a retired l
   assert.equal(await leases.retire(lease, new Date(retiredAt.getTime() + 1_000)), false);
   assert.equal(await leases.window(claims), null);
   assert.deepEqual(await leases.list(), [{ ...lease, retired_at: retiredAt }]);
+});
+
+test('a media switch opens a new companion slot and rollback revokes the later credential', async (t) => {
+  const { databaseUrl, pool, cleanup } = await createTestDatabase(t);
+  t.after(cleanup);
+  const db = kyselyOn(pool);
+  const leases = createNativeVoiceRepository(db);
+  const roomId = 'native-media-switch';
+  await db.insertInto('rooms').values({ id: roomId }).execute();
+  const lease = {
+    id: randomUUID(),
+    room_id: roomId,
+    peer_id: 'native-peer',
+    generation: 'a'.repeat(32),
+    account_id: 'account',
+    expires_at: new Date(Date.now() + 60_000)
+  };
+  const previous = await leases.reserve(lease, 1, 1);
+  assert.equal(previous?.media_region, 'spb');
+  assert.equal(previous.media_revision, 0);
+  const validUntil = new Date(Date.now() + 30_000);
+  await leases.activate(lease.id, validUntil);
+  const claims: GateClaims = {
+    cid: lease.id,
+    companion: true,
+    exp: lease.expires_at.getTime(),
+    iat: Date.now(),
+    peer: lease.peer_id,
+    pEpoch: 0,
+    pId: lease.account_id,
+    pType: 'account',
+    room: roomId
+  };
+  assert.ok(await leases.window(claims));
+  await db.updateTable('rooms').set({ media_region: 'moscow', media_revision: 1 }).where('id', '=', roomId).execute();
+  assert.equal(await leases.window(claims), null);
+  const replacement = await leases.reserve({ ...lease, id: randomUUID() }, 2, 1);
+  assert.equal(replacement?.media_region, 'moscow');
+  assert.equal(replacement.media_revision, 1);
+  assert.equal(await leases.reserve({ ...lease, id: randomUUID(), peer_id: 'other-peer' }, 2, 1), null);
+  await db
+    .insertInto('livekit_gate_credentials')
+    .values({
+      id: replacement.id,
+      room_id: roomId,
+      peer_id: nativeVoiceIdentity(lease.peer_id, replacement.id),
+      principal_type: 'account',
+      principal_id: lease.account_id,
+      principal_epoch: 0,
+      credential_hash: 'a'.repeat(64),
+      expires_at: lease.expires_at
+    })
+    .execute();
+  await rollBackThrough(databaseUrl, '20261130120000_native_voice_media_assignment');
+  assert.ok(
+    (
+      await db
+        .selectFrom('livekit_gate_credentials')
+        .select('revoked_at')
+        .where('id', '=', replacement.id)
+        .executeTakeFirst()
+    )?.revoked_at
+  );
+  assert.deepEqual(await db.selectFrom('native_voice_leases').select('id').execute(), [{ id: lease.id }]);
+  await runMigrations({ databaseUrl, logger: SILENT });
+  assert.equal((await leases.list())[0]?.media_revision, 0);
 });

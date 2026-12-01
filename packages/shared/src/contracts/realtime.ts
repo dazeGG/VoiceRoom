@@ -19,6 +19,7 @@ import { AdminReportsEvent } from './admin.ts';
 import { Nullable } from './http.ts';
 import { DirectMessage, DirectMessageInvite, PinnedMessage, ReactionSummary, RoomMessage } from './messages.ts';
 import { NotificationPreferences } from './notifications.ts';
+import { AccountPrivacy } from './privacy.ts';
 import { CallIncoming, CallMissedUpdated, CallSnapshot, CallVoiceJoin } from './rings.ts';
 import {
   CpuPressure,
@@ -29,7 +30,7 @@ import {
   RoomRelationship,
   VoiceCause
 } from './rooms.ts';
-import { PublicUser } from './users.ts';
+import { PublicUser, UserId } from './users.ts';
 
 /** The room or direct conversation a message belongs to. */
 export const ConversationRef = Type.Object({
@@ -48,9 +49,6 @@ function Frame<const Type extends string, Payload extends TSchema>(type: Type, p
 const RoomId = Type.String({ pattern: '^[A-Za-z0-9_-]{3,48}$' });
 const PeerId = Type.String({ pattern: '^[A-Za-z0-9_-]{8,80}$' });
 const SessionToken = Type.String({ pattern: '^[A-Za-z0-9_-]{32,128}$' });
-const UserId = Type.String({
-  pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
-});
 
 export const TypingActivity = Type.Union([Type.Literal('typing'), Type.Literal('emoji')]);
 export type TypingActivity = Static<typeof TypingActivity>;
@@ -91,9 +89,17 @@ export type RoomRealtimeSummary = Static<typeof RoomRealtimeSummary>;
 export const VoiceTarget = Type.Object({ roomId: RoomId, peerId: PeerId, sessionToken: SessionToken });
 export type VoiceTarget = Static<typeof VoiceTarget>;
 
+export const GUEST_AVATAR_MAX_LENGTH = 24 * 1024;
+export const GUEST_AVATAR_PATTERN = '^data:image/(?:webp|png);base64,[A-Za-z0-9+/]+=*$';
+const GuestAvatar = Type.String({ pattern: GUEST_AVATAR_PATTERN, maxLength: GUEST_AVATAR_MAX_LENGTH });
+export const GUEST_AVATAR_ACCENT_PATTERN = '^#[0-9a-fA-F]{6}$';
+const GuestAvatarAccent = Type.String({ pattern: GUEST_AVATAR_ACCENT_PATTERN });
+
 /** The fields of its own peer a client may change; each one present is applied. */
 export const PeerPatch = Type.Object({
   name: Type.Optional(Type.String()),
+  guestAvatar: Type.Optional(Nullable(GuestAvatar)),
+  guestAvatarAccent: Type.Optional(Nullable(GuestAvatarAccent)),
   muted: Type.Optional(Type.Boolean()),
   deafened: Type.Optional(Type.Boolean()),
   camera: Type.Optional(Type.Boolean()),
@@ -297,6 +303,8 @@ export const ClientCommandFrames = {
     Type.Object({
       ...VoiceTarget.properties,
       name: Type.String(),
+      guestAvatar: Type.Optional(GuestAvatar),
+      guestAvatarAccent: Type.Optional(GuestAvatarAccent),
       guestId: Type.Optional(Type.String()),
       /** The desktop shell's own version, available before the first stats poll. */
       desktopVersion: Type.Optional(Type.String({ pattern: DESKTOP_VERSION_PATTERN })),
@@ -465,6 +473,7 @@ export const ServerEventFrames = {
     Type.Object({ preferences: NotificationPreferences })
   ),
   'account.login.new': Frame('account.login.new', Type.Object({ alert: LoginAlert })),
+  'account.privacy.updated': Frame('account.privacy.updated', Type.Object({ privacy: AccountPrivacy })),
   'account.login.resolved': Frame(
     'account.login.resolved',
     Type.Object({
@@ -478,6 +487,7 @@ export const ServerEventFrames = {
   // Direct messages
   'dm.message': Frame('dm.message', Type.Object({ message: DirectMessage })),
   'dm.message.edited': Frame('dm.message.edited', Type.Object({ message: DirectMessage })),
+  'dm.conversation.deleted': Frame('dm.conversation.deleted', Type.Object({ peerId: Type.String() })),
   'dm.message.deleted': Frame(
     'dm.message.deleted',
     Type.Object({ messageId: Type.String(), peerUserId: Type.Optional(Type.String()) })

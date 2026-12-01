@@ -6,7 +6,7 @@ import { createLogger, errorContext } from '../diagnostics';
 import { getRoomShell, isRoomEmbedded } from '../core/embed';
 import { getCallPorts } from '../ports';
 import { state } from '../core/room-runtime.store';
-import { persistName, requestGuestNameForRoom } from '../ui/names';
+import { requestGuestNameForRoom, setCurrentName } from '../ui/names';
 import { showToast } from '../ui/toast';
 
 const log = createLogger('room');
@@ -30,7 +30,7 @@ export async function resolveRoomEntryName(): Promise<RoomEntryGateResult> {
     current = () => entry.isCurrent() && state.roomId === roomId;
     if (!current()) return 'failure';
     if (entry.identity.kind === 'account') {
-      persistName(entry.identity.profile?.displayName || '');
+      setCurrentName(entry.identity.profile?.displayName || '');
       getCallPorts().host.entered({
         roomId,
         isStatic: state.roomIsStatic,
