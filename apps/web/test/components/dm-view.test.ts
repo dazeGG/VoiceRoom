@@ -11,6 +11,7 @@ import { useSessionStore } from '@/features/auth/session.store';
 import { LOBBY_KEY } from '@/features/home/model/lobby-context';
 import { useLobbyStore, type LobbyStore } from '@/features/home/model/lobby.store';
 import { useToastsStore } from '@/features/home/model/toasts.store';
+import { useProfileCardUiStore } from '@/entities/profile-card/profile-card-ui.store';
 import type { DirectMessage } from '@/api/dm';
 import { loadChatDraft } from '@/shared/chat/chat-drafts';
 import {
@@ -335,6 +336,59 @@ test('a stranger sees the contact actions and a refusal replaces the composer wi
   expect(screen.getAllByRole('button', { name: 'Добавить в друзья' })).toHaveLength(2);
   expect(screen.queryByRole('textbox', { name: /Написать сообщение|^$/ })).toBeNull();
   expect(screen.getByText('предыдущее сообщение')).toBeTruthy();
+});
+
+test('a deleted account shows no friendship notice, no placeholder login and no profile', async () => {
+  const gone = authUser({ id: 'gone', login: 'deleted-0e99bbb8a01e4753b3d5e804', displayName: 'Ада' });
+  const lobby = await renderDm(gone, [message('m1', 'gone', 'старое сообщение', { recipientId: 'me' })]);
+  lobby.thread.contact = { peer: gone, isFriend: false, canMessage: false, messageReason: 'blocked', canCall: false };
+  expect(await screen.findByText('Аккаунт удалён')).toBeTruthy();
+  expect(screen.getAllByText('Удалённый аккаунт').length).toBeGreaterThan(0);
+  expect(screen.queryByText(/не в ваших друзьях/)).toBeNull();
+  expect(screen.queryByText(/deleted-0e99/)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Заблокировать' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Добавить в друзья' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Профиль' })).toBeNull();
+});
+
+test('after a friend request the chat says it is on its way instead of offering another one', async () => {
+  const lobby = await renderDm(ada, [message('m1', 'me', 'привет')]);
+  lobby.requests.outgoing = [{ id: 'request-1', createdAt: 1_000, user: ada }];
+  lobby.thread.contact = allowedContact;
+  expect(await screen.findByText('Заявка в друзья отправлена')).toBeTruthy();
+  expect(screen.getByText('Вы станете друзьями, когда Ада её примет')).toBeTruthy();
+  expect(screen.getByText('@ada · заявка отправлена')).toBeTruthy();
+  expect(screen.queryByText('Ада не в ваших друзьях')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Добавить в друзья' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Заблокировать' })).toBeTruthy();
+});
+
+test('a request from the peer is accepted from the chat notice', async () => {
+  const { calls } = stubFetch({
+    'POST /api/friends/requests/request-2/accept': { body: { ok: true, status: 'accepted', user: ada } }
+  });
+  const lobby = await renderDm(ada, [message('m1', 'ada', 'привет')]);
+  lobby.requests.incoming = [{ id: 'request-2', createdAt: 1_000, mutualFriends: 0, user: ada }];
+  lobby.thread.contact = allowedContact;
+  expect(await screen.findByText('Ада хочет добавить вас в друзья')).toBeTruthy();
+  expect(screen.getByText('@ada · хочет добавить вас в друзья')).toBeTruthy();
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Принять заявку' }));
+  expect(calls).toContainEqual({ method: 'POST', url: '/api/friends/requests/request-2/accept', body: {} });
+});
+
+test('the author profile card opens on a click, not on hover', async () => {
+  await renderDm(ada, [message('m1', 'ada', 'привет')]);
+  const cards = useProfileCardUiStore(pinia);
+  const avatar = defined(screen.getAllByRole('button', { name: 'Профиль Ада' })[0], 'the author avatar');
+  vi.useFakeTimers();
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  await user.hover(avatar);
+  vi.advanceTimersByTime(2_000);
+  expect(cards.profileCardUi.open).toBe(false);
+  await user.click(avatar);
+  await Promise.resolve();
+  expect(cards.profileCardUi.open).toBe(true);
+  expect(cards.profileCardUi.preview).toBe(false);
 });
 
 test('ArrowUp in an empty composer edits the latest own message, and Escape leaves it as it was', async () => {

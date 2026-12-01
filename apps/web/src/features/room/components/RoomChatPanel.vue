@@ -102,7 +102,7 @@ const social = useRoomSocial();
 const sessionStore = useSessionStore();
 const roomPins = useRoomPinsStore();
 const membership = useRoomMembershipStore();
-const { openProfileCardFor, previewProfileCardFor, leaveProfileCardPreview } = useProfileCardUiStore();
+const { openProfileCardFor } = useProfileCardUiStore();
 
 const chatVisible = computed(() => props.visible && props.activeTab === 'chat');
 
@@ -374,8 +374,6 @@ const canReport = computed(() =>
               :on-save-edit="(messageId: string, text: string) => chat.saveEdit(messageId, text)"
               :on-mention="openMentionProfile"
               @open-profile="(event: MouseEvent) => openUserProfile(group, event)"
-              @preview-profile="(event) => previewProfileCardFor(profilePerson(group), event)"
-              @leave-profile="leaveProfileCardPreview"
               @author-menu="(event: MouseEvent) => openUserMenu(group, event)"
               @jump="chat.jumpTo"
               @copy="(message: ChatMessage) => void copyMessageText(message.text, toast)"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isDeletedAccountLogin } from '@voiceroom/shared/account-security';
 import { isOfficialAccount } from '@voiceroom/shared/official-account';
 import { badgeOf } from '@/shared/badges';
 import { EmptyState, AccountBadge, Avatar, Button, Pressable } from '@voiceroom/ui-kit/components';
@@ -57,7 +58,7 @@ interface Group {
 
 const lobby = useLobby();
 const { pushToast } = useToastsStore();
-const { openProfileCardFor, previewProfileCardFor, leaveProfileCardPreview } = useProfileCardUiStore();
+const { openProfileCardFor } = useProfileCardUiStore();
 // The view is mounted per peer, like the reaction store below.
 const outbox = lobby.outboxFor(peerId);
 const selfId = computed(() => self.id);
@@ -66,6 +67,10 @@ const peerName = computed(() => (peer ? displayNameOf(peer) : ''));
 const contact = computed(() => (lobby.thread.contact?.peer.id === peerId ? lobby.thread.contact : null));
 // The official VoiceRoom account offers no friendship, block or profile card.
 const official = computed(() => isOfficialAccount({ id: peerId }));
+// A deleted account keeps its messages but has no friendship, block or profile to offer.
+const deleted = computed(() => Boolean(contact.value && isDeletedAccountLogin(contact.value.peer.login)));
+// The notice itself says a request is on its way, so sending one needs no toast.
+const relationship = computed(() => lobby.getFriendRelationship(peerId));
 const requestPending = ref(false);
 const showBlock = ref(false);
 
@@ -74,10 +79,22 @@ async function addFriend(): Promise<void> {
   requestPending.value = true;
   try {
     await lobby.addFriendByUserId(peerId);
-    pushToast(t('Заявка в друзья отправлена'));
   } catch (error) {
-    requestPending.value = false;
     pushToast(error instanceof Error ? error.message : t('Не удалось отправить заявку'), { variant: 'error' });
+  } finally {
+    requestPending.value = false;
+  }
+}
+
+async function acceptFriend(): Promise<void> {
+  if (requestPending.value) return;
+  requestPending.value = true;
+  try {
+    await lobby.acceptRequestByUserId(peerId);
+  } catch (error) {
+    pushToast(error instanceof Error ? error.message : t('Не удалось принять заявку'), { variant: 'error' });
+  } finally {
+    requestPending.value = false;
   }
 }
 
@@ -222,7 +239,7 @@ function jumpToMessage(messageId: string): void {
 }
 
 function profilePerson(fromMe: boolean): ProfileCardPerson | null {
-  if (!fromMe && official.value) return null;
+  if (!fromMe && (official.value || deleted.value)) return null;
   return fromMe
     ? {
         userId: selfId.value,
@@ -244,11 +261,6 @@ function profilePerson(fromMe: boolean): ProfileCardPerson | null {
         createdAt: peer.createdAt,
         presence
       };
-}
-
-function previewProfile(event: PointerEvent | FocusEvent, fromMe: boolean): void {
-  const person = profilePerson(fromMe);
-  if (person) previewProfileCardFor(person, event);
 }
 
 function openProfile(event: MouseEvent, fromMe: boolean): void {
@@ -323,11 +335,13 @@ function onMenuImage(action: (image: NonNullable<typeof menuImage.value>) => voi
 
 <template>
   <DmContactNotice
-    v-if="contact && !contact.isFriend && !official"
+    v-if="contact && !contact.isFriend && !official && !deleted"
     class="dm-conversation__contact"
     :contact="contact"
     :request-pending="requestPending"
+    :relationship="relationship"
     @add="void addFriend()"
+    @accept="void acceptFriend()"
     @block="showBlock = true"
   />
   <div ref="scrollElement" class="dm-conversation__scroll" @scroll="scroll.onScroll(loadOlder)">
@@ -388,10 +402,6 @@ function onMenuImage(action: (image: NonNullable<typeof menuImage.value>) => voi
             class="dm-group__avatar-button dm-group__trigger"
             aria-haspopup="dialog"
             :aria-label="group.fromMe ? t('Ваш профиль') : t('Профиль {p0}', { p0: peerName })"
-            @pointerenter="previewProfile($event, group.fromMe)"
-            @pointerleave="leaveProfileCardPreview"
-            @focus="previewProfile($event, group.fromMe)"
-            @blur="leaveProfileCardPreview"
             @click="openProfile($event, group.fromMe)"
           >
             <Avatar
@@ -411,10 +421,6 @@ function onMenuImage(action: (image: NonNullable<typeof menuImage.value>) => voi
                 class="dm-group__author dm-group__trigger"
                 aria-haspopup="dialog"
                 :aria-label="group.fromMe ? t('Ваш профиль') : t('Профиль {p0}', { p0: peerName })"
-                @pointerenter="previewProfile($event, group.fromMe)"
-                @pointerleave="leaveProfileCardPreview"
-                @focus="previewProfile($event, group.fromMe)"
-                @blur="leaveProfileCardPreview"
                 @click="openProfile($event, group.fromMe)"
               >
                 <EmojiText :text="group.fromMe ? selfName : peerName" /><AccountBadge
@@ -485,6 +491,7 @@ function onMenuImage(action: (image: NonNullable<typeof menuImage.value>) => voi
     :contact="contact"
     composer
     :request-pending="requestPending"
+    :relationship="relationship"
     @add="void addFriend()"
   />
   <DmComposer
