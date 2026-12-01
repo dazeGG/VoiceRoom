@@ -14,6 +14,7 @@ import { useToastsStore } from '@/features/home/model/toasts.store';
 import { useProfileCardUiStore } from '@/entities/profile-card/profile-card-ui.store';
 import type { DirectMessage } from '@/api/dm';
 import { loadChatDraft } from '@/shared/chat/chat-drafts';
+import { formatChatDayLabel } from '@/shared/utils/chat-date';
 import {
   SendDirectMessageBody,
   type ConversationSummary,
@@ -389,6 +390,25 @@ test('the author profile card opens on a click, not on hover', async () => {
   await Promise.resolve();
   expect(cards.profileCardUi.open).toBe(true);
   expect(cards.profileCardUi.preview).toBe(false);
+});
+
+test('each day of the thread is its own box holding its date pill and only that day’s messages', async () => {
+  const first = new Date(2026, 9, 1, 12).getTime();
+  const second = new Date(2026, 9, 2, 12).getTime();
+  await renderDm(ada, [
+    message('m1', 'ada', 'первый день', { createdAt: first }),
+    message('m2', 'ada', 'ещё в первый день', { createdAt: first + 60_000 }),
+    message('m3', 'ada', 'второй день', { createdAt: second })
+  ]);
+  const firstDay = screen.getByRole('region', { name: formatChatDayLabel(first) });
+  const secondDay = screen.getByRole('region', { name: formatChatDayLabel(second) });
+  expect(within(firstDay).getByText(formatChatDayLabel(first))).toBeTruthy();
+  expect(within(firstDay).getByText('первый день')).toBeTruthy();
+  expect(within(firstDay).getByText('ещё в первый день')).toBeTruthy();
+  expect(within(firstDay).queryByText('второй день')).toBeNull();
+  expect(within(secondDay).getByText(formatChatDayLabel(second))).toBeTruthy();
+  expect(within(secondDay).getByText('второй день')).toBeTruthy();
+  expect(within(secondDay).queryByText(formatChatDayLabel(first))).toBeNull();
 });
 
 test('ArrowUp in an empty composer edits the latest own message, and Escape leaves it as it was', async () => {
