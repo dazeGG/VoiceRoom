@@ -377,6 +377,22 @@
   }
 }
 
+// The account profile is one column: the card others see, edited in place.
+.settings__profile--card {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 560px;
+
+  .profile-card__name-row {
+    gap: var(--space-4);
+  }
+}
+
+// The name field takes the whole row of the card while the name is edited.
+.settings__name-editor {
+  flex: 1;
+  min-width: 0;
+}
+
 .settings__profile-form {
   display: grid;
   align-content: start;

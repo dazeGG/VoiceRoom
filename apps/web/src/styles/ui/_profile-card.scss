@@ -8,12 +8,29 @@
   flex-direction: column;
   gap: var(--space-12);
   padding: 0 var(--space-16) var(--space-16);
-  margin-top: calc(-1 * var(--size-28));
+  // Half the ringed avatar: its centre sits on the banner's lower edge.
+  margin-top: calc(-1 * var(--size-32));
 }
 
+// The avatar, and in the settings its controls at the far end, level with the
+// avatar's lower edge.
+.profile-card__top {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-12);
+}
+
+// The avatar sits on the banner inside a ring of the card colour, as in the
+// chat's profile panel.
 .profile-card__avatar {
   display: inline-flex;
   align-self: flex-start;
+  // The ring reaches into the gutter, so the picture stays in line with the name.
+  margin-inline-start: calc(-1 * var(--space-4));
+  padding: var(--space-4);
+  border-radius: 50%;
+  background: var(--vr-surface-2);
 }
 
 .profile-card__identity {
@@ -37,10 +54,59 @@
   letter-spacing: -0.02em;
 }
 
+.profile-card__handle-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-4);
+}
+
 .profile-card__handle {
+  min-width: 0;
   color: var(--vr-text-muted);
   font-family: var(--font-mono);
   font-size: 0.75rem;
+}
+
+// The settings avatar: a button that picks a new picture, a pencil over it on hover.
+.profile-card__avatar-button {
+  position: relative;
+  border-radius: var(--radius-pill);
+}
+
+.profile-card__avatar-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: inherit;
+  background: var(--vr-scrim);
+  color: var(--vr-text);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.profile-card__avatar-button:is(:hover, :focus-visible) .profile-card__avatar-overlay {
+  opacity: 1;
+}
+
+// The settings header: a taller banner, an 80px avatar centred on its edge, a bigger name.
+.profile-card--lg {
+  .profile-card__banner {
+    height: calc(2 * var(--space-40));
+  }
+
+  .profile-card__body {
+    margin-top: calc(-1 * var(--size-44));
+  }
+
+  .profile-card__name {
+    font-size: 1.25rem;
+  }
+
+  .profile-card__handle {
+    font-size: 0.8125rem;
+  }
 }
 
 .profile-card__member-since {
