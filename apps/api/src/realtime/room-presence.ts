@@ -43,6 +43,7 @@ type RoomMedia = Pick<PresenceRoom, 'id' | 'mediaRegion' | 'mediaRevision'>;
 export interface OccupancyStore {
   markRoomActive(roomId: string, at: number): Promise<unknown>;
   markRoomEmpty(roomId: string): Promise<unknown>;
+  resetEmptyRoomMediaRegion?(region: RoomMediaRegion, roomId: string): Promise<RoomMedia[]>;
   pruneRooms(now: number): Promise<unknown>;
   getRoom(roomId: string): Promise<unknown>;
 }
@@ -53,6 +54,8 @@ export interface RoomPresenceDeps {
   previewSubscribers?: ConnectionRegistry['roomDetailSubscribers'] | undefined;
   onRosterChange?: ((roomId: string) => void) | undefined;
   onPeerLeft?: ((room: PresenceRoom, peer: RosterPeer) => void) | undefined;
+  /** Where an emptied room's next call starts; without it the room keeps its server. */
+  defaultMediaRegion?: RoomMediaRegion | undefined;
   logger(): Pick<Logger, 'error'>;
   occupancyRetry: { baseMs: number; maxMs: number };
   roster: { waitMs: number; pollMs: number };
@@ -142,6 +145,11 @@ export function createRoomPresence(deps: RoomPresenceDeps) {
           return;
         }
         await deps.store().markRoomEmpty(roomId);
+        // The server choice lasts one call: the next one starts on the default.
+        if (deps.defaultMediaRegion) {
+          const reset = await deps.store().resetEmptyRoomMediaRegion?.(deps.defaultMediaRegion, roomId);
+          for (const stored of reset ?? []) syncMediaAssignment(stored);
+        }
       });
     occupancyQueue.set(roomId, transition);
     void transition.then(

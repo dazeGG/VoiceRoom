@@ -345,6 +345,24 @@ export function createRoomRepository({ db, roomIdleTtlMs = 15 * 60 * 1000 }: { d
     return mapRoomOrNull(row);
   }
 
+  /**
+   * The media server is chosen per call: once a room is empty it returns to
+   * the default. Only rooms still marked empty change, so a call that started
+   * meanwhile keeps its server. Answers the rooms that changed.
+   */
+  async function resetEmptyRoomMediaRegion(region: RoomMediaRegion, roomId?: string): Promise<StoredRoom[]> {
+    let query = db
+      .updateTable('rooms')
+      .set((eb) => ({ media_region: region, media_revision: eb('media_revision', '+', 1) }))
+      .where('kind', '=', 'main')
+      .where('deleted_at', 'is', null)
+      .where('empty_since', 'is not', null)
+      .where('media_region', '!=', region);
+    if (roomId !== undefined) query = query.where('id', '=', roomId);
+    const rows = await query.returningAll().execute();
+    return rows.map(mapRoom);
+  }
+
   async function updateRoomAvatar(roomId: string, avatarKey: string | null = null, now: number = Date.now()) {
     const row = await db
       .updateTable('rooms')
@@ -603,6 +621,7 @@ export function createRoomRepository({ db, roomIdleTtlMs = 15 * 60 * 1000 }: { d
     pruneRooms,
     purgeDeleted,
     roomIdExists,
+    resetEmptyRoomMediaRegion,
     switchRoomMediaRegion,
     swapRoomAvatar,
     updateRoom,

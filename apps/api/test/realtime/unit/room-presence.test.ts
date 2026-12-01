@@ -63,6 +63,7 @@ type HarnessOptions = {
   roster?: { waitMs: number; pollMs: number };
   sessions?: Parameters<typeof createVoiceStays>[0]['sessions'];
   now?: () => number;
+  defaultMediaRegion?: 'spb' | 'moscow';
 };
 
 function harness({
@@ -71,7 +72,8 @@ function harness({
   retry = { baseMs: 1, maxMs: 4 },
   roster = { waitMs: 30, pollMs: 5 },
   sessions,
-  now
+  now,
+  defaultMediaRegion
 }: HarnessOptions = {}) {
   const logger = recordingLogger();
   const calls = {
@@ -112,7 +114,8 @@ function harness({
     onPeerLeft: stays.recordPeerLeft,
     logger: () => logger,
     occupancyRetry: retry,
-    roster
+    roster,
+    defaultMediaRegion
   });
   return { calls, presence, stays };
 }
@@ -532,4 +535,34 @@ test('admission roster snapshots are immutable and disconnected or replaced seat
     sockets.removeConnection(connection);
     presence.reset();
   }
+});
+
+test('an emptied room returns to the default media server, so the next call starts there', async () => {
+  const resets: string[] = [];
+  const reset = (region: 'spb' | 'moscow', roomId: string) => {
+    resets.push(`${region}:${roomId}`);
+    return Promise.resolve([{ id: roomId, mediaRegion: region, mediaRevision: 2 }]);
+  };
+  const { calls, presence } = harness({ defaultMediaRegion: 'moscow', store: { resetEmptyRoomMediaRegion: reset } });
+  const room = presence.attach({ id: 'r1', mediaRegion: 'spb', mediaRevision: 1 });
+  assert.ok(room);
+  room.peers.set('a', seat('a', transport('ta')));
+  room.peers.set('b', seat('b', transport('tb')));
+  presence.closePeer('r1', 'a', 'ta');
+  await settle();
+  assert.deepEqual(resets, []);
+  presence.closePeer('r1', 'b', 'tb');
+  await settle();
+  assert.deepEqual(calls.empty, ['r1']);
+  assert.deepEqual(resets, ['moscow:r1']);
+  assert.deepEqual([presence.room('r1').mediaRegion, presence.room('r1').mediaRevision], ['moscow', 2]);
+
+  // Without a default (one media server) the room keeps its assignment.
+  const single = harness({ store: { resetEmptyRoomMediaRegion: reset } });
+  const other = single.presence.attach({ id: 'r2', mediaRegion: 'spb', mediaRevision: 1 });
+  other?.peers.set('c', seat('c', transport('tc')));
+  single.presence.closePeer('r2', 'c', 'tc');
+  await settle();
+  assert.deepEqual(single.calls.empty, ['r2']);
+  assert.deepEqual(resets, ['moscow:r1']);
 });

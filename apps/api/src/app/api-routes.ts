@@ -153,7 +153,7 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
     ipKeyOf: deps.services.ipKeyOf,
     maxRooms: deps.config.MAX_ROOMS,
     maxRoomPeers: deps.config.MAX_ROOM_PEERS,
-    defaultMediaRegion: deps.roomMedia.regions.includes('moscow') ? 'moscow' : 'spb'
+    defaultMediaRegion: deps.roomMedia.defaultRegion
   });
   registerRoomMediaRoutes(app, ctx, deps.roomMedia);
   registerGuestAvatarRoutes(app, ctx, {

@@ -5,6 +5,7 @@
 
 import type { FastifyBaseLogger } from 'fastify';
 import type { DirectMessage } from '@voiceroom/shared/contracts/messages';
+import type { RoomMediaRegion } from '@voiceroom/shared/contracts/rooms';
 import type { IncomingMessage } from 'node:http';
 import type { AccountMessage } from '../realtime/account-events.ts';
 import { createWsHandler } from '../realtime/ws-handler.ts';
@@ -39,6 +40,8 @@ export interface RealtimeHubDeps {
   liveKit: Pick<LiveKit, 'removeParticipant' | 'removeCallParticipant'>;
   logger(this: void): FastifyBaseLogger;
   onVoiceRosterChange?(): void;
+  /** Where each call starts; see RoomPresenceDeps.defaultMediaRegion. */
+  defaultMediaRegion?: RoomMediaRegion;
   onCallVoiceChange?(roomId: string, userId: string, departed: boolean): void;
   /** Removes a stored avatar file (the avatars service, built after the hub). */
   removeAvatar(key: string | null | undefined, log: Pick<FastifyBaseLogger, 'error'> | undefined): Promise<void>;
@@ -78,6 +81,7 @@ export function createRealtimeHub(deps: RealtimeHubDeps) {
       getFriendIds: (userId) => services.getFriendStore().getFriendIds(userId)
     },
     presenceEffects: {
+      defaultMediaRegion: deps.defaultMediaRegion,
       previewSubscribers: (roomId) => wsRegistry.roomDetailSubscribers(roomId),
       onRosterChange: (roomId) => {
         roomRuntime?.scheduleSummaryBroadcast(roomId);

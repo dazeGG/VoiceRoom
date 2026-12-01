@@ -52,7 +52,10 @@ export function createCallRealtime(deps: {
   maxGuestConnections?: number;
   onCallDeparture?(roomId: string, userId: string): void;
   accountPresence?: Pick<Parameters<typeof createConnectionRegistry>[0], 'getFriendIds' | 'onPresenceChange'>;
-  presenceEffects?: Pick<RoomPresenceDeps, 'previewSubscribers' | 'onPeerLeft' | 'onRosterChange'>;
+  presenceEffects?: Pick<
+    RoomPresenceDeps,
+    'previewSubscribers' | 'onPeerLeft' | 'onRosterChange' | 'defaultMediaRegion'
+  >;
 }) {
   const { config, getRoomStore } = deps;
   let roomRuntime: RoomRealtimeRuntime | null = null;

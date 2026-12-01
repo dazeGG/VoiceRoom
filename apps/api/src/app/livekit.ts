@@ -27,6 +27,8 @@ export function createLiveKit(
     readLiveKitConfig(env, { gatePublicUrl: config.LIVEKIT_GATE_PUBLIC_URL, gateSecret: config.LIVEKIT_GATE_SECRET });
   const secondary = lookupRoomMedia ? readLiveKitSecondaryConfig(env) : null;
   const regions: readonly MediaRegion[] = secondary ? ['spb', 'moscow'] : ['spb'];
+  // Every call starts on Moscow when it is configured; Petersburg is chosen per call.
+  const defaultRegion: MediaRegion = secondary ? 'moscow' : 'spb';
   const defaultAssignment: RoomMediaAssignment = { region: 'spb', revision: 0 };
   const roomName = (roomId: string): string => getLiveKitRoomName(roomId, config.LIVEKIT_ROOM_PREFIX);
 
@@ -81,6 +83,7 @@ export function createLiveKit(
     config: liveKitConfig,
     roomName,
     regions,
+    defaultRegion,
     resolveTarget,
     probeRegion,
     retireRoom,
