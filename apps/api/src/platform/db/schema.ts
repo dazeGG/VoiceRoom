@@ -812,6 +812,10 @@ export interface VoiceSessionSamples {
   heard_worst_gaps: Generated<number>;
   jitter_buffer_ms_sum: Generated<number>;
   jitter_buffer_polls: Generated<number>;
+  memory_by_type: Json | null;
+  memory_polls: number | null;
+  memory_total_mb_max: number | null;
+  memory_total_mb_sum: number | null;
   mic_context_ms: Generated<number>;
   mic_delivered_ms: Generated<number>;
   mic_expected_ms: Generated<number>;

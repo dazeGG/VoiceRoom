@@ -6,6 +6,7 @@
 // panel shows live, and every stay sums its polls into minutes, written with
 // the stay when it ends (voice_session_samples).
 
+import { DESKTOP_PROCESS_TYPES, type DesktopMemory } from '@voiceroom/shared/contracts/desktop-telemetry';
 import type {
   ClientCommands,
   CpuPoll,
@@ -24,6 +25,7 @@ import {
   type VoiceVerdict
 } from '@voiceroom/shared/voice-quality';
 import type {
+  MemoryAggregate,
   MinuteCpu,
   StayEvent,
   StayEventKind,
@@ -152,6 +154,23 @@ function noteCpu(voice: PeerVoice, minute: VoiceMinuteSample, poll: CpuPoll, at:
   if (legacy && poll.relieved && !voice.relieved) pushEvent(voice, { kind: 'relieved_ns', at });
   voice.cpuPressure = poll.pressure;
   voice.relieved ||= poll.relieved;
+}
+
+function addMemorySample(aggregate: MemoryAggregate, mb: number): void {
+  aggregate.mbSum += mb;
+  aggregate.mbMax = Math.max(aggregate.mbMax, mb);
+  aggregate.polls += 1;
+}
+
+function noteMemory(minute: VoiceMinuteSample, poll: DesktopMemory): void {
+  const memory = (minute.memory ??= { mbSum: 0, mbMax: 0, polls: 0 });
+  addMemorySample(memory, poll.totalMb);
+  if (!poll.byType) return;
+  const byType = (memory.byType ??= {});
+  for (const type of DESKTOP_PROCESS_TYPES) {
+    const mb = poll.byType[type];
+    if (mb !== undefined) addMemorySample((byType[type] ??= { mbSum: 0, mbMax: 0, polls: 0 }), mb);
+  }
 }
 
 export function noteStayRelief(peer: VoicePeer, relief: ReliefPoll[], at: number): void {
@@ -311,6 +330,7 @@ export function noteVoiceReport<Peer extends VoicePeer>(
     | 'nativeHeard'
     | 'mic'
     | 'cpu'
+    | 'memory'
     | 'joinTiming'
     | 'windowState'
     | 'playout'
@@ -389,6 +409,7 @@ export function noteVoiceReport<Peer extends VoicePeer>(
       counts.gaps += heardGaps(poll.nativeHeard);
     }
     if (poll.cpu) noteCpu(voice, minute, poll.cpu, at, poll.relief === undefined);
+    if (poll.memory) noteMemory(minute, poll.memory);
     if (poll.windowState) {
       const counts = (minute.windowPolls ??= { visible: 0, hidden: 0, covered: 0 });
       counts[poll.windowState] += 1;

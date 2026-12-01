@@ -16,6 +16,7 @@ import {
   VoiceReceiveEngine
 } from './admission.ts';
 import { AdminReportsEvent } from './admin.ts';
+import { DesktopMemory } from './desktop-telemetry.ts';
 import { Nullable } from './http.ts';
 import { DirectMessage, DirectMessageInvite, PinnedMessage, ReactionSummary, RoomMessage } from './messages.ts';
 import { NotificationPreferences } from './notifications.ts';
@@ -248,6 +249,7 @@ export const VoicePoll = Type.Object({
   nativeVoice: Type.Optional(NativeVoiceTelemetry),
   mic: Type.Optional(MicPoll),
   cpu: Type.Optional(CpuPoll),
+  memory: Type.Optional(DesktopMemory),
   windowState: Type.Optional(AppWindowState),
   playout: Type.Optional(PlayoutPoll),
   /** Present even before the first action so the API can distinguish legacy relief flags. */

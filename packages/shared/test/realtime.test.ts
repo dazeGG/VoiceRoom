@@ -144,6 +144,37 @@ test('native voice preference and lifecycle telemetry extend legacy commands wit
   }
 });
 
+test('voice polls accept optional Electron memory with a bounded set of process types', () => {
+  const payload = {
+    roomId: 'abcdefghij',
+    peerId: 'peer-0001',
+    sessionToken: 't'.repeat(32),
+    rttMs: null,
+    jitterBufferMs: null,
+    uplink: { packets: 0, lost: 0 },
+    transport: null,
+    heard: []
+  };
+  const legacy = { type: 'room.voice.report', payload };
+  assert.deepEqual(validateClientCommand(legacy), { ok: true, envelope: legacy });
+  for (const memory of [{ totalMb: 0 }, { totalMb: 500.5, byType: { Browser: 300, GPU: 0 } }]) {
+    const report = { ...legacy, payload: { ...payload, memory } };
+    assert.deepEqual(validateClientCommand(report), { ok: true, envelope: report });
+  }
+  for (const memory of [
+    { totalMb: '500' },
+    { totalMb: Infinity },
+    { totalMb: -5 },
+    { totalMb: 1e9 },
+    { totalMb: 100, byType: { GPU: NaN } },
+    { totalMb: 100, byType: { Tab: -5 } },
+    { totalMb: 100, byType: { 'arbitrary process name': 5 } },
+    { totalMb: 100, byType: [] }
+  ]) {
+    assert.equal(validateClientCommand({ ...legacy, payload: { ...payload, memory } }).ok, false);
+  }
+});
+
 test('voice joins accept a random installation UUID independently of the guest id', () => {
   const join = { roomId: 'abcdefghij', peerId: 'peer-0001', sessionToken: 't'.repeat(32), name: 'Alice' };
   const clientId = '123e4567-e89b-12d3-a456-426614174000';

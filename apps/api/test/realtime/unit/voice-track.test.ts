@@ -91,6 +91,30 @@ const told = (changes: { peer: Peer; verdict: unknown }[]) =>
 
 const T = Date.UTC(2026, 9, 31, 12, 0, 10);
 
+test('desktop memory sums, counts and peaks are independent per minute and per process type', () => {
+  const peers = room('self');
+  const self = peer(peers, 'self');
+  noteVoiceReport(peers, self, poll([]), 0);
+  assert.equal(self.voice?.minutes[0]?.memory, undefined);
+  noteVoiceReport(peers, self, { ...poll([]), memory: { totalMb: 900.5, byType: { Browser: 350, GPU: 0 } } }, 3000);
+  noteVoiceReport(peers, self, { ...poll([]), memory: { totalMb: 1024, byType: { Browser: 250 } } }, 6000);
+  noteVoiceReport(peers, self, poll([]), 9000);
+  noteVoiceReport(peers, self, { ...poll([]), memory: { totalMb: 0 } }, 60_000);
+
+  assert.deepEqual(
+    self.voice?.minutes.map((minute) => minute.memory),
+    [
+      {
+        mbSum: 1924.5,
+        mbMax: 1024,
+        polls: 2,
+        byType: { Browser: { mbSum: 600, mbMax: 350, polls: 2 }, GPU: { mbSum: 0, mbMax: 0, polls: 1 } }
+      },
+      { mbSum: 0, mbMax: 0, polls: 1 }
+    ]
+  );
+});
+
 test('engine transitions and aggregate native concealment stay distinct from per-speaker browser counts', () => {
   const peers = room('listener', 'speaker');
   const listener = peer(peers, 'listener');

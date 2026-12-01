@@ -9,6 +9,7 @@ import { Pool } from 'pg';
 
 import { createApiRuntime } from '../../../src/app/api-runtime.ts';
 import { runMigrations } from '../../../src/lib/migrate.ts';
+import type { VoiceSessionSamples } from '../../../src/platform/db/schema.ts';
 import { createTestDatabase } from '../../db-harness.ts';
 import { defined } from '../../helpers/assert-defined.ts';
 import { listeningPort } from '../../helpers/listening-port.ts';
@@ -98,7 +99,8 @@ test('a stay in voice is recorded when the peer leaves and when the API stops', 
     uplink: { packets: 0, lost: 0 },
     transport: null,
     heard: [],
-    relief: [polled]
+    relief: [polled],
+    memory: { totalMb: 1234.5, byType: { GPU: 256 } }
   });
   // Use a raw frame so this test reaches the API even before the client contract is extended.
   guest.ws.send(JSON.stringify({ type: 'room.leave', payload: { ...guestSeat, relief: [polled, afterLastPoll] } }));
@@ -112,6 +114,18 @@ test('a stay in voice is recorded when the peer leaves and when the API stops', 
   assert.equal(guestRow.guest_id, guestId, 'the feedback guest id retains its own meaning');
   assert.ok(guestRow.joined_at.getTime() >= beforeJoin - 1000);
   assert.ok(guestRow.left_at.getTime() >= guestRow.joined_at.getTime());
+
+  const memory = await db.query<
+    Pick<VoiceSessionSamples, 'memory_total_mb_sum' | 'memory_total_mb_max' | 'memory_polls' | 'memory_by_type'>
+  >('SELECT memory_total_mb_sum, memory_total_mb_max, memory_polls, memory_by_type FROM voice_session_samples');
+  assert.deepEqual(memory.rows, [
+    {
+      memory_total_mb_sum: 1234.5,
+      memory_total_mb_max: 1234.5,
+      memory_polls: 1,
+      memory_by_type: { GPU: { mbSum: 256, mbMax: 256, polls: 1 } }
+    }
+  ]);
 
   // Ada is still in voice when the process stops: as on SIGTERM, the sockets
   // and the server close first (her seat waits out its reconnect lease), then
