@@ -64,25 +64,28 @@ function reportStartup(platform: Platform, read: ReadLoad, startup: DesktopStart
     window.clearTimeout(timeout);
     send();
   };
-  const retry = window.setInterval(async () => {
+  const retry = window.setInterval(() => {
     if (pending) return;
     pending = true;
-    const load = await read();
-    pending = false;
-    if (finished) return;
-    Object.assign(startup, parseDesktopStartup(load?.startup));
-    if (complete()) finish();
+    void read().then((load) => {
+      pending = false;
+      if (finished) return;
+      Object.assign(startup, parseDesktopStartup(load?.startup));
+      if (complete()) finish();
+    });
   }, STARTUP_RETRY_MS);
   const timeout = window.setTimeout(finish, STARTUP_TIMEOUT_MS);
 }
 
 function scheduleMemory(platform: Platform, read: ReadLoad, isCallActive: () => boolean): void {
-  const sample = async () => {
+  const sample = () => {
     const state = isAppVisible() ? 'visible' : 'hidden';
     const inCall = isCallActive();
-    const memory = parseDesktopMemory((await read())?.memory);
-    if (memory) report({ platform, memory: { ...memory, state, inCall } });
-    window.setTimeout(sample, MEMORY_SAMPLE_MS);
+    void read().then((load) => {
+      const memory = parseDesktopMemory(load?.memory);
+      if (memory) report({ platform, memory: { ...memory, state, inCall } });
+      window.setTimeout(sample, MEMORY_SAMPLE_MS);
+    });
   };
   // No visibility listeners or catch-up samples when the window is restored.
   window.setTimeout(sample, MEMORY_SAMPLE_MS);
