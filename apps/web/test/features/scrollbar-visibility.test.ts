@@ -48,6 +48,7 @@ test('marks the document scrolling element for viewport scrolling', () => {
 });
 
 test('Gecko keeps the scrollbar visible under the pointer and while it is dragged out of the gutter', () => {
+  vi.useFakeTimers();
   const scroller = document.body.appendChild(document.createElement('div'));
   scroller.style.overflowY = 'auto';
   Object.defineProperties(scroller, {
@@ -58,16 +59,49 @@ test('Gecko keeps the scrollbar visible under the pointer and while it is dragge
   });
   vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 200));
 
-  const pointer = (type: string, clientX: number, buttons = 0) =>
-    scroller.dispatchEvent(new MouseEvent(type, { clientX, clientY: 40, buttons }));
+  const pointer = (type: string, clientX: number, buttons = 0, clientY = 40) =>
+    scroller.dispatchEvent(new MouseEvent(type, { clientX, clientY, buttons }));
 
   pointer('pointermove', 100);
   expect(scroller.classList.contains('scrollbar--engaged')).toBe(false);
+  pointer('pointermove', 196, 0, 180);
+  expect(scroller.classList.contains('scrollbar--engaged')).toBe(false);
   pointer('pointermove', 196);
   expect(scroller.classList.contains('scrollbar--engaged')).toBe(true);
-  pointer('pointerdown', 196, 1);
+
+  scroller.scrollTop = 300;
+  scroller.dispatchEvent(new Event('scroll'));
+  expect(scroller.classList.contains('scrollbar--engaged')).toBe(false);
+  vi.advanceTimersByTime(1000);
+  expect(scroller.classList.contains(active)).toBe(false);
+  pointer('pointermove', 196, 0, 180);
+  expect(scroller.classList.contains('scrollbar--engaged')).toBe(true);
+
+  pointer('pointerdown', 196, 1, 180);
   pointer('pointermove', 100, 1);
   expect(scroller.classList.contains('scrollbar--engaged')).toBe(true);
   pointer('pointerup', 100);
+  expect(scroller.classList.contains('scrollbar--engaged')).toBe(false);
+});
+
+test.each(['ltr', 'rtl'])('Gecko uses the horizontal thumb position after scrolling (%s)', (direction) => {
+  const scroller = document.body.appendChild(document.createElement('div'));
+  scroller.style.overflowX = 'auto';
+  scroller.style.direction = direction;
+  Object.defineProperties(scroller, {
+    clientWidth: { value: 200 },
+    clientHeight: { value: 192 },
+    scrollWidth: { value: 500 },
+    scrollHeight: { value: 192 }
+  });
+  scroller.scrollLeft = direction === 'rtl' ? -120 : 180;
+  vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 20, 200, 200));
+
+  const move = (clientX: number) => scroller.dispatchEvent(new MouseEvent('pointermove', { clientX, clientY: 216 }));
+  move(25);
+  expect(scroller.classList.contains('scrollbar--engaged')).toBe(false);
+  move(120);
+  expect(scroller.classList.contains('scrollbar--engaged')).toBe(true);
+  move(200);
   expect(scroller.classList.contains('scrollbar--engaged')).toBe(false);
 });

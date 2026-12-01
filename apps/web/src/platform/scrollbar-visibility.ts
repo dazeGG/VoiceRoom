@@ -3,6 +3,15 @@ const ENGAGED_CLASS = 'scrollbar--engaged';
 const IDLE_DELAY_MS = 1000;
 const FADE_MS = 150;
 
+function isOverThumb(pointer: number, trackLength: number, scrollRange: number, offset: number, gutter: number) {
+  if (scrollRange <= 0 || trackLength <= 0) return false;
+  // Gecko sizes the thumb from its page increment, typically 80% of the scrollport.
+  const page = trackLength * 0.8;
+  const length = Math.min(trackLength, Math.max(gutter, (trackLength * page) / (page + scrollRange)));
+  const start = ((trackLength - length) * Math.min(scrollRange, Math.max(0, offset))) / scrollRange;
+  return pointer >= start && pointer < start + length;
+}
+
 // Gecko exposes the native scrollbar's pointer events on the scroll container.
 // Overlay scrollbars leave no measurable gutter, so use a thin edge hit area.
 function firefoxScrollbarAt(doc: Document, event: PointerEvent): HTMLElement | null {
@@ -13,7 +22,7 @@ function firefoxScrollbarAt(doc: Document, event: PointerEvent): HTMLElement | n
   if (!view || !(scroller instanceof HTMLElement)) return null;
 
   const root = scroller === viewport;
-  const { clientWidth, clientHeight, scrollWidth, scrollHeight } = scroller;
+  const { clientWidth, clientHeight, scrollWidth, scrollHeight, scrollLeft, scrollTop } = scroller;
   if (scrollWidth <= clientWidth && scrollHeight <= clientHeight) return null;
   const style = view.getComputedStyle(scroller);
   if (style.scrollbarWidth === 'none') return null;
@@ -30,14 +39,29 @@ function firefoxScrollbarAt(doc: Document, event: PointerEvent): HTMLElement | n
   if (clientX < left || clientX >= right || clientY < top || clientY >= bottom) return null;
 
   const thinOverlay = 8;
-  const verticalWidth = Math.max(thinOverlay, right - left - clientWidth);
-  const horizontalWidth = Math.max(thinOverlay, bottom - top - clientHeight);
-  const overVertical =
-    !root && style.direction === 'rtl' ? clientX < left + verticalWidth : clientX >= right - verticalWidth;
+  const verticalGutter = right - left - clientWidth;
+  const horizontalGutter = bottom - top - clientHeight;
+  const verticalWidth = verticalGutter > 0 ? verticalGutter : thinOverlay;
+  const horizontalWidth = horizontalGutter > 0 ? horizontalGutter : thinOverlay;
+  const rtl = style.direction === 'rtl';
+  const verticalOnLeft = !root && rtl;
+  const overVertical = verticalOnLeft ? clientX < left + verticalWidth : clientX >= right - verticalWidth;
   const overHorizontal = clientY >= bottom - horizontalWidth;
+  const horizontalRange = scrollWidth - clientWidth;
+  const horizontalStart = verticalOnLeft ? left + Math.max(0, verticalGutter) : left;
 
-  return (vertical && scrollHeight > clientHeight && overVertical) ||
-    (horizontal && scrollWidth > clientWidth && overHorizontal)
+  return (vertical &&
+    overVertical &&
+    isOverThumb(clientY - top, clientHeight, scrollHeight - clientHeight, scrollTop, verticalWidth)) ||
+    (horizontal &&
+      overHorizontal &&
+      isOverThumb(
+        clientX - horizontalStart,
+        clientWidth,
+        horizontalRange,
+        rtl ? horizontalRange + scrollLeft : scrollLeft,
+        horizontalWidth
+      ))
     ? scroller
     : null;
 }
@@ -45,6 +69,7 @@ function firefoxScrollbarAt(doc: Document, event: PointerEvent): HTMLElement | n
 function installFirefoxScrollbarInteraction(doc: Document, view: Window): void {
   let engaged: HTMLElement | null = null;
   let dragging = false;
+  let pointer: PointerEvent | null = null;
 
   function engage(next: HTMLElement | null): void {
     if (engaged === next) return;
@@ -55,6 +80,7 @@ function installFirefoxScrollbarInteraction(doc: Document, view: Window): void {
 
   function update(event: PointerEvent): void {
     if (event.pointerType === 'touch') return;
+    pointer = event;
     if (event.type === 'pointerup' || event.buttons === 0) dragging = false;
     if (dragging) return;
     const next = firefoxScrollbarAt(doc, event);
@@ -63,6 +89,7 @@ function installFirefoxScrollbarInteraction(doc: Document, view: Window): void {
   }
 
   function clear(): void {
+    pointer = null;
     dragging = false;
     engage(null);
   }
@@ -72,8 +99,21 @@ function installFirefoxScrollbarInteraction(doc: Document, view: Window): void {
   doc.addEventListener('pointerdown', update, options);
   doc.addEventListener('pointerup', update, options);
   doc.addEventListener('pointercancel', clear, options);
+  doc.addEventListener(
+    'scroll',
+    (event) => {
+      if (
+        !dragging &&
+        pointer &&
+        (pointer.target === event.target || (event.target === doc && pointer.target === doc.scrollingElement))
+      ) {
+        engage(firefoxScrollbarAt(doc, pointer));
+      }
+    },
+    options
+  );
   doc.documentElement.addEventListener('pointerleave', () => {
-    if (!dragging) engage(null);
+    if (!dragging) clear();
   });
   view.addEventListener('blur', clear);
 }

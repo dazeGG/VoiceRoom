@@ -13,11 +13,11 @@
   background: var(--vr-surface);
 }
 
-.dm-profile--compact {
-  position: absolute;
-  inset: auto 0 0 auto;
-  z-index: 7;
-  max-width: 100%;
+.dm-profile--in-dialog {
+  width: 100%;
+  min-height: 0;
+  height: auto;
+  border-left: 0;
 }
 
 .dm-profile__cover {

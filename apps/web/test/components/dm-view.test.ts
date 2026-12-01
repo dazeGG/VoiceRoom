@@ -121,7 +121,7 @@ test('remembers the profile across chats, including chats without a profile, and
   expect(screen.queryByRole('complementary', { name: 'Профиль Ада' })).toBeNull();
 });
 
-test('a saved profile opens beside a wide chat and waits for a tap in a portrait chat', async () => {
+test('a saved profile waits for activation in a portrait chat, then contains and restores focus', async () => {
   const user = userEvent.setup();
   await renderDm();
   await user.click(screen.getByRole('button', { name: 'Профиль' }));
@@ -134,9 +134,19 @@ test('a saved profile opens beside a wide chat and waits for a tap in a portrait
   cleanup();
   render(DmView, { props: { self, portrait: true }, global: { plugins: [pinia], provide: { [LOBBY_KEY]: lobby } } });
   expect(composer()).toBeTruthy();
-  expect(screen.queryByRole('complementary', { name: 'Профиль Боб' })).toBeNull();
-  await user.click(screen.getByRole('button', { name: 'Профиль', pressed: false }));
-  expect(screen.getByRole('complementary', { name: 'Профиль Боб' })).toBeTruthy();
+  expect(screen.queryByRole('dialog', { name: 'Профиль Боб' })).toBeNull();
+  const trigger = screen.getByRole('button', { name: 'Профиль', pressed: false });
+  await user.click(trigger);
+  const dialog = await screen.findByRole('dialog', { name: 'Профиль Боб' });
+  const close = within(dialog).getByRole('button', { name: 'Закрыть' });
+  await vi.waitFor(() => expect(document.activeElement).toBe(close));
+  await user.tab();
+  expect(dialog.contains(document.activeElement)).toBe(true);
+
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog', { name: 'Профиль Боб' })).toBeNull();
+  await vi.waitFor(() => expect(document.activeElement).toBe(trigger));
+  expect(composer()).toBeTruthy();
 });
 
 test('the profile offers a delete confirmation and closes the deleted conversation', async () => {

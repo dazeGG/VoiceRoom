@@ -1,6 +1,11 @@
 @forward 'pkg:@voiceroom/call/styles/stage';
 @use 'layers';
 
+.room-layout > .stage {
+  // Keep the dock and banner below the chat rail, which is a sibling of the stage.
+  isolation: isolate;
+}
+
 // The focused stream makes the full web shell a single viewport high.
 body.screen-view--open {
   overflow: hidden;
