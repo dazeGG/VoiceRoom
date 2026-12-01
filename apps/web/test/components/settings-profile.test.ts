@@ -52,14 +52,56 @@ async function renderSettings(user: AuthUser = saved) {
 const profileImage = () => screen.queryByRole('dialog', { name: 'Настройки' })?.querySelector('img') ?? null;
 const profilePreview = () => within(screen.getByRole('region', { name: 'Так вас видят другие' }));
 
-test('the read-only profile preview shows the saved name and when the account joined', async () => {
-  await renderSettings();
+// The name sits behind a pencil on the card; this opens its field.
+async function editName(): Promise<HTMLElement> {
+  await userEvent.click(screen.getByRole('button', { name: 'Изменить имя' }));
+  return screen.getByRole('textbox', { name: 'Имя' });
+}
+
+test('the profile is the card others see: name, login and join date once, no online dot for oneself', async () => {
+  await renderSettings(authUser({ ...saved, login: 'anya' }));
 
   const preview = profilePreview();
   expect(preview.getByText('Аня')).toBeTruthy();
+  expect(preview.getByText('@anya')).toBeTruthy();
   expect(preview.getByText('В VoiceRoom с ноября 2026')).toBeTruthy();
-  expect(preview.queryByRole('button')).toBeNull();
+  expect(screen.getAllByText('Аня')).toHaveLength(1);
+  expect(screen.getAllByText('@anya')).toHaveLength(1);
   expect(screen.getAllByText('В VoiceRoom с ноября 2026')).toHaveLength(1);
+  expect(screen.queryByRole('textbox', { name: 'Имя' })).toBeNull();
+  expect(screen.getByRole('region', { name: 'Так вас видят другие' }).querySelector('.ui-avatar__dot')).toBeNull();
+});
+
+test('the pencil opens the name field in place of the name, and Escape puts the saved name back', async () => {
+  const { calls } = stubFetch({});
+  const { props } = await renderSettings();
+
+  const input = await editName();
+  expect(input).toHaveProperty('value', 'Аня');
+  expect(document.activeElement).toBe(input);
+  expect(screen.queryByRole('button', { name: 'Изменить имя' })).toBeNull();
+  await userEvent.clear(input);
+  await userEvent.type(input, 'Черновик');
+  await userEvent.keyboard('{Escape}');
+
+  expect(screen.queryByRole('textbox', { name: 'Имя' })).toBeNull();
+  expect(profilePreview().getByText('Аня')).toBeTruthy();
+  expect(screen.getByRole('dialog', { name: 'Настройки' })).toBeTruthy();
+  expect(props.onClose).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Изменить имя' }));
+  expect(await editName()).toHaveProperty('value', 'Аня');
+  expect(calls.filter((call) => call.url === '/api/auth/profile')).toEqual([]);
+});
+
+test('the checkmark on an unchanged name just closes the field', async () => {
+  const { calls } = stubFetch({});
+  await renderSettings();
+
+  await editName();
+  await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+  expect(screen.queryByRole('textbox', { name: 'Имя' })).toBeNull();
+  expect(calls.filter((call) => call.url === '/api/auth/profile')).toEqual([]);
 });
 
 test('copying the profile handle reports success inline', async () => {
@@ -90,7 +132,7 @@ test('confirming the crop uploads the avatar independently of the name', async (
   await pickAndCrop();
   expect(screen.queryByRole('dialog', { name: 'Аватар профиля' })).toBeNull();
   expect(profileImage()?.getAttribute('src')).toBe('/avatars/anya-2.webp');
-  expect(screen.getByRole('button', { name: 'Сохранить' })).toHaveProperty('disabled', true);
+  expect(screen.queryByRole('textbox', { name: 'Имя' })).toBeNull();
   expect(calls.filter((call) => call.url === '/api/auth/profile')).toEqual([]);
   const upload = calls.find((call) => call.url === '/api/auth/avatar');
   expect(upload?.method).toBe('POST');
@@ -106,12 +148,13 @@ test('deleting the avatar saves immediately and preserves an unsaved name', asyn
   const { props, session } = await renderSettings();
 
   expect(profileImage()?.getAttribute('src')).toBe('/avatars/anya.webp');
-  const input = screen.getByLabelText('Имя');
+  const input = await editName();
   await userEvent.clear(input);
   await userEvent.type(input, 'Черновик');
   await userEvent.click(screen.getByRole('button', { name: 'Удалить аватар' }));
   expect(profileImage()).toBeNull();
   expect(screen.queryByRole('button', { name: 'Удалить аватар' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Загрузить аватар' })).toBeTruthy();
 
   expect(calls.map((call) => `${call.method} ${call.url}`)).toContain('DELETE /api/auth/avatar');
   expect(calls.filter((call) => call.url === '/api/auth/profile')).toEqual([]);
@@ -131,20 +174,21 @@ test('a failed upload keeps the crop modal available for retry', async () => {
   expect(screen.getByRole('button', { name: 'Готово' })).toHaveProperty('disabled', false);
 });
 
-test('the checkmark saves only the name and the profile stays open', async () => {
+test('the checkmark saves only the name, shows it on the card and the profile stays open', async () => {
   const updated = authUser({ ...saved, displayName: 'Анна' });
   const { calls } = stubFetch({ 'POST /api/auth/profile': { body: { ok: true, user: updated } } });
   const { props } = await renderSettings();
 
-  const input = screen.getByLabelText('Имя');
+  const input = await editName();
   await userEvent.clear(input);
   await userEvent.type(input, 'Анна');
   await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
   expect(calls.find((call) => call.url === '/api/auth/profile')?.body).toEqual({ displayName: 'Анна' });
   expect(calls.filter((call) => call.url === '/api/auth/avatar')).toEqual([]);
   expect(profileImage()?.getAttribute('src')).toBe('/avatars/anya.webp');
-  expect(profilePreview().getByText('Анна')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Сохранить' })).toHaveProperty('disabled', true);
+  expect(await profilePreview().findByText('Анна')).toBeTruthy();
+  expect(screen.queryByRole('textbox', { name: 'Имя' })).toBeNull();
+  expect(props.onToast).not.toHaveBeenCalled();
   expect(props.onClose).not.toHaveBeenCalled();
 });
 
@@ -161,34 +205,29 @@ test('a file that is not an image, or is too large, never reaches the crop dialo
   expect(screen.queryByRole('dialog', { name: 'Аватар профиля' })).toBeNull();
 });
 
-test('the profile checkmark is disabled without changes and a refused save keeps settings open', async () => {
+test('a refused name keeps the field open with what was typed and settings stay open', async () => {
   const { calls } = stubFetch({
     'POST /api/auth/profile': { status: 400, body: { ok: false, error: 'Имя занято' } }
   });
   const { props } = await renderSettings();
 
-  const save = screen.getByRole('button', { name: 'Сохранить' });
-  expect(save).toHaveProperty('disabled', true);
-  await userEvent.click(save);
-  expect(props.onClose).not.toHaveBeenCalled();
-  expect(calls.filter((call) => call.url.startsWith('/api/auth/profile'))).toEqual([]);
-
-  await userEvent.clear(screen.getByLabelText('Имя'));
-  await userEvent.type(screen.getByLabelText('Имя'), 'Анна');
-  expect(save).toHaveProperty('disabled', false);
+  const input = await editName();
+  await userEvent.clear(input);
+  await userEvent.type(input, 'Анна');
   await userEvent.keyboard('{Enter}');
   expect(calls.find((call) => call.url === '/api/auth/profile')?.body).toEqual({ displayName: 'Анна' });
   expect(props.onClose).not.toHaveBeenCalled();
   expect(props.onToast).toHaveBeenLastCalledWith(expect.any(String));
+  expect(screen.getByRole('textbox', { name: 'Имя' })).toHaveProperty('value', 'Анна');
 });
 
 test('an account without a display name starts with its current login in the name field', async () => {
   const account = authUser({ login: 'anya', displayName: '' });
   await renderSettings(account);
 
-  expect(screen.getByLabelText('Имя')).toHaveProperty('value', 'anya');
+  expect(profilePreview().getByText('anya')).toBeTruthy();
   expect(profilePreview().getByText('@anya')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Сохранить' })).toHaveProperty('disabled', true);
+  expect(await editName()).toHaveProperty('value', 'anya');
 });
 
 test('unsaved edits survive another tab, and reopening the settings starts from what is saved', async () => {
@@ -202,17 +241,19 @@ test('unsaved edits survive another tab, and reopening the settings starts from 
   const view = await renderSettings();
   const { props } = view;
 
-  await userEvent.clear(screen.getByLabelText('Имя'));
-  await userEvent.type(screen.getByLabelText('Имя'), 'Черновик');
+  const input = await editName();
+  await userEvent.clear(input);
+  await userEvent.type(input, 'Черновик');
 
   await view.rerender({ ...props, tab: 'privacy' });
   expect(await screen.findByText('Заблокированных пользователей нет.')).toBeTruthy();
   await view.rerender({ ...props, tab: 'profile' });
-  expect(screen.getByLabelText('Имя')).toHaveProperty('value', 'Черновик');
+  expect(screen.getByRole('textbox', { name: 'Имя' })).toHaveProperty('value', 'Черновик');
 
   await view.rerender({ ...props, open: false });
   await view.rerender({ ...props, open: true, tab: 'profile' });
-  expect(screen.getByLabelText('Имя')).toHaveProperty('value', 'Аня');
+  expect(screen.queryByRole('textbox', { name: 'Имя' })).toBeNull();
+  expect(profilePreview().getByText('Аня')).toBeTruthy();
   expect(profileImage()?.getAttribute('src')).toBe('/avatars/anya.webp');
 });
 

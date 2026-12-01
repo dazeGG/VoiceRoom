@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, useTemplateRef } from 'vue';
 import { t } from '../../i18n';
 import Tooltip from '../Tooltip/Tooltip.vue';
 import type { IconButtonProps } from './types';
@@ -15,6 +15,9 @@ const props = withDefaults(defineProps<IconButtonProps>(), {
 });
 
 const emit = defineEmits<{ click: [event: MouseEvent] }>();
+// The control itself (a <button> or an <a>), for callers that return focus to it.
+const control = useTemplateRef<HTMLElement>('control');
+defineExpose({ control });
 const accessibleLabel = computed(() =>
   props.tooltipDescription
     ? t('{label}. {description}', { label: props.label, description: props.tooltipDescription })
@@ -34,6 +37,7 @@ const accessibleLabel = computed(() =>
   >
     <component
       :is="href ? 'a' : 'button'"
+      ref="control"
       v-bind="tooltipDescription ? { 'aria-describedby': null, ...$attrs } : $attrs"
       :class="[
         'ui-icon-button',
@@ -63,6 +67,7 @@ const accessibleLabel = computed(() =>
   <component
     :is="href ? 'a' : 'button'"
     v-else
+    ref="control"
     v-bind="$attrs"
     :class="[
       'ui-icon-button',

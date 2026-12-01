@@ -52,8 +52,15 @@ const { peerId, self, peer, presence, media, quickReactions, visible } = defineP
 interface Group {
   key: string;
   fromMe: boolean;
-  dayLabel: string | null;
   bubbles: [DirectMessage, ...DirectMessage[]];
+}
+
+// One calendar day of the thread. Its date pill is sticky inside the day's own
+// box, so the next day's pill pushes it away instead of piling on top of it.
+interface Day {
+  key: string;
+  label: string;
+  groups: Group[];
 }
 
 const lobby = useLobby();
@@ -123,29 +130,29 @@ const typingLabel = computed(() =>
     : ''
 );
 
-// Group consecutive messages by sender, inserting a day separator when the
-// calendar day changes.
-const groups = computed<Group[]>(() => {
-  const result: Group[] = [];
+// Split the thread into calendar days, and each day into runs of consecutive
+// messages by one sender.
+const days = computed<Day[]>(() => {
+  const result: Day[] = [];
   let prev: DirectMessage | null = null;
   for (const message of lobby.thread.messages) {
     const fromMe = message.senderId === selfId.value;
-    const newDay = !prev || !isSameDay(prev.createdAt, message.createdAt);
-    const lastGroup = result.at(-1);
-    if (lastGroup && prev && !newDay && prev.senderId === message.senderId && !prev.call && !message.call) {
+    let day = result.at(-1);
+    if (!day || !prev || !isSameDay(prev.createdAt, message.createdAt)) {
+      day = { key: message.id, label: formatChatDayLabel(message.createdAt), groups: [] };
+      result.push(day);
+    }
+    const lastGroup = day.groups.at(-1);
+    if (lastGroup && prev && prev.senderId === message.senderId && !prev.call && !message.call) {
       lastGroup.bubbles.push(message);
     } else {
-      result.push({
-        key: message.id,
-        fromMe,
-        dayLabel: newDay ? formatChatDayLabel(message.createdAt) : null,
-        bubbles: [message]
-      });
+      day.groups.push({ key: message.id, fromMe, bubbles: [message] });
     }
     prev = message;
   }
   return result;
 });
+const hasMessages = computed(() => days.value.length > 0);
 
 let stopReactions = (): void => {};
 
@@ -348,10 +355,10 @@ function onMenuImage(action: (image: NonNullable<typeof menuImage.value>) => voi
     <div v-if="lobby.thread.loading" class="dm-conversation__loading" role="status">
       {{ t('Загружаем переписку…') }}
     </div>
-    <div v-if="lobby.thread.historyError && groups.length === 0" class="dm-conversation__empty">
+    <div v-if="lobby.thread.historyError && !hasMessages" class="dm-conversation__empty">
       {{ lobby.thread.historyError }}
     </div>
-    <template v-else-if="groups.length === 0 && !lobby.thread.loading && !outbox.items.length">
+    <template v-else-if="!hasMessages && !lobby.thread.loading && !outbox.items.length">
       <EmptyState
         v-if="official"
         class="dm-conversation__support-greeting"
@@ -384,97 +391,99 @@ function onMenuImage(action: (image: NonNullable<typeof menuImage.value>) => voi
       >
         {{ lobby.thread.loadingOlder ? t('Загружаем…') : t('Показать предыдущие') }}
       </Button>
-      <template v-for="group in groups" :key="group.key">
-        <div v-if="group.dayLabel" class="dm-conversation__day-divider">
-          <span class="dm-conversation__day-label">{{ group.dayLabel }}</span>
+      <section v-for="day in days" :key="day.key" class="dm-conversation__day" :aria-label="day.label">
+        <div class="dm-conversation__day-divider">
+          <span class="dm-conversation__day-label">{{ day.label }}</span>
         </div>
-        <DmCallEvent
-          v-if="group.bubbles[0].call"
-          :projection="group.bubbles[0].call"
-          :from-me="group.fromMe"
-          :peer-id="peerId"
-          :peer-name="peerName"
-          :created-at="group.bubbles[0].createdAt"
-        />
-        <div v-else class="dm-group">
-          <Pressable
-            display="inline-flex"
-            class="dm-group__avatar-button dm-group__trigger"
-            aria-haspopup="dialog"
-            :aria-label="group.fromMe ? t('Ваш профиль') : t('Профиль {p0}', { p0: peerName })"
-            @click="openProfile($event, group.fromMe)"
-          >
-            <Avatar
-              class="dm-group__avatar"
-              :name="group.fromMe ? selfName : peerName"
-              :src="group.fromMe ? self.avatarUrl : peer?.avatarUrl"
-              :color-key="group.fromMe ? self.avatarColorKey : peer?.avatarColorKey"
-              :background="(group.fromMe ? self.avatarAccent : peer?.avatarAccent) || undefined"
-              :brand="!group.fromMe && official"
-              :size="32"
-            />
-          </Pressable>
-          <div class="dm-group__main">
-            <div class="dm-group__meta">
-              <Pressable
-                display="inline-flex"
-                class="dm-group__author dm-group__trigger"
-                aria-haspopup="dialog"
-                :aria-label="group.fromMe ? t('Ваш профиль') : t('Профиль {p0}', { p0: peerName })"
-                @click="openProfile($event, group.fromMe)"
-              >
-                <EmojiText :text="group.fromMe ? selfName : peerName" /><AccountBadge
-                  :badge="badgeOf(group.fromMe ? selfId : peerId)"
-                />
-              </Pressable>
-              <time class="dm-group__time" :datetime="new Date(group.bubbles[0].createdAt).toISOString()">{{
-                clockTime(group.bubbles[0].createdAt)
-              }}</time>
-            </div>
-            <MessageBubble
-              v-for="bubble in group.bubbles"
-              :key="bubble.id"
-              :message="bubble"
-              :text="bubble.body"
-              variant="dm-msg"
-              :maxlength="2000"
-              :first="bubble.id === group.bubbles[0].id"
-              :editing="contact?.canMessage !== false && menu.editingId === bubble.id"
-              :menu-open="menu.opened?.message.id === bubble.id"
-              :reactions="reactions"
-              :user-id="selfId"
-              :on-save-edit="
-                async (text: string) => {
-                  await lobby.editMessage(bubble.id, text);
-                }
-              "
-              @menu="(event: MouseEvent) => openMessageMenu(bubble, event)"
-              @jump="jumpToMessage"
-              @reply="menu.replyTo(bubble)"
-              @copy="void copyMessageText(bubble.body, pushToast)"
-              @close-edit="menu.stopEditing()"
+        <template v-for="group in day.groups" :key="group.key">
+          <DmCallEvent
+            v-if="group.bubbles[0].call"
+            :projection="group.bubbles[0].call"
+            :from-me="group.fromMe"
+            :peer-id="peerId"
+            :peer-name="peerName"
+            :created-at="group.bubbles[0].createdAt"
+          />
+          <div v-else class="dm-group">
+            <Pressable
+              display="inline-flex"
+              class="dm-group__avatar-button dm-group__trigger"
+              aria-haspopup="dialog"
+              :aria-label="group.fromMe ? t('Ваш профиль') : t('Профиль {p0}', { p0: peerName })"
+              @click="openProfile($event, group.fromMe)"
             >
-              <template v-if="bubble.invite" #card>
-                <DmInviteCard
-                  :invite="bubble.invite"
-                  :from-me="group.fromMe"
-                  :busy="inviteResponding === bubble.id"
-                  @respond="(action: 'accept' | 'decline') => void respondToInvite(bubble, action)"
-                />
-              </template>
-              <template #content>
-                <div v-if="bubble.body.trim()" class="dm-group__content">
-                  <StructuredMessageContent :fallback="bubble.body" /><span
-                    v-if="bubble.editedAt"
-                    class="dm-group__edited"
-                    >{{ t('(изменено)') }}</span
-                  >
-                </div>
-              </template>
-            </MessageBubble>
+              <Avatar
+                class="dm-group__avatar"
+                :name="group.fromMe ? selfName : peerName"
+                :src="group.fromMe ? self.avatarUrl : peer?.avatarUrl"
+                :color-key="group.fromMe ? self.avatarColorKey : peer?.avatarColorKey"
+                :background="(group.fromMe ? self.avatarAccent : peer?.avatarAccent) || undefined"
+                :brand="!group.fromMe && official"
+                :size="32"
+              />
+            </Pressable>
+            <div class="dm-group__main">
+              <div class="dm-group__meta">
+                <Pressable
+                  display="inline-flex"
+                  class="dm-group__author dm-group__trigger"
+                  aria-haspopup="dialog"
+                  :aria-label="group.fromMe ? t('Ваш профиль') : t('Профиль {p0}', { p0: peerName })"
+                  @click="openProfile($event, group.fromMe)"
+                >
+                  <EmojiText :text="group.fromMe ? selfName : peerName" /><AccountBadge
+                    :badge="badgeOf(group.fromMe ? selfId : peerId)"
+                  />
+                </Pressable>
+                <time class="dm-group__time" :datetime="new Date(group.bubbles[0].createdAt).toISOString()">{{
+                  clockTime(group.bubbles[0].createdAt)
+                }}</time>
+              </div>
+              <MessageBubble
+                v-for="bubble in group.bubbles"
+                :key="bubble.id"
+                :message="bubble"
+                :text="bubble.body"
+                variant="dm-msg"
+                :maxlength="2000"
+                :first="bubble.id === group.bubbles[0].id"
+                :editing="contact?.canMessage !== false && menu.editingId === bubble.id"
+                :menu-open="menu.opened?.message.id === bubble.id"
+                :reactions="reactions"
+                :user-id="selfId"
+                :on-save-edit="
+                  async (text: string) => {
+                    await lobby.editMessage(bubble.id, text);
+                  }
+                "
+                @menu="(event: MouseEvent) => openMessageMenu(bubble, event)"
+                @jump="jumpToMessage"
+                @reply="menu.replyTo(bubble)"
+                @copy="void copyMessageText(bubble.body, pushToast)"
+                @close-edit="menu.stopEditing()"
+              >
+                <template v-if="bubble.invite" #card>
+                  <DmInviteCard
+                    :invite="bubble.invite"
+                    :from-me="group.fromMe"
+                    :busy="inviteResponding === bubble.id"
+                    @respond="(action: 'accept' | 'decline') => void respondToInvite(bubble, action)"
+                  />
+                </template>
+                <template #content>
+                  <div v-if="bubble.body.trim()" class="dm-group__content">
+                    <StructuredMessageContent :fallback="bubble.body" /><span
+                      v-if="bubble.editedAt"
+                      class="dm-group__edited"
+                      >{{ t('(изменено)') }}</span
+                    >
+                  </div>
+                </template>
+              </MessageBubble>
+            </div>
           </div>
-        </div>
-      </template>
+        </template>
+      </section>
       <OutgoingMessages
         :items="outbox.items"
         :text-of="(outgoing: OutgoingDirectMessage) => outgoing.text"

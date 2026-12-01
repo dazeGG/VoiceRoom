@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, test, vi } from 'vitest';
+import { defineComponent, h, useTemplateRef } from 'vue';
 import { IconButton } from '@voiceroom/ui-kit/components';
 import { stubOverlayDom } from '../../../../apps/web/test/helpers/overlay-dom';
 
@@ -106,4 +107,23 @@ test('the solid danger action supports keyboard activation and becomes inert whe
   await user.click(button);
   expect(button).toHaveProperty('disabled', true);
   expect(onClick).toHaveBeenCalledOnce();
+});
+
+test('an icon button exposes its control, so a caller can return focus to it, with or without a tooltip', async () => {
+  for (const tooltip of [true, false]) {
+    const Host = defineComponent({
+      setup() {
+        const button = useTemplateRef<{ control: HTMLElement | null }>('button');
+        return () =>
+          h('div', [
+            h(IconButton, { ref: 'button', label: `Изменить ${tooltip}`, tooltip }),
+            h('button', { onClick: () => button.value?.control?.focus() }, `Вернуть ${tooltip}`)
+          ]);
+      }
+    });
+    const view = render(Host);
+    await userEvent.click(screen.getByRole('button', { name: `Вернуть ${tooltip}` }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: `Изменить ${tooltip}` }));
+    view.unmount();
+  }
 });

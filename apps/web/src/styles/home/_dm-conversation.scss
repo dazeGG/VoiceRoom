@@ -72,6 +72,15 @@
   font-size: 14px;
 }
 
+// A day's box bounds its sticky date pill: the pill rides along until the day
+// ends, then the next day's pill pushes it out.
+.dm-conversation__day {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-16);
+}
+
 .dm-conversation__day-divider {
   position: sticky;
   top: 8px;
