@@ -21,7 +21,7 @@ import DeleteConversationDialog from '../DeleteConversationDialog.vue';
 // A person's profile beside your chat with them: who they are, the call and notification switches,
 // what the two of you share, and the actions that end the contact at the very bottom.
 const { peer, online, isFriend } = defineProps<{ peer: PublicUser; online: boolean; isFriend: boolean }>();
-const emit = defineEmits<{ toast: [message: string] }>();
+const emit = defineEmits<{ close: []; toast: [message: string] }>();
 
 const lobby = useLobby();
 const log = createLogger('dm-profile');
@@ -131,7 +131,7 @@ function addFriend(): void {
 <template>
   <aside class="dm-profile" :aria-label="t('Профиль {name}', { name: displayNameOf(peer) })">
     <div class="dm-profile__cover" :style="{ '--profile-cover-accent': coverColor }">
-      <IconButton class="dm-profile__close" :label="t('Закрыть')" :size="32" @click="lobby.closeProfile">
+      <IconButton class="dm-profile__close" :label="t('Закрыть')" :size="32" @click="emit('close')">
         <X aria-hidden="true" />
       </IconButton>
     </div>

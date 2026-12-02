@@ -89,8 +89,7 @@ function selectDevice(device: CallDevice | 'noiseMode', id: string): void {
       void switchCamera(id);
       break;
     case 'noiseMode':
-      devices.noiseMode = id;
-      void switchNoiseMode();
+      void switchNoiseMode(id);
       break;
   }
 }

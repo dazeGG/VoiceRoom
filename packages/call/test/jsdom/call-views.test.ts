@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { createPinia, setActivePinia } from 'pinia';
 import { DeviceSettings, ParticipantTile, RoomDock, RoomStage, type CallDevice } from '@voiceroom/call/views';
 import { getHotkeyStorageKey, writeHotkeyBinding } from '@voiceroom/call/engine/core/hotkeys';
+import { useRoomDeviceUiStore } from '@voiceroom/call/engine/core/room-device-ui.store';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { defineComponent, h, ref } from 'vue';
 import { installWebCallPortsForTest } from '../../../../apps/web/test/helpers/call-ports';
@@ -128,6 +129,7 @@ test('keyboard focus shows the microphone action and the current call hotkey', a
 });
 
 test('the microphone chooser is keyboard accessible and restores focus after Escape', async () => {
+  setActivePinia(createPinia());
   stubOverlayDom();
   const user = userEvent.setup();
   const selected = vi.fn();
@@ -158,7 +160,7 @@ test('the microphone chooser is keyboard accessible and restores focus after Esc
                   cameraOptions: [],
                   outputDeviceId: '',
                   outputOptions: [],
-                  noiseMode: 'off',
+                  noiseMode: useRoomDeviceUiStore().noiseMode,
                   outputDisabled: true,
                   microphoneVolume: 100
                 },
@@ -188,7 +190,15 @@ test('the microphone chooser is keyboard accessible and restores focus after Esc
   expect(within(dialog).getByRole('switch', { name: 'Шумовой гейт', checked: true })).toBeTruthy();
 
   const noise = within(dialog).getByRole('combobox', { name: 'Шумоподавление' });
+  expect(noise.textContent?.trim()).toBe('Авто');
   await user.click(noise);
+  const list = await screen.findByRole('listbox');
+  expect(
+    within(list)
+      .getAllByRole('option')
+      .map((option) => option.textContent?.trim())
+  ).toEqual(['Авто', 'Выкл', 'Браузерный', 'RNNoise']);
+  expect(within(list).getByRole('option', { name: 'Авто', selected: true })).toBeTruthy();
   await user.click(await screen.findByRole('option', { name: 'Браузерный' }));
   expect(selected).toHaveBeenCalledWith('noiseMode', 'browser');
   expect(chooser.getAttribute('aria-expanded')).toBe('true');

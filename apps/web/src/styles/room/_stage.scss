@@ -1,4 +1,10 @@
 @forward 'pkg:@voiceroom/call/styles/stage';
+@use 'layers';
+
+.room-layout > .stage {
+  // Keep the dock and banner below the chat rail, which is a sibling of the stage.
+  isolation: isolate;
+}
 
 // The focused stream makes the full web shell a single viewport high.
 body.screen-view--open {
@@ -26,13 +32,17 @@ body.screen-view--open {
 .stage__dock {
   position: absolute;
   inset: auto 0 0;
-  z-index: 3;
+  z-index: layers.$dock;
   pointer-events: none;
+
+  &:has([aria-expanded='true']) {
+    z-index: layers.$dock-expanded;
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {
   html:not(.platform--mobile) .room-layout--dock-autohide > .stage {
-    &:not(:hover):not(:has(:focus-visible)) {
+    &:not(:hover):not(:has(:focus-visible, > .stage__dock [aria-expanded='true'])) {
       padding-block-end: var(--space-20);
 
       > .room-cta-slot {
@@ -42,6 +52,11 @@ body.screen-view--open {
       > .stage__dock {
         opacity: 0;
         transform: translateY(var(--space-12));
+
+        // The shell opts back into hit testing when the dock is visible.
+        .room-dock__shell {
+          pointer-events: none;
+        }
       }
     }
 

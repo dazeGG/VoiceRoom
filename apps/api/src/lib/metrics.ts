@@ -1,4 +1,9 @@
 import type { NativeVoiceFallbackReason } from '@voiceroom/shared/contracts/admission';
+import {
+  DESKTOP_PROCESS_TYPES,
+  DESKTOP_STARTUP_MARKS,
+  type ClientDesktopTelemetry
+} from '@voiceroom/shared/contracts/desktop-telemetry';
 import type { NativeVoiceTelemetry } from '@voiceroom/shared/contracts/realtime';
 
 type HttpRequestStat = { method: string; route: string; status: string; count: number; durationSecondsSum: number };
@@ -13,6 +18,10 @@ const httpLatency = new Map<string, Histogram>();
 // In milliseconds, as the browser reports them (CLS, which has no unit, in thousandths).
 const WEB_VITAL_BUCKETS = [50, 100, 200, 400, 800, 1200, 1800, 2500, 4000, 6000, 10000];
 const webVitals = new Map<string, Histogram>();
+const DESKTOP_STARTUP_BUCKETS_MS = [50, 100, 250, 500, 1000, 1500, 2000, 3000, 5000, 10_000, 20_000, 60_000];
+const desktopStartup = new Map<string, Histogram>();
+const DESKTOP_MEMORY_BUCKETS_MB = [64, 128, 256, 512, 768, 1024, 1536, 2048, 3072, 4096, 5120, 6144, 8192];
+const desktopMemory = new Map<string, Histogram>();
 const maintenanceTasks = new Map<string, MaintenanceStat>();
 let pgPoolErrors = 0;
 let mediaPressure: { freeBytes: number; healthy: boolean; reason: string } = {
@@ -85,6 +94,33 @@ function histogramLines(
 /** What one browser measured of a page; see /api/client-vitals. */
 function recordWebVital(name: string, value: number): void {
   observe(webVitals, name, { name }, WEB_VITAL_BUCKETS, Math.max(0, value));
+}
+
+export function recordDesktopTelemetry({ platform, startup, memory }: ClientDesktopTelemetry): void {
+  if (startup) {
+    for (const mark of DESKTOP_STARTUP_MARKS) {
+      const ms = startup[mark];
+      if (ms !== undefined)
+        observe(desktopStartup, `${mark} ${platform}`, { mark, platform }, DESKTOP_STARTUP_BUCKETS_MS, ms);
+    }
+  }
+  if (memory) {
+    const { state, inCall, totalMb, byType } = memory;
+    const record = (scope: string, mb: number) => {
+      observe(
+        desktopMemory,
+        `${scope}:${platform}:${state}:${inCall}`,
+        { scope, platform, state, in_call: String(inCall) },
+        DESKTOP_MEMORY_BUCKETS_MB,
+        mb
+      );
+    };
+    record('total', totalMb);
+    for (const type of DESKTOP_PROCESS_TYPES) {
+      const mb = byType?.[type];
+      if (mb !== undefined) record(type, mb);
+    }
+  }
 }
 
 function httpKey({ method, route, statusCode }: { method: string; route: string; statusCode: string }): string {
@@ -217,6 +253,18 @@ function renderPrometheus({
       'What browsers measured of the pages they opened, in milliseconds (CLS in thousandths).',
       webVitals,
       WEB_VITAL_BUCKETS
+    ),
+    ...histogramLines(
+      'voice_room_desktop_startup_ms',
+      'Desktop startup milestones in milliseconds since process start.',
+      desktopStartup,
+      DESKTOP_STARTUP_BUCKETS_MS
+    ),
+    ...histogramLines(
+      'voice_room_desktop_memory_mb',
+      'Desktop Electron working-set samples in MB (1024 KB).',
+      desktopMemory,
+      DESKTOP_MEMORY_BUCKETS_MB
     )
   );
 
@@ -340,6 +388,8 @@ function httpTotals(): { count: number; errors5xx: number; durationSecondsSum: n
 function resetMetricsForTest(): void {
   httpLatency.clear();
   webVitals.clear();
+  desktopStartup.clear();
+  desktopMemory.clear();
   httpRequests.clear();
   maintenanceTasks.clear();
   pgPoolErrors = 0;

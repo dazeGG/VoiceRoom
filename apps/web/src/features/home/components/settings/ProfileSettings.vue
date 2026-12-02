@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, ControlGroup, FileDrop, IconButton, SettingsGroup } from '@voiceroom/ui-kit/components';
+import { Button, ControlGroup, FileDrop, IconButton, SettingsGroup, Tag } from '@voiceroom/ui-kit/components';
 import { Copy, Pencil, Trash2, Upload } from '@lucide/vue';
 import { iconSm } from '@voiceroom/ui-kit/icon-defaults';
 import { t } from '@/shared/i18n';
@@ -29,15 +29,16 @@ const emit = defineEmits<{
   toast: [message: string, options?: ToastOptions];
 }>();
 
-const label = computed(() => (props.user ? displayNameOf(props.user) : ''));
 const canSave = computed(() => props.draft.canSaveName(props.user));
-const hasAvatar = computed(() => Boolean(props.user?.avatarUrl));
 const person = computed<ProfileCardPerson | null>(() => {
-  const { user } = props;
+  const { user, draft } = props;
+  if (draft.guestProfile) {
+    return { ...draft.guestProfile, userId: null, login: '', avatarColorKey: '', presence: 'offline' };
+  }
   if (!user) return null;
   return {
     userId: user.id,
-    name: label.value,
+    name: displayNameOf(user),
     login: user.login,
     avatarUrl: user.avatarUrl,
     avatarColorKey: user.avatarColorKey,
@@ -74,18 +75,23 @@ async function saveName(): Promise<boolean> {
   try {
     return await props.draft.saveName(props.user);
   } catch (error) {
-    emit('toast', error instanceof Error && error.message ? error.message : t('Не удалось сохранить'));
+    emit(
+      'toast',
+      !props.draft.guestProfile && error instanceof Error && error.message ? error.message : t('Не удалось сохранить')
+    );
     return false;
   }
 }
 
-async function saveAvatar(blob: Blob): Promise<void> {
-  if (await props.draft.saveAvatar(props.user, blob)) emit('toast', t('Изменения сохранены'));
+async function saveAvatar(blob: Blob, accent: string | null): Promise<void> {
+  if ((await props.draft.saveAvatar(props.user, blob, accent)) && !props.draft.guestProfile)
+    emit('toast', t('Изменения сохранены'));
 }
 
 async function removeAvatar(): Promise<void> {
   try {
-    if (await props.draft.saveAvatar(props.user, null)) emit('toast', t('Изменения сохранены'));
+    if ((await props.draft.saveAvatar(props.user, null)) && !props.draft.guestProfile)
+      emit('toast', t('Изменения сохранены'));
   } catch (error) {
     emit('toast', error instanceof Error && error.message ? error.message : t('Не удалось сохранить'));
   }
@@ -93,8 +99,8 @@ async function removeAvatar(): Promise<void> {
 </script>
 
 <template>
-  <div class="settings__profile settings__profile--card">
-    <SettingsGroup v-if="person && user" :heading="t('Так вас видят другие')">
+  <div class="settings__profile">
+    <SettingsGroup v-if="person" :heading="t('Так вас видят другие')">
       <FileDrop
         v-slot="{ choose }"
         variant="trigger"
@@ -112,7 +118,7 @@ async function removeAvatar(): Promise<void> {
           :on-avatar-click="choose"
         >
           <template #avatar-actions>
-            <ControlGroup v-if="hasAvatar" variant="attached" :label="t('Аватар профиля')">
+            <ControlGroup v-if="person.avatarUrl" variant="attached" :label="t('Аватар профиля')">
               <Button size="sm" variant="plain" :disabled="draft.saving" @click="choose">
                 <template #icon><Pencil v-bind="iconSm" aria-hidden="true" /></template>
                 {{ t('Сменить аватар') }}
@@ -135,15 +141,18 @@ async function removeAvatar(): Promise<void> {
           <template #name>
             <ProfileNameEditor
               v-model="name"
-              :name="label"
-              :user-id="user.id"
-              :dirty="name !== label"
+              :name="person.name"
+              :user-id="person.userId"
+              :dirty="name !== person.name"
               :can-save="canSave"
               :saving="draft.savingName"
               :on-save="saveName"
             />
           </template>
-          <template #handle-actions>
+          <template v-if="draft.guestProfile" #handle>
+            <Tag size="sm">{{ t('гость') }}</Tag>
+          </template>
+          <template v-if="user" #handle-actions>
             <IconButton :label="t('Скопировать логин')" :size="24" @click="copyLogin(user.login)">
               <Copy aria-hidden="true" />
             </IconButton>
@@ -157,9 +166,10 @@ async function removeAvatar(): Promise<void> {
   <AvatarCropDialog
     :open="draft.cropOpen"
     :file="draft.cropFile"
-    :name="label"
+    :name="person?.name ?? ''"
     shape="circle"
     kind="user"
+    :export-size="draft.guestProfile ? 128 : 256"
     :title="t('Аватар профиля')"
     :on-close="draft.cancelCrop"
     :on-save="saveAvatar"

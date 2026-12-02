@@ -50,6 +50,10 @@
   --vr-warning: oklch(80% 0.14 83);
   --vr-info: oklch(75% 0.12 240);
 
+  // Categorical colours reuse the graphite ink and the indigo avatar fill.
+  --vr-category-slate: var(--vr-text-2);
+  --vr-category-indigo: oklch(74% 0.1 284);
+
   --vr-badge-muted-bg: oklch(30% 0.006 260);
   --vr-badge-muted-ink: oklch(68% 0.006 260);
 

@@ -3,7 +3,7 @@
 // `.dm-group` runs (_dm-group.scss).
 //
 // Svelte class -> BEM class
-//   .lobby-dm-scroll.lobby-scroll         -> .dm-conversation__scroll (the thin scrollbar of .lobby-scroll is written here)
+//   .lobby-dm-scroll.lobby-scroll         -> .dm-conversation__scroll
 //   .lobby-dm-loading                     -> .dm-conversation__loading
 //   .lobby-dm-thread                      -> .dm-conversation__thread
 //   .lobby-dm-empty                       -> .dm-conversation__empty
@@ -21,17 +21,6 @@
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  scrollbar-width: thin;
-  scrollbar-color: var(--vr-line) transparent;
-
-  &::-webkit-scrollbar {
-    width: var(--space-8);
-  }
-
-  &::-webkit-scrollbar-thumb {
-    background: var(--vr-line-strong);
-    border-radius: var(--radius-4);
-  }
 }
 
 // Covers the thread while it renders and its artwork resolves, so the reader

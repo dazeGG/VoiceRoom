@@ -30,11 +30,6 @@
 //
 // Component <style> blocks of the Svelte settings components (SettingsDialog, ProfileSettings,
 // AppearanceSettings, SoundSettings, HotkeySettings, NotificationSettings, AppSettings):
-//   .settings-avatar-control        -> .settings__avatar-control
-//   .settings-avatar-input          -> .settings__avatar-input
-//   .settings-avatar-edit           -> .settings__avatar-edit
-//   .settings-avatar-overlay        -> .settings__avatar-overlay
-//   .settings-avatar-remove         -> .settings__avatar-remove
 //   .settings-appearance            -> .settings__appearance
 //   .settings-theme-line(.is-short/.is-wide) -> .settings__theme-line(--short/--wide)
 //   .settings-gate                  -> .settings__gate
@@ -111,10 +106,6 @@
   padding: var(--space-20) var(--space-32) var(--space-32);
   overflow-x: hidden;
   overflow-y: auto;
-}
-
-.settings__body:not(.settings__body--room) .settings__content {
-  container: settings-content / inline-size;
 }
 
 // ---- profile section ----
@@ -366,21 +357,8 @@
 
 .settings__profile {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 272px;
-  align-items: start;
-  gap: var(--space-32);
-}
-
-@container settings-content (inline-size < 560px) {
-  .settings__profile {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-// The account profile is one column: the card others see, edited in place.
-.settings__profile--card {
   grid-template-columns: minmax(0, 1fr);
-  max-width: 560px;
+  max-width: $bp-phone-sm;
 
   .profile-card__name-row {
     gap: var(--space-4);
@@ -391,91 +369,6 @@
 .settings__name-editor {
   flex: 1;
   min-width: 0;
-}
-
-.settings__profile-form {
-  display: grid;
-  align-content: start;
-  gap: var(--space-32);
-  min-width: 0;
-}
-
-.settings__profile-tile {
-  pointer-events: none;
-}
-
-.settings__avatar-control {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-12) var(--space-20);
-}
-
-.settings__avatar-preview {
-  position: relative;
-  flex: none;
-}
-
-.settings__avatar-edit {
-  position: relative;
-  display: grid;
-  flex: none;
-  place-items: center;
-  border-radius: var(--radius-pill);
-}
-
-.settings__avatar-overlay {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  border-radius: inherit;
-  background: var(--vr-scrim);
-  color: var(--vr-text);
-  opacity: 0;
-  pointer-events: none;
-}
-
-.settings__avatar-edit:is(:hover, :focus-visible) .settings__avatar-overlay {
-  opacity: 1;
-}
-
-.settings__avatar-remove {
-  position: absolute;
-  inset-block-start: calc(-1 * var(--space-4));
-  inset-inline-end: calc(-1 * var(--space-4));
-  visibility: hidden;
-}
-
-.settings__avatar-edit:is(:hover, :focus-visible) + .settings__avatar-remove,
-.settings__avatar-remove:is(:hover, :focus-visible) {
-  visibility: visible;
-}
-
-.settings__avatar-identity {
-  display: grid;
-  flex: 1 1 12ch;
-  gap: var(--space-2);
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.settings__avatar-name-row,
-.settings__avatar-handle {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-8);
-}
-
-.settings__avatar-name {
-  margin: 0;
-  font: 600 1.5rem / 1.25 var(--font-ui);
-}
-
-.settings__avatar-login {
-  color: var(--vr-text-muted);
-  font: 400 0.8125rem var(--font-mono);
 }
 
 .settings__profile-caption {

@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { ExternalLink, LogOut, PanelLeftClose, PanelLeftOpen } from '@lucide/vue';
-import { Avatar, IconButton, ListItem, Separator, type AvatarProps } from '@voiceroom/ui-kit/components';
+import { Avatar, IconButton, ListItem, MascotIcon, Separator, type AvatarProps } from '@voiceroom/ui-kit/components';
 import { computed, useId, useTemplateRef } from 'vue';
 import type { StaffRole } from '@voiceroom/shared/contracts/staff';
 import type { Staff } from '../staff.store.ts';
 import { TAB_LABELS, pathOf, type AdminTab } from '../tabs.ts';
-import BrandMark from './BrandMark.vue';
 import SidebarNavigation from './SidebarNavigation.vue';
 import { useSidebar } from './use-sidebar.ts';
 
@@ -70,7 +69,7 @@ function resizeFromKey(event: KeyboardEvent): void {
     @pointerleave="hidePreview"
   >
     <div v-if="layoutCollapsed" class="admin-sidebar__rail">
-      <BrandMark class="admin-sidebar__mark" />
+      <MascotIcon class="admin-sidebar__mark" variant="still" tone="brand" :size="24" />
       <SidebarNavigation
         :tabs="tabs"
         :current="current"
@@ -102,7 +101,7 @@ function resizeFromKey(event: KeyboardEvent): void {
         :title="TAB_LABELS[first]"
         @click="select(first, $event)"
       >
-        <BrandMark class="admin-sidebar__mark" label="VoiceRoom" />
+        <MascotIcon class="admin-sidebar__mark" variant="still" tone="brand" :size="24" />
         <span><strong>VoiceRoom</strong><small>Админка</small></span>
       </a>
       <SidebarNavigation

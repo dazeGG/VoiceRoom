@@ -162,9 +162,14 @@ test('both server series share each comparison chart and the Moscow view hides p
   expect(secondary.queryByText('База')).toBeNull();
 
   for (const name of ['Процессор', 'Трафик медиасервера', 'Потери пакетов', 'Память сервера']) {
-    const chart = within(must(screen.getByRole('img', { name }).closest('figure'), name));
+    const graph = screen.getByRole('img', { name });
+    const chart = within(must(graph.closest('figure'), name));
     expect(chart.getByText('Петербург')).toBeTruthy();
     expect(chart.getByText('Москва')).toBeTruthy();
+    expect([...graph.querySelectorAll('path[stroke]')].map((line) => line.getAttribute('stroke'))).toEqual([
+      'var(--vr-category-slate)',
+      'var(--vr-category-indigo)'
+    ]);
   }
   expect(screen.getByRole('img', { name: 'Задержка API' })).toBeTruthy();
   const servers = within(screen.getByRole('radiogroup', { name: 'Сервер' }));

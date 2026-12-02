@@ -1,7 +1,7 @@
 // The sound plays on the system device while the saved speaker is gone, so the
 // settings say so, and choosing the system entry makes the move final.
 
-import { screen, waitFor } from '@testing-library/vue';
+import { screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { restoreOutputDevice, setOutputDevice } from '@voiceroom/call/engine';
@@ -48,6 +48,18 @@ afterEach(() => {
   endDesktopNativeVoiceConnection();
   Reflect.deleteProperty(navigator, 'mediaDevices');
   vi.unstubAllGlobals();
+});
+
+test('noise suppression offers the four modes in order, with Auto selected by default', async () => {
+  stubDevices([]);
+  await renderSettings();
+  const modes = screen.getByRole('radiogroup', { name: 'Шумоподавление' });
+  expect(
+    within(modes)
+      .getAllByRole('radio')
+      .map((option) => option.textContent?.trim())
+  ).toEqual(['Авто', 'Выкл', 'Браузерный', 'RNNoise']);
+  expect(within(modes).getByRole('radio', { name: 'Авто', checked: true })).toBeTruthy();
 });
 
 test('a saved speaker the system no longer has shows as unavailable, and the system one brings the sound back', async () => {

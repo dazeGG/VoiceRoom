@@ -1,5 +1,7 @@
 import { state } from '@voiceroom/call/engine/core/room-runtime.store';
 import { CAMERA_DEVICE_STORAGE_KEY } from '@voiceroom/call/engine/core/config';
+import { resolveNoiseMode } from '@voiceroom/call/engine';
+import { getMicrophoneCaptureDiagnostics } from '@voiceroom/call/engine/services/microphone-service';
 import { readStorage } from '@/shared/storage';
 import { DIAGNOSTICS_DEVICE_LABELS, formatDiagnosticsReport } from '@voiceroom/shared/contracts/diagnostics';
 import { DIAGNOSTICS_MIME_TYPE, diagnosticsFileName } from '@voiceroom/shared/contracts/media';
@@ -89,7 +91,8 @@ export async function buildDiagnostics(at = new Date(), signal?: AbortSignal): P
   const server = state.serverConnection;
   const network = { ...state.localNetwork };
   const ping = state.localPingMs;
-  const noise = state.joined ? state.noiseMode : audio.noiseMode;
+  const capture = getMicrophoneCaptureDiagnostics();
+  const noise = state.joined ? (capture.actualMode ?? capture.desiredMode) : resolveNoiseMode(audio.noiseMode);
   const logs = readLogBuffer();
   const loggedQuality = logs.findLast((record) => record.ns === 'room:quality' && record.msg === 'call quality')?.ctx;
   const quality = feedback?.quality ?? loggedQuality;

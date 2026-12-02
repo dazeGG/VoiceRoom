@@ -189,6 +189,9 @@ watch([tab, () => location.value.accountId, call], () => main.value?.scrollTo?.(
             @clear-room-history="clearRoomHistory"
           />
         </div>
+        <div v-else-if="tab === 'support'" class="admin-frame__content admin-frame__content--fill">
+          <SupportPage @unread="setSupportUnread" @open-account="openAccount" />
+        </div>
         <div v-else class="admin-frame__content">
           <OverviewPage
             v-if="tab === 'overview'"
@@ -202,7 +205,6 @@ watch([tab, () => location.value.accountId, call], () => main.value?.scrollTo?.(
           <SystemPage v-else-if="tab === 'system'" />
           <WidgetsPage v-else-if="tab === 'widgets'" @open-account="openAccount" @open-call="openCall" />
           <ReportsPage v-else-if="tab === 'reports'" @resolved="setOpenReports" @open-account="openAccount" />
-          <SupportPage v-else-if="tab === 'support'" @unread="setSupportUnread" @open-account="openAccount" />
           <FeedbackPage v-else-if="tab === 'feedback'" />
         </div>
       </main>

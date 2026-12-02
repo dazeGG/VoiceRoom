@@ -12,6 +12,7 @@ import { sql } from 'kysely';
 import type pg from 'pg';
 import type { ClientKind } from '@voiceroom/shared/contracts/admin';
 import type { NativeVoiceFallbackReason } from '@voiceroom/shared/contracts/admission';
+import type { DesktopProcessType } from '@voiceroom/shared/contracts/desktop-telemetry';
 import type { CpuPressure, ProcessingRelief, RoomMediaRegion, VoiceCause } from '@voiceroom/shared/contracts/rooms';
 import type {
   AppWindowState,
@@ -52,6 +53,7 @@ export type VoiceMinuteSample = {
   nativeHeard?: NativeHeardPoll | undefined;
   /** How its computer did, summed like the rest; absent while its client said nothing of it. */
   cpu?: MinuteCpu | undefined;
+  memory?: MinuteMemory | undefined;
   windowPolls?: Record<AppWindowState, number> | undefined;
   playout?: PlayoutPoll | undefined;
 };
@@ -69,6 +71,9 @@ export type MinuteCpu = {
   /** The lighter noise suppression was on. */
   relieved: boolean;
 };
+
+export type MemoryAggregate = { mbSum: number; mbMax: number; polls: number };
+export type MinuteMemory = MemoryAggregate & { byType?: Partial<Record<DesktopProcessType, MemoryAggregate>> };
 
 /** What the stay's seat did that the stay itself does not say (voice_call_events). */
 export type StayEventKind = 'screen_on' | 'screen_off' | 'camera_on' | 'camera_off' | 'cpu_critical' | 'relieved_ns';
@@ -254,7 +259,7 @@ const SAMPLE_BATCH = 1000;
 const int = (value: number) => Math.min(Math.max(0, Math.round(value)), 2_147_483_647);
 
 function sampleRow(stayId: string, minute: VoiceMinuteSample) {
-  const { windowPolls, playout } = minute;
+  const { memory, windowPolls, playout } = minute;
   return {
     stay_id: stayId,
     at: new Date(minute.at),
@@ -296,6 +301,10 @@ function sampleRow(stayId: string, minute: VoiceMinuteSample) {
     cpu_polls: int(minute.cpu?.polls ?? 0),
     cpu_pressure_max: minute.cpu?.pressureMax ?? null,
     cpu_relieved: minute.cpu?.relieved ?? false,
+    memory_total_mb_sum: memory?.mbSum ?? null,
+    memory_total_mb_max: memory?.mbMax ?? null,
+    memory_polls: memory ? int(memory.polls) : null,
+    memory_by_type: memory?.byType ?? null,
     window_visible_polls: windowPolls ? int(windowPolls.visible) : null,
     window_hidden_polls: windowPolls ? int(windowPolls.hidden) : null,
     window_covered_polls: windowPolls ? int(windowPolls.covered) : null,

@@ -9,13 +9,14 @@ const meta = {
     docs: {
       description: {
         component: [
-          'Own count or status mark, including a dot.',
+          'Count, status mark or category label.',
           '',
           '- Use sm 16 and md 20, and a dot of 8 (`--dot`).',
           '- Use accent for unread, muted for a reference count, danger for reports and errors, and warning or soft for words in small caps («Бета» (Beta)).',
           '- Place sm on an icon or an avatar with a 2px stroke in the background colour.',
           '- Above 99, show «99+». Provide a localized `label` with the exact count when the count carries meaning.',
-          '- Use an `online` dot next to text that names the status.'
+          '- Use an `online` dot next to text that names the status.',
+          '- Use slate and indigo for categories. Use the label variant for a named category with a dot, or the dot variant alongside a separate text label.'
         ].join('\n')
       }
     }
@@ -37,6 +38,16 @@ export const LiveDot: Story = {
     components: { Badge },
     setup: () => ({ args }),
     template: '<span><Badge v-bind="args" /> В звонке</span>'
+  })
+};
+export const Categories: Story = {
+  render: () => ({
+    components: { Badge },
+    template: `
+      <Badge tone="slate" variant="label">Петербург</Badge>
+      <Badge tone="indigo" variant="label">Москва</Badge>
+      <span><Badge tone="indigo" variant="dot" /> Москва</span>
+    `
   })
 };
 export const OneMissedCall: Story = { args: { tone: 'danger', count: 1, label: '1 пропущенный звонок' } };

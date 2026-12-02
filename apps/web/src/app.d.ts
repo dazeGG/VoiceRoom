@@ -53,7 +53,7 @@ declare global {
     voiceRoomDesktopIdle?: {
       getSystemIdleTime: () => Promise<number>;
     };
-    /** Running totals of the app's CPU time and every core's busy and total time, in ms (desktop 1.4.9+). */
+    /** Cumulative CPU time (desktop 1.4.9+), with memory and startup marks on desktop 1.9.0+. */
     voiceRoomDesktopLoad?: {
       read: () => Promise<unknown>;
     };

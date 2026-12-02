@@ -142,11 +142,7 @@ test('the dock opens a separate device menu from each group and toggles headphon
   renderShell();
   await fireEvent.click(await screen.findByRole('button', { name: 'Выбрать микрофон' }));
   expect(screen.getByRole('combobox', { name: 'Микрофон' })).toBeTruthy();
-  const noise = screen.getByRole('combobox', { name: 'Шумоподавление' });
-  noise.focus();
-  await userEvent.keyboard('{ArrowDown}{Home}{ArrowDown}{Enter}');
-  expect(noise.textContent).toContain('Браузерное');
-  expect(switchNoiseMode).toHaveBeenCalledOnce();
+  expect(screen.getByRole('combobox', { name: 'Шумоподавление' })).toBeTruthy();
   await fireEvent.click(screen.getByRole('button', { name: 'Выбрать динамик' }));
   expect(screen.getByRole('combobox', { name: 'Вывод звука' })).toBeTruthy();
   expect(screen.queryByRole('combobox', { name: 'Шумоподавление' })).toBeNull();
@@ -156,6 +152,24 @@ test('the dock opens a separate device menu from each group and toggles headphon
   await fireEvent.click(screen.getByRole('button', { name: 'Выключить звук' }));
   expect(state.localAppAudioSuppressed).toBe(true);
   expect(screen.getByRole('button', { name: 'Включить звук' })).toBeTruthy();
+});
+
+test('the widget microphone settings default to Auto and can switch Off and back', async () => {
+  const user = userEvent.setup();
+  renderShell();
+  await user.click(await screen.findByRole('button', { name: 'Выбрать микрофон' }));
+  const noise = screen.getByRole('combobox', { name: 'Шумоподавление' });
+  expect(noise.textContent).toContain('Авто');
+
+  noise.focus();
+  await user.keyboard('{ArrowDown}{Home}{ArrowDown}{Enter}');
+  expect(noise.textContent).toContain('Выкл');
+  expect(switchNoiseMode).toHaveBeenCalledOnce();
+
+  noise.focus();
+  await user.keyboard('{ArrowDown}{Home}{Enter}');
+  expect(noise.textContent).toContain('Авто');
+  expect(switchNoiseMode).toHaveBeenCalledTimes(2);
 });
 
 test('voice-only rooms use live quality and offer a copyable code and expansion through the parent', async () => {

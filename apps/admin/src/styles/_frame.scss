@@ -62,8 +62,18 @@ a {
     gap: var(--space-20);
     padding: var(--space-24) var(--space-32) var(--size-56);
 
+    &--fill {
+      block-size: 100%;
+      padding-block-end: var(--space-24);
+      container: admin-content / inline-size;
+    }
+
     @include ui.below(ui.$bp-phone) {
       padding-inline: var(--space-16);
+
+      &--fill {
+        padding-block: var(--space-12);
+      }
     }
   }
 }

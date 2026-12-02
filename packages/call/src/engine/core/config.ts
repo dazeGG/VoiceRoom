@@ -1,7 +1,7 @@
 import { t } from '@voiceroom/ui-kit/i18n';
 import { SCREEN_BITRATE_BY_QUALITY, type ScreenFpsId } from '@voiceroom/shared/media-budget';
 
-export const DEFAULT_NOISE_MODE = 'rnnoise';
+export const DEFAULT_NOISE_MODE = 'auto';
 export const DEFAULT_GATE_THRESHOLD_DB = -100;
 export const GATE_THRESHOLD_DB_STORAGE_KEY = 'voice-room:gate-threshold-db';
 export const PREVIOUS_GATE_THRESHOLD_STORAGE_KEY = 'voice-room:gate-threshold';
@@ -34,7 +34,8 @@ export const DEFAULT_MICROPHONE_MODE = 'open';
 export const PUSH_TO_TALK_RELEASE_HOLD_MS = 200;
 export const MICROPHONE_DEVICE_STORAGE_KEY = 'voice-room:microphone-device-id';
 export const CAMERA_DEVICE_STORAGE_KEY = 'voice-room:camera-device-id';
-export const NOISE_MODE_STORAGE_KEY = 'voice-room:noise-mode';
+export const LEGACY_NOISE_MODE_STORAGE_KEY = 'voice-room:noise-mode';
+export const NOISE_MODE_STORAGE_KEY = 'voice-room:noise-mode-v2';
 export const OUTPUT_DEVICE_STORAGE_KEY = 'voice-room:output-device-id';
 export const OUTPUT_MUTED_STORAGE_KEY = 'voice-room:output-muted';
 export const STREAM_VOLUME_STORAGE_KEY = 'voice-room:stream-volume';
@@ -63,6 +64,7 @@ export const REMOTE_SPEAKING_DB = -50;
 export const SPEAKING_RELEASE_HOLD_MS = 180;
 
 export type NoiseMode = 'browser' | 'off' | 'rnnoise';
+export type NoiseModePreference = 'auto' | NoiseMode;
 export type MicrophoneMode = 'open' | 'push-to-talk';
 
 export interface NoiseModeOption {

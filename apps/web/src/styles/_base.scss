@@ -15,6 +15,8 @@
 
 :root {
   font-family: var(--font-ui);
+  --call-scrollbar-width: auto;
+  --call-scrollbar-display: block;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -76,35 +78,65 @@ button:disabled {
   flex-shrink: 0;
 }
 
-// Thin accent scrollbars everywhere. Firefox only gets the standard
-// properties when ::-webkit-scrollbar is unsupported, since they would
-// otherwise override the webkit styling in Chromium.
-@supports not selector(::-webkit-scrollbar) {
-  * {
-    scrollbar-width: thin;
-    scrollbar-color: var(--vr-accent) transparent;
+// Keep the native scrollbar and its layout slot while its thumb is transparent.
+@property --vr-scrollbar-thumb {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+
+@media (forced-colors: none) {
+  // The thumb inherits this colour from its own scroller. Its descendants start idle.
+  :where(*) {
+    --vr-scrollbar-thumb: transparent;
   }
-}
 
-::-webkit-scrollbar {
-  width: var(--space-8);
-  height: var(--space-8);
-}
+  .scrollbar--scrolling {
+    --vr-scrollbar-thumb: var(--vr-accent);
+  }
 
-::-webkit-scrollbar-track,
-::-webkit-scrollbar-corner {
-  background: transparent;
-}
+  @supports (not selector(::-webkit-scrollbar)) or (-moz-appearance: none) {
+    :root {
+      --call-scrollbar-width: thin;
+    }
 
-::-webkit-scrollbar-thumb {
-  border: 2px solid transparent;
-  border-radius: var(--radius-pill);
-  background: var(--vr-accent);
-  background-clip: padding-box;
-}
+    :where(*) {
+      scrollbar-width: thin;
+      scrollbar-color: var(--vr-scrollbar-thumb) transparent;
+    }
 
-::-webkit-scrollbar-button {
-  display: none;
+    .scrollbar--engaged {
+      scrollbar-color: var(--vr-accent) transparent;
+    }
+  }
+
+  @supports selector(::-webkit-scrollbar) and (not (-moz-appearance: none)) {
+    ::-webkit-scrollbar {
+      width: var(--space-8);
+      height: var(--space-8);
+    }
+
+    ::-webkit-scrollbar-track,
+    ::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      border: var(--space-2) solid transparent;
+      border-radius: var(--radius-pill);
+      background-color: var(--vr-scrollbar-thumb);
+      background-clip: padding-box;
+    }
+
+    ::-webkit-scrollbar-thumb:hover,
+    ::-webkit-scrollbar-thumb:active {
+      background-color: var(--vr-accent);
+    }
+
+    ::-webkit-scrollbar-button {
+      display: none;
+    }
+  }
 }
 
 .app-shell {

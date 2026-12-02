@@ -15,10 +15,12 @@ withDefaults(defineProps<BadgeProps>(), { size: 'md', tone: 'accent', variant: '
       `ui-badge--${tone}`,
       {
         'ui-badge--dot': variant === 'dot',
+        'ui-badge--label': variant === 'label',
         'ui-badge--ring': ring
       }
     ]"
   >
+    <span v-if="variant === 'label'" class="ui-badge__marker" aria-hidden="true" />
     <template v-if="variant !== 'dot'">
       <template v-if="count !== undefined">{{ count > 99 ? '99+' : count }}</template>
       <slot v-else />
