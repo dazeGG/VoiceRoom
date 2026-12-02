@@ -1,3 +1,4 @@
-// Sibling layers inside the stage. Its in-place dock popovers paint with the dock.
+// Sibling layers inside the stage. Open dock popovers paint with the dock.
+$dock: 3;
 $account-offer: 15;
-$dock: $account-offer + 1;
+$dock-expanded: $account-offer + 1;
