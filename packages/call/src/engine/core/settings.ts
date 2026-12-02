@@ -11,6 +11,7 @@ import {
   GATE_THRESHOLD_DB_STORAGE_KEY,
   GATE_THRESHOLD_MAX_DB,
   GATE_THRESHOLD_MIN_DB,
+  LEGACY_NOISE_MODE_STORAGE_KEY,
   MASTER_VOLUME_STORAGE_KEY,
   MAX_MASTER_VOLUME,
   MAX_MICROPHONE_VOLUME,
@@ -29,21 +30,34 @@ import {
   PREVIOUS_GATE_THRESHOLD_STORAGE_KEY,
   STREAM_VOLUME_STORAGE_KEY,
   type MicrophoneMode,
-  type NoiseMode
+  type NoiseMode,
+  type NoiseModePreference
 } from './config';
 import { isRecord } from '@voiceroom/shared/guards';
+import { t } from '@voiceroom/ui-kit/i18n';
 import { readStorage, writeStorage } from './storage';
 
 export function isNoiseMode(mode: unknown): mode is NoiseMode {
   return typeof mode === 'string' && Object.hasOwn(NOISE_MODES, mode);
 }
 
-export function getNoiseMode(mode: unknown): NoiseMode {
+export function getNoiseMode(mode: unknown): NoiseModePreference {
   return isNoiseMode(mode) ? mode : DEFAULT_NOISE_MODE;
 }
 
-export function getStoredNoiseMode(): NoiseMode {
-  return getNoiseMode(readStorage(NOISE_MODE_STORAGE_KEY));
+export function getStoredNoiseMode(): NoiseModePreference {
+  const saved = readStorage(NOISE_MODE_STORAGE_KEY);
+  if (saved !== null) return getNoiseMode(saved);
+
+  const legacy = readStorage(LEGACY_NOISE_MODE_STORAGE_KEY);
+  if (legacy === null) return DEFAULT_NOISE_MODE;
+  const migrated = legacy === 'rnnoise' ? DEFAULT_NOISE_MODE : getNoiseMode(legacy);
+  writeStorage(NOISE_MODE_STORAGE_KEY, migrated);
+  return migrated;
+}
+
+export function resolveNoiseMode(mode: NoiseModePreference): NoiseMode {
+  return mode === 'auto' ? 'rnnoise' : mode;
 }
 
 export function getStoredNotificationVolume(): number {
@@ -102,7 +116,8 @@ export function persistMasterVolume(volume: number): number {
 }
 
 export function getNoiseModeLabel(mode: unknown): string {
-  return NOISE_MODES[getNoiseMode(mode)].label;
+  const preference = getNoiseMode(mode);
+  return preference === 'auto' ? t('Авто') : NOISE_MODES[preference].label;
 }
 
 export function getStoredGateThresholdDb(): number {

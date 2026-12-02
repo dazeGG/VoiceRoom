@@ -11,17 +11,13 @@
   overflow-y: auto;
   border-left: 1px solid var(--vr-line);
   background: var(--vr-surface);
-  scrollbar-width: thin;
-  scrollbar-color: var(--vr-line) transparent;
+}
 
-  &::-webkit-scrollbar {
-    width: var(--space-8);
-  }
-
-  &::-webkit-scrollbar-thumb {
-    background: var(--vr-line-strong);
-    border-radius: var(--radius-4);
-  }
+.dm-profile--in-dialog {
+  width: 100%;
+  min-height: 0;
+  height: auto;
+  border-left: 0;
 }
 
 .dm-profile__cover {

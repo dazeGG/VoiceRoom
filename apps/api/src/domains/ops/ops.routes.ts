@@ -5,12 +5,13 @@
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import type { FastifyInstance } from 'fastify';
 import { Failure } from '@voiceroom/shared/contracts/http';
+import { ClientDesktopTelemetry } from '@voiceroom/shared/contracts/desktop-telemetry';
 import { Type } from 'typebox';
 import { ClientLogsAccepted, ClientVital, DesktopRelease, PowChallenge } from '@voiceroom/shared/contracts/ops';
 import type { ApiContext } from '../../app/context.ts';
 import { failure } from '../../platform/http/http-kit.ts';
 import { LOG_EVENTS } from '../../lib/log-events.ts';
-import { recordWebVital } from '../../lib/metrics.ts';
+import { recordDesktopTelemetry, recordWebVital } from '../../lib/metrics.ts';
 import { CLIENT_LOG_LIMITS, normalizeClientLogBatch } from '../../lib/client-log-intake.ts';
 import type { DesktopReleaseService } from './desktop-release.service.ts';
 import type { RateCheck } from '../../lib/rate-limit.ts';
@@ -66,16 +67,29 @@ export function registerOpsRoutes(root: FastifyInstance, ctx: ApiContext, deps: 
     }
   );
 
+  const clientMetricsAllowed = (ip: string) => deps.clientVitals.check(`client-vitals:${ip}`).allowed;
+  const clientMetricsResponse = { 204: Type.Null(), 429: Type.Null() };
+
   // How fast pages open for real visitors: a histogram per measure, no visitor
   // in it. A browser sends these as it leaves a page, so nobody reads the answer.
   app.post(
     '/api/client-vitals',
-    { schema: { body: ClientVital, response: { 204: Type.Null(), 429: Type.Null() } } },
+    { schema: { body: ClientVital, response: clientMetricsResponse } },
     async (request, reply) => {
-      if (!deps.clientVitals.check(`client-vitals:${ctx.clientIp(request.raw)}`).allowed) {
+      if (!clientMetricsAllowed(ctx.clientIp(request.raw))) {
         return reply.code(429).send(null);
       }
       recordWebVital(request.body.name, request.body.value);
+      return reply.code(204).send(null);
+    }
+  );
+
+  app.post(
+    '/api/client-desktop-telemetry',
+    { bodyLimit: 1024, schema: { body: ClientDesktopTelemetry, response: clientMetricsResponse } },
+    async (request, reply) => {
+      if (!clientMetricsAllowed(ctx.clientIp(request.raw))) return reply.code(429).send(null);
+      recordDesktopTelemetry(request.body);
       return reply.code(204).send(null);
     }
   );

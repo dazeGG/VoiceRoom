@@ -13,6 +13,8 @@ import {
 } from '../media/rtc-stats';
 import { isRecord } from '@voiceroom/shared/guards';
 import type { CpuPoll, HeardPoll, PlayoutPoll } from '@voiceroom/shared/contracts/realtime';
+import type { DesktopMemory } from '@voiceroom/shared/contracts/desktop-telemetry';
+import { parseDesktopMemory } from '../desktop-load';
 import { takeJoinTiming } from './join-timing';
 import {
   isCpuRelieved,
@@ -140,7 +142,7 @@ function cpuPoll(load: LoadCounts): CpuPoll | null {
 }
 
 /** The poll as the server judges the room from it (room.voice.report); it answers with room.voice.quality. */
-function postVoicePoll(inbound: InboundCounts, outbound: OutboundCounts, load: LoadCounts): void {
+function postVoicePoll(inbound: InboundCounts, outbound: OutboundCounts, load: PollLoad): void {
   const report = (ms: number | null) => (ms === null ? null : Math.min(MAX_REPORTED_MS, Math.max(0, ms)));
   const mic = takeMicPoll();
   const capture = getMicrophoneCaptureDiagnostics();
@@ -180,6 +182,7 @@ function postVoicePoll(inbound: InboundCounts, outbound: OutboundCounts, load: L
     heard: inbound.heard,
     windowState: platform.windowState?.() ?? (platform.isVisible() ? 'visible' : 'hidden'),
     ...(cpu ? { cpu } : {}),
+    ...(load.memory ? { memory: load.memory } : {}),
     relief: processingReliefForPoll(),
     ...(inbound.playout ? { playout: inbound.playout } : {}),
     ...(mic ? { mic } : {}),
@@ -469,6 +472,7 @@ async function readVideoStrain(isCurrent: () => boolean): Promise<VideoCounts> {
   return counts;
 }
 
+type PollLoad = LoadCounts & { memory?: DesktopMemory };
 const NO_LOAD: LoadCounts = { appCpuMs: 0, systemBusyMs: 0, systemTotalMs: 0 };
 let previousLoad: LoadCounts | null = null;
 
@@ -483,15 +487,18 @@ function toLoadReading(value: unknown): LoadCounts | null {
 }
 
 /**
- * The poll's own share of the desktop app's CPU totals (voiceRoomDesktopLoad):
- * VoiceRoom's processes apart from the whole computer. The first reading only
- * sets the baseline; outside the app, or with an older app, nothing is read.
+ * CPU counters are cumulative and need a baseline. Memory is an instantaneous
+ * snapshot, usable even on the first poll or when the CPU reading is invalid.
  */
-async function readDesktopLoad(isCurrent: () => boolean): Promise<LoadCounts> {
+async function readDesktopLoad(isCurrent: () => boolean): Promise<PollLoad> {
   const bridge = getInstalledCallPorts()?.platform.desktop.load;
   if (typeof bridge?.read !== 'function') return NO_LOAD;
-  const reading = toLoadReading(await bridge.read().catch(() => null));
-  if (!isCurrent() || !reading) return NO_LOAD;
+  const raw = await bridge.read().catch(() => null);
+  if (!isCurrent() || !isRecord(raw)) return NO_LOAD;
+  const memory = parseDesktopMemory(raw.memory);
+  const snapshot = memory ? { memory } : {};
+  const reading = toLoadReading(raw);
+  if (!reading) return { ...NO_LOAD, ...snapshot };
   const before = previousLoad;
   previousLoad = reading;
   if (
@@ -500,9 +507,10 @@ async function readDesktopLoad(isCurrent: () => boolean): Promise<LoadCounts> {
     reading.systemBusyMs < before.systemBusyMs ||
     reading.systemTotalMs < before.systemTotalMs
   ) {
-    return NO_LOAD;
+    return { ...NO_LOAD, ...snapshot };
   }
   return {
+    ...snapshot,
     appCpuMs: reading.appCpuMs - before.appCpuMs,
     systemBusyMs: reading.systemBusyMs - before.systemBusyMs,
     systemTotalMs: reading.systemTotalMs - before.systemTotalMs

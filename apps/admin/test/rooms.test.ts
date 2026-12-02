@@ -472,12 +472,22 @@ test('each seat says its device and where from, by place and address key, never 
   expect(cellOf(alicePeer, 'ip·012345')).not.toBe(cellOf(alicePeer, 'Windows · Москва, Россия'));
 
   await userEvent.click(await screen.findByRole('button', { name: /^Кто был в звонке/ }));
-  const [, row] = within(screen.getByRole('table', { name: 'Участники звонка' })).getAllByRole('row');
+  const table = within(screen.getByRole('table', { name: 'Участники звонка' }));
+  expect(
+    table
+      .getAllByRole('columnheader')
+      .slice(2)
+      .map((header) => header.textContent)
+  ).toEqual(['Сколько', 'Откуда', 'Метки']);
+  const [, row] = table.getAllByRole('row');
   if (!row) throw new Error('no person in the call');
   expect(within(row).getByText('Петя')).toBeTruthy();
-  expect(within(row).getByText('Windows · Chrome · Казань, Россия')).toBeTruthy();
+  const [, , , origin, tags] = within(row).getAllByRole('cell');
+  if (!origin || !tags) throw new Error('missing origin or tags cell');
+  expect(within(origin).getByText('Windows · Chrome · Казань, Россия')).toBeTruthy();
   // The same address key live and in the history: the guest came from the same address.
-  expect(within(row).getByText('ip·fedcba')).toBeTruthy();
+  expect(within(tags).getByRole('button', { name: 'ip·fedcba' })).toBeTruthy();
+  expect(within(tags).getByRole('button', { name: '#6f1c2a' })).toBeTruthy();
 });
 
 test('a role that is not told where people came from sees only what the server sent', async () => {
@@ -506,7 +516,13 @@ test('a role that is not told where people came from sees only what the server s
 
   await userEvent.click(await screen.findByRole('button', { name: /^Кто был в звонке/ }));
   const [, row] = within(screen.getByRole('table', { name: 'Участники звонка' })).getAllByRole('row');
-  expect(row && within(row).getAllByRole('cell')[3]?.textContent).toBe('');
+  expect(
+    row &&
+      within(row)
+        .getAllByRole('cell')
+        .slice(3)
+        .map((cell) => cell.textContent)
+  ).toEqual(['', '']);
 });
 
 test('a slow answer is waited for: the refresh does not ask again until it comes', async () => {
@@ -991,10 +1007,9 @@ test('the live and history server selectors filter independently and older histo
   renderAsStaff(CallsPage);
   const current = within(await screen.findByRole('region', { name: 'Сейчас в звонках' }));
   const past = within(screen.getByRole('region', { name: 'История звонков' }));
-  expect(
-    await within(await current.findByRole('list', { name: 'Сейчас в звонках' })).findByText('Петербург')
-  ).toBeTruthy();
-  expect(within(current.getByRole('list', { name: 'Сейчас в звонках' })).getByText('Москва')).toBeTruthy();
+  const liveRooms = within(await current.findByRole('list', { name: 'Сейчас в звонках' }));
+  expect((await liveRooms.findByText('Петербург')).classList.contains('ui-badge--slate')).toBe(true);
+  expect(liveRooms.getByText('Москва').classList.contains('ui-badge--indigo')).toBe(true);
   expect(await past.findByText('Сервер')).toBeTruthy();
   const oldRow = await past.findByText('Старый звонок');
   const old = oldRow.closest<HTMLElement>('li');
@@ -1003,6 +1018,16 @@ test('the live and history server selectors filter independently and older histo
 
   const liveServers = within(current.getByRole('radiogroup', { name: 'Сервер текущих звонков' }));
   const historyServers = within(past.getByRole('radiogroup', { name: 'Сервер истории звонков' }));
+  for (const servers of [liveServers, historyServers]) {
+    expect(
+      servers.getByRole('radio', { name: 'Петербург' }).querySelector('.ui-badge--dot.ui-badge--slate')
+    ).toBeTruthy();
+    expect(
+      servers.getByRole('radio', { name: 'Москва' }).querySelector('.ui-badge--dot.ui-badge--indigo')
+    ).toBeTruthy();
+  }
+  const finishedRows = within(past.getByRole('list'));
+  expect(finishedRows.getByText('Москва').classList.contains('ui-badge--indigo')).toBe(true);
   await userEvent.click(liveServers.getByRole('radio', { name: 'Москва' }));
   await waitFor(() => expect(current.queryByText('Лобби')).toBeNull());
   expect(

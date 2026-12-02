@@ -130,6 +130,10 @@ function routes(extra: Parameters<typeof stubApi>[0] = {}) {
 
 const rows = (name: string) => within(screen.getByRole('list', { name })).getAllByRole('button');
 const conversation = (name: string) => screen.findByRole('region', { name });
+async function openKira() {
+  await userEvent.click(await screen.findByRole('button', { name: /Кира @кира/ }));
+  return conversation('Кира');
+}
 const reads = (calls: Array<{ url: URL }>) =>
   calls.filter((call) => call.url.pathname.endsWith('/read')).map((call) => call.url.pathname.split('/')[5]);
 
@@ -140,16 +144,18 @@ test('the open list shows counts, unread and «Вы:» previews; the segment swi
 
   const tabs = await screen.findByRole('tablist', { name: 'Обращения по статусу' });
   const [open, resolved] = within(tabs).getAllByRole('tab');
-  expect(open?.textContent).toContain('Открытые');
-  expect(open?.textContent).toContain('2');
-  expect(open?.getAttribute('aria-selected')).toBe('true');
-  expect(resolved?.textContent).toContain('1');
+  if (!open || !resolved) throw new Error('status tabs expected');
+  expect(open.textContent).toContain('Открытые');
+  expect(open.textContent).toContain('2');
+  expect(open.getAttribute('aria-selected')).toBe('true');
+  expect(resolved.textContent).toContain('1');
   const [kira, sergey] = rows('Открытые');
   expect(within(kira ?? document.body).getByText('не прочитано')).toBeTruthy();
   expect(within(sergey ?? document.body).getByText('Вы: Спасибо, что прислали журнал')).toBeTruthy();
-  // The newest one is shown and marked as the current row, but nobody opened it: it stays unread.
-  await conversation('Кира');
-  expect(kira?.getAttribute('aria-current')).toBe('true');
+  expect(screen.getByText('Выберите диалог')).toBeTruthy();
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(calls.some((call) => call.url.pathname === '/api/admin/support/threads/u-kira')).toBe(false);
+  expect(kira?.hasAttribute('aria-current')).toBe(false);
   expect(sergey?.hasAttribute('aria-current')).toBe(false);
   expect(onUnread).toHaveBeenLastCalledWith(1);
   expect(reads(calls)).toEqual([]);
@@ -157,23 +163,32 @@ test('the open list shows counts, unread and «Вы:» previews; the segment swi
   // Opening it marks it read for staff: the badge count follows.
   if (!kira) throw new Error('row expected');
   await userEvent.click(kira);
+  await conversation('Кира');
+  expect(kira.getAttribute('aria-current')).toBe('true');
   await waitFor(() => expect(onUnread).toHaveBeenLastCalledWith(0));
   expect(reads(calls)).toEqual(['u-kira']);
   expect(within(rows('Открытые')[0] ?? document.body).queryByText('не прочитано')).toBeNull();
 
-  if (!resolved) throw new Error('resolved tab expected');
   await userEvent.click(resolved);
   await waitFor(() => expect(rows('Решённые')).toHaveLength(1));
   expect(calls.some((call) => call.url.searchParams.get('status') === 'resolved')).toBe(true);
+  expect(screen.getByText('Выберите диалог')).toBeTruthy();
+  expect(screen.queryByRole('region', { name: 'Кира' })).toBeNull();
+  expect(calls.some((call) => call.url.pathname === '/api/admin/support/threads/u-lev')).toBe(false);
+  await userEvent.click(screen.getByRole('button', { name: /Лев @лев/ }));
   expect(await conversation('Лев')).toBeTruthy();
   expect(screen.getByText(/^Решено/)).toBeTruthy();
+  await userEvent.click(open);
+  await screen.findByRole('list', { name: 'Открытые' });
+  expect(screen.getByText('Выберите диалог')).toBeTruthy();
+  expect(screen.queryByRole('textbox')).toBeNull();
 });
 
 test('the conversation shows the person, VoiceRoom answers with the staff name, notes and the account link', async () => {
   routes();
   const onOpenAccount = vi.fn();
   renderAsStaff(SupportPage, { props: { onUnread: vi.fn(), onOpenAccount } }, 'superadmin');
-  const region = await conversation('Кира');
+  const region = await openKira();
   const timeline = within(region).getByRole('list', { name: 'Переписка' });
   expect(within(timeline).getByText('текст m1')).toBeTruthy();
   expect(within(timeline).getByText('VoiceRoom')).toBeTruthy();
@@ -214,7 +229,7 @@ test('a reply goes out as VoiceRoom, a note stays with the team', async () => {
     }
   });
   renderAsStaff(SupportPage, { props: { onUnread: vi.fn(), onOpenAccount: vi.fn() } }, 'superadmin');
-  const region = await conversation('Кира');
+  const region = await openKira();
   const modes = within(region).getByRole('radiogroup', { name: 'Что отправить' });
   expect(within(modes).getByRole('radio', { name: 'Ответ от VoiceRoom' }).getAttribute('aria-checked')).toBe('true');
   const send = within(region).getByRole('button', { name: 'Отправить' });
@@ -245,7 +260,7 @@ test('a refused answer shows its reason in place; a retry of it carries the same
     }
   });
   renderAsStaff(SupportPage, { props: { onUnread: vi.fn(), onOpenAccount: vi.fn() } }, 'superadmin');
-  const region = await conversation('Кира');
+  const region = await openKira();
   await userEvent.type(within(region).getByRole('textbox', { name: 'Ответ' }), 'Ау');
   await userEvent.click(within(region).getByRole('button', { name: 'Отправить' }));
   expect((await within(region).findByRole('alert')).textContent).toContain('Человек удалил переписку');
@@ -260,7 +275,7 @@ test('a refused answer shows its reason in place; a retry of it carries the same
   expect(keys[0]).toBe(keys[1]);
 });
 
-test('resolving the shown conversation opens it first and moves it to «Решённые»', async () => {
+test('resolving a conversation updates the counts and leaves the other conversation closed', async () => {
   let resolvedYet = false;
   const calls = routes({
     'POST /api/admin/support/threads/u-kira/resolve': () => {
@@ -274,34 +289,15 @@ test('resolving the shown conversation opens it first and moves it to «Решё
     })
   });
   renderAsStaff(SupportPage, { props: { onUnread: vi.fn(), onOpenAccount: vi.fn() } }, 'superadmin');
-  const region = await conversation('Кира');
+  const region = await openKira();
   await userEvent.click(within(region).getByRole('button', { name: 'Отметить решённым' }));
   await waitFor(() => expect(calls.some((call) => call.url.pathname.endsWith('/resolve'))).toBe(true));
   await waitFor(() => expect(within(rows('Открытые')[0] ?? document.body).getByText('Сергей')).toBeTruthy());
   const tab = within(screen.getByRole('tablist', { name: 'Обращения по статусу' })).getAllByRole('tab')[1];
   expect(tab?.textContent).toContain('2');
-  // It was loaded afresh and marked read before the resolve.
-  const order = calls.map((call) => `${call.method} ${call.url.pathname}`);
-  const resolveAt = order.indexOf('POST /api/admin/support/threads/u-kira/resolve');
-  expect(order.slice(0, resolveAt)).toContain('POST /api/admin/support/threads/u-kira/read');
-});
-
-test('resolving the shown conversation stops when a fresh load brings a new message from the person', async () => {
-  let loads = 0;
-  const calls = routes({
-    'GET /api/admin/support/threads/u-kira': () => {
-      loads += 1;
-      const messages =
-        loads === 1 ? [message('m1')] : [message('m1'), message('m9', { body: 'И ещё', createdAt: AT + 900_000 })];
-      return { body: threadOf('u-kira', 'Кира', { messages }) };
-    }
-  });
-  renderAsStaff(SupportPage, { props: { onUnread: vi.fn(), onOpenAccount: vi.fn() } }, 'superadmin');
-  const region = await conversation('Кира');
-  await userEvent.click(within(region).getByRole('button', { name: 'Отметить решённым' }));
-  expect((await within(region).findByRole('alert')).textContent).toContain('Человек написал снова, обновите переписку');
-  expect(within(region).getByText('И ещё')).toBeTruthy();
-  expect(calls.some((call) => call.url.pathname.endsWith('/resolve'))).toBe(false);
+  expect(screen.getByText('Выберите диалог')).toBeTruthy();
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(calls.some((call) => call.url.pathname === '/api/admin/support/threads/u-sergey')).toBe(false);
 });
 
 test('a resolve refused over a new message says so and loads the conversation again', async () => {
@@ -319,9 +315,7 @@ test('a resolve refused over a new message says so and loads the conversation ag
     }
   });
   renderAsStaff(SupportPage, { props: { onUnread: vi.fn(), onOpenAccount: vi.fn() } }, 'superadmin');
-  const region = await conversation('Кира');
-  // Opened by the staff member, so the resolve goes straight out.
-  await userEvent.click(rows('Открытые')[0] ?? document.body);
+  const region = await openKira();
   await waitFor(() => expect(reads(calls)).toEqual(['u-kira']));
   wroteAgain = true;
   await userEvent.click(within(region).getByRole('button', { name: 'Отметить решённым' }));
@@ -342,13 +336,14 @@ test('the minute refresh never marks read on its own; an opened conversation is 
     })
   });
   renderAsStaff(SupportPage, { props: { onUnread: vi.fn(), onOpenAccount: vi.fn() } }, 'superadmin');
-  await conversation('Кира');
+  await screen.findByRole('list', { name: 'Открытые' });
   await vi.advanceTimersByTimeAsync(60_000);
-  expect(calls.filter((call) => call.url.pathname === '/api/admin/support/threads/u-kira').length).toBeGreaterThan(1);
+  expect(calls.filter((call) => call.url.pathname === '/api/admin/support/threads')).toHaveLength(2);
+  expect(calls.some((call) => call.url.pathname === '/api/admin/support/threads/u-kira')).toBe(false);
   expect(reads(calls)).toEqual([]);
 
   // Opened: read once; a refresh with nothing new does not read again.
-  await userEvent.click(rows('Открытые')[0] ?? document.body);
+  await openKira();
   await waitFor(() => expect(reads(calls)).toEqual(['u-kira']));
   await vi.advanceTimersByTimeAsync(60_000);
   expect(reads(calls)).toEqual(['u-kira']);
@@ -360,7 +355,7 @@ test('the minute refresh never marks read on its own; an opened conversation is 
 test('opening a conversation in a hidden page marks nothing; another one is read once it loads', async () => {
   const calls = routes();
   renderAsStaff(SupportPage, { props: { onUnread: vi.fn(), onOpenAccount: vi.fn() } }, 'superadmin');
-  await conversation('Кира');
+  await screen.findByRole('list', { name: 'Открытые' });
   setVisibility('hidden');
   await userEvent.click(rows('Открытые')[1] ?? document.body);
   await conversation('Сергей');
@@ -381,8 +376,7 @@ test('a failed mark-read keeps the conversation and tries again on the next open
   });
   const onUnread = vi.fn();
   renderAsStaff(SupportPage, { props: { onUnread, onOpenAccount: vi.fn() } }, 'superadmin');
-  const region = await conversation('Кира');
-  await userEvent.click(rows('Открытые')[0] ?? document.body);
+  const region = await openKira();
   await waitFor(() => expect(reads(calls)).toEqual(['u-kira']));
   expect(within(region).getByText('текст m1')).toBeTruthy();
   expect(onUnread).toHaveBeenLastCalledWith(1);
@@ -397,7 +391,7 @@ test('a blocked or deleted account leaves only notes, with the reason in place',
     'GET /api/admin/support/threads/u-sergey': { body: threadOf('u-sergey', 'Сергей', { personState: 'deleted' }) }
   });
   renderAsStaff(SupportPage, { props: { onUnread: vi.fn(), onOpenAccount: vi.fn() } }, 'superadmin');
-  const region = await conversation('Кира');
+  const region = await openKira();
   expect(within(region).getByText('Аккаунт заблокирован')).toBeTruthy();
   expect(within(region).getByText('Ответить от VoiceRoom нельзя, заметки для команды остаются.')).toBeTruthy();
   const modes = within(region).getByRole('radiogroup', { name: 'Что отправить' });
@@ -418,7 +412,7 @@ test('after the person deleted the conversation only notes can be added', async 
     }
   });
   renderAsStaff(SupportPage, { props: { onUnread: vi.fn(), onOpenAccount: vi.fn() } }, 'superadmin');
-  const region = await conversation('Кира');
+  const region = await openKira();
   expect(within(region).getByText('Человек удалил переписку')).toBeTruthy();
   expect(within(rows('Открытые')[0] ?? document.body).getByText('Человек удалил переписку')).toBeTruthy();
   const modes = within(region).getByRole('radiogroup', { name: 'Что отправить' });
@@ -502,6 +496,7 @@ test('support displays a downloadable diagnostics row next to ordinary images', 
     }
   });
   renderAsStaff(SupportPage, {}, 'superadmin');
+  await openKira();
   expect((await screen.findByTitle(name)).closest('.admin-support-message__file')).toBeTruthy();
   expect(screen.getByText('Диагностика · 18 КБ')).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Скачать файл' }).getAttribute('href')).toBe(url);
@@ -534,7 +529,7 @@ test('support renders a chat file as a download rather than an image', async () 
     }
   });
   renderAsStaff(SupportPage, {}, 'superadmin');
-  const region = await conversation('Кира');
+  const region = await openKira();
   expect(within(region).getByTitle(name).textContent).toBe(name);
   expect(within(region).getByText('2 КБ')).toBeTruthy();
   const download = within(region).getByRole('link', { name: 'Скачать файл' });

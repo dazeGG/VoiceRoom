@@ -12,7 +12,7 @@ import { AttachmentDrop } from '@/shared/chat/attachment-drop';
 import EmojiText from '@/shared/chat/EmojiText.vue';
 import { DEFAULT_FREQUENT_REACTIONS, loadFrequentReactions } from '@/shared/chat/frequent-reactions';
 import { effectivePresenceStatus, presenceStatusLabel } from '@/shared/presence';
-import { AccountBadge, Avatar, IconButton, Splitter } from '@voiceroom/ui-kit/components';
+import { AccountBadge, Avatar, Dialog, IconButton, Splitter } from '@voiceroom/ui-kit/components';
 import { useCallEntry } from '@/features/friend-call/use-call-entry';
 import CallEntryIcon from '@/features/friend-call/CallEntryIcon.vue';
 import FriendCallStage from '@/features/friend-call/FriendCallStage.vue';
@@ -95,6 +95,53 @@ const expandedCallId = ref('');
 const expanded = computed(() => expandedCallId.value === stageCall.value?.call.id);
 const mobileStage = computed(() => Boolean(portrait && stageCall.value && !mobileChat.value));
 const chatVisible = computed(() => !mobileStage.value && (portrait || !expanded.value));
+const dmView = useTemplateRef<HTMLElement>('dmView');
+const narrowThread = ref(false);
+const compactProfile = computed(() => portrait || narrowThread.value);
+const compactProfilePeer = ref('');
+const profileVisible = computed(
+  () => lobby.thread.profileOpen && (!compactProfile.value || compactProfilePeer.value === peerId.value)
+);
+const profile = computed(() => {
+  if (!chatVisible.value || !profileVisible.value || !peer.value || official.value || deleted.value) return null;
+  return { peer: peer.value, online: online.value, isFriend: lobby.thread.contact?.isFriend ?? false };
+});
+
+watch(
+  dmView,
+  (element, _, onCleanup) => {
+    if (!element) return;
+    const measure = () => {
+      // Leave at least 320px for the conversation beside the 328px profile.
+      narrowThread.value = element.clientWidth > 0 && element.clientWidth < 648;
+    };
+    measure();
+    if (typeof ResizeObserver === 'function') {
+      const observer = new ResizeObserver(measure);
+      observer.observe(element);
+      onCleanup(() => observer.disconnect());
+    } else {
+      window.addEventListener('resize', measure);
+      onCleanup(() => window.removeEventListener('resize', measure));
+    }
+  },
+  { flush: 'post' }
+);
+
+function toggleProfile(): void {
+  if (profileVisible.value) {
+    closeProfile();
+    return;
+  }
+  compactProfilePeer.value = peerId.value;
+  if (!lobby.thread.profileOpen) lobby.toggleProfile();
+}
+
+function closeProfile(): void {
+  compactProfilePeer.value = '';
+  lobby.closeProfile();
+}
+
 const singlePane = computed(() => {
   if (!chatVisible.value) return 'side';
   if (portrait || !stageCall.value) return 'main';
@@ -133,6 +180,7 @@ const drop = new AttachmentDrop({
 
 <template>
   <div
+    ref="dmView"
     class="dm-view"
     :class="{ 'dm-view--portrait': portrait }"
     role="region"
@@ -201,10 +249,11 @@ const drop = new AttachmentDrop({
         <IconButton
           v-if="!official && !deleted"
           :label="t('Профиль')"
-          :aria-pressed="lobby.thread.profileOpen"
+          :aria-pressed="profileVisible"
+          :aria-haspopup="compactProfile ? 'dialog' : undefined"
           :size="portrait ? 44 : 40"
           :disabled="!peer"
-          @click="lobby.toggleProfile"
+          @click="toggleProfile"
         >
           <User aria-hidden="true" />
         </IconButton>
@@ -248,13 +297,26 @@ const drop = new AttachmentDrop({
       </div>
     </div>
 
-    <DmProfilePanel
-      v-if="chatVisible && lobby.thread.profileOpen && peer && !official && !deleted"
-      :key="peer.id"
-      :peer="peer"
-      :online="online"
-      :is-friend="lobby.thread.contact?.isFriend ?? false"
-      @toast="pushToast()"
-    />
+    <template v-if="profile">
+      <Dialog
+        v-if="compactProfile"
+        open
+        layout="panel"
+        trim="bare"
+        :closable="false"
+        :title="t('Профиль {name}', { name: peerName })"
+        :on-close="closeProfile"
+        initial-focus=".dm-profile__close"
+      >
+        <DmProfilePanel
+          :key="profile.peer.id"
+          v-bind="profile"
+          class="dm-profile--in-dialog"
+          @close="closeProfile"
+          @toast="pushToast()"
+        />
+      </Dialog>
+      <DmProfilePanel v-else :key="profile.peer.id" v-bind="profile" @close="closeProfile" @toast="pushToast()" />
+    </template>
   </div>
 </template>

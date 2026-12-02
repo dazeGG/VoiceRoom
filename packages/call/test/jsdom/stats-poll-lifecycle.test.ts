@@ -242,6 +242,55 @@ test('a late video report cannot seed the next call encoder baseline', async () 
   expect(noteStrain).toHaveBeenLastCalledWith(expect.objectContaining({ encodeSeconds: 2 }));
 });
 
+test('desktop memory is reported on the first poll, and missing or malformed memory is omitted', async () => {
+  const { stats, polls } = await loadPoll();
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce({
+      appCpuMs: 1000,
+      systemBusyMs: 4000,
+      systemTotalMs: 10000,
+      memory: {
+        total: { count: 8, memoryMb: 1234.5, privateMemoryMb: 700 },
+        byType: {
+          Browser: { count: 1, memoryMb: 400, privateMemoryMb: 350 },
+          GPU: { count: 1, memoryMb: 0 },
+          Utility: { memoryMb: Infinity },
+          Zygote: { memoryMb: -20 },
+          Tab: { memoryMb: '100' },
+          'New Process': { memoryMb: 50 }
+        }
+      }
+    })
+    .mockResolvedValueOnce({ appCpuMs: 1200, systemBusyMs: 5000, systemTotalMs: 12000 })
+    .mockResolvedValueOnce({
+      appCpuMs: 1400,
+      systemBusyMs: 6000,
+      systemTotalMs: 14000,
+      memory: { total: { memoryMb: NaN }, byType: { Browser: { memoryMb: 250 } } }
+    })
+    .mockResolvedValueOnce({
+      appCpuMs: NaN,
+      memory: { total: { memoryMb: 1920 }, byType: { GPU: { memoryMb: 3000 } } }
+    });
+  stubWindow({ voiceRoomDesktopLoad: { read } });
+  stats.startPeerLatencyStats();
+
+  await vi.advanceTimersByTimeAsync(0);
+  expect(polls.at(-1)?.memory).toEqual({ totalMb: 1234.5, byType: { Browser: 400, GPU: 0 } });
+  expect(polls.at(-1)?.cpu).toBeUndefined();
+
+  for (const count of [2, 3]) {
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(polls).toHaveLength(count);
+    expect(polls.at(-1)?.memory).toBeUndefined();
+    expect(polls.at(-1)?.cpu).toMatchObject({ appPct: 10, systemPct: 50 });
+  }
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(polls.at(-1)?.memory).toEqual({ totalMb: 1920 });
+  expect(polls.at(-1)?.cpu).toBeUndefined();
+});
+
 test('a late desktop IPC response cannot overwrite the next call CPU baseline', async () => {
   const { stats, polls } = await loadPoll();
   const old = Promise.withResolvers<{ appCpuMs: number; systemBusyMs: number; systemTotalMs: number }>();

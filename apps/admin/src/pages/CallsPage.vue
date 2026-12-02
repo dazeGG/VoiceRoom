@@ -543,7 +543,7 @@ function openTimelineRoom(room: LiveRoom): void {
               </Button>
             </span>
           </template>
-          <div class="admin-rooms-scroll">
+          <div class="admin-rooms-scroll" role="region" aria-label="Таблица участников" tabindex="0">
             <CallPeople :call="pickedCall" :pick="historyPick" @open-account="emit('openAccount', $event)" />
           </div>
         </Panel>

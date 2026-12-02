@@ -44,6 +44,32 @@ FROM stays WHERE rtt IS NOT NULL GROUP BY 1 ORDER BY 1;
 `join_timing` goes with the room's history after `VOICE_HISTORY_KEEP_DAYS`, as the
 stay's minutes do, and with the row when an account is deleted.
 
+### Desktop memory during a call
+
+Desktop 1.9.0 and newer shells include an optional `memory` snapshot in
+`room.voice.report`. It carries `totalMb` and, when available, `byType` with
+working-set MB by Electron process type. The API accumulates memory separately for
+each voice minute and writes it when the stay ends:
+
+- `memory_total_mb_sum` and `memory_polls` give the minute's average.
+- `memory_total_mb_max` gives its highest poll.
+- `memory_by_type` holds `{mbSum, mbMax, polls}` for each observed process type.
+  Each type counts only the polls that measured it.
+
+Browsers, older shells and historical rows have null memory fields. MB here and
+in the following histograms means 1024 KB. The total includes only the Electron
+processes that the shell measures. The watchdog uses a 4096 MB threshold.
+
+### Manual rollback of desktop memory columns
+
+Roll out the API and `20261201150000_keep_voice_memory_telemetry` before the Web
+release. This additive migration allows the previous API to keep writing samples.
+For a schema rollback, drain active stays and stop all API instances that write
+the new columns. Roll back this migration in a non-production environment when
+it is at the head. This drops the four memory columns and keeps the stays and
+all other sample fields. Production uses the existing database backup and restore
+procedure because the migration CLI disables down migrations there.
+
 ### Manual rollback of voice load telemetry
 
 Drain active voice stays, then stop every API instance running the version that
@@ -104,7 +130,7 @@ FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 20;
 
 `/api/metrics` has `voice_room_api_http_latency_seconds` (a histogram by method and
 route) and `voice_room_web_vital` (what browsers measured of the pages they opened,
-in milliseconds, CLS in thousandths). Both start over when the API restarts.
+in milliseconds, CLS in thousandths). These histograms start over when the API restarts.
 
 The full-stack Compose deployment enables LiveKit forwarding latency on its own
 Prometheus endpoint. `livekit_forward_latency_ns_bucket` counts forwarding samples
@@ -125,6 +151,38 @@ host journal described in [`LOGGING.md`](./LOGGING.md#storage-across-deployments
 For guests, `roomId` and `reportedGuestId` provide untrusted correlation hints to
 the existing voice history; the page's `clientSessionId` links related reports.
 Persistence does not recover batches the client never delivered.
+
+## Desktop startup and memory histograms
+
+The Desktop renderer posts to `/api/client-desktop-telemetry`. The route shares
+Web Vitals' IP rate budget and origin checks and accepts guest traffic.
+
+- `voice_room_desktop_startup_ms{mark,platform}` records elapsed milliseconds
+  from Electron process start. Marks are `appReadyMs`, `mainWindowCreatedMs`,
+  `mainWindowReadyToShowMs` and `appDidFinishLoadMs`. The main window reports
+  once per page session, including across web reloads, after all marks arrive
+  or after 10 seconds. The histogram contains only available marks.
+- `voice_room_desktop_memory_mb{scope,platform,state,in_call}` samples the
+  Electron working set every 30 minutes while the renderer can run, including
+  in the tray. `scope` is `total` or one of the nine Electron process types.
+  `state` is `visible` or `hidden` (includes covered windows) and `in_call`
+  is `true` or `false`. A suspended machine or delayed renderer timer delays
+  the sample. The next interval starts when that sample completes.
+
+Both metrics use the platform labels `win32`, `darwin`, `linux` or `unknown`.
+The label values come from fixed lists, and the histograms reset when the
+API restarts. Memory buckets include 4096 and 8192 MB, with larger samples
+counted in the `+Inf` bucket. Use a longer lookback for the sparse samples. For
+example, total memory p95 outside calls, by platform and window state:
+
+```promql
+histogram_quantile(0.95, sum by (le, platform, state) (
+  rate(voice_room_desktop_memory_mb_bucket{scope="total",in_call="false"}[24h])
+))
+```
+
+For p50, use `0.5`. For startup percentiles, use
+`voice_room_desktop_startup_ms_bucket` and group by `le, mark, platform`.
 
 ## Check the whole service, not only video
 

@@ -17,7 +17,7 @@ import {
 } from '../core/config';
 import { useRoomDeviceUiStore } from '../core/room-device-ui.store';
 import { state } from '../core/room-runtime.store';
-import { dbToAmplitude, getNoiseMode, persistMicrophoneVolume } from '../core/settings';
+import { dbToAmplitude, getNoiseMode, persistMicrophoneVolume, resolveNoiseMode } from '../core/settings';
 import { showToast } from '../ui/toast';
 import { disconnectAudioNode, stopStream } from '../core/utils';
 import { isRecord } from '@voiceroom/shared/guards';
@@ -80,15 +80,16 @@ export function setNoiseMode(mode: unknown): void {
   writeStorage(NOISE_MODE_STORAGE_KEY, state.noiseMode);
 }
 
-async function openMicrophone(
-  mode: NoiseMode = state.noiseMode,
-  isCurrent: () => boolean = () => true
-): Promise<MediaStream> {
+function getRequestedNoiseMode(): NoiseMode {
+  return state.noiseMode === 'auto' && state.autoNoiseRelieved ? 'browser' : resolveNoiseMode(state.noiseMode);
+}
+
+async function openMicrophone(mode: NoiseMode, isCurrent: () => boolean): Promise<MediaStream> {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new Error(t('Браузер не дал доступ к микрофону. Нужен HTTPS или localhost.'));
   }
 
-  const noiseMode = NOISE_MODES[getNoiseMode(mode)];
+  const noiseMode = NOISE_MODES[mode];
   const deviceId = state.microphoneDeviceId || useRoomDeviceUiStore().microphoneId;
   const constraints = (exactDeviceId: string): MediaStreamConstraints => ({
     audio: {
@@ -135,7 +136,7 @@ let rnnoiseFailedOnPage = false;
  */
 export async function openLocalMicrophone(
   isCurrent: () => boolean = () => true,
-  requestedMode: NoiseMode = state.noiseMode
+  requestedMode: NoiseMode = getRequestedNoiseMode()
 ): Promise<MicrophoneCapture> {
   // The saved choice stays RNNoise; once it failed on this page, the browser's
   // own suppression is used directly instead of failing and toasting again.
@@ -518,7 +519,7 @@ export function getMicrophoneCaptureDiagnostics(): {
   const output = state.localStream?.getAudioTracks()[0];
   return {
     contextState: state.micProcessor?.[0]?.context.state ?? null,
-    desiredMode: state.noiseMode,
+    desiredMode: getRequestedNoiseMode(),
     actualMode: committedCapture?.stream === state.localStream ? (committedCapture.mode ?? null) : null,
     rawState: raw?.readyState ?? null,
     rawMuted: raw?.muted ?? null,

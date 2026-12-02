@@ -21,3 +21,10 @@ test('an unlabelled live dot is decorative', () => {
   expect(view.container.firstElementChild?.getAttribute('aria-hidden')).toBe('true');
   expect(screen.queryByRole('img')).toBeNull();
 });
+
+test('a category badge displays its name and hides its decorative dot from assistive technology', () => {
+  render(Badge, { props: { tone: 'indigo', variant: 'label' }, slots: { default: 'Москва' } });
+  const badge = screen.getByText('Москва');
+  expect(badge.firstElementChild?.getAttribute('aria-hidden')).toBe('true');
+  expect(screen.queryByRole('img')).toBeNull();
+});

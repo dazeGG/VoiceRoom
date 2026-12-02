@@ -48,6 +48,7 @@
     "./contracts/media": "./src/contracts/media.ts",
     "./contracts/diagnostics": "./src/contracts/diagnostics.ts",
     "./contracts/ops": "./src/contracts/ops.ts",
+    "./contracts/desktop-telemetry": "./src/contracts/desktop-telemetry.ts",
     "./contracts/admission": "./src/contracts/admission.ts",
     "./contracts/errors": "./src/contracts/errors.ts",
     "./contracts/realtime": "./src/contracts/realtime.ts",

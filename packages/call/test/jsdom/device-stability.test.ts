@@ -7,6 +7,8 @@ import { markRaw } from 'vue';
 import { Room, RoomEvent } from 'livekit-client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { MicrophoneCapture } from '@voiceroom/call/engine/core/types';
+import { LEGACY_NOISE_MODE_STORAGE_KEY, NOISE_MODE_STORAGE_KEY } from '@voiceroom/call/engine/core/config';
+import { getStoredNoiseMode } from '@voiceroom/call/engine/core/settings';
 import { state } from '@voiceroom/call/engine/core/room-runtime.store';
 import { createInitialRoomState } from '@voiceroom/call/engine/model/room-state';
 import * as devices from '@voiceroom/call/engine/ui/devices';
@@ -486,7 +488,7 @@ test('failed newest queued noise choice restores committed mode A, never superse
   expect(state.localStream).toBe(first.capture.stream);
   expect(state.noiseMode).toBe('rnnoise');
   expect(roomDeviceUi.noiseMode).toBe('rnnoise');
-  expect(localStorage.getItem('voice-room:noise-mode')).toBe('rnnoise');
+  expect(localStorage.getItem(NOISE_MODE_STORAGE_KEY)).toBe('rnnoise');
 });
 
 test('successful noise choice commits a superseded device choice as the next rollback baseline', async () => {
@@ -538,7 +540,7 @@ test('successful device choice commits a superseded noise choice as the next rol
   roomDeviceUi.noiseMode = 'off';
   await devices.switchNoiseMode();
   expect(state.noiseMode).toBe('browser');
-  expect(localStorage.getItem('voice-room:noise-mode')).toBe('browser');
+  expect(localStorage.getItem(NOISE_MODE_STORAGE_KEY)).toBe('browser');
 });
 
 test('failed latest noise choice rolls back both superseded device and noise preferences', async () => {
@@ -631,7 +633,7 @@ test('expired noise intent behind a quarantined slot keeps the latest saved choi
   await vi.advanceTimersByTimeAsync(20_000);
   await Promise.all([one, two]);
   expect(state.noiseMode).toBe('off');
-  expect(localStorage.getItem('voice-room:noise-mode')).toBe('off');
+  expect(localStorage.getItem(NOISE_MODE_STORAGE_KEY)).toBe('off');
   expect(showToast).not.toHaveBeenCalledWith('Не удалось переключить шумодав');
   finishFirst();
   await vi.advanceTimersByTimeAsync(0);
@@ -728,6 +730,58 @@ test('failed manual device and failed fallback leave old capture and confirmed A
   expect(state.microphoneDeviceId).toBe('mic-a');
   devices.fallbackRnnoiseAfterProcessorError(first.capture);
   expect(open).toHaveBeenCalledTimes(2);
+});
+
+test('Auto uses browser suppression after relief without changing the saved or displayed choice', async () => {
+  const { open, joinWith, roomDeviceUi } = await load();
+  await devices.switchNoiseMode('auto');
+  const current = fakeCapture('mic-a');
+  current.capture.mode = 'rnnoise';
+  joinWith(current);
+  open.mockResolvedValueOnce(fakeCapture('mic-a').capture);
+
+  expect(await devices.relieveNoiseSuppression()).toBe(true);
+  expect(open).toHaveBeenCalledWith(expect.any(Function), 'browser');
+  expect(microphone.getMicrophoneCaptureDiagnostics()).toMatchObject({
+    desiredMode: 'browser',
+    actualMode: 'browser'
+  });
+  expect(roomDeviceUi.noiseMode).toBe('auto');
+  expect(getStoredNoiseMode()).toBe('auto');
+  expect(await devices.relieveNoiseSuppression()).toBeNull();
+  expect(open).toHaveBeenCalledOnce();
+
+  devices.startMicrophoneCall();
+  expect(microphone.getMicrophoneCaptureDiagnostics().desiredMode).toBe('rnnoise');
+});
+
+test.each(['off', 'browser', 'rnnoise'] as const)('load relief leaves explicit %s in use', async (mode) => {
+  const { open, joinWith, roomDeviceUi } = await load();
+  await devices.switchNoiseMode(mode);
+  const current = fakeCapture('mic-a');
+  current.capture.mode = mode;
+  joinWith(current);
+
+  expect(await devices.relieveNoiseSuppression()).toBeNull();
+  expect(open).not.toHaveBeenCalled();
+  expect(microphone.getMicrophoneCaptureDiagnostics().actualMode).toBe(mode);
+  expect(roomDeviceUi.noiseMode).toBe(mode);
+  expect(getStoredNoiseMode()).toBe(mode);
+});
+
+test.each([
+  ['rnnoise', 'auto'],
+  ['browser', 'browser'],
+  ['off', 'off']
+])('migrates the legacy %s preference once and remembers a later explicit RNNoise choice', async (legacy, next) => {
+  localStorage.setItem(LEGACY_NOISE_MODE_STORAGE_KEY, legacy);
+  const { roomDeviceUi } = await load();
+  expect(getStoredNoiseMode()).toBe(next);
+  expect(roomDeviceUi.noiseMode).toBe(next);
+  expect(localStorage.getItem(NOISE_MODE_STORAGE_KEY)).toBe(next);
+
+  await devices.switchNoiseMode('rnnoise');
+  expect(getStoredNoiseMode()).toBe('rnnoise');
 });
 
 test('failed manual noise settles saved RNNoise before latched browser fallback starts', async () => {

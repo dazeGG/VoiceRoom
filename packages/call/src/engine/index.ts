@@ -32,7 +32,8 @@ export {
   NOISE_MODE_STORAGE_KEY,
   OUTPUT_DEVICE_STORAGE_KEY,
   type MicrophoneMode,
-  type NoiseMode
+  type NoiseMode,
+  type NoiseModePreference
 } from './core/config';
 export {
   amplitudeToDb,
@@ -48,13 +49,16 @@ export {
   getStoredNotificationVolume,
   isNoiseMode,
   persistMasterVolume,
-  persistNotificationVolume
+  persistNotificationVolume,
+  resolveNoiseMode
 } from './core/settings';
 export { clientRoomName, isLocalSpeaking } from './core/room-runtime.store';
 export { restoreOutputDevice, setOutputDevice, syncAudioBusSettings } from './services/audio-bus';
 export { syncNativeVoiceReceive } from './services/native-voice-receive';
 export { setMicrophoneVolume } from './services/microphone-service';
 export { setMicrophoneMode } from './ui/controls';
+export { switchNoiseMode } from './ui/devices';
+export { NOISE_MODE_SELECT_OPTIONS, useRoomDeviceUiStore } from './core/room-device-ui.store';
 export { syncLocalProfile } from './room/participants';
 export { getDisplayName, getRememberedGuestName } from './ui/names';
 export { publishGuestAvatar, rememberGuestName } from './room/presence';

@@ -284,7 +284,7 @@ const regionalCharts = computed<SystemChart[]>(() => {
   const seriesOf = (metric: (sample: SystemNodeSample) => number | null): ChartSeries[] =>
     aligned.map(({ region, samples }) => ({
       name: SERVER_REGIONS[region].label,
-      color: region === 'spb' ? 'var(--vr-info)' : 'var(--vr-warning)',
+      color: `var(--vr-category-${SERVER_REGIONS[region].tone})`,
       values: times.value.map((at) => {
         const sample = samples.get(at);
         return sample ? metric(sample) : null;

@@ -6,7 +6,7 @@ import { WIDGET_SERVICE_URL, parseWidgetMessage, type WidgetBootstrap } from '@v
 import { WidgetCallLayout, WidgetJoinControls } from '@voiceroom/ui/widget';
 import { state } from '@voiceroom/call/engine/core/room-runtime.store';
 import { isMicrophoneShownMuted } from '@voiceroom/call/engine/core/microphone-mute';
-import { useRoomDeviceUiStore } from '@voiceroom/call/engine/core/room-device-ui.store';
+import { NOISE_MODE_SELECT_OPTIONS, useRoomDeviceUiStore } from '@voiceroom/call/engine/core/room-device-ui.store';
 import { useToastUiStore } from '@voiceroom/call/engine/core/toast-ui.store';
 import {
   getParticipantAudioPreference,
@@ -32,11 +32,6 @@ const props = defineProps<{ bootstrap: WidgetBootstrap }>();
 const session = useWidgetSession();
 const { entry } = session;
 const devices = useRoomDeviceUiStore();
-const noiseOptions = [
-  { value: 'rnnoise', label: 'RNNoise' },
-  { value: 'browser', label: 'Браузерное' },
-  { value: 'off', label: 'Выключено' }
-];
 const toast = useToastUiStore();
 const notice = computed(() => toast.items.at(-1));
 const shell = useTemplateRef<HTMLElement>('shell');
@@ -235,7 +230,7 @@ function leave() {
               size="sm"
               flip
               :portal-target="shell ?? undefined"
-              :options="noiseOptions"
+              :options="NOISE_MODE_SELECT_OPTIONS"
               @value-change="run(switchNoiseMode)"
             />
           </Field>

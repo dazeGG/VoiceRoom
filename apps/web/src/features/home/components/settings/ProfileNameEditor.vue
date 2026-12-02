@@ -14,7 +14,7 @@ const draft = defineModel<string>({ required: true });
 const { name, dirty, canSave, saving, onSave } = defineProps<{
   /** The saved name, shown when not editing. */
   name: string;
-  userId: string;
+  userId: string | null;
   /** The draft differs from the saved name: the field opens with it. */
   dirty: boolean;
   canSave: boolean;
@@ -64,7 +64,13 @@ function cancel(): void {
         @keydown.escape.stop.prevent="cancel"
       >
         <template #action>
-          <Button variant="primary" type="submit" :aria-label="t('Сохранить')" :busy="saving">
+          <Button
+            variant="primary"
+            type="submit"
+            :aria-label="t('Сохранить')"
+            :disabled="userId === null && !canSave"
+            :busy="saving"
+          >
             <Check aria-hidden="true" />
           </Button>
         </template>
