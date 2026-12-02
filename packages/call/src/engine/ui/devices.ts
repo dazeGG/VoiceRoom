@@ -8,7 +8,7 @@ import {
   MICROPHONE_DEVICE_STORAGE_KEY,
   OUTPUT_DEVICE_STORAGE_KEY
 } from '../core/config';
-import type { NoiseMode } from '../core/config';
+import type { NoiseMode, NoiseModePreference } from '../core/config';
 import type { SelectOption } from '@voiceroom/ui-kit/components';
 import { listPhysicalDevices, withSavedDeviceMissing } from '@voiceroom/ui/device-list';
 import { removeStorage, writeStorage } from '../core/storage';
@@ -71,9 +71,9 @@ let pendingJoinCapture: MicrophoneCapture | null = null;
 let callGeneration = 0;
 let automaticAttempts = 0;
 let processorFallbacks = 0;
-let effectiveNoiseMode: NoiseMode | null = null;
+let processorFallbackActive = false;
 let manualDeviceBaseline: string | null = null;
-let manualNoiseBaseline: NoiseMode | null = null;
+let manualNoiseBaseline: NoiseModePreference | null = null;
 let pendingManual: { run: () => Promise<boolean>; resolve: (applied: boolean) => void; timer: number } | null = null;
 let pendingRawLoss: { capture: MicrophoneCapture; generation: number; room: Room | null } | null = null;
 let rawLossInFlight = false;
@@ -108,7 +108,8 @@ export function startMicrophoneCall(): void {
   callGeneration += 1;
   automaticAttempts = 0;
   processorFallbacks = 0;
-  effectiveNoiseMode = null;
+  processorFallbackActive = false;
+  state.autoNoiseRelieved = false;
   reconsiderFailedCurrentProcessor();
 }
 
@@ -505,7 +506,7 @@ interface SwitchMicrophoneOptions {
   failureMessage?: string;
   refreshDeviceList?: boolean;
   successMessage?: string | ((capture: MicrophoneCapture) => string);
-  modeOverride?: NoiseMode;
+  noiseFallback?: 'relief' | 'processorerror';
   /** Said when the failed action also cost the call its microphone. */
   lostMessage?: string;
 }
@@ -563,7 +564,8 @@ export function invalidateMicrophoneActions(): void {
     pendingManual.resolve(false);
     pendingManual = null;
   }
-  effectiveNoiseMode = null;
+  processorFallbackActive = false;
+  state.autoNoiseRelieved = false;
   pendingRawLoss = null;
   manualDeviceBaseline = null;
   manualNoiseBaseline = null;
@@ -625,7 +627,10 @@ async function acquireCandidate(
   mode?: NoiseMode
 ): Promise<MicrophoneCapture | 'timed_out'> {
   let abandoned = false;
-  const work = openLocalMicrophone(() => !abandoned && isCurrent(), mode ?? effectiveNoiseMode ?? undefined);
+  const work = openLocalMicrophone(
+    () => !abandoned && isCurrent(),
+    mode ?? (processorFallbackActive ? 'browser' : undefined)
+  );
   const slot = work.then((capture) => {
     if (abandoned) stopMicrophoneCapture(capture);
   });
@@ -1233,7 +1238,7 @@ async function replaceMicrophoneCapture(
     state.localMicPublication === publication &&
     state.localStream === previousCapture.stream;
   try {
-    const acquired = await acquireCandidate(isCurrent, deadline, options.modeOverride);
+    const acquired = await acquireCandidate(isCurrent, deadline, options.noiseFallback ? 'browser' : undefined);
     if (acquired === 'timed_out') {
       if (version === actionVersion) showToast(failureMessage);
       return 'timed_out';
@@ -1249,6 +1254,8 @@ async function replaceMicrophoneCapture(
 
     state.localMicPublication = result.publication;
     setLocalMicrophoneCapture(nextCapture);
+    if (options.noiseFallback === 'relief') state.autoNoiseRelieved = true;
+    if (options.noiseFallback === 'processorerror') processorFallbackActive = true;
     acceptCommittedPreferences();
     watchLocalMicrophone();
     stopMicrophoneCapture(previousCapture);
@@ -1334,17 +1341,8 @@ export function fallbackRnnoiseAfterProcessorError(capture: MicrophoneCapture): 
     failureMessage: t('Не удалось включить браузерный шумодав'),
     refreshDeviceList: false,
     successMessage: t('RNNoise остановился: включён браузерный шумодав'),
-    modeOverride: 'browser'
-  }).then((outcome) => {
-    if (
-      outcome === 'applied' &&
-      admission.generation === callGeneration &&
-      state.joined &&
-      getLocalMicrophoneCapture().mode === 'browser'
-    )
-      effectiveNoiseMode = 'browser';
-    finishAutomatic(admission, outcome);
-  });
+    noiseFallback: 'processorerror'
+  }).then((outcome) => finishAutomatic(admission, outcome));
 }
 
 export function requestAutomaticMicrophoneConnectionReplacement(
@@ -1377,32 +1375,32 @@ export function requestAutomaticMicrophoneConnectionReplacement(
 }
 
 /**
- * The computer is straining the call (see call-strain.ts). Like Discord turning Krisp
- * off, RNNoise gives way to the browser's own noise suppression, which costs
- * next to nothing. Only for this call: the saved choice stays RNNoise, so the
- * next call starts with it again.
+ * Auto uses lighter browser suppression for the rest of a strained call.
+ * The preference remains Auto, so the next call starts with RNNoise again.
  */
 export async function relieveNoiseSuppression(): Promise<boolean | null> {
-  if (!state.joined || !state.localStream || state.noiseMode !== 'rnnoise') return null;
-  state.noiseMode = 'browser';
-  useRoomDeviceUiStore().noiseMode = 'browser';
+  if (
+    !state.joined ||
+    !state.localStream ||
+    state.noiseMode !== 'auto' ||
+    state.autoNoiseRelieved ||
+    getLocalMicrophoneCapture().mode === 'browser'
+  )
+    return null;
   const outcome = await replaceMicrophoneCapture({
     failureMessage: t('Не удалось включить облегчённый шумодав'),
     refreshDeviceList: false,
-    successMessage: t('Компьютер перегружен: включён облегчённый шумодав')
+    successMessage: t('Компьютер перегружен: включён облегчённый шумодав'),
+    noiseFallback: 'relief'
   });
-  if (outcome !== 'applied' && state.noiseMode === 'browser') {
-    state.noiseMode = 'rnnoise';
-    useRoomDeviceUiStore().noiseMode = 'rnnoise';
-  }
   if (outcome === 'busy' || outcome === 'coalesced' || outcome === 'stale') return null;
   return outcome === 'applied';
 }
 
-export async function switchNoiseMode(): Promise<void> {
+export async function switchNoiseMode(mode = useRoomDeviceUiStore().noiseMode): Promise<void> {
   manualNoiseBaseline ??= state.noiseMode;
-  setNoiseMode(useRoomDeviceUiStore().noiseMode);
-  effectiveNoiseMode = null;
+  setNoiseMode(mode);
+  processorFallbackActive = false;
   if (currentAction || captureSlot || mutationSlot) {
     await queueManualIntent(performNoiseSwitch);
     return;

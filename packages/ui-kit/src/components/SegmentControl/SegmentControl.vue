@@ -2,7 +2,7 @@
 import { ToggleGroupItem, ToggleGroupRoot } from 'reka-ui';
 import { computed, useId } from 'vue';
 import { formatNumber } from '../../i18n';
-import type { SegmentControlProps, SegmentOption } from './types';
+import type { SegmentControlProps } from './types';
 
 const props = withDefaults(defineProps<SegmentControlProps<T>>(), { kind: 'radio', size: 'md' });
 
@@ -14,7 +14,7 @@ const tabStop = computed(() => {
   return selected < 0 ? options.findIndex((option) => !option.disabled) : selected;
 });
 
-defineSlots<{ suffix?: (props: { option: SegmentOption }) => unknown }>();
+defineSlots<{ suffix?: (props: { option: SegmentControlProps<T>['options'][number] }) => unknown }>();
 
 // Choosing the selected segment again deselects it in Reka; the segment stays and reports itself, as before.
 function choose(next: unknown): void {

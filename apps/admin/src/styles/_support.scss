@@ -1,22 +1,27 @@
+@use 'pkg:@voiceroom/ui-kit/styles/mixins' as ui;
+
 // The support inbox lays kit components out: the thread rows are kit
 // ListItems (their selected look is the kit's), avatars are kit Avatars, and
 // type comes from the components and the shared admin roles.
 
 .admin-support {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
+  min-block-size: 0;
+  flex: 1;
   gap: var(--space-20);
 
   &__list {
-    display: grid;
-    min-width: 0;
+    display: flex;
+    min-inline-size: 0;
     flex: 1 1 calc(var(--space-64) * 5);
+    flex-direction: column;
     gap: var(--space-12);
   }
 
   &__threads {
     display: grid;
+    overflow: auto;
+    overscroll-behavior: contain;
     gap: var(--space-2);
     margin: 0;
     padding: 0;
@@ -25,13 +30,20 @@
 }
 
 .admin-support-chat {
-  display: grid;
-  min-width: 0;
+  display: flex;
+  min-inline-size: 0;
+  min-block-size: 0;
   flex: 2 1 calc(var(--space-64) * 7);
+  flex-direction: column;
   gap: var(--space-16);
+
+  &__empty {
+    margin: auto;
+  }
 
   &__header {
     display: flex;
+    flex: none;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-12);
@@ -42,9 +54,26 @@
   &__who {
     display: grid;
     min-width: 0;
-    flex: 1;
+    flex: 1 1 max-content;
     justify-items: start;
     gap: var(--space-2);
+    overflow-wrap: anywhere;
+  }
+
+  &__history {
+    min-block-size: 0;
+    flex: 1;
+    overflow: auto;
+    overscroll-behavior: contain;
+
+    &:focus-visible {
+      outline: var(--space-2) solid var(--vr-accent);
+      outline-offset: var(--space-2);
+    }
+  }
+
+  &__notice {
+    margin-block-end: var(--space-16);
   }
 
   &__timeline {
@@ -117,12 +146,39 @@
 
 .admin-support-composer {
   display: grid;
+  flex: none;
   gap: var(--space-12);
   border-top: calc(var(--space-2) / 2) solid var(--vr-line);
-  padding-top: var(--space-16);
+  padding-block-start: var(--space-16);
 
   &__actions {
     display: flex;
     justify-content: flex-end;
+  }
+}
+
+@container admin-content (inline-size < #{ui.$bp-narrow}) {
+  .admin-support {
+    flex-direction: column;
+    gap: var(--space-12);
+
+    &__list {
+      max-block-size: min(25%, calc(var(--size-56) * 2 + var(--space-32)));
+      flex: 0 1 auto;
+    }
+  }
+
+  .admin-support-chat {
+    flex: 1;
+    gap: var(--space-8);
+
+    &__header {
+      padding-block-end: var(--space-8);
+    }
+  }
+
+  .admin-support-composer {
+    gap: var(--space-8);
+    padding-block-start: var(--space-8);
   }
 }

@@ -1,2 +1,2 @@
 export { default as Badge } from './Badge.vue';
-export type { BadgeProps } from './types';
+export type { BadgeCategory, BadgeProps } from './types';

@@ -46,11 +46,40 @@
     text-transform: uppercase;
     letter-spacing: 0.08em;
   }
+  &--slate {
+    --vr-badge-category: var(--vr-category-slate);
+  }
+  &--indigo {
+    --vr-badge-category: var(--vr-category-indigo);
+  }
+  &--slate,
+  &--indigo {
+    border-color: var(--vr-line-strong);
+    background: var(--vr-surface-2);
+    color: var(--vr-badge-category);
+  }
+  &--label {
+    gap: var(--space-6);
+    padding-inline: var(--space-8);
+    font: 500 12px/1 var(--font-ui);
+
+    .ui-badge__marker {
+      width: var(--space-8);
+      height: var(--space-8);
+      flex: none;
+      border-radius: var(--radius-pill);
+      background: var(--vr-badge-category, currentColor);
+    }
+  }
   &--dot {
     min-width: 0;
     width: var(--space-8);
     height: var(--space-8);
     padding: 0;
+  }
+  &--dot:is(.ui-badge--slate, .ui-badge--indigo) {
+    border: 0;
+    background: var(--vr-badge-category);
   }
   &--ring {
     box-shadow: 0 0 0 var(--space-2) var(--badge-ring, var(--vr-surface));

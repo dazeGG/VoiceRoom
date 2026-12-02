@@ -68,6 +68,7 @@ export function createInitialRoomState(): AppState {
     localScreenMode: DEFAULT_SCREEN_STREAM_MODE,
     localStream: null,
     microphoneMissing: false,
+    autoNoiseRelieved: false,
     videoRelieved: false,
     localAppAudioSuppressed: false,
     micMutedBeforeOutputMute: false,

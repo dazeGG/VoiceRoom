@@ -126,8 +126,9 @@ Current registration inventory; G002 must enforce and test boundaries before act
 | GET | `/api/metrics` | `apps/api/src/domains/ops/ops.routes.ts:47` |
 | GET | `/api/pow-challenge` | `apps/api/src/domains/ops/ops.routes.ts:51` |
 | GET | `/api/desktop/latest` | `apps/api/src/domains/ops/ops.routes.ts:67` |
-| POST | `/api/client-vitals` | `apps/api/src/domains/ops/ops.routes.ts:82` |
-| POST | `/api/client-logs` | `apps/api/src/domains/ops/ops.routes.ts:99` |
+| POST | `/api/client-vitals` | `apps/api/src/domains/ops/ops.routes.ts:76` |
+| POST | `/api/client-desktop-telemetry` | `apps/api/src/domains/ops/ops.routes.ts:88` |
+| POST | `/api/client-logs` | `apps/api/src/domains/ops/ops.routes.ts:103` |
 | POST | `/api/reports` | `apps/api/src/domains/reports/reports.routes.ts:47` |
 | GET | `/api/admin/user-reports` | `apps/api/src/domains/reports/reports.routes.ts:71` |
 | POST | `/api/admin/user-reports/:reportId/resolve` | `apps/api/src/domains/reports/reports.routes.ts:83` |

@@ -101,6 +101,54 @@ function conversation(isFriend: boolean): ConversationSummary {
   };
 }
 
+test('remembers the profile across chats, including chats without a profile, and persists closing it', async () => {
+  const user = userEvent.setup();
+  const lobby = await renderDm();
+  await user.click(screen.getByRole('button', { name: 'Профиль', pressed: false }));
+  expect(screen.getByRole('complementary', { name: 'Профиль Ада' })).toBeTruthy();
+
+  await open(lobby, authUser({ id: OFFICIAL_ACCOUNT_ID, login: 'voiceroom', displayName: 'VoiceRoom' }));
+  expect(screen.queryByRole('button', { name: /^Профиль$/ })).toBeNull();
+  await open(lobby, bob);
+  const profile = screen.getByRole('complementary', { name: 'Профиль Боб' });
+  await user.click(within(profile).getByRole('button', { name: 'Закрыть' }));
+
+  cleanup();
+  pinia = createPinia();
+  setActivePinia(pinia);
+  await renderDm();
+  expect(screen.getByRole('button', { name: 'Профиль', pressed: false })).toBeTruthy();
+  expect(screen.queryByRole('complementary', { name: 'Профиль Ада' })).toBeNull();
+});
+
+test('a saved profile waits for activation in a portrait chat, then contains and restores focus', async () => {
+  const user = userEvent.setup();
+  await renderDm();
+  await user.click(screen.getByRole('button', { name: 'Профиль' }));
+  cleanup();
+
+  pinia = createPinia();
+  setActivePinia(pinia);
+  const lobby = await renderDm(bob);
+  expect(screen.getByRole('complementary', { name: 'Профиль Боб' })).toBeTruthy();
+  cleanup();
+  render(DmView, { props: { self, portrait: true }, global: { plugins: [pinia], provide: { [LOBBY_KEY]: lobby } } });
+  expect(composer()).toBeTruthy();
+  expect(screen.queryByRole('dialog', { name: 'Профиль Боб' })).toBeNull();
+  const trigger = screen.getByRole('button', { name: 'Профиль', pressed: false });
+  await user.click(trigger);
+  const dialog = await screen.findByRole('dialog', { name: 'Профиль Боб' });
+  const close = within(dialog).getByRole('button', { name: 'Закрыть' });
+  await vi.waitFor(() => expect(document.activeElement).toBe(close));
+  await user.tab();
+  expect(dialog.contains(document.activeElement)).toBe(true);
+
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog', { name: 'Профиль Боб' })).toBeNull();
+  await vi.waitFor(() => expect(document.activeElement).toBe(trigger));
+  expect(composer()).toBeTruthy();
+});
+
 test('the profile offers a delete confirmation and closes the deleted conversation', async () => {
   const { calls } = stubFetch({ 'DELETE /api/dm/ada': { status: 204 } });
   const lobby = await renderDm(ada, [message('old-message', ada.id, 'Old message')]);

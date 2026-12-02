@@ -1,30 +1,23 @@
 import { t } from '@voiceroom/ui-kit/i18n';
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
-import { GATE_THRESHOLD_MIN_DB } from './config';
+import { GATE_THRESHOLD_MIN_DB, type NoiseModePreference } from './config';
+import { getNoiseModeLabel, getStoredNoiseMode } from './settings';
 import type { SelectOption } from '@voiceroom/ui-kit/components';
 
-export const NOISE_MODE_SELECT_OPTIONS: SelectOption[] = [
-  {
-    value: 'off',
-    get label() {
-      return t('Выкл');
-    }
-  },
-  {
-    value: 'browser',
-    get label() {
-      return t('Браузерный');
-    }
-  },
-  { value: 'rnnoise', label: 'RNNoise' }
-];
+const noiseModes: NoiseModePreference[] = ['auto', 'off', 'browser', 'rnnoise'];
+export const NOISE_MODE_SELECT_OPTIONS = noiseModes.map((value) => ({
+  value,
+  get label() {
+    return getNoiseModeLabel(value);
+  }
+}));
 
 export const useRoomDeviceUiStore = defineStore('room-device-ui', () => {
   const microphoneId = ref('');
   const outputDeviceId = ref('');
   const cameraId = ref('');
-  const noiseMode = ref('off');
+  const noiseMode = ref<string>(getStoredNoiseMode());
   const microphoneOptions = ref<SelectOption[]>([{ value: '', label: t('Системный') }]);
   const outputOptions = ref<SelectOption[]>([{ value: '', label: t('Системный') }]);
   const cameraOptions = ref<SelectOption[]>([{ value: '', label: t('Системная') }]);
