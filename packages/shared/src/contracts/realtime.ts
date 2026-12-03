@@ -11,6 +11,7 @@ import { LoginAlert } from './account.ts';
 import {
   NativeVoiceFallbackReason,
   NativeVoiceGeneration,
+  NativeVoiceMediaSources,
   NativeVoicePreference,
   NativeVoiceStage,
   VoiceReceiveEngine
@@ -314,6 +315,9 @@ export const ClientCommandFrames = {
       nativeVoiceReceive: Type.Optional(Type.Literal(true)),
       /** This renderer also handles policy revocations during an active stay. */
       nativeVoicePolicyUpdates: Type.Optional(Type.Literal(true)),
+      /** This receiver can render versioned media owners as their logical room peer. */
+      nativeVoiceOwnerV2: Type.Optional(Type.Literal(true)),
+      nativeVoiceMixedV1: Type.Optional(Type.Literal(true)),
       nativeVoicePreference: Type.Optional(NativeVoicePreference),
       /** Random browser/application installation id, independent of the signed-in account. */
       clientId: Type.Optional(
@@ -385,11 +389,33 @@ const NativeVoiceCompanions = Type.Object({
 });
 export type NativeVoiceCompanions = Static<typeof NativeVoiceCompanions>;
 
+/** Each full snapshot names the current server-authorized media owner for a room seat. */
+export const NativeVoiceOwners = Type.Object({
+  version: Type.Literal(2),
+  mediaRevision: Type.Integer({ minimum: 0 }),
+  revision: Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
+  owners: Type.Array(
+    Type.Object({
+      identity: Type.String({ pattern: '^[A-Za-z0-9_-]{8,80}#owner[.][0-9a-f]{32}$' }),
+      peerId: PeerId,
+      media: Type.Optional(
+        Type.Object({
+          identity: Type.String({ pattern: '^[A-Za-z0-9_-]{8,80}#media[.][0-9a-f]{32}$' }),
+          sources: NativeVoiceMediaSources
+        })
+      )
+    })
+  )
+});
+export type NativeVoiceOwners = Static<typeof NativeVoiceOwners>;
+
 const NativeVoiceCapability = Type.Object({
   version: Type.Literal(1),
   stage: NativeVoiceStage,
   generation: NativeVoiceGeneration,
-  defaultEnabled: Type.Optional(Type.Boolean())
+  defaultEnabled: Type.Optional(Type.Boolean()),
+  mixedV1: Type.Optional(Type.Literal(true)),
+  ownerV2: Type.Optional(Type.Literal(true))
 });
 
 export const RoomSnapshot = Type.Object({
@@ -401,6 +427,7 @@ export const RoomSnapshot = Type.Object({
   voiceActiveSince: Nullable(Type.Number()),
   mode: Type.Union([Type.Literal('preview'), Type.Literal('active')]),
   nativeVoiceCompanions: Type.Optional(NativeVoiceCompanions),
+  nativeVoiceOwners: Type.Optional(NativeVoiceOwners),
   /** Personal capability, sent only to the peer that owns this generation. */
   nativeVoice: Type.Optional(NativeVoiceCapability)
 });
@@ -527,6 +554,10 @@ export const ServerEventFrames = {
   // Rooms: the lobby summary, the preview/detail stream and voice
   'room.summary': Frame('room.summary', Type.Object({ room: RoomRealtimeSummary })),
   'room.snapshot': Frame('room.snapshot', RoomSnapshot),
+  'room.media_owners.updated': Frame(
+    'room.media_owners.updated',
+    Type.Object({ ...RoomRef, ...NativeVoiceOwners.properties })
+  ),
   'room.companions.updated': Frame(
     'room.companions.updated',
     Type.Object({ ...RoomRef, ...NativeVoiceCompanions.properties })

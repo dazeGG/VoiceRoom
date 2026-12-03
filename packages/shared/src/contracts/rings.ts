@@ -147,6 +147,30 @@ export const CallVoiceJoin = Type.Object({ callId: CallId, ...CallVoiceProof.pro
  * and agrees the key over participant attributes, so its token may update them. A request without it is refused
  * as `client_outdated`: a client that cannot decrypt would only hear noise.
  */
+export const PrivateCallBootstrapBody = Type.Object({
+  ...CallVoiceProof.properties,
+  e2ee: Type.Literal(1),
+  operationId: Type.String({ format: 'uuid' })
+});
+export const PrivateCallOwnerBody = Type.Object({
+  ...CallVoiceProof.properties,
+  e2ee: Type.Literal(1),
+  generation: Type.String({ pattern: '^[a-f0-9]{32}$' })
+});
+export const PrivateCallBootstrap = Ok({
+  callId: CallId,
+  roomId: Id,
+  identity: Id,
+  peer: Id,
+  generation: Type.String(),
+  room: Type.String(),
+  token: Type.String(),
+  url: Type.String(),
+  ttlSeconds: Type.Integer()
+});
+export type PrivateCallBootstrap = Static<typeof PrivateCallBootstrap>;
+export const PrivateCallBrowser = Ok({ voiceAdmission: Type.Object({ roomId: Id, peerId: Id, seatToken: CallId }) });
+export type PrivateCallBrowser = Static<typeof PrivateCallBrowser>;
 export const CallVoiceTokenBody = Type.Object({ ...CallVoiceProof.properties, e2ee: Type.Optional(Type.Literal(1)) });
 export type CallVoiceTokenBody = Static<typeof CallVoiceTokenBody>;
 

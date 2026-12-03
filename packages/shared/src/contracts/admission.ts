@@ -109,3 +109,92 @@ export const NativeVoiceRenewal = Ok({
   token: Type.String()
 });
 export type NativeVoiceRenewal = Static<typeof NativeVoiceRenewal>;
+
+const OwnerSeat = { ...NativeVoiceAdmissionBody.properties, version: Type.Literal(2) };
+export const NativeVoiceOwnerStatusRequest = Type.Object(OwnerSeat);
+export type NativeVoiceOwnerStatusRequest = Static<typeof NativeVoiceOwnerStatusRequest>;
+export const NativeVoiceOwnerStatus = Ok({
+  version: Type.Literal(2),
+  leaseId: Type.Union([NativeVoiceLeaseId, Type.Null()]),
+  operationId: Type.Union([NativeVoiceLeaseId, Type.Null()]),
+  phase: Type.Union([
+    Type.Literal('none'),
+    Type.Literal('preparing'),
+    Type.Literal('ready'),
+    Type.Literal('granting'),
+    Type.Literal('active'),
+    Type.Literal('retiring'),
+    Type.Literal('retired')
+  ])
+});
+export type NativeVoiceOwnerStatus = Static<typeof NativeVoiceOwnerStatus>;
+export const NativeVoiceOwnerRequest = Type.Object({
+  ...OwnerSeat,
+  operationId: NativeVoiceLeaseId,
+  previousLeaseId: Type.Union([NativeVoiceLeaseId, Type.Null()]),
+  target: Type.Union([Type.Literal('browser'), Type.Literal('native')])
+});
+export type NativeVoiceOwnerRequest = Static<typeof NativeVoiceOwnerRequest>;
+export const NativeVoiceOwnerLeaseRequest = Type.Object({ ...OwnerSeat, leaseId: NativeVoiceLeaseId });
+export type NativeVoiceOwnerLeaseRequest = Static<typeof NativeVoiceOwnerLeaseRequest>;
+export const NativeVoiceOwnerAdmission = Ok({
+  version: Type.Literal(2),
+  leaseId: NativeVoiceLeaseId,
+  identity: Type.String(),
+  generation: NativeVoiceGeneration,
+  operationId: NativeVoiceLeaseId,
+  room: Type.String(),
+  token: Type.String(),
+  url: Type.String(),
+  ttlSeconds: Type.Integer(),
+  expiresAt: Type.Integer()
+});
+export type NativeVoiceOwnerAdmission = Static<typeof NativeVoiceOwnerAdmission>;
+export const NativeVoiceOwnerAcknowledgement = Ok({
+  version: Type.Literal(2),
+  leaseId: NativeVoiceLeaseId,
+  expiresAt: Type.Integer()
+});
+export type NativeVoiceOwnerAcknowledgement = Static<typeof NativeVoiceOwnerAcknowledgement>;
+
+export const NativeVoiceMediaSource = Type.Union([
+  Type.Literal('camera'),
+  Type.Literal('screen_share'),
+  Type.Literal('screen_share_audio')
+]);
+export type NativeVoiceMediaSource = Static<typeof NativeVoiceMediaSource>;
+export const NativeVoiceMediaSources = Type.Array(NativeVoiceMediaSource, {
+  minItems: 0,
+  maxItems: 3,
+  uniqueItems: true
+});
+const MediaSeat = {
+  ...NativeVoiceAdmissionBody.properties,
+  version: Type.Optional(Type.Literal(1)),
+  leaseId: NativeVoiceLeaseId
+};
+export const NativeVoiceMediaRequest = Type.Object({
+  ...MediaSeat,
+  operationId: NativeVoiceLeaseId,
+  sources: NativeVoiceMediaSources
+});
+export type NativeVoiceMediaRequest = Static<typeof NativeVoiceMediaRequest>;
+export const NativeVoiceMediaLeaseRequest = Type.Object({ ...MediaSeat, mediaLeaseId: NativeVoiceLeaseId });
+export type NativeVoiceMediaLeaseRequest = Static<typeof NativeVoiceMediaLeaseRequest>;
+const MediaLease = {
+  version: Type.Literal(1),
+  ownerLeaseId: NativeVoiceLeaseId,
+  mediaLeaseId: NativeVoiceLeaseId,
+  expiresAt: Type.Integer()
+};
+export const NativeVoiceMediaAdmission = Ok({
+  ...MediaLease,
+  identity: Type.String(),
+  room: Type.String(),
+  url: Type.String(),
+  token: Type.String(),
+  sources: NativeVoiceMediaSources
+});
+export type NativeVoiceMediaAdmission = Static<typeof NativeVoiceMediaAdmission>;
+export const NativeVoiceMediaAcknowledgement = Ok(MediaLease);
+export type NativeVoiceMediaAcknowledgement = Static<typeof NativeVoiceMediaAcknowledgement>;

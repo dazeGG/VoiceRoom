@@ -81,6 +81,15 @@ export function nativeVoiceIdentity(peerId: string, leaseId: string): string {
   return `${peerId}#voice.${leaseId.replaceAll('-', '')}`;
 }
 
+/** An SFU microphone owner gets a fresh identity for every transfer. */
+export function nativeVoiceOwnerIdentity(peerId: string, leaseId: string): string {
+  return `${peerId}#owner.${leaseId.replaceAll('-', '')}`;
+}
+
+export function nativeVoiceMediaIdentity(peerId: string, mediaLeaseId: string): string {
+  return `${peerId}#media.${mediaLeaseId.replaceAll('-', '')}`;
+}
+
 export function normalizeSessionToken(value: unknown): string {
   if (typeof value !== 'string') return '';
   const token = value.trim();
