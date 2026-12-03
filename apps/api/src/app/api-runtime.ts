@@ -46,6 +46,10 @@ import type { Timer } from '../platform/types.ts';
 export type { ApiServer };
 
 import { createAdmissionService } from '../domains/admission/admission.service.ts';
+import { kyselyOn } from '../platform/db/kysely.ts';
+import { createPrivateCallOwnerRepository } from '../domains/admission/private-call-owner.repository.ts';
+import { createPrivateCallMediaRepository } from '../domains/admission/private-call-media.repository.ts';
+import { createPrivateCallVoice } from '../domains/admission/private-call-voice.service.ts';
 import { createNativeVoiceService } from '../domains/admission/native-voice.service.ts';
 import { buildServerEnvelope } from '../realtime/envelope.ts';
 import { createActivityTracker } from '../domains/account/activity.service.ts';
@@ -81,7 +85,7 @@ export function createApiRuntime({
     broadcastDirectLinkPreview: (input) => hub.linkPreviews.broadcastDirectLinkPreview(input)
   });
 
-  const liveKit = createLiveKit(
+  const mediaAdmin = createLiveKit(
     config,
     env,
     () => getProcessLogger(),
@@ -92,6 +96,22 @@ export function createApiRuntime({
         : null;
     }
   );
+  const liveKit: LiveKit = {
+    ...mediaAdmin,
+    async removeParticipant(roomId, peerId, strict) {
+      await Promise.all([
+        nativeVoice.retireOwnerPeer(roomId, peerId),
+        mediaAdmin.removeParticipant(roomId, peerId, strict)
+      ]);
+    },
+    async setParticipantMuted(roomId, peerId, muted, surface) {
+      const [result] = await Promise.all([
+        mediaAdmin.setParticipantMuted(roomId, peerId, muted, surface),
+        muted ? nativeVoice.retireOwnerPeer(roomId, peerId) : undefined
+      ]);
+      return result;
+    }
+  };
   const hub = createRealtimeHub({
     config,
     services,
@@ -153,6 +173,22 @@ export function createApiRuntime({
     banned: hub.findRoomBan,
     roomName: liveKit.roomName,
     removeParticipant: liveKit.removeNativeVoiceParticipant,
+    mixed: {
+      enabled: () => env.NATIVE_VOICE_MIXED_V1 === '1',
+      compatible: hub.presence.mixedRoomCompatible,
+      authorized: hub.presence.mixedMediaAuthorized,
+      grant: liveKit.grantMediaSources,
+      provider: services.getLiveKitCredentialProvider
+    },
+    owner: {
+      enabled: () => env.NATIVE_VOICE_OWNER_V2 === '1',
+      compatible: hub.presence.ownerRoomCompatible,
+      participant: liveKit.ownerParticipant,
+      grant: liveKit.grantOwnerMicrophone,
+      retire: liveKit.retireVoiceOwner,
+      publish: (roomId, mapping) =>
+        hub.presence.publish(roomId, buildServerEnvelope('room.media_owners.updated', { roomId, ...mapping }))
+    },
     publish: (roomId, mapping) =>
       hub.presence.publish(roomId, buildServerEnvelope('room.companions.updated', { roomId, ...mapping })),
     noteIssued: (roomId, peerId, generation, attempt) => {
@@ -173,6 +209,9 @@ export function createApiRuntime({
     recordFailure: recordCredentialRevokeCleanupFailure
   });
   const admissionService = createAdmissionService({
+    mixedRoomCompatible: hub.presence.mixedRoomCompatible,
+    ownerRoomCompatible: hub.presence.ownerRoomCompatible,
+    allowCanonical: nativeVoice.allowCanonical,
     maxRoomPeers: config.MAX_ROOM_PEERS,
     livekitConfig: liveKit.config,
     credentialProvider: services.getLiveKitCredentialProvider,
@@ -344,6 +383,47 @@ export function createApiRuntime({
       hashIp
     };
 
+    const primaryCallMedia = { region: 'spb', revision: 0 } as const;
+    const privateCall = createPrivateCallVoice({
+      repo: () => {
+        const pool = services.getPool();
+        return pool && createPrivateCallOwnerRepository(kyselyOn(pool));
+      },
+      enabled: (account) =>
+        env.NATIVE_VOICE_PRIVATE_CALL_V1 === '1' &&
+        readNativeVoicePolicy(env, config.MAX_ROOM_PEERS).accounts.has(account),
+      current: (seat) => {
+        const local = hub.presence.currentRosterPeer(seat.roomId, seat.peerId);
+        const remote = hub.presence.currentRosterPeer(seat.roomId, seat.remotePeerId);
+        return (
+          local?.accountUserId === seat.accountId &&
+          local.authSessionHash === seat.sessionHash &&
+          local.transportId === seat.transportId &&
+          Boolean(remote?.accountUserId && remote.accountUserId !== seat.accountId)
+        );
+      },
+      sign: async (input) => {
+        const provider = services.getLiveKitCredentialProvider();
+        if (!provider) throw new Error('Private call admission unavailable');
+        return provider.privateCallBootstrap(input);
+      },
+      participant: (room, peer) => liveKit.ownerParticipant(room, peer, primaryCallMedia),
+      grant: (room, peer) => liveKit.grantOwnerMicrophone(room, peer, primaryCallMedia, true),
+      remove: (room, peer) => liveKit.retireVoiceOwner(room, peer, primaryCallMedia),
+      media: {
+        enabled: () => env.NATIVE_VOICE_PRIVATE_CALL_V1 === '1' && env.NATIVE_VOICE_MIXED_V1 === '1',
+        repo: () => {
+          const pool = services.getPool();
+          return pool && createPrivateCallMediaRepository(kyselyOn(pool));
+        },
+        grant: (row, sid, sources) =>
+          liveKit.grantMediaSources(row.room_id, row.peer_id, primaryCallMedia, row.owner_id, row.id, sid, sources, {
+            callId: row.call_id,
+            peerId: row.remote_peer_id,
+            ownerId: row.remote_owner_id
+          })
+      }
+    });
     const calls = createCallRingService({
       pool: services.getPool,
       enabled: config.VOICE_CALLS_ENABLED,
@@ -355,6 +435,7 @@ export function createApiRuntime({
       notify: hub.broadcastToUser,
       report: (err) => appLogger.warn({ err }, 'call reconciliation failed'),
       voice: {
+        privateCall,
         seat: (roomId, peerId) => hub.runtime().callSeat(roomId, peerId),
         join: (connection, target, user, ip, requestId) =>
           hub.runtime().joinCallVoice(connection, target, user, ip, requestId),

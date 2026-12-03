@@ -229,6 +229,8 @@ export interface RoomAudioState {
   localStream: MediaStream | null;
   /** In the call without a microphone: none was found or access was refused. */
   microphoneMissing: boolean;
+  /** Browser audio is connected. Physical input awaits an explicit unmute or PTT press. */
+  microphoneDeferred: boolean;
   /** The computer stayed overloaded: video goes out and comes in lighter for the rest of the call (video-relief.ts). */
   videoRelieved: boolean;
   localAppAudioSuppressed: boolean;
@@ -244,6 +246,7 @@ export interface RoomAudioState {
   outputDeviceId: string;
   outputMuted: boolean;
   pushToTalkActive: boolean;
+  pushToTalkPressId: number | undefined;
 }
 
 export interface RoomScreenState {

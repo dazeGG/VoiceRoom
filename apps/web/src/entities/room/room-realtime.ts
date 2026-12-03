@@ -97,6 +97,7 @@ const ROOM_OF: { [Type in ServerEventType]: ((payload: ServerEvents[Type]) => st
   'room.summary': (payload) => payload.room.roomId,
   'room.snapshot': (payload) => payload.roomId,
   'room.companions.updated': (payload) => payload.roomId,
+  'room.media_owners.updated': (payload) => payload.roomId,
   'room.native_voice.updated': (payload) => payload.roomId,
   'room.updated': (payload) => payload.room.roomId,
   'room.deleted': (payload) => payload.roomId,
@@ -413,6 +414,8 @@ export function joinVoiceRoom(
     ...payload,
     nativeVoiceReceive: true,
     nativeVoicePolicyUpdates: true,
+    nativeVoiceOwnerV2: true,
+    nativeVoiceMixedV1: true,
     ...(guestId ? { guestId, clientId: guestId } : {}),
     ...(desktopVersion ? { desktopVersion } : {})
   };

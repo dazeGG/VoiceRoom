@@ -53,6 +53,7 @@ test('a desktop voice join sends the preload shell version and a browser join om
   const realtime = await loadRoomRealtime();
   expect(join(realtime)).toMatchObject({ desktopVersion: '2.3.4-beta.1' });
   vi.stubGlobal('voiceRoomRuntime', { isDesktop: true, version: '' });
+  expect(join(realtime)).toMatchObject({ nativeVoiceOwnerV2: true, nativeVoiceMixedV1: true });
   expect(join(realtime)).not.toHaveProperty('desktopVersion');
   vi.unstubAllGlobals();
   expect(join(realtime)).not.toHaveProperty('desktopVersion');
@@ -98,6 +99,8 @@ test('account and guest joins share the existing profile id without changing cre
       sessionToken: 'a'.repeat(32),
       name: 'Аня',
       nativeVoiceReceive: true,
+      nativeVoiceOwnerV2: true,
+      nativeVoiceMixedV1: true,
       nativeVoicePolicyUpdates: true,
       guestId: id,
       clientId: id
@@ -119,6 +122,8 @@ test('unavailable storage does not block a voice join or fabricate a stable id',
       sessionToken: 'g'.repeat(32),
       name: 'Петя',
       nativeVoiceReceive: true,
+      nativeVoiceOwnerV2: true,
+      nativeVoiceMixedV1: true,
       nativeVoicePolicyUpdates: true
     });
   } finally {

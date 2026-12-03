@@ -234,6 +234,9 @@ export const english = {
   'Слишком много попыток, попробуйте позже': 'Too many attempts, try again later',
   'Сервис временно недоступен, попробуйте позже': 'Service is temporarily unavailable, try again later',
   'Голосовая связь временно недоступна': 'Voice communication is temporarily unavailable',
+  'Камера и демонстрация экрана доступны в браузерном режиме звонка':
+    'Camera and screen sharing are available in browser call mode',
+  'Подключаем камеру и демонстрацию экрана': 'Connecting camera and screen sharing',
   'Сервер не понял запрос, обновите страницу': 'The server did not understand the request, refresh the page',
   'Некорректный запрос': 'Invalid request',
   'Требуется вход': 'Sign in required',
@@ -977,6 +980,9 @@ export const english = {
   Системный: 'System',
   'Открытый микрофон': 'Open Mic',
   'Не удалось переключить динамик': 'Failed to switch speaker',
+  'Для выбранных настроек звука используется браузер': 'Using browser voice for the selected audio settings',
+  'Для видео и демонстрации экрана используется браузер': 'Using browser voice for video and screen sharing',
+  'Нативный звук недоступен. Голос переключён на браузер': 'Native audio is unavailable. Switched to browser voice',
   Микрофон: 'Microphone',
   'Громкость микрофона': 'Microphone volume',
   'Усиление после шумодава и гейта. Выше 100% работает лимитер.':
@@ -1419,6 +1425,8 @@ export const english = {
   'Сервер загружен: стрим идёт в {p0} вместо {p1}': 'The server is busy: sharing at {p0} instead of {p1}',
   'Демонстрация отменена': 'Demonstration cancelled.',
   'Не удалось показать экран': 'Failed to show screen',
+  'Изменение качества во время приватной демонстрации недоступно':
+    'Quality cannot be changed during private screen sharing',
   'Демонстрация остановлена': 'Demonstration stopped',
   'Показать снова': 'Show again',
   'Стрим запущен: {p0}, звук включен': 'Stream started: {p0}, sound on',
@@ -2279,6 +2287,9 @@ export const french: Record<MessageKey, string> = {
   'Слишком много попыток, попробуйте позже': 'Trop de tentatives, réessayez plus tard',
   'Сервис временно недоступен, попробуйте позже': 'Le service est temporairement indisponible, réessayez plus tard',
   'Голосовая связь временно недоступна': 'La communication vocale est temporairement indisponible',
+  'Камера и демонстрация экрана доступны в браузерном режиме звонка':
+    'La caméra et le partage d’écran sont disponibles en mode appel dans le navigateur',
+  'Подключаем камеру и демонстрацию экрана': 'Connexion de la caméra et du partage d’écran',
   'Сервер не понял запрос, обновите страницу': "Le serveur n'a pas compris la requête, actualisez la page",
   'Некорректный запрос': 'Demande invalide',
   'Требуется вход': 'Connexion requise',
@@ -3034,6 +3045,11 @@ export const french: Record<MessageKey, string> = {
   Системный: 'Système',
   'Открытый микрофон': 'Micro ouvert',
   'Не удалось переключить динамик': 'Échec du changement de haut-parleur',
+  'Для выбранных настроек звука используется браузер': 'Le navigateur prend en charge les réglages audio sélectionnés',
+  'Для видео и демонстрации экрана используется браузер':
+    'Le navigateur prend en charge la vidéo et le partage d’écran',
+  'Нативный звук недоступен. Голос переключён на браузер':
+    'L’audio natif est indisponible. Le navigateur prend le relais',
   Микрофон: 'Micro',
   'Громкость микрофона': 'Volume du microphone',
   'Усиление после шумодава и гейта. Выше 100% работает лимитер.':
@@ -3489,6 +3505,8 @@ export const french: Record<MessageKey, string> = {
   'Сервер загружен: стрим идёт в {p0} вместо {p1}': 'Le serveur est occupé : partage en {p0} au lieu de {p1}',
   'Демонстрация отменена': 'Manifestation annulée.',
   'Не удалось показать экран': "Échec de l'affichage de l'écran",
+  'Изменение качества во время приватной демонстрации недоступно':
+    'La qualité ne peut pas être modifiée pendant un partage d’écran privé',
   'Демонстрация остановлена': 'Manifestation arrêtée',
   'Показать снова': 'Afficher à nouveau',
   'Стрим запущен: {p0}, звук включен': 'Flux démarré : {p0}, son activé',

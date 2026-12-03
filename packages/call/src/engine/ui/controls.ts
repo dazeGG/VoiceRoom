@@ -1,3 +1,5 @@
+import { privateMediaSources } from '../services/native-private-call';
+import { hasNativeOwner, syncNativeOwner } from '../services/native-voice-owner';
 import { t } from '@voiceroom/ui-kit/i18n';
 import { useRoomDeviceUiStore } from '../core/room-device-ui.store';
 import { state } from '../core/room-runtime.store';
@@ -18,7 +20,7 @@ import { persistMicrophoneMode, persistOutputMuted } from '../core/settings';
 import { showToast } from './toast';
 import { useVoiceSessionStore } from '../core/voice-session.store';
 import { PUSH_TO_TALK_RELEASE_HOLD_MS, type MicrophoneMode } from '../core/config';
-import { isMicrophoneShownMuted } from '../core/microphone-mute';
+import { hasMicrophoneCaptureIntent, isMicrophoneShownMuted } from '../core/microphone-mute';
 
 import { createLogger, errorContext } from '../diagnostics';
 
@@ -33,6 +35,7 @@ let pushToTalkReleaseTimer = 0;
  * detector-driven rings re-apply the rules without waiting for the next sound.
  */
 function syncVoiceSessionControls(): void {
+  syncNativeOwner();
   useVoiceSessionStore().setVoiceControlsState({ muted: isMicrophoneShownMuted(), deafened: state.outputMuted });
   syncMicrophoneProcessing();
   refreshAllSpeaking();
@@ -110,7 +113,7 @@ export function getOutputControlsView(): OutputControlsView {
 }
 
 export function getCameraControlsView(): CameraControlsView {
-  const on = Boolean(state.localCameraStream);
+  const on = Boolean(state.localCameraStream) || privateMediaSources.value.includes('camera');
   return {
     label: on ? t('Выключить камеру') : t('Включить камеру'),
     ariaPressed: on,
@@ -120,7 +123,7 @@ export function getCameraControlsView(): CameraControlsView {
 }
 
 export function getScreenControlsView(): ScreenControlsView {
-  const sharing = Boolean(state.localScreenStream);
+  const sharing = Boolean(state.localScreenStream) || privateMediaSources.value.includes('screen_share');
   return {
     label: sharing ? t('Закончить стрим') : t('Показать экран'),
     ariaPressed: sharing,
@@ -135,18 +138,21 @@ export function syncOutputDeviceUiState(): void {
 
 function setMicrophoneMuted(muted: boolean, options: { playCue?: boolean; post?: boolean } = {}): void {
   const { playCue = true, post = true } = options;
-  if (!state.localStream) return;
-  const nextMuted = Boolean(muted);
+  if (!state.localStream && !hasNativeOwner() && !state.microphoneDeferred) return;
+  const nextMuted = Boolean(muted || state.self?.serverMuted);
   if (state.muted === nextMuted) return;
 
   if (nextMuted && state.pushToTalkActive) {
     state.pushToTalkActive = false;
+    state.pushToTalkPressId = undefined;
     window.clearTimeout(pushToTalkReleaseTimer);
     pushToTalkReleaseTimer = 0;
     syncPushToTalkGate();
   }
 
   state.muted = nextMuted;
+  syncDeferredBrowserMicrophone();
+  syncNativeOwner();
   setMicrophoneCaptureEnabled(getLocalMicrophoneCapture(), !state.muted);
   syncLocalMicrophonePublicationMuted().catch((error: unknown) =>
     log.warn('liveKit microphone mute failed', errorContext(error))
@@ -194,8 +200,29 @@ export function syncMicrophoneControls(options: { unmute?: boolean } = {}): void
   syncShownMicrophoneMute();
 }
 
+export function syncDeferredBrowserMicrophone(): void {
+  const room = state.livekitRoom;
+  if (!room || !state.joined || !state.microphoneDeferred || !hasMicrophoneCaptureIntent() || hasNativeOwner()) return;
+  void import('./devices')
+    .then(async (devices) => {
+      if (state.livekitRoom !== room || !state.microphoneDeferred || !hasMicrophoneCaptureIntent()) return;
+      const outcome = await devices.attachMicrophoneOutcome({ onDemand: true });
+      if (state.livekitRoom !== room || !state.joined) return;
+      if (outcome === 'applied') syncMicrophoneControls();
+      else if (
+        ['busy', 'failed', 'timed_out'].includes(outcome) &&
+        state.microphoneDeferred &&
+        hasMicrophoneCaptureIntent()
+      ) {
+        setMicrophoneMuted(true, { playCue: false });
+      }
+    })
+    .catch((error: unknown) => log.warn('deferred microphone failed', errorContext(error)));
+}
+
 function toggleMute(): void {
-  if (!state.localStream) {
+  if (state.self?.serverMuted) return;
+  if (!state.localStream && !hasNativeOwner() && !state.microphoneDeferred) {
     // Joined without a microphone: the button tries to add one.
     void import('./devices')
       .then((devices) => devices.attachMicrophone())
@@ -228,7 +255,7 @@ export function setMicrophoneMode(mode: MicrophoneMode): MicrophoneMode {
   resetPushToTalkState();
   if (state.outputMuted) state.micMutedBeforeOutputMute = nextMode === 'push-to-talk';
 
-  if (state.localStream) {
+  if (state.localStream || hasNativeOwner()) {
     const shouldMute = nextMode === 'push-to-talk' || state.outputMuted;
     const wasMuted = state.muted;
     setMicrophoneMuted(shouldMute, { playCue: false });
@@ -237,28 +264,40 @@ export function setMicrophoneMode(mode: MicrophoneMode): MicrophoneMode {
   return nextMode;
 }
 
-export function beginPushToTalk(): boolean {
-  if (state.microphoneMode !== 'push-to-talk' || !state.joined || !state.localStream || state.outputMuted) return false;
+export function beginPushToTalk(pressId?: number): boolean {
+  if (
+    state.microphoneMode !== 'push-to-talk' ||
+    state.self?.serverMuted ||
+    !state.joined ||
+    (!state.localStream && !hasNativeOwner() && !state.microphoneDeferred) ||
+    state.outputMuted
+  )
+    return false;
 
+  if (state.pushToTalkActive && !pushToTalkReleaseTimer && state.pushToTalkPressId !== pressId) return false;
   window.clearTimeout(pushToTalkReleaseTimer);
   pushToTalkReleaseTimer = 0;
-  if (state.pushToTalkActive) return true;
+  if (state.pushToTalkActive && state.pushToTalkPressId === pressId) return true;
 
+  state.pushToTalkPressId = pressId;
   state.pushToTalkActive = true;
   syncPushToTalkGate();
+  const wasMuted = state.muted;
   setMicrophoneMuted(false, { playCue: false });
+  if (!wasMuted) syncNativeOwner();
   // The ring lights with the key even when the mute state did not change.
   refreshAllSpeaking();
   return true;
 }
 
-export function endPushToTalk(options: { immediate?: boolean | undefined } = {}): void {
-  if (!state.pushToTalkActive) return;
+export function endPushToTalk(options: { immediate?: boolean | undefined; pressId?: number | undefined } = {}): void {
+  if (!state.pushToTalkActive || state.pushToTalkPressId !== options.pressId) return;
   window.clearTimeout(pushToTalkReleaseTimer);
 
   const close = () => {
     pushToTalkReleaseTimer = 0;
     state.pushToTalkActive = false;
+    state.pushToTalkPressId = undefined;
     syncPushToTalkGate();
     setMicrophoneMuted(true, { playCue: false });
   };
@@ -275,6 +314,8 @@ export function resetPushToTalkState(): void {
   window.clearTimeout(pushToTalkReleaseTimer);
   pushToTalkReleaseTimer = 0;
   state.pushToTalkActive = false;
+  state.pushToTalkPressId = undefined;
+  syncNativeOwner();
   syncPushToTalkGate();
   refreshAllSpeaking();
 }
@@ -287,6 +328,15 @@ export async function handleMicButtonClick(event: Event): Promise<void> {
   }
 
   toggleMute();
+}
+
+// The local latch persists until the user unmutes, including while media ownership changes.
+export function applyServerMicrophoneMute(): void {
+  state.micMutedBeforeOutputMute = true;
+  setMicrophoneMuted(true, { playCue: false, post: false });
+  state.muted = true;
+  if (state.pushToTalkActive) resetPushToTalkState();
+  setMicrophoneCaptureEnabled(getLocalMicrophoneCapture(), false);
 }
 
 /** Toggle the microphone from outside the room UI (e.g. the lobby voice widget). */
@@ -310,7 +360,7 @@ export function toggleOutputMute(options: { unmuteMicrophone?: boolean } = {}): 
   state.outputMuted = nextOutputMuted;
   persistOutputMuted(state.outputMuted);
 
-  if (state.localStream) {
+  if (state.localStream || hasNativeOwner() || state.microphoneDeferred) {
     if (state.outputMuted) {
       setMicrophoneMuted(true, { playCue: false, post: false });
     } else if (state.microphoneMode === 'open' && (options.unmuteMicrophone || !state.micMutedBeforeOutputMute)) {

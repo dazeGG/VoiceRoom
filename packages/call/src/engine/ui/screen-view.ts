@@ -1,3 +1,4 @@
+import { syncNativeOwner } from '../services/native-voice-owner';
 import { callPageState } from '../core/call-page.store';
 import { t } from '@voiceroom/ui-kit/i18n';
 import { showToast } from './toast';
@@ -23,6 +24,7 @@ import {
 } from './screen-stage-controls';
 
 function syncLiveKitScreenSubscriptionsSoon(peer: Participant): void {
+  syncNativeOwner();
   void import('../services/livekit-service').then((module) => module.syncLiveKitScreenSubscriptions(peer));
 }
 

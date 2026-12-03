@@ -71,7 +71,10 @@ export async function removeNativeVoiceParticipant(
 ): Promise<void> {
   try {
     await client.removeParticipant(room, identity);
-    if (await client.getParticipant(room, identity)) throw new Error('Native voice participant is still present');
+    const participant = await client.getParticipant(room, identity);
+    throw new Error(
+      participant ? 'Native voice participant is still present' : 'Native voice retirement is unconfirmed'
+    );
   } catch (error) {
     if (!isNativeVoiceParticipantAbsent(error)) throw error;
   }
@@ -129,11 +132,7 @@ export function createLiveKitAdmin({
     const livekit = await targetFor(roomId, media);
     if (!livekit.enabled) throw new Error('LiveKit admin is unavailable');
     const client = clientFactory(livekit, NATIVE_VOICE_ADMIN_TIMEOUT_SECONDS);
-    try {
-      await client.removeParticipant(livekit.roomName, identity);
-    } catch (error) {
-      if (!isNativeVoiceParticipantAbsent(error)) throw error;
-    }
+    await removeNativeVoiceParticipant(client, livekit.roomName, identity);
   }
 
   async function removeParticipant(roomId: string, peerId: string, strict = false): Promise<void> {

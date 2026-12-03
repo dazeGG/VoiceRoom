@@ -68,6 +68,7 @@ for (const [failure, expected, reserves, issues] of [
           ? null
           : {
               refreshCompanionToken: async () => null,
+              ownerBootstrap: async () => assert.fail('Receive-only admission must not issue an owner bootstrap'),
               async issueAdmission(): Promise<AdmissionIssue> {
                 issueCalls += 1;
                 if (failure === 'issuer refuses') return { status: 'unavailable', admission: null };
@@ -239,7 +240,8 @@ test('renewal rechecks the roster around the durable write and retires a lease t
             refreshCompanionToken: async ({ livekitRoom }) => {
               assert.equal(livekitRoom, 'vr-room');
               return tokenAvailable ? 'refreshed' : null;
-            }
+            },
+            ownerBootstrap: async () => assert.fail('Receive-only renewal must not issue an owner bootstrap')
           }
         : null,
     rosterPeer: () => ({

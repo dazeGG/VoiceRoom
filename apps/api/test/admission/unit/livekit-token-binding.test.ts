@@ -37,6 +37,44 @@ const BOUNDARY = {
   authorizeCredential: async () => ({ ok: true as const, claims: CLAIMS })
 };
 
+test('owner bootstrap admits only the initial visible read-only room credential for this lease', () => {
+  const cid = 'c0d7105f-851e-4e31-b23c-52438dfc5241';
+  const claims = { ...CLAIMS, peer: 'peer-123', cid, owner: true as const, pType: 'account' as const };
+  const video = {
+    room: 'voice-room-room-a',
+    roomJoin: true,
+    canSubscribe: true,
+    canPublish: false,
+    canPublishData: false,
+    canUpdateOwnMetadata: false,
+    canPublishSources: []
+  };
+  const valid = {
+    sub: 'peer-123#owner.' + cid.replaceAll('-', ''),
+    attributes: { 'vr.owner.lease': cid },
+    nbf: Math.floor(NOW / 1000),
+    video
+  };
+  const bind = (payload: Record<string, unknown>) =>
+    verifyAccessTokenBinding({ claims, headers: { authorization: 'Bearer ' + jwt(payload) } });
+  assert.ok(bind(valid).ok);
+  for (const changed of [
+    { canPublish: true },
+    { canPublishData: true },
+    { hidden: true },
+    { canUpdateOwnMetadata: true },
+    { canPublishSources: ['microphone'] },
+    { canSubscribe: false },
+    { roomAdmin: true },
+    { room: 'voice-room-room-b' }
+  ]) {
+    assert.equal(bind({ ...valid, video: { ...video, ...changed } }).ok, false);
+  }
+  assert.equal(bind({ ...valid, nbf: valid.nbf + 1 }).ok, false);
+  assert.equal(bind({ ...valid, attributes: { 'vr.owner.lease': 'different' } }).ok, false);
+  assert.equal(bind({ ...valid, sub: claims.peer }).ok, false);
+});
+
 // The refusal code of a check, or undefined when it passed.
 function codeOf(result: { ok: true } | { ok: false; code: string }) {
   return result.ok ? undefined : result.code;

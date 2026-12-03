@@ -36,6 +36,41 @@ connection and publication. Keep disconnect, pending capture disposal and teardo
 updates local share state and publication together. `services/microphone-service.ts` keeps noise suppression,
 gating and device fallback on one capture pipeline. `room/participants.ts` owns peer media attachments.
 
+### Windows native voice owner (internal)
+
+A signed-in main-room join with explicit native preference and shell owner capability waits for its personal
+active roster snapshot before opening either media route. A compatible renderer can map other owners even
+when it uses Chromium itself. A seat checks its input, processing, notification audio and mixed-media needs
+before reserving a lease. An eligible native connection starts with capture closed. After activation the helper
+acknowledges processing settings, arms the lease, and then applies microphone intent. The shell's audio profile
+advertises its supported noise modes. Older profiles support browser noise suppression only. Auto selects RNNoise
+or browser suppression when automatic relief is active. Gain and gate updates preserve the selected mode.
+A shell advertising `maxGain: 2` accepts input gain up to 200 percent. Changing the effective mode on an
+armed input returns the call to Chromium through the lease fence. Remote publication SIDs come from
+generation-bound snapshots and their identities must resolve through the authenticated roster.
+
+A main-room seat with `mixedV1` and shell `browserPlayoutVersion: 1` sends the browser master mix through the
+native render reference. The helper confirms the first PCM block before opening its microphone. When video or
+screen audio is needed, a separate Chromium room receives those sources with automatic subscription disabled.
+Its child lease lists exactly the local sources it may publish. Receiver-only leases use an empty list. A change
+in published sources retires that lease before reconnecting with the updated grant. The native owner keeps voice.
+
+Seats without mixed support return to Chromium for camera or screen media. Unsupported settings, a playout
+fault or a failed companion also use the owner API for handover. The server confirms retirement of the parent
+and its children. Recovery of an ambiguous transfer uses its operation ID and authenticated status. Browser capture
+waits for the lease fence and the previous helper's stop receipt. The local cutoff survives leaving the room,
+including the transition into an encrypted call. An unresolved stop is retried against the original call ID.
+The desktop main process also confirms cutoff after a renderer reload. Muted, deafened and released push-to-talk
+seats can start listening in Chromium. A later unmute or push-to-talk press acquires the microphone while that
+intent remains current. Voice polls consume the armed helper's
+playout counters until its seat retires. While a selected remote microphone can be heard, missing stats or
+sustained active audio without decoded samples triggers the same fenced handover. Muted output and quiet
+DTX do not imply decoder failure.
+
+Private calls negotiate their separate shell/server capability before capture and require the acknowledged
+call WebSocket join and a roster containing the local seat. A managed handover rotates the peer ID and seat
+token and waits for the new authenticated join before entering the existing encrypted Chromium call path.
+
 ## Views and assets
 
 `../views/` provides tiles, stage, dock and device settings as Vue views with typed state, events and slots. Web
@@ -64,5 +99,5 @@ A friend call room (`state.callId`) is always end-to-end encrypted. There is no 
 - **RED.** The microphone sends RED only while the peer's agreement state says its receiver takes RED; a mismatch
   republishes the microphone (`republishCurrentMicrophone`). The web build patches the SDK so an explicit
   `red: true` is honoured under E2EE (`scripts/build/livekit-e2ee-red.ts`).
-- **Native receive.** The desktop helper cannot decrypt yet, so `syncNativeVoiceReceive` leaves call rooms to the
-  browser path.
+- **Native private calls.** The optional encrypted owner requires both participants to qualify for the private
+  protocol. The older `syncNativeVoiceReceive` companion leaves these calls to the encrypted owner or Chromium.

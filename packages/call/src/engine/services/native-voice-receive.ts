@@ -1,6 +1,8 @@
 import type { RoomSnapshot, NativeVoiceCompanions, NativeVoiceTelemetry } from '@voiceroom/shared/contracts/realtime';
 import type { NativeVoiceAdmissionBody, NativeVoiceFallbackReason } from '@voiceroom/shared/contracts/admission';
 import { isLiveKitOnlyIdentity } from '@voiceroom/shared/validation';
+import { mediaOwnerIdentity, mediaPeerId } from '../core/media-owners';
+import { skipReceiveCompanion, syncNativeOwner } from './native-voice-owner';
 import { state } from '../core/room-runtime.store';
 import { nativeReceiveRoute } from '../core/native-receive-route';
 import {
@@ -16,15 +18,18 @@ import { removeAudioElements, setParticipantSpeaking } from '../room/participant
 import { isMicrophonePublication } from './livekit/publication-kinds';
 import { syncLiveKitVoiceSubscriptions } from './livekit/remote-participants';
 import { setBrowserVoiceHandoffMuted } from './audio-bus';
-import { counterGrowth, speechConcealment } from '../media/rtc-stats';
+import { emptyVoiceDeltas, accumulateVoiceDeltas, type VoiceDeltas } from '../media/native-playout-stats';
 import type { CallTransport } from '../transport';
 
 const log = createLogger('room:native-receive');
 const TRANSPORT_TIMEOUT_MS = 3001;
 const STATS_TIMEOUT_MS = 4001;
 const COMMAND_TIMEOUT_MS = 10_000;
+const OUTPUT_LOSS_GRACE_MS = 1_000;
 const STOP_TIMEOUT_MS = 1_000;
 const HANDOFF_TIMEOUT_MS = 1_100;
+// The first 1 Hz stats sample after output recovery establishes a fresh baseline.
+const RESTORED_OUTPUT_CONFIRM_MS = HANDOFF_TIMEOUT_MS + 1_000;
 const RENEWAL_MS = 20_000;
 const RENEWAL_RETRY_MS = 2_000;
 const MAX_READMISSIONS = 3;
@@ -36,14 +41,6 @@ type Settings = Gains & { tracks: string[]; outputDeviceId: string; customVolume
 type AppliedSettings = Partial<Gains> & { tracks: string[]; outputDeviceId: string | null };
 type Timer = ReturnType<typeof setTimeout>;
 type TimerKey = 'statsTimer' | 'transportTimer' | 'expiryTimer';
-
-interface VoiceDeltas {
-  playedSamples: number;
-  concealedSamples: number;
-  gaps: number;
-  bufferSeconds: number;
-  bufferSamples: number;
-}
 
 interface ReceiveSession {
   callId: string;
@@ -67,6 +64,8 @@ interface ReceiveSession {
   dirty: boolean;
   stats?: NativeVoiceStats;
   deltas: VoiceDeltas;
+  outputMissing?: boolean;
+  outputLossTimer?: Timer;
   confirmationTimer?: Timer;
   statsTimer?: Timer;
   transportTimer?: Timer;
@@ -93,10 +92,6 @@ export function nativeVoiceTelemetryForReport(): NativeVoiceTelemetry | undefine
   return telemetry;
 }
 
-function emptyVoiceDeltas(): VoiceDeltas {
-  return { playedSamples: 0, concealedSamples: 0, gaps: 0, bufferSeconds: 0, bufferSamples: 0 };
-}
-
 export function takeNativeVoiceDeltas(): VoiceDeltas | undefined {
   if (session?.phase !== 'active') return undefined;
   const deltas = session.deltas;
@@ -111,7 +106,7 @@ export function setNativeVoiceCompanions(mapping: NativeVoiceCompanions | undefi
 export function syncNativeVoiceSpeakers(
   speakers: readonly { identity: string }[] = state.livekitRoom?.activeSpeakers ?? []
 ): void {
-  const activeIds = new Set(speakers.map(({ identity }) => companions.get(identity) ?? identity));
+  const activeIds = new Set(speakers.map(({ identity }) => companions.get(identity) ?? mediaPeerId(identity)));
   const muted = outputMuted();
   for (const peer of state.peers.values()) {
     if (peer.isLocal || peer.id === state.peerId) continue;
@@ -151,7 +146,7 @@ function readSettings(): Settings {
     const { muted, volume } = getParticipantAudioPreference(getParticipantAudioPreferenceKey(peer.accountUserId, id));
     customVolume ||= volume !== 1;
     if (muted || (state.serverPeerSyncReady && !state.serverPeerIds.has(id))) continue;
-    const participant = state.livekitRoom?.remoteParticipants.get(id);
+    const participant = state.livekitRoom?.remoteParticipants.get(mediaOwnerIdentity(id));
     if (!participant || participant !== peer.livekitParticipant) continue;
     for (const publication of participant.trackPublications.values()) {
       if (isMicrophonePublication(publication) && !publication.isMuted) {
@@ -171,7 +166,9 @@ function readSettings(): Settings {
 }
 
 export function syncNativeVoiceReceive({ devicesChanged = false } = {}): void {
+  syncNativeOwner();
   if (
+    skipReceiveCompanion() ||
     fallbackReason ||
     restoring ||
     mediaReplacementPending ||
@@ -445,6 +442,7 @@ async function reconcile(current: ReceiveSession): Promise<void> {
           current.connected &&
           current.ready &&
           current.progressed &&
+          !current.outputMissing &&
           settings.tracks.length > 0 &&
           !outputMuted()
         ) {
@@ -480,7 +478,20 @@ async function reconcile(current: ReceiveSession): Promise<void> {
   }
 }
 
+function syncOutputLossTimer(current: ReceiveSession): void {
+  if (!current.outputMissing || outputMuted()) {
+    clearTimeout(current.outputLossTimer);
+    delete current.outputLossTimer;
+    return;
+  }
+  current.outputLossTimer ??= setTimeout(
+    () => fallback(current, 'unsupported_output', 'output-not-rendering'),
+    OUTPUT_LOSS_GRACE_MS
+  );
+}
+
 function syncOutputMute(current: ReceiveSession): void {
+  syncOutputLossTimer(current);
   const muted = outputMuted();
   if (muted === current.requestedMute) return;
   if (muted && current.unmutePending) {
@@ -517,23 +528,30 @@ async function beginHandoff(current: ReceiveSession): Promise<void> {
   current.phase = 'confirming';
   syncOutputMute(current);
   if (session !== current) return;
+  confirmOutput(current, HANDOFF_TIMEOUT_MS);
+}
+
+function confirmOutput(current: ReceiveSession, duration: number): void {
+  clearTimeout(current.confirmationTimer);
   current.progressed = false;
-  setBrowserVoiceHandoffMuted(true);
-  current.confirmationTimer = setTimeout(() => {
-    if (!current.progressed) {
-      fallback(current, 'handoff_stalled');
-      return;
-    }
-    current.phase = 'active';
-    try {
-      suspendBrowserVoice();
-      telemetry = { ...telemetry, handedOff: true };
-    } catch {
-      fallback(current, 'handoff_failed');
-    } finally {
-      setBrowserVoiceHandoffMuted(false);
-    }
-  }, HANDOFF_TIMEOUT_MS);
+  setBrowserVoiceHandoffMuted(!current.outputMissing);
+  if (!current.outputMissing) current.confirmationTimer = setTimeout(() => finishHandoff(current), duration);
+}
+
+function finishHandoff(current: ReceiveSession): void {
+  if (!current.progressed) {
+    fallback(current, 'handoff_stalled');
+    return;
+  }
+  current.phase = 'active';
+  try {
+    suspendBrowserVoice();
+    telemetry = { ...telemetry, handedOff: true };
+  } catch {
+    fallback(current, 'handoff_failed');
+  } finally {
+    setBrowserVoiceHandoffMuted(false);
+  }
 }
 
 function sameTracks(a: string[], b: string[]): boolean {
@@ -548,6 +566,9 @@ function sameVolumes(next: Record<string, number>, previous: Record<string, numb
 function onEvent(current: ReceiveSession, event: NativeVoiceEvent): void {
   if (session !== current || event.callId !== current.callId) return;
   switch (event.kind) {
+    case 'owner-media':
+    case 'private-status':
+      return;
     case 'media-ready':
       if (!current.connected) break;
       current.ready = true;
@@ -597,6 +618,17 @@ function onEvent(current: ReceiveSession, event: NativeVoiceEvent): void {
       fallback(current, 'helper_stopped');
       break;
     case 'device':
+      if (current.supportsProtocol12) {
+        const wasMissing = current.outputMissing;
+        current.outputMissing = event.effectiveOutputDeviceId === null;
+        syncOutputLossTimer(current);
+        if (current.phase === 'confirming' && Boolean(wasMissing) !== current.outputMissing) {
+          delete current.stats;
+          confirmOutput(current, RESTORED_OUTPUT_CONFIRM_MS);
+        }
+        if (current.outputMissing) break;
+        if (wasMissing && current.phase === 'probe') void reconcile(current);
+      }
       if (
         current.supportsProtocol12 &&
         event.fallback === 'selected-output-unavailable' &&
@@ -613,24 +645,6 @@ function onEvent(current: ReceiveSession, event: NativeVoiceEvent): void {
       }
       break;
   }
-}
-
-function accumulateVoiceDeltas(deltas: VoiceDeltas, now: NativeVoiceStats, before: NativeVoiceStats): void {
-  const emitted = counterGrowth(now.jitterBufferEmittedCount, before.jitterBufferEmittedCount);
-  deltas.bufferSamples += emitted;
-  deltas.bufferSeconds +=
-    now.jitterBufferEmittedCount < before.jitterBufferEmittedCount
-      ? now.jitterBufferDelaySeconds
-      : counterGrowth(now.jitterBufferDelaySeconds, before.jitterBufferDelaySeconds);
-  deltas.playedSamples +=
-    !now.totalSamplesReceived || before.totalSamplesReceived === undefined
-      ? emitted
-      : counterGrowth(now.totalSamplesReceived, before.totalSamplesReceived);
-  deltas.concealedSamples += counterGrowth(
-    speechConcealment(now.concealedSamples, now.silentConcealedSamples),
-    speechConcealment(before.concealedSamples, before.silentConcealedSamples)
-  );
-  deltas.gaps += counterGrowth(now.concealmentEvents, before.concealmentEvents);
 }
 
 function armTimer(current: ReceiveSession, key: TimerKey, ms: number, reason: NativeVoiceFallbackReason): void {
@@ -667,6 +681,7 @@ function noteFallback(reason: NativeVoiceFallbackReason, code?: string): void {
 function dispose(current: ReceiveSession): void {
   session = undefined;
   delete nativeReceiveRoute.settingsChanged;
+  clearTimeout(current.outputLossTimer);
   clearTimeout(current.statsTimer);
   clearTimeout(current.transportTimer);
   clearTimeout(current.expiryTimer);
@@ -676,9 +691,15 @@ function dispose(current: ReceiveSession): void {
   current.unsubscribe?.();
 }
 
-async function stop(current: ReceiveSession): Promise<void> {
+async function stop(current: ReceiveSession, reason?: NativeVoiceFallbackReason): Promise<void> {
   if (current.startSent) {
-    await within(() => current.bridge.stop({ callId: current.callId }), STOP_TIMEOUT_MS).catch(() => {
+    await within(
+      () =>
+        reason && current.bridge.stopWithReason
+          ? current.bridge.stopWithReason({ callId: current.callId, reason })
+          : current.bridge.stop({ callId: current.callId }),
+      STOP_TIMEOUT_MS
+    ).catch(() => {
       log.warn('native receive stop did not complete');
     });
   }
@@ -687,14 +708,14 @@ async function stop(current: ReceiveSession): Promise<void> {
 function fallback(current: ReceiveSession, reason: NativeVoiceFallbackReason, code?: string): void {
   if (session !== current) return;
   noteFallback(reason, code);
-  stopReceive(current);
+  stopReceive(current, reason);
 }
 
-function stopReceive(current: ReceiveSession): void {
+function stopReceive(current: ReceiveSession, reason?: NativeVoiceFallbackReason): void {
   dispose(current);
   if (current.phase === 'confirming') setBrowserVoiceHandoffMuted(false);
   restoring = current;
-  void stop(current).then(() => {
+  void stop(current, reason).then(() => {
     if (restoring !== current) return;
     restoring = undefined;
     if (current.phase === 'active') {

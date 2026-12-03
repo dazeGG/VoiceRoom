@@ -1,11 +1,23 @@
+import { createNativeVoiceMediaRepository } from './native-voice-media.repository.ts';
 import { sql, type Selectable } from 'kysely';
-import { nativeVoiceIdentity } from '@voiceroom/shared/validation';
+import { nativeVoiceIdentity, nativeVoiceOwnerIdentity } from '@voiceroom/shared/validation';
 import type { Database } from '../../platform/db/kysely.ts';
 import type { NativeVoiceLeases } from '../../platform/db/schema.ts';
 import type { GateClaims } from './gate-credential-signer.ts';
 import type { RoomMediaAssignment } from './livekit-config.ts';
+import {
+  createVoiceOwnerRepository,
+  retireVoiceOwner,
+  voiceReservationCapacity
+} from './native-voice-owner.repository.ts';
 
-export type NativeVoiceLease = Selectable<NativeVoiceLeases>;
+export type NativeVoiceLease = Omit<Selectable<NativeVoiceLeases>, 'is_owner'> & { is_owner?: boolean };
+
+export function leaseMediaIdentity(lease: Pick<NativeVoiceLease, 'peer_id' | 'id' | 'is_owner'>) {
+  return lease.is_owner
+    ? nativeVoiceOwnerIdentity(lease.peer_id, lease.id)
+    : nativeVoiceIdentity(lease.peer_id, lease.id);
+}
 
 export function nativeVoiceMedia(
   lease: Pick<NativeVoiceLease, 'media_region' | 'media_revision'>
@@ -16,11 +28,12 @@ export function nativeVoiceMedia(
 }
 
 export function createNativeVoiceRepository(db: Database) {
+  const owners = createVoiceOwnerRepository(db);
   async function reserve(
     lease: Pick<NativeVoiceLease, 'id' | 'room_id' | 'peer_id' | 'generation' | 'account_id' | 'expires_at'>,
     roomCap: number,
     accountCap: number
-  ) {
+  ): Promise<NativeVoiceLease | null> {
     return db.transaction().execute(async (trx) => {
       // Serialize an account's reservations even when they target different rooms.
       await sql`select pg_advisory_xact_lock(hashtextextended(${`native-voice:${lease.account_id}`}, 0))`.execute(trx);
@@ -33,26 +46,14 @@ export function createNativeVoiceRepository(db: Database) {
         .forUpdate()
         .executeTakeFirst();
       if (!room) return null;
-      // Pending and retiring leases both occupy physical capacity until cleanup confirms removal.
-      const slots = await trx
-        .selectFrom('native_voice_leases')
-        .select('peer_id')
-        .where('room_id', '=', lease.room_id)
-        .where('media_revision', '=', room.media_revision)
-        .limit(roomCap)
-        .execute();
-      if (slots.length >= roomCap || slots.some((slot) => slot.peer_id === lease.peer_id)) return null;
-      // A replacement keeps the same logical seat even while the old SFU is
-      // draining. Other peers still count against the account's capacity.
-      const accountSlots = await trx
-        .selectFrom('native_voice_leases')
-        .select(['room_id', 'peer_id'])
-        .distinct()
-        .where('account_id', '=', lease.account_id)
-        .where((eb) => eb.or([eb('room_id', '!=', lease.room_id), eb('peer_id', '!=', lease.peer_id)]))
-        .limit(accountCap)
-        .execute();
-      if (accountSlots.length >= accountCap) return null;
+      const capacity = await voiceReservationCapacity(
+        trx,
+        lease.room_id,
+        room.media_revision,
+        lease.peer_id,
+        lease.account_id
+      );
+      if (!capacity || capacity.occupied || capacity.room >= roomCap || capacity.account >= accountCap) return null;
       return trx
         .insertInto('native_voice_leases')
         .values({ ...lease, ...room })
@@ -84,6 +85,7 @@ export function createNativeVoiceRepository(db: Database) {
         .updateTable('native_voice_leases')
         .set((eb) => ({ valid_until: eb.fn('greatest', ['valid_until', eb.val(validUntil)]) }))
         .where('id', '=', id)
+        .where((eb) => eb.or([eb('is_owner', '=', false), eb('id', 'in', owners.authorizedIds(id))]))
         .where('retired_at', 'is', null)
         .where('valid_until', '>', sql<Date>`clock_timestamp()`)
         .where('expires_at', '>', sql<Date>`clock_timestamp()`)
@@ -143,6 +145,7 @@ export function createNativeVoiceRepository(db: Database) {
               .innerJoin('rooms as r', 'r.id', 'l.room_id')
               .select('l.id')
               .where('l.id', '=', id)
+              .where((eb) => eb.or([eb('l.is_owner', '=', false), eb('l.id', 'in', owners.authorizedIds(id))]))
               .where('l.retired_at', 'is', null)
               .where('l.valid_until', '>', at)
               .where('l.expires_at', '>', at)
@@ -181,6 +184,16 @@ export function createNativeVoiceRepository(db: Database) {
 
   async function retire(lease: NativeVoiceLease, at: Date): Promise<boolean> {
     return db.transaction().execute(async (trx) => {
+      if (lease.is_owner) {
+        const owner = await trx
+          .selectFrom('native_voice_owner_transfers')
+          .selectAll()
+          .where('id', '=', lease.id)
+          .forUpdate()
+          .executeTakeFirstOrThrow();
+        await retireVoiceOwner(trx, owner);
+        return owner.phase !== 'retired';
+      }
       const retired = await trx
         .updateTable('native_voice_leases')
         .set({ valid_until: null, retired_at: at })
@@ -205,6 +218,7 @@ export function createNativeVoiceRepository(db: Database) {
 
   async function finishCleanup(id: string, absent: boolean): Promise<void> {
     if (absent) {
+      await owners.confirmRetired(id);
       await db.deleteFrom('native_voice_leases').where('id', '=', id).where('retired_at', 'is not', null).execute();
     } else {
       await db
@@ -216,10 +230,18 @@ export function createNativeVoiceRepository(db: Database) {
     }
   }
 
-  function retired(limit: number, watched: string[], gateStartedAt: Date) {
+  function retired(
+    limit: number,
+    watched: string[],
+    gateStartedAt: Date
+  ): Promise<
+    (Pick<NativeVoiceLease, 'id' | 'room_id' | 'peer_id' | 'media_region' | 'media_revision' | 'is_owner'> & {
+      retired_at: Date;
+    })[]
+  > {
     return db
       .selectFrom('native_voice_leases')
-      .select(['id', 'room_id', 'peer_id', 'retired_at', 'media_region', 'media_revision'])
+      .select(['id', 'room_id', 'peer_id', 'retired_at', 'media_region', 'media_revision', 'is_owner'])
       .where('retired_at', 'is not', null)
       .where((eb) => eb.or([eb('cleanup_exhausted_at', 'is', null), eb('cleanup_exhausted_at', '<', gateStartedAt)]))
       .$if(watched.length > 0, (query) => query.where('id', 'not in', watched))
@@ -251,12 +273,14 @@ export function createNativeVoiceRepository(db: Database) {
       )
       .select([
         'lease.id',
+        'lease.is_owner',
         'lease.peer_id',
         'lease.valid_until',
         'lease.expires_at',
         'credential.peer_id as identity',
         'credential.expires_at as credential_expiry'
       ])
+      .where((eb) => eb.or([eb('lease.is_owner', '=', false), eb('lease.id', 'in', owners.authorizedIds())]))
       .where('room.kind', '=', 'main')
       .where('room.deleted_at', 'is', null)
       .where('lease.room_id', '=', roomId)
@@ -273,7 +297,7 @@ export function createNativeVoiceRepository(db: Database) {
       .$narrowType<{ valid_until: Date }>()
       .execute({ signal });
     return rows
-      .filter((row) => row.identity === nativeVoiceIdentity(row.peer_id, row.id))
+      .filter((row) => row.identity === leaseMediaIdentity(row))
       .map((row) => {
         const expiresAt = Math.min(row.expires_at.getTime(), row.credential_expiry.getTime());
         return { identity: row.identity, expiresAt, deadline: Math.min(row.valid_until.getTime(), expiresAt) };
@@ -312,7 +336,22 @@ export function createNativeVoiceRepository(db: Database) {
     return { deadline: Math.min(row.valid_until.getTime(), expiresAt), expiresAt };
   }
 
-  return { reserve, activate, extend, renew, retire, finishCleanup, retired, recover, list, window };
+  return {
+    reserve,
+    activate,
+    extend,
+    renew,
+    retire,
+    finishCleanup,
+    retired,
+    recover,
+    list,
+    window,
+    owners,
+    media: createNativeVoiceMediaRepository(db),
+    ownerWindow: owners.ownerWindow,
+    consumeOwnerForward: owners.consumeOwnerForward
+  };
 }
 
 export type NativeVoiceRepository = ReturnType<typeof createNativeVoiceRepository>;

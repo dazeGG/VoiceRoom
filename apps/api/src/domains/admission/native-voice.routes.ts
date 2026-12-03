@@ -3,6 +3,16 @@ import type { FastifyInstance } from 'fastify';
 import {
   NativeVoiceAdmission,
   NativeVoiceAdmissionBody,
+  NativeVoiceMediaRequest,
+  NativeVoiceMediaLeaseRequest,
+  NativeVoiceMediaAdmission,
+  NativeVoiceMediaAcknowledgement,
+  NativeVoiceOwnerRequest,
+  NativeVoiceOwnerLeaseRequest,
+  NativeVoiceOwnerAdmission,
+  NativeVoiceOwnerAcknowledgement,
+  NativeVoiceOwnerStatus,
+  NativeVoiceOwnerStatusRequest,
   NativeVoiceRenewal,
   NativeVoiceRenewalBody
 } from '@voiceroom/shared/contracts/admission';
@@ -38,6 +48,125 @@ export function registerNativeVoiceRoutes(root: FastifyInstance, ctx: ApiContext
   const app = root.withTypeProvider<TypeBoxTypeProvider>();
   const admissionBudget = requestBudget(10, 20);
   const renewalBudget = requestBudget(10, 24);
+  const mediaBudget = requestBudget(24, 48);
+  app.post(
+    '/api/native-voice/owner/media',
+    {
+      schema: {
+        body: NativeVoiceMediaRequest,
+        response: { 200: NativeVoiceMediaAdmission, '4xx': RoomFailure, 503: RoomFailure }
+      }
+    },
+    async (request, reply) => {
+      const { user, session } = await requireSession(ctx, request);
+      const budget = mediaBudget(user.id, session.tokenHash);
+      if (!budget.allowed) return sendRateLimited(reply, { ...RATE_LIMITED, ...budget });
+      const result = await service
+        .admitMedia(request.body, {
+          accountId: user.id,
+          authSessionHash: session.tokenHash,
+          ip: ctx.clientIp(request.raw)
+        })
+        .catch(() => ({ status: 'unavailable' as const }));
+      if (result.status === 'issued') return result.admission;
+      const { status, code } = REFUSALS[result.status];
+      return reply.code(status).send(failure('Voice media admission refused', { code }));
+    }
+  );
+  for (const action of ['activate', 'renew', 'retire'] as const) {
+    app.post(
+      `/api/native-voice/owner/media/${action}`,
+      {
+        schema: {
+          body: NativeVoiceMediaLeaseRequest,
+          response: { 200: NativeVoiceMediaAcknowledgement, '4xx': RoomFailure, 503: RoomFailure }
+        }
+      },
+      async (request, reply) => {
+        const { user, session } = await requireSession(ctx, request);
+        const budget = mediaBudget(user.id, session.tokenHash);
+        if (!budget.allowed) return sendRateLimited(reply, { ...RATE_LIMITED, ...budget });
+        const result = await service
+          .useMedia(action, request.body, {
+            accountId: user.id,
+            authSessionHash: session.tokenHash,
+            ip: ctx.clientIp(request.raw)
+          })
+          .catch(() => ({ status: 'unavailable' as const }));
+        if (result.status === 'issued') return result.admission;
+        const { status, code } = REFUSALS[result.status];
+        return reply.code(status).send(failure('Voice media lease refused', { code }));
+      }
+    );
+  }
+  app.post(
+    '/api/native-voice/owner/status',
+    {
+      schema: {
+        body: NativeVoiceOwnerStatusRequest,
+        response: { 200: NativeVoiceOwnerStatus, '4xx': RoomFailure, 503: RoomFailure }
+      }
+    },
+    async (request, reply) => {
+      const { user, session } = await requireSession(ctx, request);
+      const budget = renewalBudget(user.id, session.tokenHash);
+      if (!budget.allowed) return sendRateLimited(reply, { ...RATE_LIMITED, ...budget });
+      const result = await service.ownerStatus(request.body, {
+        accountId: user.id,
+        authSessionHash: session.tokenHash,
+        ip: ctx.clientIp(request.raw)
+      });
+      if (result.status === 'issued') return result.admission;
+      const { status, code } = REFUSALS[result.status];
+      return reply.code(status).send(failure('Voice owner status unavailable', { code }));
+    }
+  );
+  app.post(
+    '/api/native-voice/owner',
+    {
+      schema: {
+        body: NativeVoiceOwnerRequest,
+        response: { 200: NativeVoiceOwnerAdmission, '4xx': RoomFailure, 503: RoomFailure }
+      }
+    },
+    async (request, reply) => {
+      const { user, session } = await requireSession(ctx, request);
+      const budget = admissionBudget(user.id, session.tokenHash);
+      if (!budget.allowed) return sendRateLimited(reply, { ...RATE_LIMITED, ...budget });
+      const result = await service.admitOwner(request.body, {
+        accountId: user.id,
+        authSessionHash: session.tokenHash,
+        ip: ctx.clientIp(request.raw)
+      });
+      if (result.status === 'issued') return result.admission;
+      const { status, code } = REFUSALS[result.status];
+      return reply.code(status).send(failure('Voice ownership transfer refused', { code }));
+    }
+  );
+  for (const action of ['activate', 'renew', 'legacy'] as const) {
+    app.post(
+      `/api/native-voice/owner/${action}`,
+      {
+        schema: {
+          body: NativeVoiceOwnerLeaseRequest,
+          response: { 200: NativeVoiceOwnerAcknowledgement, '4xx': RoomFailure, 503: RoomFailure }
+        }
+      },
+      async (request, reply) => {
+        const { user, session } = await requireSession(ctx, request);
+        const budget = renewalBudget(user.id, session.tokenHash);
+        if (!budget.allowed) return sendRateLimited(reply, { ...RATE_LIMITED, ...budget });
+        const caller = { accountId: user.id, authSessionHash: session.tokenHash, ip: ctx.clientIp(request.raw) };
+        const result =
+          action === 'legacy'
+            ? await service.downgradeOwner(request.body, caller)
+            : await service.useOwner(request.body, caller, action === 'activate');
+        if (result.status === 'issued') return result.admission;
+        const { status, code } = REFUSALS[result.status];
+        return reply.code(status).send(failure('Voice owner lease refused', { code }));
+      }
+    );
+  }
   app.post(
     '/api/native-voice/admission',
     {

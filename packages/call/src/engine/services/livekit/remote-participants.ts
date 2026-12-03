@@ -10,7 +10,7 @@ import { markRaw } from 'vue';
 import type { Room, RemoteParticipant, RemoteTrack, RemoteTrackPublication, TrackPublication } from 'livekit-client';
 import { state } from '../../core/room-runtime.store';
 import { clearPeerJoinCue } from '../../media/cues';
-import { attachMeter } from '../../media/meters';
+import { attachMeter, detachMeter } from '../../media/meters';
 import { loadLiveKitClient } from '../../media/livekit-runtime';
 import { getCameraReceiverDemand } from '../../media/camera-receiver-demand';
 import { getScreenReceiverDemand } from '../../media/screen-receiver-demand';
@@ -23,6 +23,7 @@ import {
   attachRemoteScreenStream,
   attachRemoteTrack,
   createParticipant,
+  detachLiveKitParticipant,
   ensureRemoteAudioElement,
   detachRemoteAudioTrack,
   detachRemoteScreen,
@@ -46,6 +47,12 @@ import {
 } from './publication-kinds';
 import { logLiveKitTransition } from './transport';
 import { nativeReceiveRoute } from '../../core/native-receive-route';
+import {
+  mediaCompanionIdentity,
+  mediaOwnerIdentity,
+  mediaParticipantPeerId,
+  mediaPeerId
+} from '../../core/media-owners';
 
 const screenSubscriptionRetryController = createScreenSubscriptionRetryController();
 const screenRecoveryGrace = new ScreenRecoveryGraceController();
@@ -62,55 +69,184 @@ subscribeRoomRecoveryTransitions((event) => {
   }
 });
 
-export function syncLiveKitParticipants(room: Room | null): void {
+let mixedReceiver: Room | null = null;
+
+/** Chromium receives video and screen audio while Rust owns the room microphone. */
+export function bindMixedMediaReceiver(room: Room): () => void {
+  mixedReceiver = room;
+  const current = (p: RemoteParticipant) => mixedReceiver === room && room.remoteParticipants.get(p.identity) === p;
+  const sync = (participant: RemoteParticipant) => {
+    if (current(participant)) syncLiveKitParticipant(participant);
+  };
+  const resync = () => {
+    if (mixedReceiver === room) syncLiveKitParticipants(room);
+  };
+  const disconnected = (p: RemoteParticipant) => {
+    if (mixedReceiver === room) detachRemoteMediaParticipant(p);
+  };
+  const published = (_pub: RemoteTrackPublication, p: RemoteParticipant) => sync(p);
+  const unpublished = (pub: RemoteTrackPublication, p: RemoteParticipant) => {
+    if (current(p)) handleLiveKitTrackUnpublished(pub, p);
+  };
+  const subscribed = (track: RemoteTrack, pub: RemoteTrackPublication, p: RemoteParticipant) => {
+    if (current(p)) handleLiveKitTrackSubscribed(track, pub, p);
+  };
+  const unsubscribed = (track: RemoteTrack, pub: RemoteTrackPublication, p: RemoteParticipant) => {
+    if (current(p)) handleLiveKitTrackUnsubscribed(track, pub, p);
+  };
+  room
+    .on('participantConnected', sync)
+    .on('participantDisconnected', disconnected)
+    .on('trackPublished', published)
+    .on('trackUnpublished', unpublished)
+    .on('trackSubscribed', subscribed)
+    .on('trackUnsubscribed', unsubscribed)
+    .on('reconnected', resync);
+  return () => {
+    room
+      .off('participantConnected', sync)
+      .off('participantDisconnected', disconnected)
+      .off('trackPublished', published)
+      .off('trackUnpublished', unpublished)
+      .off('trackSubscribed', subscribed)
+      .off('trackUnsubscribed', unsubscribed)
+      .off('reconnected', resync);
+    if (mixedReceiver !== room) return;
+    for (const p of room.remoteParticipants.values()) {
+      unsubscribeAll(p);
+      detachRemoteMediaParticipant(p);
+    }
+    mixedReceiver = null;
+  };
+}
+
+function isMixedReceiverParticipant(participant: RemoteParticipant): boolean {
+  return mixedReceiver?.remoteParticipants.get(participant.identity) === participant;
+}
+
+export function mayReceive(participant: RemoteParticipant, publication: RemoteTrackPublication): boolean {
+  const id = mediaPeerId(participant.identity, publication.source);
+  const mixed = isMixedReceiverParticipant(participant);
+  if (mixed && (!id || !state.serverPeerSyncReady || !state.serverPeerIds.has(id))) {
+    return false;
+  }
+  return (
+    !!id &&
+    id !== state.peerId &&
+    isServerKnownRemotePeer(id) &&
+    !(mixed && isMicrophonePublication(publication)) &&
+    isCallPublicationAllowed(publication)
+  );
+}
+
+function videoParticipant(peer: Participant) {
+  return peer.livekitMediaParticipant ?? peer.livekitParticipant;
+}
+
+function isCurrentVideoPublication(peer: Participant, publication: RemoteTrackPublication): boolean {
+  const participant = videoParticipant(peer);
+  return (
+    participant?.trackPublications.get(publication.trackSid) === publication && mayReceive(participant, publication)
+  );
+}
+
+function releaseVideo(peer: Participant): void {
+  peer.livekitMediaParticipant = null;
+  peer.cameraStream = null;
+  peer.camera = false;
+  screenRecoveryGrace.cancel(peer.id);
+  detachRemoteScreen(peer);
+}
+
+export function detachRemoteMediaParticipant(participant: RemoteParticipant, issue = ''): void {
+  const id = mediaParticipantPeerId(participant.identity);
+  const peer = id ? state.peers.get(id) : undefined;
+  if (!peer) return;
+  if (peer.livekitMediaParticipant === participant) releaseVideo(peer);
+  if (peer.livekitParticipant === participant) detachLiveKitParticipant(peer, issue);
+}
+
+function unsubscribeAll(participant: RemoteParticipant): void {
+  participant.trackPublications.forEach((publication) => {
+    clearScreenSubscriptionRetry(publication);
+    if (publication.isSubscribed || publication.isDesired) setRemotePublicationSubscribed(publication, false);
+  });
+}
+
+export function syncLiveKitParticipants(room: Room | null = state.livekitRoom ?? mixedReceiver): void {
   prunePeersOutsideServerList();
   if (!room) return;
-
-  room.remoteParticipants.forEach((participant) => {
-    syncLiveKitParticipant(participant);
-  });
+  for (const peer of state.peers.values()) {
+    const mic = peer.livekitParticipant;
+    if (mic && mediaPeerId(mic.identity) !== peer.id) {
+      unsubscribeAll(mic);
+      detachLiveKitParticipant(peer);
+      if (peer.meter) detachMeter(peer);
+      peer.stream = null;
+    }
+    const video = peer.livekitMediaParticipant;
+    if (video && mediaParticipantPeerId(video.identity) !== peer.id) {
+      unsubscribeAll(video);
+      releaseVideo(peer);
+    }
+  }
+  room.remoteParticipants.forEach(syncLiveKitParticipant);
   nativeReceiveRoute.settingsChanged?.();
 }
 
 export function syncLiveKitParticipant(participant: RemoteParticipant | null | undefined): Participant | null {
-  if (!participant || !isServerKnownRemotePeer(participant.identity)) return null;
-
+  if (!participant) return null;
   const peer = createLiveKitParticipant(participant);
-  if (!peer) return null;
-
+  if (!peer) {
+    unsubscribeAll(participant);
+    return null;
+  }
   participant.trackPublications.forEach((publication) => {
+    if (!mayReceive(participant, publication)) {
+      setRemotePublicationSubscribed(publication, false);
+      return;
+    }
     updateLiveKitPublicationState(peer, publication);
     syncLiveKitPublicationSubscription(peer, publication);
     if (publication.track && publication.isSubscribed) {
       handleLiveKitTrackSubscribed(publication.track, publication, participant);
     }
   });
-
   return peer;
 }
 
 export function createLiveKitParticipant(participant: RemoteParticipant): Participant | null {
-  if (!isServerKnownRemotePeer(participant.identity)) return null;
+  const peerId = mediaParticipantPeerId(participant.identity);
+  if (!peerId || peerId === state.peerId || !isServerKnownRemotePeer(peerId)) return null;
+  if (
+    (isLiveKitOnlyIdentity(participant.identity) || isMixedReceiverParticipant(participant)) &&
+    (!state.serverPeerSyncReady || !state.serverPeerIds.has(peerId))
+  )
+    return null;
 
+  const media = mediaCompanionIdentity(peerId);
+  const carriesMic = mediaPeerId(participant.identity) === peerId && !isMixedReceiverParticipant(participant);
+  const carriesVideo = media === participant.identity || (!isLiveKitOnlyIdentity(participant.identity) && !media);
   const screenPresence = getScreenPublicationPresence(
-    participant.trackPublications.values(),
+    [...participant.trackPublications.values()].filter((p) => mayReceive(participant, p)),
     isScreenVideoPublication,
     isScreenAudioPublication
   );
-
-  // muted/deafened intentionally omitted: presence (`room.peer.updated`) is the
-  // single source of truth for them. LiveKit's isMicrophoneEnabled reflects track
-  // publication state, not user intent (local mute only disables the capture track).
   const peer = createParticipant({
-    id: participant.identity,
-    isLocal: participant.isLocal || participant.identity === state.peerId,
+    id: peerId,
+    isLocal: false,
     joinedAt: participant.joinedAt ? participant.joinedAt.getTime() : Date.now(),
     name: liveKitParticipantName(participant),
-    screen: participant.isScreenShareEnabled || screenPresence.active,
-    screenAudio: screenPresence.hasAudio
+    ...(carriesVideo && {
+      screen: screenPresence.active || (!media && participant.isScreenShareEnabled),
+      screenAudio: screenPresence.hasAudio
+    })
   });
-  peer.livekitParticipant = markRaw(participant);
-  peer.voiceIssue = '';
+  if (carriesMic) {
+    peer.livekitParticipant = markRaw(participant);
+    peer.voiceIssue = '';
+  }
+  if (carriesVideo) peer.livekitMediaParticipant = markRaw(participant);
   updatePeerStatus(peer);
   return peer;
 }
@@ -121,9 +257,20 @@ function isServerKnownRemotePeer(peerId: string): boolean {
   return !state.serverPeerSyncReady || state.serverPeerIds.has(peerId);
 }
 
+export function currentMediaPeer(participant: RemoteParticipant): Participant | undefined {
+  const id = mediaParticipantPeerId(participant.identity);
+  const peer = id ? state.peers.get(id) : undefined;
+  return peer && (peer.livekitParticipant === participant || peer.livekitMediaParticipant === participant)
+    ? peer
+    : undefined;
+}
+
 export function syncLiveKitParticipantById(peerId: string | undefined): Participant | null {
-  if (!peerId || peerId === state.peerId || !state.livekitRoom?.remoteParticipants?.get) return null;
-  return syncLiveKitParticipant(state.livekitRoom.remoteParticipants.get(peerId));
+  const room = state.livekitRoom ?? mixedReceiver;
+  if (!peerId || peerId === state.peerId || !room?.remoteParticipants?.get) return null;
+  const voice = syncLiveKitParticipant(room.remoteParticipants.get(mediaOwnerIdentity(peerId)));
+  const child = mediaCompanionIdentity(peerId);
+  return (child && syncLiveKitParticipant(room.remoteParticipants.get(child))) || voice;
 }
 
 function prunePeersOutsideServerList(): void {
@@ -168,7 +315,9 @@ export function updateLiveKitPublicationState(peer: Participant, publication: Re
  * comes from presence. A call takes only the roster name: its E2EE token lets a participant rename itself in LiveKit.
  */
 export function liveKitParticipantName(participant: { identity: string; name?: string | undefined }): string {
-  const rosterName = state.peers.get(participant.identity)?.name;
+  const peerId = mediaParticipantPeerId(participant.identity) ?? participant.identity;
+  const rosterName = state.peers.get(peerId)?.name;
+  if (peerId !== participant.identity) return rosterName || peerId;
   if (state.callId) return rosterName || participant.identity;
   return participant.name || rosterName || participant.identity;
 }
@@ -223,7 +372,7 @@ function attachSubscribedRemoteScreenTrack(peer: Participant, publication: Remot
   const mediaTrack = track?.mediaStreamTrack;
   if (!track || !mediaTrack || mediaTrack.readyState === 'ended') return false;
 
-  attachRemoteScreenStream(peer, track.mediaStream || new MediaStream([mediaTrack]));
+  attachRemoteScreenStream(peer, screenPublicationStream(peer, track));
   return Boolean(
     peer.screenStream?.getTracks().some((candidate) => candidate === mediaTrack && candidate.readyState !== 'ended')
   );
@@ -232,6 +381,12 @@ function attachSubscribedRemoteScreenTrack(peer: Participant, publication: Remot
 function shouldSubscribeToScreen(peer: Participant): boolean {
   if (peer.screenAuthoritative === false) return false;
   return getRemoteScreenDemand(peer) !== 'hidden';
+}
+
+function screenPublicationStream(peer: Participant, track: RemoteTrack): MediaStream {
+  // Mixed camera, screen video and screen audio are authorized separately.
+  if (mixedReceiver || mediaCompanionIdentity(peer.id)) return new MediaStream([track.mediaStreamTrack]);
+  return track.mediaStream || new MediaStream([track.mediaStreamTrack]);
 }
 
 function getRemoteScreenDemand(peer: Participant): ReturnType<typeof getScreenReceiverDemand> {
@@ -244,7 +399,7 @@ async function applyRemoteScreenVideoDemand(peer: Participant, publication: Remo
 
   const { VideoQuality } = await loadLiveKitClient();
   if (!shouldSubscribeToScreen(peer) || publication.isDesired === false) return;
-  if (peer.livekitParticipant?.trackPublications.get(publication.trackSid) !== publication) return;
+  if (!isCurrentVideoPublication(peer, publication)) return;
 
   const quality = getRemoteScreenDemand(peer) === 'stage' ? VideoQuality.HIGH : VideoQuality.LOW;
   publication.setVideoQuality(quality);
@@ -254,7 +409,7 @@ async function applyRemoteCameraDemand(peer: Participant, publication: RemoteTra
   if (getInstalledCallPorts()?.mediaPolicy.camera === false) return false;
   const { VideoQuality } = await loadLiveKitClient();
   if (publication.isDesired === false) return false;
-  if (peer.livekitParticipant?.trackPublications.get(publication.trackSid) !== publication) return false;
+  if (!isCurrentVideoPublication(peer, publication)) return false;
   const demand = getCameraReceiverDemand(peer.id, {
     // A phone draws its own layout; the desktop spotlight under it may be stale.
     focusedPeerId: useMobileCallUiStore().isMobileCallActive()
@@ -289,7 +444,10 @@ function applyRemoteVideoVisibility(publication: RemoteTrackPublication): void {
 
 export function syncRemoteVideoVisibility(): void {
   for (const peer of state.peers.values()) {
-    peer.livekitParticipant?.trackPublications.forEach(applyRemoteVideoVisibility);
+    const participant = videoParticipant(peer);
+    participant?.trackPublications.forEach((publication) => {
+      if (mayReceive(participant, publication)) applyRemoteVideoVisibility(publication);
+    });
   }
 }
 
@@ -297,7 +455,7 @@ export function syncRemoteVideoVisibility(): void {
 export async function syncRemoteCameraDemand(): Promise<boolean> {
   const updates: Array<Promise<boolean>> = [];
   for (const peer of state.peers.values()) {
-    peer.livekitParticipant?.trackPublications.forEach((publication) => {
+    videoParticipant(peer)?.trackPublications.forEach((publication) => {
       if (isCameraPublication(publication)) updates.push(applyRemoteCameraDemand(peer, publication));
     });
   }
@@ -310,11 +468,12 @@ export function handleLiveKitTrackSubscriptionFailed(
   error?: number
 ): void {
   if (!participant) return;
-  const peer = state.peers.get(participant.identity) || syncLiveKitParticipant(participant);
+  const publication = participant.trackPublications.get(trackSid);
+  if (!publication || !mayReceive(participant, publication)) return;
+  const peer = currentMediaPeer(participant) || syncLiveKitParticipant(participant);
   if (!peer) return;
 
-  const publication = participant.trackPublications.get(trackSid);
-  if (publication && isScreenPublication(publication)) {
+  if (isScreenPublication(publication)) {
     void scheduleScreenSubscriptionRetry(peer, publication, error);
     return;
   }
@@ -335,18 +494,17 @@ async function scheduleScreenSubscriptionRetry(
     logLiveKitTransition('warn', { event: 'screen_subscription', result: 'codec_unsupported' });
     return;
   }
-  if (!shouldSubscribeToScreen(peer)) {
+  if (!shouldSubscribeToScreen(peer) || !isCurrentVideoPublication(peer, publication)) {
     clearScreenSubscriptionRetry(publication);
     return;
   }
 
   screenSubscriptionRetryController.schedule({
     isAttached: () => attachSubscribedRemoteScreenTrack(peer, publication),
-    isCurrent: () => peer.livekitParticipant?.trackPublications.get(publication.trackSid) === publication,
+    isCurrent: () => isCurrentVideoPublication(peer, publication),
     isDemanded: () => shouldSubscribeToScreen(peer),
     key: publication.trackSid,
     retry: () => {
-      if (!isCallPublicationAllowed(publication)) return;
       publication.setSubscribed(false);
       publication.setSubscribed(true);
       applyRemoteVideoVisibility(publication);
@@ -364,11 +522,11 @@ export function clearAllScreenSubscriptionRetries(): void {
 }
 
 export function syncLiveKitScreenSubscriptions(peer: Participant | null): void {
-  const participant = peer?.livekitParticipant;
+  const participant = peer && videoParticipant(peer);
   if (!peer || !participant) return;
 
   participant.trackPublications.forEach((publication) => {
-    if (isScreenPublication(publication)) {
+    if (isScreenPublication(publication) && mayReceive(participant, publication)) {
       syncLiveKitPublicationSubscription(peer, publication);
     }
   });
@@ -379,11 +537,11 @@ export function syncLiveKitVoiceSubscriptions(): void {
   if (!room) return;
 
   room.remoteParticipants.forEach((participant) => {
-    const peer = state.peers.get(participant.identity);
+    const peer = currentMediaPeer(participant);
     if (!peer) return;
 
     participant.trackPublications.forEach((publication) => {
-      if (!isMicrophonePublication(publication)) return;
+      if (!isMicrophonePublication(publication) || !mayReceive(participant, publication)) return;
       const restoreMeter = nativePausedMicrophones.has(publication);
       syncLiveKitPublicationSubscription(peer, publication);
       ensureRemoteMicrophonePlayback(peer, publication, restoreMeter);
@@ -400,11 +558,12 @@ function setRemotePublicationSubscribed(publication: RemoteTrackPublication, wan
 
 export function retryDemandedScreenSubscriptions(room: Room): void {
   room.remoteParticipants.forEach((participant) => {
-    const peer = state.peers.get(participant.identity);
+    const peer = currentMediaPeer(participant);
     if (!peer) return;
 
     participant.trackPublications.forEach((publication) => {
-      if (!isScreenPublication(publication) || !shouldSubscribeToScreen(peer)) return;
+      if (!isScreenPublication(publication) || !shouldSubscribeToScreen(peer) || !mayReceive(participant, publication))
+        return;
       if (attachSubscribedRemoteScreenTrack(peer, publication)) return;
       void scheduleScreenSubscriptionRetry(peer, publication);
     });
@@ -438,6 +597,10 @@ export function handleLiveKitTrackSubscribed(
   publication: RemoteTrackPublication,
   participant: RemoteParticipant
 ): void {
+  if (!mayReceive(participant, publication)) {
+    setRemotePublicationSubscribed(publication, false);
+    return;
+  }
   const peer = createLiveKitParticipant(participant);
   if (!peer) return;
   updateLiveKitPublicationState(peer, publication);
@@ -471,7 +634,7 @@ export function handleLiveKitTrackSubscribed(
     screenRecoveryGrace.cancel(peer.id);
     applyRemoteVideoVisibility(publication);
     void applyRemoteScreenVideoDemand(peer, publication);
-    attachRemoteScreenStream(peer, stream);
+    if (mediaTrack.readyState !== 'ended') attachRemoteScreenStream(peer, screenPublicationStream(peer, track));
     if (mediaTrack.readyState !== 'ended') clearScreenSubscriptionRetry(publication);
     else void scheduleScreenSubscriptionRetry(peer, publication);
     return;
@@ -479,7 +642,7 @@ export function handleLiveKitTrackSubscribed(
 
   if (isScreenAudioPublication(publication)) {
     screenRecoveryGrace.cancel(peer.id);
-    attachRemoteScreenStream(peer, stream);
+    if (mediaTrack.readyState !== 'ended') attachRemoteScreenStream(peer, screenPublicationStream(peer, track));
     if (mediaTrack.readyState !== 'ended') clearScreenSubscriptionRetry(publication);
     else void scheduleScreenSubscriptionRetry(peer, publication);
     return;
@@ -498,8 +661,8 @@ export function handleLiveKitTrackUnsubscribed(
   publication: RemoteTrackPublication,
   participant: RemoteParticipant
 ): void {
-  const peer = state.peers.get(participant.identity);
-  if (!peer) return;
+  const peer = currentMediaPeer(participant);
+  if (!peer || !mayReceive(participant, publication)) return;
 
   if (isCameraPublication(publication)) {
     if (peer.cameraStream?.getVideoTracks()[0] === track.mediaStreamTrack) peer.cameraStream = null;
@@ -531,8 +694,8 @@ export function handleLiveKitTrackUnpublished(
   participant: RemoteParticipant
 ): void {
   clearScreenSubscriptionRetry(publication);
-  const peer = state.peers.get(participant.identity);
-  if (!peer) return;
+  const peer = currentMediaPeer(participant);
+  if (!peer || !mayReceive(participant, publication)) return;
 
   if (isCameraPublication(publication)) {
     peer.camera = false;
@@ -541,7 +704,9 @@ export function handleLiveKitTrackUnpublished(
   }
 
   const remainingPublications = participant.trackPublications
-    ? [...participant.trackPublications.values()].filter((candidate) => candidate.trackSid !== publication.trackSid)
+    ? [...participant.trackPublications.values()].filter(
+        (candidate) => candidate.trackSid !== publication.trackSid && mayReceive(participant, candidate)
+      )
     : [];
   const screenPresence = getScreenPublicationPresence(
     remainingPublications,
@@ -602,8 +767,9 @@ function scheduleRemoteScreenLoss(peerId: string): void {
 function finalizeRemoteScreenLoss(peerId: string): void {
   const peer = state.peers.get(peerId);
   if (!peer) return;
-  const publications = peer.livekitParticipant?.trackPublications?.values
-    ? [...peer.livekitParticipant.trackPublications.values()]
+  const participant = videoParticipant(peer);
+  const publications = participant
+    ? [...participant.trackPublications.values()].filter((p) => mayReceive(participant, p))
     : [];
   const presence = getScreenPublicationPresence(publications, isScreenVideoPublication, isScreenAudioPublication);
   if (presence.active) {

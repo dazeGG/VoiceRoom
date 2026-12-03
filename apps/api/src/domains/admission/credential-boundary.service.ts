@@ -1,5 +1,11 @@
+import type { NativeVoiceMediaSource } from '@voiceroom/shared/contracts/admission';
 import crypto from 'node:crypto';
-import { isLiveKitOnlyIdentity, nativeVoiceIdentity } from '@voiceroom/shared/validation';
+import {
+  isLiveKitOnlyIdentity,
+  nativeVoiceIdentity,
+  nativeVoiceMediaIdentity,
+  nativeVoiceOwnerIdentity
+} from '@voiceroom/shared/validation';
 import type { GatePrincipal } from './gate-principal.ts';
 import { createGateCredentialSigner, type GateClaims, type GateCredentialSigner } from './gate-credential-signer.ts';
 import type { GateCredentialRepository } from './gate-credential.repository.ts';
@@ -61,13 +67,17 @@ function createCredentialBoundaryService({
     peerId,
     principal,
     companion,
-    call
+    call,
+    ownerCompatible,
+    mixedCompatible
   }: {
     roomId?: string;
     peerId?: string;
     principal?: GatePrincipal | null;
     companion?: CompanionCredential | undefined;
     call?: true | undefined;
+    ownerCompatible?: true | undefined;
+    mixedCompatible?: true | undefined;
   } = {}): Promise<CredentialIssue> {
     if (
       !roomId ||
@@ -100,6 +110,8 @@ function createCredentialBoundaryService({
       roomId
     });
     const stored = await store.createLiveKitGateCredential({
+      ...(mixedCompatible === true && !companion && !call && { mixedCompatible }),
+      ...(ownerCompatible === true && !companion && !call && { ownerCompatible }),
       credentialHash: signer.hash(value),
       credentialId,
       expiresAt,
@@ -126,18 +138,113 @@ function createCredentialBoundaryService({
     const verified = signer.verify(value);
     if (!verified.ok) return { ok: false, code: verified.code };
     const claims = verified.claims;
-    if (isLiveKitOnlyIdentity(claims.peer) || (claims.companion && claims.pType !== 'account'))
+    if (
+      isLiveKitOnlyIdentity(claims.peer) ||
+      ((claims.companion || claims.owner || claims.mediaOwner) && claims.pType !== 'account')
+    )
       return { ok: false, code: 'identity_mismatch' };
     const decision = await store.verifyLiveKitGateCredential({
       credentialHash: signer.hash(value),
       now: clock(),
-      peerId: claims.companion ? nativeVoiceIdentity(claims.peer, claims.cid) : claims.peer,
+      peerId: claims.mediaOwner
+        ? nativeVoiceMediaIdentity(claims.peer, claims.cid)
+        : claims.owner
+          ? nativeVoiceOwnerIdentity(claims.peer, claims.cid)
+          : claims.companion
+            ? nativeVoiceIdentity(claims.peer, claims.cid)
+            : claims.peer,
       principalEpoch: claims.pEpoch,
       principalId: claims.pId,
       principalType: claims.pType,
       roomId: claims.room
     });
     return decision.status === 'allowed' ? { ok: true, claims } : { ok: false, code: decision.status || 'denied' };
+  }
+
+  // The ownership transaction persists this hash together with its transfer.
+  // Reconstructing the response after a retry must produce the same credential.
+  function signOwnerCredential(input: {
+    roomId: string;
+    peerId: string;
+    accountId: string;
+    leaseId: string;
+    issuedAt: Date;
+    epoch: number;
+  }) {
+    const value = signer.sign({
+      credentialId: input.leaseId,
+      roomId: input.roomId,
+      peerId: input.peerId,
+      principalId: input.accountId,
+      principalType: 'account',
+      principalEpoch: input.epoch,
+      issuedAt: input.issuedAt.getTime(),
+      expiresAt: null,
+      owner: true
+    });
+    return { value, hash: signer.hash(value) };
+  }
+
+  function signMediaCredential(input: {
+    roomId: string;
+    peerId: string;
+    accountId: string;
+    leaseId: string;
+    ownerId: string;
+    issuedAt: Date;
+    epoch: number;
+    sources: readonly NativeVoiceMediaSource[];
+  }) {
+    const value = signer.sign({
+      credentialId: input.leaseId,
+      roomId: input.roomId,
+      peerId: input.peerId,
+      principalId: input.accountId,
+      principalType: 'account',
+      principalEpoch: input.epoch,
+      issuedAt: input.issuedAt.getTime(),
+      expiresAt: null,
+      mediaOwner: input.ownerId,
+      mediaSources: input.sources
+    });
+    return { value, hash: signer.hash(value) };
+  }
+
+  function signPrivateCallCredential(input: {
+    callId: string;
+    roomId: string;
+    peerId: string;
+    remotePeerId: string;
+    accountId: string;
+    leaseId: string;
+    issuedAt: Date;
+    expiresAt: Date;
+    epoch: number;
+    mixed?: {
+      localOwner: string;
+      remoteOwner: string;
+      sources: readonly NativeVoiceMediaSource[];
+    };
+  }) {
+    const value = signer.sign({
+      credentialId: input.leaseId,
+      roomId: input.roomId,
+      peerId: input.peerId,
+      privateCall: input.callId,
+      remotePeer: input.remotePeerId,
+      ...(input.mixed && {
+        mediaOwner: input.mixed.localOwner,
+        remoteOwner: input.mixed.remoteOwner,
+        mediaSources: input.mixed.sources
+      }),
+      call: true,
+      principalId: input.accountId,
+      principalType: 'account',
+      principalEpoch: input.epoch,
+      issuedAt: input.issuedAt.getTime(),
+      expiresAt: input.mixed ? null : input.expiresAt.getTime()
+    });
+    return { value, hash: signer.hash(value) };
   }
 
   async function revokePrincipal({
@@ -163,14 +270,22 @@ function createCredentialBoundaryService({
 
   async function revokePeer({
     roomId,
+    retiringCallPeerId,
     accountUserId = null,
     guestPrincipalId = ''
   }: {
     roomId?: string | undefined;
+    retiringCallPeerId?: string | undefined;
     accountUserId?: string | null;
     guestPrincipalId?: string;
   } = {}) {
-    return store.revokeLiveKitGatePeer({ roomId, accountUserId, guestPrincipalId, now: clock() });
+    return store.revokeLiveKitGatePeer({
+      roomId,
+      accountUserId,
+      guestPrincipalId,
+      ...(retiringCallPeerId && { retiringCallPeerId }),
+      now: clock()
+    });
   }
 
   async function assertReady(): Promise<true> {
@@ -182,6 +297,9 @@ function createCredentialBoundaryService({
     assertReady,
     authorizeCredential,
     issueCredential,
+    signOwnerCredential,
+    signMediaCredential,
+    signPrivateCallCredential,
     resolvePrincipal,
     revokeCredential,
     revokePeer,

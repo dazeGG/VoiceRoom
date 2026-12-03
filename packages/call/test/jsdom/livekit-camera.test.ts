@@ -44,6 +44,63 @@ async function loadRemoteCamera(peerId = 'peer-a') {
   return { lk, participantsUi, syncRemoteCameraDemand, camera, participant, track };
 }
 
+test('the camera waits for the video companion, keeps its simulcast layers and stops on its publishing room', async () => {
+  const capture = fakeCapture();
+  const gum = vi.fn(async () => capture.stream);
+  const { lk, camera, published, unpublished } = await loadLocalCamera(gum);
+  const owner = await import('@voiceroom/call/engine/services/native-voice-owner');
+  const runtime = (await import('@voiceroom/call/engine/core/room-runtime.store')).state;
+  const companion = defined(runtime.livekitRoom, 'video companion');
+  lk.state.livekitRoom = null;
+  const admitted = Promise.withResolvers<boolean>();
+  const prepare = vi.spyOn(owner, 'prepareBrowserVideo').mockReturnValue(admitted.promise);
+  const route = vi.spyOn(owner, 'getBrowserVideoRoom').mockReturnValue(companion);
+  try {
+    const starting = camera.toggleCamera();
+    await vi.waitFor(() => expect(prepare).toHaveBeenCalledWith(['camera']));
+    expect(gum).not.toHaveBeenCalled();
+    admitted.resolve(true);
+    await starting;
+    expect(gum).toHaveBeenCalledWith(expect.objectContaining({ audio: false }));
+    expect(published.map((p) => p.options)).toMatchObject([
+      { source: 'camera', simulcast: true, videoCodec: 'h264', backupCodec: { codec: 'vp8' } }
+    ]);
+    expect(lk.state.localCameraStream).toBe(capture.stream);
+    route.mockReturnValue(null);
+    await camera.toggleCamera();
+    expect(unpublished).toEqual([capture.track]);
+    expect(capture.track.stopped).toBe(true);
+  } finally {
+    prepare.mockRestore();
+    route.mockRestore();
+  }
+});
+
+test('a camera permission result after companion retirement cannot publish to another room', async () => {
+  const pending = Promise.withResolvers<unknown>();
+  const gum = vi.fn(() => pending.promise);
+  const { lk, camera, published } = await loadLocalCamera(gum);
+  const owner = await import('@voiceroom/call/engine/services/native-voice-owner');
+  const runtime = (await import('@voiceroom/call/engine/core/room-runtime.store')).state;
+  const companion = defined(runtime.livekitRoom, 'video companion');
+  lk.state.livekitRoom = null;
+  const prepare = vi.spyOn(owner, 'prepareBrowserVideo').mockResolvedValue(true);
+  const route = vi.spyOn(owner, 'getBrowserVideoRoom').mockReturnValue(companion);
+  try {
+    const starting = camera.toggleCamera();
+    await vi.waitFor(() => expect(gum).toHaveBeenCalledOnce());
+    route.mockReturnValue(null);
+    const capture = fakeCapture();
+    pending.resolve(capture.stream);
+    await starting;
+    expect(published).toHaveLength(0);
+    expect(capture.track.stopped).toBe(true);
+  } finally {
+    prepare.mockRestore();
+    route.mockRestore();
+  }
+});
+
 test('a remote camera is received at once and its picture reaches the tile', async () => {
   const { lk, camera, participant, track } = await loadRemoteCamera();
   lk.syncParticipant(participant);
@@ -812,6 +869,61 @@ test.each([true, false])('screen relief reports its own capture result (accepted
   const note = vi.fn();
   await relieveVideo(note);
   expect(note).toHaveBeenCalledExactlyOnceWith({ kind: 'screen', outcome: accepted ? 'applied' : 'failed' });
+});
+
+test('the video companion publishes screen and stereo screen audio without a microphone and rolls back a partial publication', async () => {
+  const capture = await loadScreenRelief();
+  capture.lk.state.localScreenStream = null;
+  await capture.lk.service.connectLiveKitRoom('room-1');
+  const runtime = (await import('@voiceroom/call/engine/core/room-runtime.store')).state;
+  const room = defined(runtime.livekitRoom, 'companion');
+  const connected = defined(capture.lk.rooms[0], 'SDK room');
+  const profiles = await import('@voiceroom/call/engine/media/profiles');
+  vi.stubGlobal('RTCRtpSender', { getCapabilities: () => ({ codecs: [{ mimeType: 'video/H264' }] }) });
+  const realProfiles = await vi.importActual<typeof profiles>('@voiceroom/call/engine/media/profiles');
+  const screenOptions = vi
+    .spyOn(profiles, 'getScreenPublishVideoOptions')
+    .mockImplementation(realProfiles.getScreenPublishVideoOptions);
+  const owner = await import('@voiceroom/call/engine/services/native-voice-owner');
+  const route = vi.spyOn(owner, 'getBrowserVideoRoom').mockReturnValue(room);
+  capture.lk.state.livekitRoom = null;
+  capture.lk.state.localScreenStream = capture.stream;
+  try {
+    await capture.lk.service.publishLocalScreenTracks();
+    expect(connected.published.map((p) => p.options)).toMatchObject([
+      { source: 'screen-video', simulcast: true, videoCodec: 'h264', backupCodec: { codec: 'vp8' } },
+      { source: 'screen-audio', forceStereo: true, red: false, dtx: false }
+    ]);
+    route.mockReturnValue(null);
+    const unpublish = vi.spyOn(room.localParticipant, 'unpublishTrack');
+    await capture.lk.service.unpublishLocalScreenTracks(false);
+    expect(unpublish).toHaveBeenCalledTimes(2);
+    route.mockReturnValue(room);
+    const publish = room.localParticipant.publishTrack.bind(room.localParticipant);
+    const intercepted = vi.spyOn(room.localParticipant, 'publishTrack').mockImplementation((track, opts) => {
+      if (Object.is(track, capture.audio)) throw new Error('screen audio refused');
+      return publish(track, opts);
+    });
+    try {
+      await expect(capture.lk.service.publishLocalScreenTracks()).rejects.toThrow('screen audio refused');
+      expect(unpublish).toHaveBeenCalledTimes(3);
+      expect(runtime.localScreenPublications.size).toBe(0);
+      intercepted.mockImplementationOnce(async (track, opts) => {
+        const publication = await publish(track, opts);
+        route.mockReturnValue(null);
+        return publication;
+      });
+      await expect(capture.lk.service.publishLocalScreenTracks()).rejects.toThrow('Screen publishing room changed');
+      expect(unpublish).toHaveBeenCalledTimes(4);
+      expect(runtime.localScreenPublications.size).toBe(0);
+    } finally {
+      intercepted.mockRestore();
+      unpublish.mockRestore();
+    }
+  } finally {
+    route.mockRestore();
+    screenOptions.mockRestore();
+  }
 });
 
 test('a new screen and its republication retain relief through the real publish path', async () => {

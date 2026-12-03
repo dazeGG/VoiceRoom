@@ -2,7 +2,7 @@
 // events to them, taking a peer out and keeping the durable active/empty
 // marker of each room in step with the roster.
 
-import type { NativeVoicePreference } from '@voiceroom/shared/contracts/admission';
+import type { NativeVoiceMediaSource, NativeVoicePreference } from '@voiceroom/shared/contracts/admission';
 import type { PeerLeaveReason } from '@voiceroom/shared/contracts/realtime';
 import type { RoomMediaRegion } from '@voiceroom/shared/contracts/rooms';
 import type { ServerEnvelope } from '@voiceroom/shared/realtime';
@@ -20,6 +20,9 @@ export interface RosterPeer extends PresencePeer {
   desktopVersion?: string | null;
   nativeVoicePreference?: NativeVoicePreference;
   nativeVoiceReceive?: true;
+  nativeVoiceOwnerV2?: true;
+  nativeVoiceMixedV1?: true;
+  mediaAdmissionPending?: boolean;
   nativeVoicePolicyUpdates?: true;
   nativeVoiceAttempt?: NativeVoiceAttempt;
   closed?: boolean;
@@ -248,12 +251,50 @@ export function createRoomPresence(deps: RoomPresenceDeps) {
     }
   }
 
+  function ownerRoomCompatible(roomId: string, requireMixed = false): boolean {
+    const room = rooms.get(roomId);
+    if (!room || (room.kind ?? 'main') !== 'main' || !room.peers.size) return false;
+    for (const peer of room.peers.values()) {
+      const socket = peer.transport?.connection;
+      const seat = socket?.activeVoice;
+      if (
+        !peer.nativeVoiceOwnerV2 ||
+        (requireMixed && !peer.nativeVoiceMixedV1) ||
+        peer.closed ||
+        peer.replaced ||
+        peer.mediaAdmissionPending ||
+        !socket ||
+        socket.closed ||
+        seat?.roomId !== roomId ||
+        seat.peerId !== peer.id ||
+        seat.transportId !== peer.transport?.id
+      )
+        return false;
+    }
+    return true;
+  }
+
+  function mixedRoomCompatible(roomId: string): boolean {
+    return ownerRoomCompatible(roomId, true);
+  }
+
+  function mixedMediaAuthorized(roomId: string, peerId: string, sources: readonly NativeVoiceMediaSource[]): boolean {
+    const peer = rooms.get(roomId)?.peers.get(peerId);
+    if (!peer || !currentRosterPeer(roomId, peerId)?.nativeVoiceMixedV1) return false;
+    const now = Date.now();
+    return sources.every((source) => {
+      const kind = source === 'camera' ? 'camera' : 'screen';
+      return (peer[kind] && peer.grantedMedia?.[kind] === true) || (peer.mediaClaims?.[kind]?.expiresAt ?? 0) > now;
+    });
+  }
+
   function currentRosterPeer(roomId: string, peerId: string): AdmissionPeer | null {
     const peer = rooms.get(roomId)?.peers.get(peerId);
     if (
       !peer ||
       peer.closed ||
       peer.replaced ||
+      peer.mediaAdmissionPending ||
       !peer.transport?.id ||
       !peer.transport.connection ||
       peer.transport.connection.closed
@@ -272,6 +313,13 @@ export function createRoomPresence(deps: RoomPresenceDeps) {
       accountUserId: peer.accountUserId || null,
       gateGuestPrincipalId: peer.gateGuestPrincipalId || '',
       transportId: id,
+      ...(peer.nativeVoiceOwnerV2 &&
+        active?.roomId === roomId &&
+        active.peerId === peerId &&
+        active.transportId === id && {
+          nativeVoiceOwnerV2: true,
+          ...(peer.nativeVoiceMixedV1 && { nativeVoiceMixedV1: true as const })
+        }),
       ...(desktop && {
         desktop,
         authSessionHash: connection.authSessionHash,
@@ -334,6 +382,9 @@ export function createRoomPresence(deps: RoomPresenceDeps) {
     queueOccupancy,
     waitForRosterPeer,
     currentRosterPeer,
+    ownerRoomCompatible,
+    mixedRoomCompatible,
+    mixedMediaAuthorized,
     prune,
     reset,
     clearOccupancyRetries,

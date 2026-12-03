@@ -3,6 +3,9 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { EventEmitter } from 'node:events';
 import net from 'node:net';
+import { spawn, execFileSync } from 'node:child_process';
+import { RoomServiceClient, TrackSource } from 'livekit-server-sdk';
+import fixture from '../fixtures/private-call-handoff.cjs';
 import test, { mock, type TestContext } from 'node:test';
 import { Type } from 'typebox';
 import { Me } from '@voiceroom/shared/contracts/account';
@@ -15,6 +18,10 @@ import {
   CallDetails,
   CallMissedSeenAnswer,
   CallNotificationTarget,
+  PrivateCallBootstrap,
+  PrivateCallBrowser,
+  PrivateCallMediaAdmission,
+  PrivateCallMediaMapping,
   RingAnswer,
   type CallActionBody
 } from '@voiceroom/shared/contracts/rings';
@@ -72,8 +79,9 @@ async function setup(t: TestContext, envOverrides: Record<string, string> = {}) 
   async function boot(enabled = env.VOICE_CALLS_ENABLED) {
     const { dir, socketPath } = socketDir('call-lifecycle-');
     const sockets: WsSession[] = [];
+    const runtimeEnv: NodeJS.ProcessEnv = { ...env, VOICE_CALLS_ENABLED: enabled };
     const runtime = createApiRuntime({
-      env: { ...env, VOICE_CALLS_ENABLED: enabled },
+      env: runtimeEnv,
       callLiveKitAdmin: {
         async removeCallParticipant(roomId, peerId) {
           if (removalHold) {
@@ -125,8 +133,19 @@ async function setup(t: TestContext, envOverrides: Record<string, string> = {}) 
     return {
       close,
       socketPath,
-      async socket(cookie: string) {
-        const socket = openWs(socketPath, { cookie });
+      enablePrivate(account: string) {
+        runtimeEnv.NATIVE_VOICE_PRIVATE_CALL_V1 = '1';
+        runtimeEnv.NATIVE_VOICE_ACCOUNT_IDS = account;
+      },
+      async socket(cookie: string, desktop = false) {
+        const socket = openWs(socketPath, {
+          cookie,
+          ...(desktop && {
+            headers: {
+              'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) VoiceRoomDesktop/9.9.9 Electron/41.0.0'
+            }
+          })
+        });
         sockets.push(socket);
         await socket.ready;
         return socket;
@@ -328,6 +347,414 @@ const micRecovery = {
   mic: { expectedMs: 3_000, deliveredMs: 2_000, contextMs: 3_000, reopens: 1, replacements: 0 }
 };
 
+test('a fresh private bootstrap distinguishes ordinary encrypted admission from an uncertain private owner', async (t) => {
+  const lab = await setup(t),
+    api = await lab.boot();
+  const [a, b] = await Promise.all([api.account('privacy-a'), api.account('privacy-b')]);
+  await befriend(api, a, b);
+  const aWs = await api.socket(a.cookie, true),
+    bWs = await api.socket(b.cookie);
+  const opened = await start(api, a, b),
+    aSeat = await enter(aWs, opened),
+    accepted = await action(api, b, opened.call.id, 'accept');
+  await enter(bWs, accepted);
+  const pathname = `${basePath}/${opened.call.id}/native-voice`,
+    body = { seatToken: aSeat.seatToken, e2ee: 1, operationId: randomUUID() };
+  const privateToken = () => request(api.socketPath, { method: 'POST', pathname, cookie: a.cookie, body });
+  const off = await privateToken();
+  assert.equal(off.status, 403);
+  assert.equal(off.body.code, 'native_voice_off');
+  await issue(api, a, opened.call.id, aSeat.seatToken);
+  api.enablePrivate(a.id);
+  const legacy = await privateToken();
+  assert.equal(legacy.status, 403);
+  assert.equal(legacy.body.code, 'native_voice_ineligible');
+});
+async function physicalCall(t: TestContext) {
+  const desktop = process.env.VR_VOICE_TEST_PRIVATE_DESKTOP,
+    executable = process.env.VR_VOICE_TEST_LIVEKIT;
+  assert.ok(desktop && executable);
+  const apiKey = 'private-fixture-key',
+    apiSecret = 'private-fixture-secret-must-be-at-least-32-bytes';
+  const sfuPort = 19781,
+    gatePort = 19784;
+  const sfuOrigin = `http://127.0.0.1:${sfuPort}`,
+    gateUrl = `ws://127.0.0.1:${gatePort}`;
+  assert.equal(execFileSync(executable, ['--version'], { encoding: 'utf8' }).trim(), 'livekit-server version 1.13.11');
+  assert.equal(
+    await fetch(sfuOrigin).then(
+      () => true,
+      () => false
+    ),
+    false
+  );
+  const cfg = [
+    'port: ' + String(sfuPort),
+    'rtc:',
+    '  tcp_port: 19782',
+    '  udp_port: 19783',
+    '  use_external_ip: false',
+    'keys:',
+    `  ${apiKey}: ${apiSecret}`
+  ].join('\n');
+  const server = spawn(executable, ['--config-body', cfg, '--node-ip', '127.0.0.1', '--bind', '127.0.0.1'], {
+    stdio: 'ignore',
+    windowsHide: true
+  });
+  const stopped = new Promise<void>((resolve) => server.once('close', () => resolve()));
+  t.after(async () => {
+    server.kill();
+    await stopped;
+  });
+  await until(async () => {
+    assert.equal(server.exitCode, null);
+    return fetch(sfuOrigin).then(
+      (r) => r.ok,
+      () => false
+    );
+  }, 'pinned SFU ready');
+  const lab = await setup(t, {
+    NATIVE_VOICE_MIXED_V1: '1',
+    LIVEKIT_INTERNAL_URL: sfuOrigin.replace('http:', 'ws:'),
+    LIVEKIT_GATE_PUBLIC_URL: gateUrl,
+    LIVEKIT_API_KEY: apiKey,
+    LIVEKIT_API_SECRET: apiSecret
+  });
+  const gate = createLiveKitAuthGateService({
+    pool: lab.pool,
+    secret: gateSecret,
+    apiKey,
+    apiSecret,
+    superviseWidgets: false,
+    upstreamUrl: `ws://127.0.0.1:${sfuPort}`
+  });
+  const gateServer = gate.createServer();
+  await new Promise<void>((resolve, reject) => {
+    gateServer.once('error', reject);
+    gateServer.listen(gatePort, '127.0.0.1', resolve);
+  });
+  t.after(async () => {
+    await gate.stop();
+    gateServer.close();
+  });
+  const api = await lab.boot();
+  return { desktop, api, sfuOrigin, apiKey, apiSecret };
+}
+test(
+  'authenticated private microphone rotates to a fresh encrypted browser seat in the same live call',
+  {
+    skip: !process.env.VR_VOICE_TEST_PRIVATE_DESKTOP || !process.env.VR_VOICE_TEST_LIVEKIT,
+    timeout: 120_000
+  },
+  async (t) => {
+    const { desktop, api, sfuOrigin, apiKey, apiSecret } = await physicalCall(t);
+    const [a, b] = await Promise.all([api.account('private-a'), api.account('private-b')]);
+    api.enablePrivate(a.id);
+    await befriend(api, a, b);
+    const [aWs, bWs] = await Promise.all([api.socket(a.cookie, true), api.socket(b.cookie)]);
+    const opened = await start(api, a, b),
+      oldSeat = await enter(aWs, opened);
+    const accepted = await action(api, b, opened.call.id, 'accept'),
+      remoteSeat = await enter(bWs, accepted);
+    const callId = opened.call.id;
+    const other = await issue(api, b, callId, remoteSeat.seatToken);
+    const endpoint = `${basePath}/${callId}/native-voice`,
+      operation = { seatToken: oldSeat.seatToken, e2ee: 1, mixed: 1, operationId: randomUUID() };
+    const response = await request(api.socketPath, {
+      method: 'POST',
+      pathname: endpoint,
+      cookie: a.cookie,
+      body: operation
+    });
+    assert.equal(response.status, 200, JSON.stringify(response.body));
+    const managed = checked(PrivateCallBootstrap, response.body, 'private bootstrap');
+    assert.deepEqual(
+      { local: managed.identity, remote: managed.peer },
+      { local: oldSeat.peerId, remote: remoteSeat.peerId }
+    );
+    const browser = await fixture.browsers(t);
+    const remote = await browser(
+      { callId, peer: oldSeat.peerId, url: other.url, token: other.token, initiator: false },
+      true
+    );
+    const before = await remote.sid();
+    const native = await fixture.native(t, desktop, managed);
+    const actionBody = { seatToken: oldSeat.seatToken, e2ee: 1, generation: managed.generation };
+    const activated = await request(api.socketPath, {
+      method: 'POST',
+      pathname: endpoint + '/activate',
+      cookie: a.cookie,
+      body: actionBody
+    });
+    assert.equal(activated.status, 200, JSON.stringify(activated.body));
+    const incompatible = await request(api.socketPath, {
+      method: 'POST',
+      pathname: endpoint + '/media',
+      cookie: a.cookie,
+      body: { ...actionBody, operationId: randomUUID(), sources: ['camera'] }
+    });
+    assert.equal(incompatible.status, 409);
+    assert.equal(incompatible.body.code, 'private_media_ineligible');
+    await until(
+      async () => Boolean(native.code() && JSON.stringify(native.code()) === JSON.stringify(await remote.code())),
+      'native and original browser share four emoji'
+    );
+    await native.tone();
+    await until(
+      () => remote.decoded(oldSeat.peerId, 400),
+      'original encrypted receiver decodes the native fixture'
+    ).catch(async (error: unknown) => {
+      t.diagnostic(JSON.stringify(await remote.info()));
+      throw error;
+    });
+    const firstCode = await remote.code();
+    const fallback = await request(
+      api.socketPath,
+      { method: 'POST', pathname: endpoint + '/browser', cookie: a.cookie, body: actionBody },
+      PrivateCallBrowser
+    );
+    assert.equal(fallback.status, 200);
+    const next = await enter(aWs, { ...opened, voiceAdmission: fallback.body.voiceAdmission });
+    assert.notEqual(next.peerId, oldSeat.peerId);
+    const observed = await waitForWsType(
+      bWs.frames,
+      'room.peer.joined',
+      (frame) => frame.payload.peer.id === next.peerId
+    );
+    await remote.roster(observed.payload.peer.id);
+    const admin = new RoomServiceClient(sfuOrigin, apiKey, apiSecret);
+    assert.ok(!(await admin.listParticipants(managed.room)).some((p) => p.identity === oldSeat.peerId));
+    const token = await issue(api, a, callId, next.seatToken);
+    const encrypted = await browser(
+      { callId, peer: remoteSeat.peerId, url: token.url, token: token.token, initiator: true },
+      false
+    );
+    await until(async () => {
+      const code = await encrypted.code();
+      return Boolean(
+        code &&
+        JSON.stringify(code) !== JSON.stringify(firstCode) &&
+        JSON.stringify(code) === JSON.stringify(await remote.code())
+      );
+    }, 'replacement and original browser rekey');
+    await encrypted.tone(760);
+    await until(() => remote.decoded(next.peerId, 760), 'original recipient decodes replacement 760 Hz tone');
+    assert.equal(await remote.sid(), before);
+    await native.close();
+  }
+);
+test(
+  'two authenticated private helpers hear each other and rotate their own seats to encrypted Chromium',
+  {
+    skip: !process.env.VR_VOICE_TEST_PRIVATE_DESKTOP || !process.env.VR_VOICE_TEST_LIVEKIT,
+    timeout: 120_000
+  },
+  async (t) => {
+    const { desktop, api, sfuOrigin, apiKey, apiSecret } = await physicalCall(t);
+    const [a, b] = await Promise.all([api.account('dual-alice'), api.account('dual-bob')]);
+    api.enablePrivate([a.id, b.id].join(','));
+    await befriend(api, a, b);
+    const [aWs, bWs] = await Promise.all([api.socket(a.cookie, true), api.socket(b.cookie, true)]);
+    const opened = await start(api, a, b),
+      aSeat = await enter(aWs, opened),
+      callId = opened.call.id;
+    const endpoint = `${basePath}/${callId}/native-voice`;
+    const send = (cookie: string, path: string, body: object) =>
+      request(api.socketPath, { method: 'POST', pathname: endpoint + path, cookie, body });
+    const firstOp = { seatToken: aSeat.seatToken, e2ee: 1, mixed: 1, operationId: randomUUID() };
+    const waiting = await send(a.cookie, '', firstOp);
+    assert.equal(waiting.status, 403);
+    assert.equal(waiting.body.code, 'native_voice_ineligible');
+    const accepted = await action(api, b, callId, 'accept'),
+      bSeat = await enter(bWs, accepted);
+    const secondOp = { ...firstOp, seatToken: bSeat.seatToken, operationId: randomUUID() };
+    const [ga, gb] = await Promise.all([send(a.cookie, '', firstOp), send(b.cookie, '', secondOp)]);
+    const aa = checked(PrivateCallBootstrap, ga.body, 'Alice native'),
+      bb = checked(PrivateCallBootstrap, gb.body, 'Bob native');
+    assert.equal(aa.identity, bb.peer);
+    assert.equal(bb.identity, aa.peer);
+    assert.notEqual(aa.generation, bb.generation);
+    const [na, nb] = await Promise.all([
+      fixture.native(t, desktop, aa, 'initiator'),
+      fixture.native(t, desktop, bb, 'responder')
+    ]);
+    const aBound = { seatToken: aSeat.seatToken, e2ee: 1, generation: aa.generation },
+      bBound = { seatToken: bSeat.seatToken, e2ee: 1, generation: bb.generation };
+    const grants = await Promise.all([send(a.cookie, '/activate', aBound), send(b.cookie, '/activate', bBound)]);
+    assert.deepEqual(
+      grants.map((r) => r.status),
+      [200, 200]
+    );
+    await until(
+      () => Boolean(na.code() && JSON.stringify(na.code()) === JSON.stringify(nb.code())),
+      'native-native matching key'
+    );
+    const old = JSON.stringify(na.code());
+    await Promise.all([na.tone(), nb.tone()]);
+    await until(() => Boolean(na.remoteTrack() && nb.remoteTrack()), 'both encrypted native publications');
+    await Promise.all([na.listen(na.remoteTrack()), nb.listen(nb.remoteTrack())]);
+    await until(
+      () => na.blocks() > 15 && nb.blocks() > 15,
+      'both native helpers decoded the other synthetic microphone'
+    );
+
+    const aMedia = { ...aBound, operationId: randomUUID(), sources: ['camera', 'screen_share', 'screen_share_audio'] };
+    const bMedia = { ...bBound, operationId: randomUUID(), sources: [] };
+    assert.equal((await send(b.cookie, '/media', { ...bMedia, sources: ['microphone'] })).status, 400);
+    assert.equal(
+      (await send(b.cookie, '/media', { ...bMedia, sources: ['screen_share_audio'] })).body.code,
+      'private_media_sources'
+    );
+    const issued = await send(a.cookie, '/media', aMedia);
+    assert.equal(issued.status, 200, JSON.stringify(issued.body));
+    const camera = checked(PrivateCallMediaAdmission, issued.body, 'camera media lease');
+    assert.match(camera.identity, new RegExp('^' + aSeat.peerId + '#media\\.[a-f0-9]{32}$'));
+    assert.equal(camera.remoteGeneration, bb.generation);
+    assert.deepEqual((await send(a.cookie, '/media', aMedia)).body, issued.body, 'lost response can be replayed');
+    assert.equal((await send(a.cookie, '/media', { ...aMedia, sources: ['camera'] })).status, 409);
+    const view = checked(
+      PrivateCallMediaAdmission,
+      (await send(b.cookie, '/media', bMedia)).body,
+      'viewer media lease'
+    );
+    assert.equal(view.remoteGeneration, aa.generation);
+    const browser = await fixture.browsers(t);
+    const admin = new RoomServiceClient(sfuOrigin, apiKey, apiSecret);
+    const [closeCamera, closeView] = await Promise.all([browser.media(camera), browser.media(view)]);
+    const permissions = async (identity: string) => (await admin.getParticipant(aa.room, identity)).permission;
+    assert.equal((await permissions(camera.identity))?.canPublish, false);
+    assert.equal((await permissions(view.identity))?.canPublish, false);
+    const aChild = { ...aBound, mediaLeaseId: camera.mediaLeaseId };
+    const bChild = { ...bBound, mediaLeaseId: view.mediaLeaseId };
+    const mapping = async () =>
+      checked(PrivateCallMediaMapping, (await send(b.cookie, '/media/mapping', bBound)).body, 'remote media mapping')
+        .remote;
+    assert.equal(await mapping(), null, 'a read-only bootstrap does not map a publisher');
+    assert.equal(
+      (await send(b.cookie, '/media/activate', { ...bChild, mediaLeaseId: camera.mediaLeaseId })).status,
+      409
+    );
+    assert.equal((await send(a.cookie, '/media/activate', aChild)).status, 200);
+    assert.equal((await send(b.cookie, '/media/activate', bChild)).status, 200);
+    const rights = await permissions(camera.identity);
+    assert.equal(rights?.canUpdateMetadata, false);
+    assert.equal(rights?.canPublishData, false);
+    assert.deepEqual(rights?.canPublishSources, [
+      TrackSource.CAMERA,
+      TrackSource.SCREEN_SHARE,
+      TrackSource.SCREEN_SHARE_AUDIO
+    ]);
+    assert.equal((await permissions(view.identity))?.canPublish, false);
+    const mapped = await mapping();
+    assert.ok(mapped);
+    assert.deepEqual(mapped, {
+      identity: camera.identity,
+      mediaLeaseId: camera.mediaLeaseId,
+      sources: camera.sources,
+      expiresAt: mapped.expiresAt,
+      generation: aa.generation,
+      remoteGeneration: bb.generation
+    });
+    const validate = new URL(camera.url);
+    validate.protocol = 'http:';
+    validate.pathname = '/rtc/validate';
+    validate.searchParams.set('access_token', camera.token);
+    assert.equal((await fetch(validate)).status, 403, 'the read-only signaling grant is one-shot');
+    assert.equal((await send(a.cookie, '/media/retire', aChild)).status, 200);
+    assert.equal(await mapping(), null);
+    assert.equal((await send(a.cookie, '/media', aMedia)).body.code, 'private_media_stale');
+    await closeCamera();
+
+    assert.equal((await send(b.cookie, '/browser', { ...bBound, generation: aa.generation })).status, 404);
+    const fall = async (cookie: string, bound: typeof aBound) => {
+      const res = await send(cookie, '/browser', bound);
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      return checked(PrivateCallBrowser, res.body, 'rotated browser seat');
+    };
+    const fa = await fall(a.cookie, aBound),
+      newA = await enter(aWs, { ...opened, voiceAdmission: fa.voiceAdmission });
+    await waitForWsType(bWs.frames, 'room.peer.joined', (frame) => frame.payload.peer.id === newA.peerId);
+    assert.equal(await mapping(), null);
+    assert.equal((await send(b.cookie, '/media/renew', bChild)).status, 409);
+    assert.ok(!(await admin.listParticipants(aa.room)).some((p) => p.identity === view.identity));
+    await closeView();
+    const ta = await issue(api, a, callId, newA.seatToken);
+    const ac = await browser({ callId, peer: bSeat.peerId, url: ta.url, token: ta.token, initiator: true }, false);
+    const aSid = await ac.sid();
+    assert.notEqual((await send(b.cookie, '/activate', bBound)).status, 200);
+    const fb = await fall(b.cookie, bBound),
+      newB = await enter(bWs, { ...accepted, voiceAdmission: fb.voiceAdmission });
+    const observed = await waitForWsType(
+      aWs.frames,
+      'room.peer.joined',
+      (frame) => frame.payload.peer.id === newB.peerId
+    );
+    await ac.roster(observed.payload.peer.id);
+    const tb = await issue(api, b, callId, newB.seatToken);
+    const bc = await browser({ callId, peer: newA.peerId, url: tb.url, token: tb.token, initiator: false }, false);
+    await until(async () => {
+      const code = await ac.code();
+      return Boolean(code && JSON.stringify(code) !== old && JSON.stringify(code) === JSON.stringify(await bc.code()));
+    }, 'new encrypted browser key agreed');
+    await Promise.all([ac.tone(760), bc.tone(620)]);
+    await until(
+      async () => (await ac.decoded(newB.peerId, 620)) && (await bc.decoded(newA.peerId, 760)),
+      'both browsers decode new source tones'
+    );
+    assert.equal(await ac.sid(), aSid);
+    assert.deepEqual(
+      (await admin.listParticipants(aa.room)).map((p) => p.identity).sort(),
+      [newA.peerId, newB.peerId].sort()
+    );
+    await Promise.all([na.close(), nb.close()]);
+  }
+);
+// VR_PRIVATE_ADMITTED_ELECTRON opts into real packaged media on the pinned local SFU.
+// Set VR_VOICE_TEST_PRIVATE_DESKTOP, VR_VOICE_TEST_LIVEKIT and a receive-test
+// VR_VOICE_TEST_PRIVATE_HELPER. An optional VR_PRIVATE_TEST_ASAR selects a built archive.
+test(
+  'authenticated private admission drives the packaged camera while both native microphones keep their seats',
+  {
+    skip:
+      !process.env.VR_PRIVATE_ADMITTED_ELECTRON ||
+      !process.env.VR_VOICE_TEST_PRIVATE_DESKTOP ||
+      !process.env.VR_VOICE_TEST_PRIVATE_HELPER ||
+      !process.env.VR_VOICE_TEST_LIVEKIT,
+    timeout: 120_000
+  },
+  async (t) => {
+    const { desktop, api, sfuOrigin, apiKey, apiSecret } = await physicalCall(t);
+    const [a, b] = await Promise.all([api.account('packaged-a'), api.account('packaged-b')]);
+    api.enablePrivate([a.id, b.id].join(','));
+    await befriend(api, a, b);
+    const [aWs, bWs] = await Promise.all([api.socket(a.cookie, true), api.socket(b.cookie, true)]);
+    const opened = await start(api, a, b);
+    const aSeat = await enter(aWs, opened);
+    const accepted = await action(api, b, opened.call.id, 'accept');
+    const bSeat = await enter(bWs, accepted);
+    const seats = [
+      [a, aSeat],
+      [b, bSeat]
+    ] as const;
+    const owners = await Promise.all(
+      seats.map(async ([account, seat]) => {
+        const result = await request(
+          api.socketPath,
+          {
+            method: 'POST',
+            pathname: basePath + '/' + opened.call.id + '/native-voice',
+            body: { seatToken: seat.seatToken, operationId: randomUUID(), e2ee: 1, mixed: 1 },
+            cookie: account.cookie
+          },
+          PrivateCallBootstrap
+        );
+        assert.equal(result.status, 200);
+        return { cookie: account.cookie, seatToken: seat.seatToken, grant: result.body };
+      })
+    );
+    await fixture.admittedElectron(t, desktop, { socketPath: api.socketPath, sfuOrigin, apiKey, apiSecret, owners });
+  }
+);
 test('cross-dial coalesces, an accepting participant switches rooms, and late actions keep both seats', async (t) => {
   const lab = await setup(t);
   const api = await lab.boot();

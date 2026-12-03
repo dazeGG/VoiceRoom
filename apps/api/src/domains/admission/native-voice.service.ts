@@ -2,19 +2,33 @@ import { createHash, randomUUID } from 'node:crypto';
 import type {
   NativeVoiceAdmission,
   NativeVoiceAdmissionBody,
+  NativeVoiceOwnerRequest,
+  NativeVoiceOwnerLeaseRequest,
+  NativeVoiceOwnerAdmission,
+  NativeVoiceOwnerAcknowledgement,
+  NativeVoiceOwnerStatus,
+  NativeVoiceOwnerStatusRequest,
   NativeVoicePreference,
   NativeVoiceRenewal,
   NativeVoiceRenewalBody,
   NativeVoiceStage
 } from '@voiceroom/shared/contracts/admission';
-import type { NativeVoiceCompanions, RoomSnapshot } from '@voiceroom/shared/contracts/realtime';
-import { isReservedPeerId, nativeVoiceIdentity } from '@voiceroom/shared/validation';
+import type { NativeVoiceCompanions, NativeVoiceOwners, RoomSnapshot } from '@voiceroom/shared/contracts/realtime';
+import { isReservedPeerId, nativeVoiceIdentity, nativeVoiceOwnerIdentity } from '@voiceroom/shared/validation';
+import { TrackSource, type ParticipantInfo } from 'livekit-server-sdk';
 import type { Logger } from 'pino';
 import { tokensMatch } from '../../platform/crypto/tokens-match.ts';
 import type { AdmissionPeer } from './admission.service.ts';
 import type { LiveKitCredentialProvider } from './livekit-credential-provider.ts';
 import type { RoomMediaAssignment } from './livekit-config.ts';
-import { nativeVoiceMedia, type NativeVoiceLease, type NativeVoiceRepository } from './native-voice.repository.ts';
+import {
+  leaseMediaIdentity,
+  nativeVoiceMedia,
+  type NativeVoiceLease,
+  type NativeVoiceRepository
+} from './native-voice.repository.ts';
+import { createNativeVoiceMediaService, type MediaAdmin } from './native-voice-media.service.ts';
+import type { VoiceOwner } from './native-voice-owner.repository.ts';
 
 const LEASE_MS = 60_000;
 const SWEEP_MS = 1_000;
@@ -37,7 +51,11 @@ type LiveLease = NativeVoiceLease & {
   policyRevoked?: true;
 };
 
-function owns(peer: AdmissionPeer | null, body: NativeVoiceAdmissionBody, { accountId, authSessionHash }: Caller) {
+function owns(
+  peer: AdmissionPeer | null,
+  body: Pick<NativeVoiceAdmissionBody, 'generation' | 'sessionToken'>,
+  { accountId, authSessionHash }: Caller
+) {
   return (
     peer?.desktop === true &&
     peer.accountUserId === accountId &&
@@ -50,24 +68,52 @@ function owns(peer: AdmissionPeer | null, body: NativeVoiceAdmissionBody, { acco
 export function createNativeVoiceService(deps: {
   policy(): { stage: NativeVoiceStage; accounts: ReadonlySet<string>; cap: number; defaultPercent: number };
   repository(): NativeVoiceRepository | null;
-  provider(): LiveKitCredentialProvider | null;
+  provider(): Pick<LiveKitCredentialProvider, 'issueAdmission' | 'ownerBootstrap' | 'refreshCompanionToken'> | null;
   rosterPeer(roomId: string, peerId: string): AdmissionPeer | null;
   mainRoom(roomId: string): Promise<boolean>;
   banned(roomId: string, accountId: string, ip: string): Promise<unknown>;
   roomName(roomId: string): string;
   removeParticipant(roomId: string, identity: string, media: RoomMediaAssignment): Promise<void>;
+  mixed?: MediaAdmin & { provider(): Pick<LiveKitCredentialProvider, 'mixedBootstrap'> | null };
+  owner?: {
+    enabled(): boolean;
+    compatible(roomId: string): boolean;
+    participant(roomId: string, identity: string, media: RoomMediaAssignment): Promise<ParticipantInfo>;
+    grant(roomId: string, identity: string, media: RoomMediaAssignment): Promise<ParticipantInfo>;
+    retire(roomId: string, identity: string, media: RoomMediaAssignment): Promise<void>;
+    publish(roomId: string, mapping: NativeVoiceOwners): void;
+  };
   publish(roomId: string, mapping: NativeVoiceCompanions): void;
   noteIssued?(roomId: string, peerId: string, generation: string, attempt: NativeVoiceAttempt): void;
   publishRevocation?(roomId: string, peerId: string, generation: string): void;
   logger(): Pick<Logger, 'error'>;
   recordFailure(): void;
 }) {
+  const mixed = createNativeVoiceMediaService({
+    admin: deps.mixed,
+    repo: () => deps.repository(),
+    provider: () => deps.mixed?.provider() ?? null,
+    owns: (request, caller) => owns(deps.rosterPeer(request.roomId, request.peerId), request, caller),
+    allowed: (request, caller) => Boolean(ownerAllowed({ ...request, version: 2 }, caller)),
+    ownerEligible,
+    banned: (room, account, ip) => deps.banned(room, account, ip),
+    publish: publishOwners,
+    participant: async (room, id, media) => {
+      if (!deps.owner) throw new Error('Voice owner lookup unavailable');
+      return deps.owner.participant(room, id, media);
+    },
+    cutoff: async (room, id, media) => {
+      if (!deps.owner) throw new Error('Voice owner cutoff unavailable');
+      await deps.owner.retire(room, id, media);
+    }
+  });
   const issuing = new Set<string>();
   const cleaning = new Map<string, Promise<void>>();
   const live = new Map<string, LiveLease>();
   let slots = 0;
   let timer: ReturnType<typeof setInterval> | undefined;
   let running: Promise<void> | undefined;
+  let mediaSweep: Promise<void> | undefined;
   let stopping = false;
 
   function inDefaultCohort(account: string, defaultPercent: number): boolean {
@@ -114,6 +160,12 @@ export function createNativeVoiceService(deps: {
       !lease.policyRevoked &&
       lease.expires_at.getTime() > Date.now() &&
       peer?.desktop === true &&
+      (!lease.is_owner ||
+        (peer.nativeVoiceOwnerV2 === true &&
+          peer.nativeVoicePreference === 'on' &&
+          deps.owner?.enabled() === true &&
+          deps.owner.compatible(lease.room_id) &&
+          deps.policy().accounts.has(lease.account_id))) &&
       peer.accountUserId === lease.account_id &&
       peer.transportId === lease.generation &&
       tokensMatch(peer.authSessionHash, lease.authSessionHash) &&
@@ -123,13 +175,19 @@ export function createNativeVoiceService(deps: {
 
   function mapping(roomId: string): NativeVoiceCompanions {
     const companions = [...live.values()]
-      .filter((lease) => lease.room_id === roomId && current(lease) && (lease.valid_until?.getTime() ?? 0) > Date.now())
+      .filter(
+        (lease) =>
+          !lease.is_owner &&
+          lease.room_id === roomId &&
+          current(lease) &&
+          (lease.valid_until?.getTime() ?? 0) > Date.now()
+      )
       .map((lease) => ({ identity: nativeVoiceIdentity(lease.peer_id, lease.id), peerId: lease.peer_id }));
     return { version: 1, companions };
   }
 
   async function retire(repo: NativeVoiceRepository, lease: NativeVoiceLease): Promise<void> {
-    const { id, room_id: roomId, peer_id: peerId } = lease;
+    const { id, room_id: roomId } = lease;
     const retired = await repo.retire(lease, new Date());
     const active = live.get(id);
     if (active) {
@@ -137,7 +195,17 @@ export function createNativeVoiceService(deps: {
       live.delete(id);
       deps.publish(roomId, mapping(roomId));
     }
-    if (retired) await deps.removeParticipant(roomId, nativeVoiceIdentity(peerId, id), nativeVoiceMedia(lease));
+    if (retired) {
+      const media = nativeVoiceMedia(lease),
+        identity = leaseMediaIdentity(lease);
+      if (lease.is_owner) {
+        if (!deps.owner) throw new Error('Voice owner cutoff is unavailable');
+        await deps.owner.retire(roomId, identity, media);
+        await mixed.drainParent(id);
+        await repo.owners.confirmRetired(id);
+        await publishOwners(roomId);
+      } else await deps.removeParticipant(roomId, identity, media);
+    }
   }
 
   function report(error: unknown): void {
@@ -177,6 +245,14 @@ export function createNativeVoiceService(deps: {
   }
 
   function reconcile(): Promise<void> {
+    // Removing a child on a slow SFU must not suspend the independent
+    // five-second heartbeat for every microphone in the process.
+    mediaSweep ??= mixed
+      .sweep()
+      .catch(report)
+      .finally(() => {
+        mediaSweep = undefined;
+      });
     // Push policy revocation to the owning renderer even while the DB or SFU is blocked.
     for (const lease of live.values()) {
       if (!lease.sliding || lease.policyRevoked) continue;
@@ -209,6 +285,7 @@ export function createNativeVoiceService(deps: {
     await running;
     if (live.size || slots) await reconcile();
     await Promise.all(cleaning.values());
+    await mediaSweep;
   }
 
   async function admit(body: NativeVoiceAdmissionBody, caller: Caller): Promise<Decision<NativeVoiceAdmission>> {
@@ -299,6 +376,7 @@ export function createNativeVoiceService(deps: {
     const lease = live.get(leaseId);
     if (
       !lease?.sliding ||
+      lease.is_owner ||
       lease.room_id !== roomId ||
       lease.peer_id !== peerId ||
       lease.generation !== generation ||
@@ -349,7 +427,273 @@ export function createNativeVoiceService(deps: {
     return { status: 'issued', admission: { ok: true, version: 1, leaseId, expiresAt: expiresAt.getTime(), token } };
   }
 
+  function ownerAllowed(request: NativeVoiceOwnerStatusRequest, caller: Caller) {
+    const policy = deps.policy();
+    const peer = deps.rosterPeer(request.roomId, request.peerId);
+    return (
+      !stopping &&
+      deps.owner?.enabled() &&
+      deps.owner.compatible(request.roomId) &&
+      policy.stage === 'receive' &&
+      policy.cap > 0 &&
+      policy.accounts.has(caller.accountId) &&
+      peer?.nativeVoiceOwnerV2 === true &&
+      peer.nativeVoicePreference === 'on' &&
+      !isReservedPeerId(request.peerId) &&
+      owns(peer, request, caller)
+    );
+  }
+  async function ownerStatus(
+    request: NativeVoiceOwnerStatusRequest,
+    caller: Caller
+  ): Promise<Decision<NativeVoiceOwnerStatus>> {
+    const current = () =>
+      !isReservedPeerId(request.peerId) && owns(deps.rosterPeer(request.roomId, request.peerId), request, caller);
+    if (!current() || (await deps.banned(request.roomId, caller.accountId, caller.ip))) return { status: 'ineligible' };
+    const repo = deps.repository();
+    if (!repo) return { status: 'unavailable' };
+    const row = await repo.owners.latest(request.roomId, request.peerId, caller.accountId);
+    if (!current()) return { status: 'stale' };
+    if (!row)
+      return { status: 'issued', admission: { ok: true, version: 2, leaseId: null, operationId: null, phase: 'none' } };
+    const phase = row.phase;
+    if (
+      phase !== 'preparing' &&
+      phase !== 'ready' &&
+      phase !== 'granting' &&
+      phase !== 'active' &&
+      phase !== 'retiring' &&
+      phase !== 'retired'
+    )
+      return { status: 'unavailable' };
+    return {
+      status: 'issued',
+      admission: { ok: true, version: 2, leaseId: row.id, operationId: row.operation_id, phase }
+    };
+  }
+  const ownerMapping = async (roomId: string) => deps.repository()?.owners.mapping(roomId);
+  async function ownerEligible(roomId: string, peerId: string) {
+    const peer = deps.rosterPeer(roomId, peerId);
+    const policy = deps.policy();
+    if (
+      stopping ||
+      !deps.owner?.enabled() ||
+      !peer?.desktop ||
+      !peer.accountUserId ||
+      !peer.authSessionHash ||
+      !peer.nativeVoiceOwnerV2 ||
+      peer.nativeVoicePreference !== 'on' ||
+      policy.stage !== 'receive' ||
+      policy.cap <= 0 ||
+      !policy.accounts.has(peer.accountUserId) ||
+      !deps.owner.compatible(roomId)
+    )
+      return false;
+    return (await deps.repository()?.owners.eligible(roomId, peerId)) === true;
+  }
+  async function publishOwners(roomId: string) {
+    const result = await ownerMapping(roomId);
+    if (result) deps.owner?.publish(roomId, result);
+  }
+  async function stopOwner(repo: NativeVoiceRepository, owner: VoiceOwner) {
+    if (owner.phase === 'retired') return;
+    await repo.owners.retireOwner(owner);
+    live.delete(owner.id);
+    await publishOwners(owner.room_id);
+    const identity = nativeVoiceOwnerIdentity(owner.peer_id, owner.id);
+    if (!deps.owner) throw new Error('Voice owner cutoff is unavailable');
+    await deps.owner.retire(owner.room_id, identity, nativeVoiceMedia(owner));
+    await mixed.drainParent(owner.id);
+    await repo.owners.confirmRetired(owner.id);
+  }
+  async function drainOwnerRoom(
+    roomId: string,
+    expected?: Parameters<NativeVoiceRepository['owners']['startLegacy']>[1]
+  ) {
+    const repo = deps.repository();
+    if (!repo?.owners) return false;
+    const draining = await repo.owners.startLegacy(roomId, expected);
+    if (draining === 'stale') return false;
+    if (!draining) return true;
+    await publishOwners(roomId);
+    await Promise.all(draining.owners.map((owner) => stopOwner(repo, owner)));
+    if (!expected) await repo.owners.finishLegacy(roomId, draining.revision);
+    return true;
+  }
+  async function requireLegacyRoom(roomId: string) {
+    await drainOwnerRoom(roomId);
+  }
+  async function downgradeOwner(
+    request: NativeVoiceOwnerLeaseRequest,
+    caller: Caller
+  ): Promise<Decision<NativeVoiceOwnerAcknowledgement>> {
+    const repo = deps.repository();
+    const peer = () => deps.rosterPeer(request.roomId, request.peerId);
+    if (!repo || !owns(peer(), request, caller) || (await deps.banned(request.roomId, caller.accountId, caller.ip)))
+      return { status: 'ineligible' };
+    const drained = await drainOwnerRoom(request.roomId, {
+      id: request.leaseId,
+      peerId: request.peerId,
+      accountId: caller.accountId,
+      current: () => owns(peer(), request, caller)
+    });
+    if (!drained) return { status: 'stale' };
+    return { status: 'issued', admission: { ok: true, version: 2, leaseId: request.leaseId, expiresAt: Date.now() } };
+  }
+  async function allowCanonical(roomId: string, peerId: string, accountId: string, current: () => boolean) {
+    // A cold client may have lost its lease before the feature was disabled.
+    // A replacement realtime transport can also recover an orphaned owner.
+    const repo = deps.repository();
+    if (!repo?.owners) return;
+    const head = await repo.owners.latest(roomId, peerId, accountId, true);
+    if (!head || !current()) return;
+    if (head.generation === deps.rosterPeer(roomId, peerId)?.transportId && (await ownerEligible(roomId, peerId)))
+      return;
+    await drainOwnerRoom(roomId, { id: head.id, peerId, accountId, current });
+  }
+  async function retireOwnerPeer(roomId: string, peerId: string) {
+    const repo = deps.repository();
+    if (!repo?.owners) return;
+    const owners = await repo.owners.forPeer(roomId, peerId);
+    await Promise.all(owners.map((owner) => stopOwner(repo, owner)));
+  }
+  async function admitOwner(
+    request: NativeVoiceOwnerRequest,
+    caller: Caller
+  ): Promise<Decision<NativeVoiceOwnerAdmission>> {
+    if (!ownerAllowed(request, caller)) return { status: 'ineligible' };
+    if (!(await deps.mainRoom(request.roomId))) return { status: 'wrong_room' };
+    if (await deps.banned(request.roomId, caller.accountId, caller.ip)) return { status: 'banned' };
+    const repo = deps.repository(),
+      provider = deps.provider();
+    if (!repo || !provider || !ownerAllowed(request, caller)) return { status: 'unavailable' };
+    const owner = await repo.owners.begin(request, caller.accountId, deps.policy().cap);
+    if (!owner) return { status: 'stale' };
+    issuing.add(owner.id);
+    try {
+      if (owner.previous_id) {
+        const previous = await repo.owners.byId(owner.previous_id);
+        if (!previous) return { status: 'stale' };
+        await stopOwner(repo, previous);
+      }
+      if (!ownerAllowed(request, caller)) return { status: 'stale' };
+      const admission = await provider.ownerBootstrap({
+        roomId: owner.room_id,
+        peerId: owner.peer_id,
+        accountId: caller.accountId,
+        leaseId: owner.id,
+        issuedAt: owner.issued_at,
+        expiresAt: owner.bootstrap_expires_at,
+        media: nativeVoiceMedia(owner),
+        epoch: owner.principal_epoch
+      });
+      const mixedCompatible =
+        deps.rosterPeer(owner.room_id, owner.peer_id)?.nativeVoiceMixedV1 === true &&
+        deps.mixed?.compatible(owner.room_id) === true;
+      if (!(await repo.owners.prepare(owner, admission.gateCredentialHash, mixedCompatible)))
+        return { status: 'stale' };
+      const lease = await repo.owners.lease(owner.id);
+      if (!lease || lease.retired_at || +lease.expires_at <= Date.now() || !ownerAllowed(request, caller))
+        return { status: 'stale' };
+      live.set(owner.id, {
+        ...lease,
+        authSessionHash: caller.authSessionHash,
+        sliding: true,
+        livekitRoom: admission.room,
+        attempt: {}
+      });
+      return {
+        status: 'issued',
+        admission: {
+          ok: true,
+          version: 2,
+          leaseId: owner.id,
+          identity: nativeVoiceOwnerIdentity(owner.peer_id, owner.id),
+          generation: owner.generation,
+          operationId: owner.operation_id,
+          expiresAt: +lease.expires_at,
+          room: admission.room,
+          token: admission.token,
+          ttlSeconds: admission.ttlSeconds,
+          url: admission.url
+        }
+      };
+    } finally {
+      issuing.delete(owner.id);
+    }
+  }
+  async function useOwner(
+    request: NativeVoiceOwnerLeaseRequest,
+    caller: Caller,
+    activate: boolean
+  ): Promise<Decision<NativeVoiceOwnerAcknowledgement>> {
+    const repo = deps.repository(),
+      admin = deps.owner;
+    if (!repo || !admin || !ownerAllowed(request, caller)) return { status: 'ineligible' };
+    if (await deps.banned(request.roomId, caller.accountId, caller.ip)) return { status: 'banned' };
+    const owner = await repo.owners.byId(request.leaseId);
+    const lease = live.get(request.leaseId);
+    if (
+      !owner ||
+      !lease?.is_owner ||
+      !current(lease) ||
+      owner.room_id !== request.roomId ||
+      owner.peer_id !== request.peerId ||
+      owner.account_id !== caller.accountId ||
+      owner.generation !== request.generation ||
+      !tokensMatch(caller.authSessionHash, lease.authSessionHash)
+    )
+      return { status: 'stale' };
+    if (activate && owner.phase !== 'active') {
+      if (!['ready', 'granting'].includes(owner.phase) || !owner.forwarded_at) return { status: 'stale' };
+      const identity = nativeVoiceOwnerIdentity(owner.peer_id, owner.id),
+        media = nativeVoiceMedia(owner);
+      let member = await admin.participant(owner.room_id, identity, media);
+      if (
+        !member.sid ||
+        member.identity !== identity ||
+        member.attributes['vr.owner.lease'] !== owner.id ||
+        !ownerAllowed(request, caller)
+      )
+        return { status: 'stale' };
+      if (owner.phase === 'ready') {
+        if (member.permission?.canPublish !== false || !(await repo.owners.claimGrant(owner, member.sid)))
+          return { status: 'stale' };
+        member = await admin.grant(owner.room_id, identity, media);
+      }
+      const permission = member.permission;
+      if (
+        member.identity !== identity ||
+        permission?.canPublish !== true ||
+        permission.canPublishData ||
+        permission.canPublishSources.length !== 1 ||
+        permission.canPublishSources[0] !== TrackSource.MICROPHONE ||
+        !ownerAllowed(request, caller) ||
+        !(await repo.owners.finishGrant(owner, member.sid))
+      )
+        return { status: 'stale' };
+      await publishOwners(owner.room_id);
+    } else if (!['ready', 'granting', 'active'].includes(owner.phase)) return { status: 'stale' };
+    const now = Date.now();
+    const expiry = await repo.renew(owner.id, new Date(now + LEASE_MS), new Date(now + HEARTBEAT_MS));
+    if (!expiry || !ownerAllowed(request, caller) || !current(lease)) return { status: 'stale' };
+    lease.expires_at = expiry;
+    return { status: 'issued', admission: { ok: true, version: 2, leaseId: owner.id, expiresAt: +expiry } };
+  }
   return {
+    mixedEligible: mixed.mixedEligible,
+    requireMixedCompatibility: mixed.requireMixedCompatibility,
+    admitMedia: mixed.admit,
+    useMedia: mixed.use,
+    requireLegacyRoom,
+    retireOwnerPeer,
+    allowCanonical,
+    ownerMapping,
+    ownerEligible,
+    admitOwner,
+    useOwner,
+    ownerStatus,
+    downgradeOwner,
     admit,
     renew,
     capability,

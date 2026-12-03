@@ -154,3 +154,78 @@ test('interface sounds go through their own bus input at the stored notification
     'sounds are mixed under the master volume'
   );
 });
+
+test('owner bus waits for a silent probe, fences direct voices and keeps the browser silent through a route fault', async () => {
+  const { bus } = await loadBus({ 'voice-room:notification-volume': '50' });
+  const graph = bus.getAudioBusGraph();
+  Object.assign(graph.context, {
+    sampleRate: 48000,
+    resume: async () => {},
+    audioWorklet: { addModule: async () => {} }
+  });
+  const instances: FakeWorklet[] = [];
+  class FakeWorklet extends FakeNode {
+    port: {
+      close: () => void;
+      postMessage: (result: string) => void;
+      onmessage: ((event: { data: unknown }) => void) | null;
+    } = {
+      close: vi.fn(),
+      postMessage: vi.fn(),
+      onmessage: null
+    };
+    constructor() {
+      super();
+      instances.push(this);
+    }
+  }
+  vi.stubGlobal('AudioWorkletNode', FakeWorklet);
+  const audio = voiceElement();
+  bus.playVoiceElement(audio, { muted: false, volume: 1 });
+  const fault = vi.fn<Parameters<typeof bus.beginOwnerBrowserPlayout>[1]>();
+  const send = vi.fn<Parameters<typeof bus.beginOwnerBrowserPlayout>[0]>(async () => true);
+  const begin = bus.beginOwnerBrowserPlayout(send, fault);
+  await vi.waitFor(() => assert.ok(instances[0]?.port.onmessage));
+  const worklet = instances[0];
+  assert.ok(worklet);
+  assert.equal(audio.muted, false);
+  const pcm = new Int16Array(1920);
+  worklet.port.onmessage?.({ data: { pcm, time: 0 } });
+  const route = await begin;
+  const limiter = instanceOf(graph.limiter, FakeNode, 'the room limiter');
+  assert.equal(limiter.connected[0], worklet);
+  assert.equal(limiter.connected.length, 1);
+  assert.equal(audio.muted, true);
+  assert.equal(graph.sfx.gain.value, 0.5);
+  await bus.syncAudioBusOutput();
+  assert.equal(limiter.connected[0], worklet);
+  assert.deepEqual(send.mock.calls, [[1, pcm]]);
+  worklet.port.onmessage?.({ data: { pcm, time: -0.5 } });
+  worklet.port.onmessage?.({ data: { pcm, time: 0 } });
+  assert.deepEqual(send.mock.calls, [
+    [1, pcm],
+    [2, pcm]
+  ]);
+  worklet.port.onmessage?.({ data: { fault: 'playout-backpressure' } });
+  assert.deepEqual(fault.mock.calls, [['playout-backpressure']]);
+  assert.equal(worklet.connected.length, 0);
+  assert.equal(audio.muted, true);
+  await route.stop();
+  await route.stop();
+  assert.equal(limiter.connected[0], graph.context.destination);
+  assert.equal(audio.muted, false);
+});
+
+test('unsupported output rate rejects before moving browser audio or sending any PCM', async () => {
+  const { bus } = await loadBus();
+  const graph = bus.getAudioBusGraph();
+  Object.assign(graph.context, { sampleRate: 44100 });
+  await bus.syncAudioBusOutput();
+  const send = vi.fn<Parameters<typeof bus.beginOwnerBrowserPlayout>[0]>();
+  const fault = vi.fn<Parameters<typeof bus.beginOwnerBrowserPlayout>[1]>();
+  await assert.rejects(bus.beginOwnerBrowserPlayout(send, fault), /Unsupported owner playout format/);
+  const limiter = instanceOf(graph.limiter, FakeNode, 'the room limiter');
+  assert.equal(limiter.connected[0], graph.context.destination);
+  assert.equal(send.mock.calls.length, 0);
+  assert.equal(fault.mock.calls.length, 0);
+});

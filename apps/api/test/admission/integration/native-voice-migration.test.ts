@@ -10,7 +10,28 @@ import { createTestDatabase } from '../../db-harness.ts';
 import { rollBackThrough } from '../../migration-steps.ts';
 
 const MIGRATION = '20261124120000_create_native_voice_leases';
+const PRIVATE_MEDIA_MIGRATION = '20261203150000_private_call_media';
 const SILENT = { log() {}, info() {}, warn() {}, error() {} };
+
+test('private call media migration is reversible and does not change ordinary credentials', async (t) => {
+  const { databaseUrl, pool, cleanup } = await createTestDatabase(t);
+  t.after(cleanup);
+  await pool.query("INSERT INTO rooms(id) VALUES ('private-media-migration')");
+  await pool.query(`
+    INSERT INTO livekit_gate_credentials(id,room_id,peer_id,principal_type,principal_id,principal_epoch,credential_hash,expires_at)
+    VALUES ('ordinary-media-credential','private-media-migration','ordinary-peer','account','account',0,repeat('b',64),now()+interval '1 hour')
+  `);
+  assert.equal((await pool.query('SELECT id FROM private_call_media_leases')).rowCount, 0);
+  await rollBackThrough(databaseUrl, PRIVATE_MEDIA_MIGRATION);
+  await assert.rejects(pool.query('SELECT id FROM private_call_media_leases'), { code: '42P01' });
+  assert.equal(
+    (await pool.query("SELECT id FROM livekit_gate_credentials WHERE id='ordinary-media-credential'")).rowCount,
+    1
+  );
+  const applied = await runMigrations({ databaseUrl, logger: SILENT });
+  assert.ok(applied.some((migration) => migration.name === PRIVATE_MEDIA_MIGRATION));
+  assert.equal((await pool.query('SELECT id FROM private_call_media_leases')).rowCount, 0);
+});
 
 test('the native lease migration rolls down and back up without touching existing gate credentials', async (t) => {
   const { databaseUrl, pool, cleanup } = await createTestDatabase(t);
@@ -59,6 +80,7 @@ test('native voice refuses missing admission state and cannot revive a retired l
   const leases = createNativeVoiceRepository(db);
   const lease = {
     id: randomUUID(),
+    is_owner: false,
     room_id: 'native-room',
     peer_id: 'native-peer',
     generation: 'a'.repeat(32),

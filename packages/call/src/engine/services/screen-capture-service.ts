@@ -1,3 +1,4 @@
+import { screenVideoConstraints } from '../media/profiles';
 import { getInstalledCallPorts } from '../ports';
 import { t } from '@voiceroom/ui-kit/i18n';
 import { DEFAULT_SCREEN_PROFILE_ID, SCREEN_QUALITY_OPTIONS } from '../core/config';
@@ -117,7 +118,7 @@ function createBrowserDisplayMediaConstraints(
   options: { audio?: boolean; includeAudioHints?: boolean; suppressLocalAudioPlayback?: boolean } = {}
 ): ChromeDisplayMediaOptions {
   const { audio = true, includeAudioHints = true, suppressLocalAudioPlayback = false } = options;
-  const video = createScreenVideoConstraints(profile);
+  const video = screenVideoConstraints(profile);
 
   const withVideo = video === undefined ? {} : { video };
   if (!audio) {
@@ -143,20 +144,6 @@ function createBrowserDisplayMediaConstraints(
           windowAudio: 'system'
         }
       : {})
-  };
-}
-
-function createScreenVideoConstraints(profile: ScreenProfile): DisplayMediaStreamOptions['video'] {
-  if (SCREEN_QUALITY_OPTIONS[profile.qualityId]?.source) {
-    return {
-      frameRate: { ideal: profile.frameRate, max: profile.frameRate }
-    };
-  }
-
-  return {
-    frameRate: { ideal: profile.frameRate, max: profile.frameRate },
-    height: { ideal: profile.height, max: profile.height },
-    width: { ideal: profile.width, max: profile.width }
   };
 }
 
@@ -491,14 +478,7 @@ export async function applyScreenCaptureProfile(stream: MediaStream, profile: Sc
   if (await applyDesktopCaptureProfile(profile)) return;
 
   try {
-    const constraints: MediaTrackConstraints = {
-      frameRate: { ideal: profile.frameRate, max: profile.frameRate }
-    };
-    if (!SCREEN_QUALITY_OPTIONS[profile.qualityId]?.source) {
-      constraints.height = { ideal: profile.height, max: profile.height };
-      constraints.width = { ideal: profile.width, max: profile.width };
-    }
-    await videoTrack.applyConstraints(constraints);
+    await videoTrack.applyConstraints(screenVideoConstraints(profile));
   } catch (error) {
     log.warn('screen capture constraints unavailable', errorContext(error));
   }

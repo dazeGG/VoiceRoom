@@ -27,11 +27,13 @@ export function createLiveKitProvider({
   boundary,
   livekit,
   tokenTtlSeconds,
+  roomPrefix,
   resolveTarget
 }: {
   boundary: ReturnType<typeof createGateCredentialBoundary>;
   livekit: LiveKitConfig;
   tokenTtlSeconds: number;
+  roomPrefix?: string | undefined;
   resolveTarget?: ((roomId: string) => Promise<LiveKitTarget>) | undefined;
 }) {
   if (!boundary || !livekit.enabled) return null;
@@ -41,6 +43,7 @@ export function createLiveKitProvider({
     boundary,
     gateUrl: livekit.gateUrl,
     tokenTtlSeconds,
+    roomPrefix,
     resolveTarget
   });
 }

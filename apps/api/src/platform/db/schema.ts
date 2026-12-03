@@ -303,18 +303,69 @@ export interface MessageSendIdempotency {
   state: Generated<string>;
 }
 
+export interface NativeVoiceCanonicalSeats {
+  media_revision: number;
+  peer_id: string;
+  room_id: string;
+}
+
 export interface NativeVoiceLeases {
   account_id: string;
   cleanup_exhausted_at: Timestamp | null;
   expires_at: Timestamp;
   generation: string;
   id: string;
+  is_owner: Generated<boolean>;
   media_region: Generated<string>;
   media_revision: Generated<number>;
   peer_id: string;
   retired_at: Timestamp | null;
   room_id: string;
   valid_until: Timestamp | null;
+}
+
+export interface NativeVoiceMediaLeases {
+  bootstrap_expires_at: Timestamp;
+  expires_at: Timestamp;
+  forwarded_at: Timestamp | null;
+  id: string;
+  issued_at: Timestamp;
+  operation_id: string;
+  owner_id: string;
+  participant_sid: string | null;
+  phase: string;
+  sources: string[];
+}
+
+export interface NativeVoiceMixedBlocks {
+  media_revision: number;
+  room_id: string;
+}
+
+export interface NativeVoiceOwnerRooms {
+  mapping_revision: Generated<Int8>;
+  media_revision: number;
+  mode: string;
+  room_id: string;
+}
+
+export interface NativeVoiceOwnerTransfers {
+  account_id: string;
+  bootstrap_expires_at: Timestamp;
+  forwarded_at: Timestamp | null;
+  generation: string;
+  id: string;
+  issued_at: Timestamp;
+  media_region: string;
+  media_revision: number;
+  operation_id: string;
+  participant_sid: string | null;
+  peer_id: string;
+  phase: string;
+  previous_id: string | null;
+  principal_epoch: number;
+  room_id: string;
+  target: string;
 }
 
 export interface NotificationDeliveryLeases {
@@ -378,6 +429,46 @@ export interface Pgmigrations {
   id: Generated<number>;
   name: string;
   run_on: Timestamp;
+}
+
+export interface PrivateCallCanonicalSeats {
+  peer_id: string;
+  room_id: string;
+}
+
+export interface PrivateCallMediaLeases {
+  bootstrap_expires_at: Timestamp;
+  expires_at: Timestamp;
+  forwarded_at: Timestamp | null;
+  id: string;
+  issued_at: Timestamp;
+  operation_id: string;
+  owner_id: string;
+  participant_sid: string | null;
+  phase: string;
+  remote_owner_id: string;
+  sources: string[];
+}
+
+export interface PrivateCallOwners {
+  account_id: string;
+  browser_peer_id: string;
+  call_id: string;
+  expires_at: Timestamp;
+  forwarded_at: Timestamp | null;
+  id: string;
+  issued_at: Timestamp;
+  mixed_compatible: Generated<boolean>;
+  operation_id: string;
+  participant_sid: string | null;
+  peer_id: string;
+  phase: string;
+  principal_epoch: number;
+  remote_peer_id: string;
+  room_id: string;
+  seat_proof_hash: string;
+  session_hash: string;
+  transport_id: string;
 }
 
 export interface ProductDays {
@@ -561,6 +652,9 @@ export interface RoomRings {
   invite_message_id: string | null;
   mutual_ms: Int8 | null;
   mutual_since: Timestamp | null;
+  private_caller_browser_peer_id: string | null;
+  private_owner_fresh: Generated<boolean>;
+  private_recipient_browser_peer_id: string | null;
   purpose: Generated<string>;
   reason: string | null;
   recipient_user_id: string;
@@ -880,13 +974,21 @@ export interface DB {
   message_delivery_leases: MessageDeliveryLeases;
   message_delivery_outbox: MessageDeliveryOutbox;
   message_send_idempotency: MessageSendIdempotency;
+  native_voice_canonical_seats: NativeVoiceCanonicalSeats;
   native_voice_leases: NativeVoiceLeases;
+  native_voice_media_leases: NativeVoiceMediaLeases;
+  native_voice_mixed_blocks: NativeVoiceMixedBlocks;
+  native_voice_owner_rooms: NativeVoiceOwnerRooms;
+  native_voice_owner_transfers: NativeVoiceOwnerTransfers;
   notification_delivery_leases: NotificationDeliveryLeases;
   notification_dm_mutes: NotificationDmMutes;
   notification_outbox: NotificationOutbox;
   notification_preferences: NotificationPreferences;
   notification_room_mutes: NotificationRoomMutes;
   pgmigrations: Pgmigrations;
+  private_call_canonical_seats: PrivateCallCanonicalSeats;
+  private_call_media_leases: PrivateCallMediaLeases;
+  private_call_owners: PrivateCallOwners;
   product_days: ProductDays;
   product_snapshots: ProductSnapshots;
   push_subscriptions: PushSubscriptions;

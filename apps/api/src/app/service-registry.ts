@@ -91,6 +91,7 @@ export type ServiceRegistryConfig = {
   SESSION_TTL_MS: number;
   GEOIP_DB_PATH: string;
   LIVEKIT_GATE_SECRET: string;
+  LIVEKIT_ROOM_PREFIX?: string;
   LIVEKIT_GATE_CREDENTIAL_TTL_SECONDS: number;
   LIVEKIT_TOKEN_TTL_SECONDS: number;
   MAX_ROOM_BANS: number;
@@ -329,6 +330,7 @@ export function createServiceRegistry(config: ServiceRegistryConfig, deps: Servi
     createLiveKitProvider({
       boundary: credentialBoundary.get(),
       livekit: deps.getLiveKitConfig(),
+      roomPrefix: config.LIVEKIT_ROOM_PREFIX,
       ...(deps.resolveLiveKitTarget && { resolveTarget: deps.resolveLiveKitTarget }),
       tokenTtlSeconds: LIVEKIT_TOKEN_TTL_SECONDS
     })

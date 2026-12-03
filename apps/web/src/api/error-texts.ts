@@ -320,6 +320,18 @@ export const ERROR_TEXTS: Record<ErrorCode, string> = {
   get native_voice_capacity() {
     return t(VOICE_UNAVAILABLE);
   },
+  get private_media_ineligible() {
+    return t('Камера и демонстрация экрана доступны в браузерном режиме звонка');
+  },
+  get private_media_pending() {
+    return t('Подключаем камеру и демонстрацию экрана');
+  },
+  get private_media_sources() {
+    return t('Некорректный запрос');
+  },
+  get private_media_stale() {
+    return t('Сессия участника недействительна');
+  },
 
   get message_not_found() {
     return t('Сообщение не найдено');

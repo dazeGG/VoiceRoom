@@ -1,9 +1,11 @@
-import { normalizeRoomId, nativeVoiceIdentity } from '@voiceroom/shared/validation';
+import type { createNativeVoiceMediaRepository } from './native-voice-media.repository.ts';
+import type { createPrivateCallMediaRepository } from './private-call-media.repository.ts';
+import { normalizeRoomId } from '@voiceroom/shared/validation';
 import type { RoomServiceClient } from 'livekit-server-sdk';
 import { isNativeVoiceParticipantAbsent } from './livekit-admin.ts';
 import type { MediaRegion, RoomMediaAssignment } from './livekit-config.ts';
 import { getLiveKitRoomName } from './livekit-token-binding.mts';
-import { nativeVoiceMedia, type NativeVoiceRepository } from './native-voice.repository.ts';
+import { leaseMediaIdentity, nativeVoiceMedia, type NativeVoiceRepository } from './native-voice.repository.ts';
 import {
   type createNativeVoiceWatchdog,
   MAX_NATIVE_VOICE_RETRY_MS,
@@ -25,6 +27,8 @@ export function createNativeVoiceRecovery({
   admin,
   secondaryAdmin,
   repository,
+  mediaRepository,
+  privateMediaRepository,
   roomPrefix,
   watchdog,
   report
@@ -32,6 +36,8 @@ export function createNativeVoiceRecovery({
   admin: Discovery['client'];
   secondaryAdmin?: Discovery['client'];
   repository: NativeVoiceRepository | null;
+  mediaRepository?: Pick<ReturnType<typeof createNativeVoiceMediaRepository>, 'recover'> | null;
+  privateMediaRepository?: Pick<ReturnType<typeof createPrivateCallMediaRepository>, 'recover'> | null;
   roomPrefix: string;
   watchdog: ReturnType<typeof createNativeVoiceWatchdog>;
   report: (error: unknown) => void;
@@ -50,7 +56,16 @@ export function createNativeVoiceRecovery({
         once: true
       })
     );
-    return Promise.race([repository.recover(room, identities, timeout, media), deadline]);
+    const children = identities.filter((identity) => identity.includes('#media.'));
+    const voice = identities.filter((identity) => !identity.includes('#media.'));
+    const windows = Promise.all([
+      voice.length ? repository.recover(room, voice, timeout, media) : [],
+      children.length && mediaRepository ? mediaRepository.recover(room, children, media) : [],
+      children.length && privateMediaRepository && media.region === 'spb' && media.revision === 0
+        ? privateMediaRepository.recover(room, children)
+        : []
+    ]).then(([owners, mediaChildren, privateChildren]) => [...owners, ...mediaChildren, ...privateChildren]);
+    return Promise.race([windows, deadline]);
   }
 
   async function discover(node: Discovery, remaining?: DiscoveryRoom[]): Promise<void> {
@@ -71,7 +86,11 @@ export function createNativeVoiceRecovery({
         try {
           identities = (await node.client.listParticipants(name))
             .map(({ identity }) => identity)
-            .filter((identity) => identity > candidate.after && identity.includes('#voice.'))
+            .filter(
+              (identity) =>
+                identity > candidate.after &&
+                (identity.includes('#voice.') || identity.includes('#owner.') || identity.includes('#media.'))
+            )
             .sort();
         } catch (error) {
           if (isNativeVoiceParticipantAbsent(error)) continue;
@@ -132,9 +151,9 @@ export function createNativeVoiceRecovery({
       const rows = await repository.retired(MAX_NATIVE_VOICE_WATCHES, watchdog.retirements(), startedAt);
       if (stopped) return;
       for (const row of rows) {
-        const { id, room_id: room, peer_id: peer, retired_at: retiredAt } = row;
+        const { id, room_id: room, retired_at: retiredAt } = row;
         watchdog.retire(
-          { room, identity: nativeVoiceIdentity(peer, id), media: nativeVoiceMedia(row) },
+          { room, identity: leaseMediaIdentity(row), media: nativeVoiceMedia(row) },
           id,
           retiredAt.getTime()
         );

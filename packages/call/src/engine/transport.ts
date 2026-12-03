@@ -2,11 +2,22 @@ import type {
   LiveKitAdmission,
   NativeVoiceAdmission,
   NativeVoiceAdmissionBody,
+  NativeVoiceMediaRequest,
+  NativeVoiceMediaLeaseRequest,
+  NativeVoiceMediaAdmission,
+  NativeVoiceMediaAcknowledgement,
+  NativeVoiceOwnerRequest,
+  NativeVoiceOwnerLeaseRequest,
+  NativeVoiceOwnerStatusRequest,
+  NativeVoiceOwnerAdmission,
+  NativeVoiceOwnerAcknowledgement,
+  NativeVoiceOwnerStatus,
   NativeVoiceRenewal,
   NativeVoiceRenewalBody
 } from '@voiceroom/shared/contracts/admission';
 import type { ErrorCode } from '@voiceroom/shared/contracts/errors';
 import type { ClientCommands, MediaGrant, ServerEvent } from '@voiceroom/shared/contracts/realtime';
+import type { PrivateCallApi } from './native-private-api';
 import type { PeerSession, RoomLifecycleSummary } from './core/types';
 
 export type LiveKitCredentials = LiveKitAdmission & { urls: string[] };
@@ -31,6 +42,7 @@ export type CallRealtimeEvent =
           | 'room.peer.left'
           | 'room.peer.updated'
           | 'room.companions.updated'
+          | 'room.media_owners.updated'
           | 'room.native_voice.updated'
           | 'room.voice.quality'
           | 'room.full'
@@ -44,12 +56,29 @@ export type CallRealtimeEvent =
 type Member = PeerSession & { roomId: string };
 
 export interface CallTransport {
+  privateCall?: PrivateCallApi;
   roomStatus(
     roomId: string
   ): Promise<Pick<RoomLifecycleSummary, 'name' | 'avatarUrl' | 'isStatic' | 'mediaRegion' | 'mediaRevision'> | null>;
+  waitForPrivateVoiceJoin?: (callId: string, seatToken: string, signal: AbortSignal) => Promise<void>;
   requestLiveKitToken(input: Member & { name: string }, callId?: string): Promise<LiveKitCredentials>;
   requestNativeVoiceAdmission?: (input: NativeVoiceAdmissionBody) => Promise<NativeVoiceAdmission>;
   renewNativeVoiceLease?: (input: NativeVoiceRenewalBody, signal: AbortSignal) => Promise<NativeVoiceRenewal>;
+  nativeOwner?: {
+    media?: {
+      admit(input: NativeVoiceMediaRequest): Promise<NativeVoiceMediaAdmission>;
+      lease(
+        action: 'activate' | 'renew' | 'retire',
+        input: NativeVoiceMediaLeaseRequest
+      ): Promise<NativeVoiceMediaAcknowledgement>;
+    };
+    admit(input: NativeVoiceOwnerRequest): Promise<NativeVoiceOwnerAdmission>;
+    status(input: NativeVoiceOwnerStatusRequest): Promise<NativeVoiceOwnerStatus>;
+    lease(
+      action: 'activate' | 'renew' | 'legacy',
+      input: NativeVoiceOwnerLeaseRequest
+    ): Promise<NativeVoiceOwnerAcknowledgement>;
+  };
   failure(error: unknown): CallTransportFailure | null;
   realtime: {
     ensureConnected(): void;

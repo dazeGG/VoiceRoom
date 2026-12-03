@@ -52,7 +52,9 @@ export {
   persistNotificationVolume,
   resolveNoiseMode
 } from './core/settings';
-export { clientRoomName, isLocalSpeaking } from './core/room-runtime.store';
+export { acquireBrowserInput } from './core/native-capture-cutoff';
+export { applyNativeInputSettings, requireBrowserMedia } from './services/native-voice-owner';
+export { clientRoomName, isLocalSpeaking, onCallCaptureScopeChange } from './core/room-runtime.store';
 export { restoreOutputDevice, setOutputDevice, syncAudioBusSettings } from './services/audio-bus';
 export { syncNativeVoiceReceive } from './services/native-voice-receive';
 export { setMicrophoneVolume } from './services/microphone-service';

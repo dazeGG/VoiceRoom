@@ -7,6 +7,10 @@
 // threshold means «off», there is no separate toggle).
 import { t } from '@/shared/i18n';
 import {
+  acquireBrowserInput,
+  applyNativeInputSettings,
+  onCallCaptureScopeChange,
+  requireBrowserMedia,
   amplitudeToDb,
   clampGateThresholdDb,
   DEFAULT_GATE_THRESHOLD_DB,
@@ -117,6 +121,7 @@ function persistDeviceId(key: string, deviceId: string): void {
 
 export function persistMicrophone(deviceId: string): void {
   persistDeviceId(MICROPHONE_DEVICE_STORAGE_KEY, deviceId);
+  applyNativeInputSettings({ microphoneDeviceId: deviceId });
 }
 
 export function persistSpeaker(deviceId: string): void {
@@ -125,6 +130,7 @@ export function persistSpeaker(deviceId: string): void {
 
 export function persistGateThreshold(thresholdDb: number): number {
   const value = clampGateThresholdDb(Math.round(thresholdDb));
+  applyNativeInputSettings({ gateThresholdDb: value });
   try {
     localStorage.setItem(GATE_THRESHOLD_DB_STORAGE_KEY, String(value));
   } catch {
@@ -166,10 +172,10 @@ export interface MicMeter {
 export async function startMicMeter(
   deviceId: string,
   microphoneVolume: number,
-  onLevelDb: (db: number) => void
+  onLevelDb: (db: number) => void,
+  signal: AbortSignal
 ): Promise<MicMeter | null> {
-  if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) return null;
-
+  if (signal.aborted || typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) return null;
   let stream: MediaStream | null = null;
   let context: AudioContext | null = null;
   let inputGain: GainNode | null = null;
@@ -178,6 +184,8 @@ export async function startMicMeter(
 
   const cleanup = (): void => {
     stopped = true;
+    stopWatchingRoom();
+    signal.removeEventListener('abort', cleanup);
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
     stream?.getTracks().forEach((track) => track.stop());
@@ -188,9 +196,18 @@ export async function startMicMeter(
     }
   };
 
+  const stopWatchingRoom = onCallCaptureScopeChange(cleanup);
+  signal.addEventListener('abort', cleanup, { once: true });
+  const current = () => !stopped;
   try {
+    const handoff = requireBrowserMedia();
+    if (handoff && !(await handoff)) {
+      cleanup();
+      return null;
+    }
+    if (!current()) return null;
     const audio: MediaTrackConstraints = deviceId ? { deviceId: { ideal: deviceId } } : {};
-    stream = await navigator.mediaDevices.getUserMedia({ audio });
+    stream = await acquireBrowserInput({ audio }, current);
     if (stopped) {
       cleanup();
       return null;
@@ -198,6 +215,7 @@ export async function startMicMeter(
 
     context = new AudioContext();
     await context.resume().catch(() => {});
+    if (!current()) return null;
     const source = context.createMediaStreamSource(stream);
     const gain = context.createGain();
     inputGain = gain;

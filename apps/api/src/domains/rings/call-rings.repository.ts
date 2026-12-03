@@ -54,6 +54,8 @@ export type VoiceCall = Pick<
   callerId: string;
   recipientId: string;
   roomId: string;
+  privateCallerPeer?: string;
+  privateRecipientPeer?: string;
   mutualMs: number;
   mutualSince: number | null;
 };
@@ -82,6 +84,8 @@ function toCall(row: Selectable<RoomRings>): VoiceCall | null {
   return {
     id: row.id,
     roomId: row.room_id,
+    ...(row.private_caller_browser_peer_id && { privateCallerPeer: row.private_caller_browser_peer_id }),
+    ...(row.private_recipient_browser_peer_id && { privateRecipientPeer: row.private_recipient_browser_peer_id }),
     callerId: row.caller_user_id,
     recipientId: row.recipient_user_id,
     messageId: row.invite_message_id,

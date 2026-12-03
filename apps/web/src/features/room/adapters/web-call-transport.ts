@@ -1,8 +1,25 @@
 import {
+  PrivateCallBootstrapBody,
+  PrivateCallBootstrap,
+  PrivateCallOwnerBody,
+  PrivateCallBrowser
+} from '@voiceroom/shared/contracts/rings';
+import { Done as PrivateCallActivated } from '@voiceroom/shared/contracts/http';
+import {
   LiveKitAdmission,
   LiveKitTokenBody,
   NativeVoiceAdmission,
   NativeVoiceAdmissionBody,
+  NativeVoiceMediaRequest,
+  NativeVoiceMediaLeaseRequest,
+  NativeVoiceMediaAdmission,
+  NativeVoiceMediaAcknowledgement,
+  NativeVoiceOwnerRequest,
+  NativeVoiceOwnerLeaseRequest,
+  NativeVoiceOwnerStatusRequest,
+  NativeVoiceOwnerAdmission,
+  NativeVoiceOwnerAcknowledgement,
+  NativeVoiceOwnerStatus,
   NativeVoiceRenewal,
   NativeVoiceRenewalBody
 } from '@voiceroom/shared/contracts/admission';
@@ -66,6 +83,7 @@ export function mapWebCallEvent(event: RealtimeEvent): CallRealtimeEvent | undef
     case 'room.peer.left':
     case 'room.peer.updated':
     case 'room.companions.updated':
+    case 'room.media_owners.updated':
     case 'room.native_voice.updated':
     case 'room.voice.quality':
     case 'room.full':
@@ -81,6 +99,7 @@ export function mapWebCallEvent(event: RealtimeEvent): CallRealtimeEvent | undef
 export const webCallTransport: CallTransport = {
   roomStatus: fetchRoomStatus,
   requestLiveKitToken,
+  waitForPrivateVoiceJoin: (callId, seatToken, signal) => waitForCallVoiceJoin(callId, seatToken, signal),
   requestNativeVoiceAdmission: (input) =>
     api.post('/api/native-voice/admission', NativeVoiceAdmission, input, {
       bodySchema: NativeVoiceAdmissionBody,
@@ -91,6 +110,65 @@ export const webCallTransport: CallTransport = {
       bodySchema: NativeVoiceRenewalBody,
       signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)])
     }),
+  privateCall: {
+    async bootstrap(callId, seatToken, operationId, mixed) {
+      const signal = AbortSignal.timeout(10000);
+      await waitForCallVoiceJoin(callId, seatToken, signal);
+      return api.post(
+        `/api/call-rings/${encodeURIComponent(callId)}/native-voice`,
+        PrivateCallBootstrap,
+        { seatToken, e2ee: 1, operationId, ...(mixed && { mixed }) },
+        { bodySchema: PrivateCallBootstrapBody, signal }
+      );
+    },
+    activate(callId, seatToken, generation) {
+      return api.post(
+        `/api/call-rings/${encodeURIComponent(callId)}/native-voice/activate`,
+        PrivateCallActivated,
+        { seatToken, e2ee: 1, generation },
+        { bodySchema: PrivateCallOwnerBody, signal: AbortSignal.timeout(10000) }
+      );
+    },
+    async browser(callId, seatToken, generation) {
+      return (
+        await api.post(
+          `/api/call-rings/${encodeURIComponent(callId)}/native-voice/browser`,
+          PrivateCallBrowser,
+          { seatToken, e2ee: 1, generation },
+          { bodySchema: PrivateCallOwnerBody, signal: AbortSignal.timeout(10000) }
+        )
+      ).voiceAdmission;
+    }
+  },
+  nativeOwner: {
+    media: {
+      admit: (input) =>
+        api.post('/api/native-voice/owner/media', NativeVoiceMediaAdmission, input, {
+          bodySchema: NativeVoiceMediaRequest,
+          signal: AbortSignal.timeout(10_000)
+        }),
+      lease: (action, input) =>
+        api.post(`/api/native-voice/owner/media/${action}`, NativeVoiceMediaAcknowledgement, input, {
+          bodySchema: NativeVoiceMediaLeaseRequest,
+          signal: AbortSignal.timeout(10_000)
+        })
+    },
+    admit: (input) =>
+      api.post('/api/native-voice/owner', NativeVoiceOwnerAdmission, input, {
+        bodySchema: NativeVoiceOwnerRequest,
+        signal: AbortSignal.timeout(10_000)
+      }),
+    status: (input) =>
+      api.post('/api/native-voice/owner/status', NativeVoiceOwnerStatus, input, {
+        bodySchema: NativeVoiceOwnerStatusRequest,
+        signal: AbortSignal.timeout(10_000)
+      }),
+    lease: (action, input) =>
+      api.post(`/api/native-voice/owner/${action}`, NativeVoiceOwnerAcknowledgement, input, {
+        bodySchema: NativeVoiceOwnerLeaseRequest,
+        signal: AbortSignal.timeout(10_000)
+      })
+  },
   failure: (error) =>
     error instanceof ApiError ? { code: error.code, status: error.status, message: error.message } : null,
   realtime: {
