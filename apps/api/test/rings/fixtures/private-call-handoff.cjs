@@ -64,7 +64,7 @@ async function browsers(t) {
             builder.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({
               contents:
                 path === 'state'
-                  ? 'export const state={}'
+                  ? 'export const state={callId:undefined,callE2eeInitiator:false,callE2ee:null,serverPeerIds:new Set()}'
                   : path === 'sdk'
                     ? 'export const loadLiveKitClient=async()=>({...window.LivekitClient,createE2eeWorker:()=>new Worker("/worker.js")});'
                     : 'export const createLogger=()=>({warn(){}});export const errorContext=()=>({});'
