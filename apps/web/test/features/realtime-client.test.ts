@@ -165,6 +165,27 @@ test('a media cutoff refusal reaches only the room voice subscriber for the corr
   unsubscribe();
 });
 
+test.each([
+  [
+    'timeout',
+    async () => {
+      throw new DOMException('Timed out', 'TimeoutError');
+    }
+  ],
+  ['empty success response', async () => new Response('', { status: 200 })]
+])('a private rotation %s produces a retryable receipt error', async (_label, fetchResponse) => {
+  const { webCallTransport } = await import('@/features/room/adapters/web-call-transport');
+  const privateCall = webCallTransport.privateCall;
+  if (!privateCall) throw Error('Expected the Web private call transport');
+  vi.stubGlobal('fetch', fetchResponse);
+  const callId = 'add6d72c-141d-4023-b41b-17cdf25526ef';
+  const token = 'a99357f4-dad9-4a77-9ff4-bf139989e489';
+  await expect(privateCall.browser(callId, token, 'a'.repeat(32))).rejects.toMatchObject({
+    status: 0,
+    code: 'unavailable'
+  });
+});
+
 test('frames outside the contract ask for a version check at most once a minute', async () => {
   const realtime = await load();
   const { onContractViolation } = await import('../../src/api/contract-violations.ts');

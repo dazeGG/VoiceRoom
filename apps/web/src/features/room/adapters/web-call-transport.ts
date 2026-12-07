@@ -131,14 +131,26 @@ export const webCallTransport: CallTransport = {
       );
     },
     async browser(callId, seatToken, generation) {
-      return (
-        await api.post(
+      const signal = AbortSignal.timeout(10_000);
+      try {
+        const answer = await api.post(
           `/api/call-rings/${encodeURIComponent(callId)}/native-voice/browser`,
           PrivateCallBrowser,
           { seatToken, e2ee: 1, generation },
-          { bodySchema: PrivateCallOwnerBody, signal: AbortSignal.timeout(10000) }
+          { bodySchema: PrivateCallOwnerBody, signal }
+        );
+        return answer.voiceAdmission;
+      } catch (error) {
+        // The server can commit rotation before the browser reads its receipt.
+        // The same old proof can retrieve the replacement seat via this route.
+        if (
+          signal.aborted ||
+          (error instanceof DOMException && error.name === 'TimeoutError') ||
+          (error instanceof ApiError && error.status >= 200 && error.status < 300)
         )
-      ).voiceAdmission;
+          throw new ApiError(ERROR_TEXTS.unavailable, 0, { code: 'unavailable' });
+        throw error;
+      }
     }
   },
   nativeOwner: {

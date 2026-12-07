@@ -37,6 +37,7 @@ test('raw owner video mapping can be rolled back after publishers have retired',
   );
   assert.equal((await columns()).rowCount, 1);
   await pool.query("UPDATE native_voice_owner_transfers SET phase='retired' WHERE id=$1", [active]);
+  await runMigrations({ databaseUrl, noLock: false, clearDirty: true, logger: SILENT });
   await rollBackThrough(databaseUrl, RAW_VIDEO_MIGRATION);
   assert.equal((await columns()).rowCount, 0);
   assert.ok((await runMigrations({ databaseUrl, logger: SILENT })).some((row) => row.name === RAW_VIDEO_MIGRATION));
