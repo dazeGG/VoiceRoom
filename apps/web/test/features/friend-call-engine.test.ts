@@ -289,9 +289,9 @@ test('a private call stays mounted during browser handoff and leaves with the re
   expect(calls.voice?.callId).toBe(callId);
   expect(requests.calls.filter(({ url }) => url === actionPath)).toHaveLength(0);
   await calls.leave();
-  expect(requests.calls.filter(({ url }) => url === actionPath)).toEqual([
-    expect.objectContaining({ body: expect.objectContaining({ action: 'leave', seatToken: fresh.seatToken }) })
-  ]);
+  const leaves = requests.calls.filter(({ url }) => url === actionPath);
+  expect(leaves).toHaveLength(1);
+  expect(leaves[0]?.body).toMatchObject({ action: 'leave', seatToken: fresh.seatToken });
   expect(joins()).toHaveLength(2);
   page.unmount();
 });
