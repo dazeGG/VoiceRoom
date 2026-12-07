@@ -19,12 +19,14 @@ test(
   async (t) => {
     const { cleanup, databaseUrl, pool } = await createTestDatabase(t);
     t.after(cleanup);
-    await rollBackThrough(databaseUrl, MIGRATION);
+    const rolledBack = await rollBackThrough(databaseUrl, MIGRATION);
     const stayId = 'a5acab6c-f24d-42bf-801c-1fa590f108c9';
     await pool.query('INSERT INTO voice_sessions (id, joined_at, left_at) VALUES ($1, now(), now())', [stayId]);
     await pool.query('INSERT INTO voice_session_samples (stay_id, at, cpu_polls) VALUES ($1, now(), 3)', [stayId]);
 
-    assert.equal((await runMigrations({ databaseUrl, logger: SILENT })).length, 1);
+    const reapplied = await runMigrations({ databaseUrl, logger: SILENT });
+    assert.equal(reapplied.length, rolledBack);
+    assert.equal(reapplied[0]?.name, MIGRATION);
     const readMemory = () =>
       pool.query<MemoryRow>(
         'SELECT memory_total_mb_sum, memory_total_mb_max, memory_polls, memory_by_type FROM voice_session_samples'
