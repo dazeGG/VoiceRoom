@@ -126,6 +126,7 @@ export function createVoiceEventHandler(room: {
       if (
         event.payload.code === 'invalid_session' ||
         event.payload.code === 'join_failed' ||
+        event.payload.code === 'room_media_unavailable' ||
         event.payload.code === 'room_full'
       ) {
         leaveRoom();

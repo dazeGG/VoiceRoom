@@ -44,7 +44,7 @@ import { getInstalledCallPorts } from '../ports';
 import { setParticipantSpeaking } from '../room/participants';
 import { ExclusivePlayoutWatch } from '../media/native-playout-watch';
 import { beginOwnerPlayout, observeOwnerPlayout, endOwnerPlayout } from '../media/native-playout-stats';
-import type { CallTransport } from '../transport';
+import type { CallTransport, RunNativeHandoff } from '../transport';
 
 export type OwnerHandoffReason = 'profile' | 'media' | 'connection';
 type Capability = RoomSnapshot['nativeVoice'];
@@ -221,7 +221,8 @@ export function connectNativeOwner(
   candidate: Candidate,
   generation: string,
   browser: (reason: OwnerHandoffReason) => Promise<boolean>,
-  onFailure: () => void
+  onFailure: () => void,
+  runHandoff: RunNativeHandoff
 ): Promise<boolean> {
   const { roomId, peerId, sessionToken } = state;
   const next = new OwnerSession(
@@ -229,7 +230,8 @@ export function connectNativeOwner(
     { roomId, peerId, sessionToken, version: 2, generation },
     browser,
     onFailure,
-    candidate.mixed && latestSeat?.mixedV1 === true
+    candidate.mixed && latestSeat?.mixedV1 === true,
+    runHandoff
   );
   owner = next;
   return next.connect();
@@ -334,7 +336,8 @@ class OwnerSession {
     readonly seat: NativeVoiceOwnerStatusRequest,
     private readonly browser: (reason: OwnerHandoffReason) => Promise<boolean>,
     private readonly failed: () => void,
-    readonly mixed: boolean
+    readonly mixed: boolean,
+    private readonly runHandoff: RunNativeHandoff
   ) {}
 
   get videoRoom(): Room | undefined {
@@ -892,11 +895,11 @@ class OwnerSession {
     // /legacy drains and confirms every child of this parent. A lost child
     // grant or retirement receipt can still be resolved by that parent fence.
     await this.mediaRetired;
-    if (this.requested) await this.fence();
+    if (this.requested) await this.runHandoff(() => this.fence());
     if (!(await this.stopped)) throw Error('Native microphone cutoff unresolved');
     if (owner !== this) return false;
     releaseNativeCapture();
-    const ok = await this.browser(reason);
+    const ok = await this.runHandoff(() => this.browser(reason));
     if (owner !== this) return false;
     if (!ok) throw Error('Browser connection failed');
     owner = undefined;
@@ -909,8 +912,9 @@ class OwnerSession {
 
   private async fence(): Promise<void> {
     const api = this.candidate.api;
+    const seat = { ...this.seat, generation: latestSeat?.generation ?? this.seat.generation };
     if (!this.leaseId) {
-      const status = await api.status(this.seat);
+      const status = await api.status(seat);
       if (this.confirmedRefusal && status.phase === 'none' && status.operationId === null && status.leaseId === null)
         return;
       if (status.operationId !== this.operationId || !status.leaseId) throw Error('Owner transfer unresolved');
@@ -918,14 +922,14 @@ class OwnerSession {
     }
     if (owner !== this) return;
     try {
-      const ack = await api.lease('legacy', { ...this.seat, leaseId: this.leaseId });
+      const ack = await api.lease('legacy', { ...seat, leaseId: this.leaseId });
       if (ack.leaseId !== this.leaseId) throw Error('Incorrect owner fence');
     } catch (error) {
-      const status = await api.status(this.seat);
-      if (status.operationId !== this.operationId || status.leaseId !== this.leaseId) throw error;
+      const status = await api.status(seat).catch(() => undefined);
+      if (status?.operationId !== this.operationId || status.leaseId !== this.leaseId) throw error;
       // The native lease can retire before canonical admission. Require the legacy receipt.
       if (owner !== this) return;
-      const ack = await api.lease('legacy', { ...this.seat, leaseId: this.leaseId });
+      const ack = await api.lease('legacy', { ...seat, leaseId: this.leaseId });
       if (ack.leaseId !== this.leaseId) throw error;
     }
   }

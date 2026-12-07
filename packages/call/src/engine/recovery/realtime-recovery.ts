@@ -309,6 +309,14 @@ export class RealtimeRecoveryController {
     else this.fail('terminal', classified);
   }
 
+  refreshAppSnapshot(): void {
+    if (!this.active || !this.appConnected || this.phase === 'failed') return;
+    this.beginRecovery('app_snapshot_refresh');
+    this.snapshotReady = false;
+    this.setPhase('waiting-app-snapshot', 'app_snapshot_refresh');
+    this.requestSnapshot();
+  }
+
   livekitReconnecting(): void {
     if (!this.active) return;
     this.livekitReady = false;

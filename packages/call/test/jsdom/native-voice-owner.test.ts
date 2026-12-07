@@ -12,7 +12,7 @@ import type {
   NativeVoiceEvent,
   OwnerMediaSnapshot
 } from '../../src/engine/desktop-capabilities';
-import type { CallRealtimeEvent, CallTransport } from '../../src/engine/transport';
+import type { CallRealtimeEvent, CallTransport, RunNativeHandoff } from '../../src/engine/transport';
 import { nativeVoiceOwnerIdentity, nativeVoiceMediaIdentity } from '@voiceroom/shared/validation';
 import { installWebCallPortsForTest } from '../../../../apps/web/test/helpers/call-ports';
 import { lobbyRoom } from '../../../../apps/web/test/fixtures/answers';
@@ -22,7 +22,14 @@ type PrivateBrowserFallback = (fresh?: { roomId: string; peerId: string; seatTok
 const privateService = vi.hoisted(() => ({
   probeNativePrivateCall: vi.fn<() => Promise<object> | undefined>(),
   connectNativePrivateCall:
-    vi.fn<(candidate: object, fallback: PrivateBrowserFallback, failed: () => void) => Promise<boolean>>(),
+    vi.fn<
+      (
+        candidate: object,
+        fallback: PrivateBrowserFallback,
+        failed: () => void,
+        run: RunNativeHandoff
+      ) => Promise<boolean>
+    >(),
   hasNativePrivateCall: vi.fn(() => false),
   playNativePrivateCue: vi.fn(() => false),
   privateMediaSources: { value: [] },
@@ -145,13 +152,23 @@ async function fixture() {
   ports.transport.nativeOwner = api;
   let event = (_e: CallRealtimeEvent) => {};
   const join = vi.fn();
+  const requestResync = vi.fn(() => true);
   const reportPoll = vi.fn<CallTransport['realtime']['reportPoll']>();
+  let connection = { connected: true, epoch: 1 };
+  let connectionChange: Parameters<CallTransport['realtime']['onStateChange']>[0] | undefined;
   ports.transport.realtime = {
     ...ports.transport.realtime,
     join,
+    requestResync,
     ensureConnected: vi.fn(),
-    isConnected: () => true,
-    onStateChange: () => () => {},
+    isConnected: () => connection.connected,
+    getConnectionEpoch: () => connection.epoch,
+    onStateChange: (listener) => {
+      connectionChange = listener;
+      return () => {
+        connectionChange = undefined;
+      };
+    },
     updatePeer: vi.fn(),
     reportPoll,
     leave: vi.fn(),
@@ -191,7 +208,8 @@ async function fixture() {
     rosterPeerId = peerId,
     serverMuted = false,
     otherPeerIds: string[] = [],
-    mixed = false
+    mixed = false,
+    seatGeneration = generation
   ) {
     event({
       type: 'room.snapshot',
@@ -205,7 +223,7 @@ async function fixture() {
         nativeVoice: {
           version: 1,
           stage: 'receive',
-          generation,
+          generation: seatGeneration,
           ...(eligible && { ownerV2: true }),
           ...(mixed && { mixedV1: true })
         },
@@ -238,8 +256,13 @@ async function fixture() {
     start,
     snapshot,
     join,
+    requestResync,
     reportPoll,
     ports,
+    connectionState(connected: boolean, epoch: number) {
+      connection = { connected, epoch };
+      connectionChange?.(connected, epoch);
+    },
     realtimeEvent: (message: CallRealtimeEvent) => event(message),
     event: (event: NativeVoiceEvent) => emit(event),
     emit: (snapshot: OwnerMediaSnapshot, callId = leaseId) => emit({ kind: 'owner-media', callId, ...snapshot })
@@ -903,8 +926,11 @@ test.each([
   'empty status allows ordinary admission only for a definitive refusal (%i %s)',
   async (status, code, refused) => {
     const f = await fixture();
-    f.api.admit.mockRejectedValue(Error('refused or lost'));
-    vi.spyOn(f.ports.transport, 'failure').mockReturnValue({ code, status, message: code });
+    const refusal = Error('refused or lost');
+    f.api.admit.mockRejectedValue(refusal);
+    vi.spyOn(f.ports.transport, 'failure').mockImplementation((error) =>
+      error === refusal ? { code, status, message: code } : null
+    );
     f.api.status.mockResolvedValue({ ok: true, version: 2, phase: 'none', leaseId: null, operationId: null });
     const { joining } = await f.begin();
     f.snapshot();
@@ -951,6 +977,66 @@ async function privateFixture() {
   return { ...f, callId, candidate, receipts, wait };
 }
 
+test('a WebSocket interruption cuts off capture and waits for the replacement seat before fencing', async () => {
+  const f = await fixture();
+  await f.start();
+  f.connectionState(false, 1);
+  window.dispatchEvent(new Event('offline'));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.bridge.stop).toHaveBeenCalledWith({ callId: leaseId });
+  expect(f.api.lease).not.toHaveBeenCalledWith('legacy', expect.anything());
+  expect(f.browser).not.toHaveBeenCalled();
+
+  f.connectionState(true, 2);
+  window.dispatchEvent(new Event('online'));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.browser).not.toHaveBeenCalled();
+  const newGeneration = 'd'.repeat(32);
+  f.snapshot('active', false, peerId, false, [], false, newGeneration);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.api.lease).toHaveBeenCalledWith('legacy', { ...member, leaseId, generation: newGeneration });
+  expect(f.browser).toHaveBeenCalledOnce();
+  expect(f.state.joined).toBe(true);
+});
+
+test('a native failure before the WebSocket closes retries its fence on the restored seat', async () => {
+  const f = await fixture();
+  await f.start();
+  vi.spyOn(f.ports.transport, 'failure').mockReturnValue({ code: 'unavailable', status: 0, message: '' });
+  f.api.lease.mockRejectedValueOnce(Error('Connection lost'));
+  f.api.status.mockRejectedValueOnce(Error('Connection lost'));
+  const handoff = f.owner.requireBrowserMedia('connection');
+  await vi.advanceTimersByTimeAsync(500);
+  expect(f.api.lease).toHaveBeenCalledWith('legacy', { ...member, leaseId });
+  expect(f.api.lease.mock.calls.filter(([action]) => action === 'legacy')).toHaveLength(1);
+  expect(f.requestResync).toHaveBeenCalledOnce();
+  f.connectionState(false, 1);
+  await vi.advanceTimersByTimeAsync(250);
+  expect(f.browser).not.toHaveBeenCalled();
+
+  f.connectionState(true, 2);
+  const newGeneration = 'e'.repeat(32);
+  f.snapshot('active', false, peerId, false, [], false, newGeneration);
+  expect(await handoff).toBe(true);
+  expect(f.api.lease).toHaveBeenCalledWith('legacy', { ...member, leaseId, generation: newGeneration });
+  expect(f.state.joined).toBe(true);
+});
+
+test('going online on the same socket requires a new roster before Chromium handoff', async () => {
+  const f = await fixture();
+  await f.start();
+  window.dispatchEvent(new Event('offline'));
+  window.dispatchEvent(new Event('online'));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.bridge.stop).toHaveBeenCalledWith({ callId: leaseId });
+  expect(f.requestResync).toHaveBeenCalledOnce();
+  expect(f.api.lease).not.toHaveBeenCalledWith('legacy', expect.anything());
+  f.snapshot('active', false);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.browser).toHaveBeenCalledOnce();
+  expect(f.state.joined).toBe(true);
+});
+
 test('a private candidate requires both its correlated join receipt and its own active roster', async () => {
   const f = await privateFixture();
   const { joining } = await f.begin();
@@ -983,6 +1069,31 @@ test('a late private join receipt after leaving cannot start either media path',
   expect(f.api.admit).not.toHaveBeenCalled();
   expect(f.capture).not.toHaveBeenCalled();
   expect(f.browser).not.toHaveBeenCalled();
+});
+
+test('a transient browser admission failure reuses only the adopted private seat', async () => {
+  const f = await privateFixture();
+  const fresh = { roomId, peerId: 'rotated-peer', seatToken: 'r'.repeat(32) };
+  privateService.connectNativePrivateCall.mockImplementation(async (_candidate, fallback, _failed, run) =>
+    run(() => fallback(fresh))
+  );
+  const { LiveKitTransportError } = await import('../../src/engine/room/join-error');
+  f.browser.mockRejectedValueOnce(new LiveKitTransportError());
+  const { joining } = await f.begin();
+  f.snapshot();
+  f.receipts.get(sessionToken)?.();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.join).toHaveBeenCalledTimes(2);
+  f.snapshot('active', false, fresh.peerId);
+  f.receipts.get(fresh.seatToken)?.();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.requestResync).toHaveBeenCalledOnce();
+  f.snapshot('active', false, fresh.peerId);
+  await joining;
+  expect(f.join).toHaveBeenCalledTimes(2);
+  expect(f.browser).toHaveBeenCalledTimes(2);
+  expect(f.state.joined).toBe(true);
+  expect(f.state.peerId).toBe(fresh.peerId);
 });
 
 test.each(['peer', 'token'] as const)(

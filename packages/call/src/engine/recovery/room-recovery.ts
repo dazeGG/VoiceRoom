@@ -121,6 +121,10 @@ export function notifyRoomAppConnection(connected: boolean, appEpoch: number): v
   else controller?.appWsLost(appEpoch);
 }
 
+export function refreshRoomAppSnapshot(): void {
+  controller?.refreshAppSnapshot();
+}
+
 export function notifyRoomSnapshotApplied(input: {
   appEpoch: number;
   active: boolean;

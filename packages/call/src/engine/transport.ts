@@ -23,6 +23,8 @@ import type { PeerSession, RoomLifecycleSummary } from './core/types';
 
 export type LiveKitCredentials = LiveKitAdmission & { urls: string[] };
 
+export type RunNativeHandoff = <T>(action: () => Promise<T>) => Promise<T>;
+
 export interface CallTransportFailure {
   code: ErrorCode | '';
   status: number;

@@ -99,12 +99,16 @@ import {
   notifyRoomAppConnection,
   notifyRoomNetworkOffline,
   notifyRoomNetworkOnline,
+  refreshRoomAppSnapshot,
   requestLiveKitReplacement,
   notifyLiveKitReconciled,
-  startRoomRecovery
+  startRoomRecovery,
+  subscribeRoomRecoveryTransitions
 } from '../recovery/room-recovery';
 
 import { createLogger, errorContext } from '../diagnostics';
+import { classifyRecoveryFailure } from '../recovery/realtime-recovery';
+import type { RunNativeHandoff } from '../transport';
 
 const log = createLogger('room');
 
@@ -359,23 +363,81 @@ async function performJoinRoom(generation: number, onMissingMicrophone?: () => v
     });
 
     startRoomRecovery(realtime.getConnectionEpoch(), realtime.isConnected(), resumeNativeVoiceAfterReconnect);
+    let rosterReady = false;
+    let networkOnline = navigator.onLine !== false;
+    let refreshAfterOffline = false;
+    const nativeFallbackEvents = new EventTarget();
+    const rosterAvailable = () => networkOnline && realtime.isConnected() && rosterReady;
+    const waitForNativeRoster = async () => {
+      const deadline = AbortSignal.timeout(30_000);
+      while (isCurrent() && !rosterAvailable()) {
+        deadline.throwIfAborted();
+        await new Promise<void>((resolve) => {
+          const wake = () => {
+            nativeFallbackEvents.removeEventListener('ready', wake);
+            deadline.removeEventListener('abort', wake);
+            resolve();
+          };
+          nativeFallbackEvents.addEventListener('ready', wake);
+          deadline.addEventListener('abort', wake);
+        });
+      }
+      if (!isCurrent()) throw Error('Native handoff cancelled');
+    };
+    const resumeNativeFallback = () => {
+      if (!rosterAvailable()) return;
+      nativeFallbackEvents.dispatchEvent(new Event('ready'));
+    };
+    const runNativeHandoff: RunNativeHandoff = async (action) => {
+      await waitForNativeRoster();
+      try {
+        return await action();
+      } catch (error) {
+        const failure = error instanceof LiveKitTransportError ? error : getCallPorts().transport.failure(error);
+        if (rosterAvailable() && (!failure || !classifyRecoveryFailure(failure).retryable)) throw error;
+        // The helper can detect loss while the app WebSocket still looks open.
+        // Require another roster before attempting the server fence again.
+        rosterReady = false;
+        if (networkOnline && realtime.isConnected()) refreshRoomAppSnapshot();
+        await waitForNativeRoster();
+        return action();
+      }
+    };
+    const detachRecoveryTransitions = subscribeRoomRecoveryTransitions(({ trigger, result }) => {
+      if (trigger !== 'app_snapshot' || result !== 'accepted') return;
+      rosterReady = true;
+      resumeNativeFallback();
+    });
     // Surface WS drops in the status pill; the snapshot that follows the
     // automatic re-join flips it back to 'connected'.
     const detachConnState = realtime.onStateChange((connected, appEpoch) => {
       setServerConnectionStatus(connected ? 'connecting' : 'reconnecting');
-      if (!connected) void requireBrowserMedia('connection');
+      if (!connected) {
+        rosterReady = false;
+        void requireBrowserMedia('connection');
+      }
       notifyRoomAppConnection(connected, appEpoch);
     });
     const handleOffline = () => {
-      void requireBrowserMedia('connection');
+      networkOnline = false;
+      refreshAfterOffline = Boolean(requireBrowserMedia('connection'));
+      if (refreshAfterOffline) rosterReady = false;
       notifyRoomNetworkOffline();
     };
-    const handleOnline = () => notifyRoomNetworkOnline();
+    const handleOnline = () => {
+      networkOnline = true;
+      notifyRoomNetworkOnline();
+      if (refreshAfterOffline && !rosterReady && realtime.isConnected()) refreshRoomAppSnapshot();
+      refreshAfterOffline = false;
+      resumeNativeFallback();
+    };
     window.addEventListener('offline', handleOffline);
     window.addEventListener('online', handleOnline);
     state.voiceRealtimeTeardown = () => {
       // The normal join tears down its recovery on refusal. Keep the retry action visible.
       cancelRoomRecovery(reconnectingVoice);
+      detachRecoveryTransitions();
+      nativeFallbackEvents.dispatchEvent(new Event('ready'));
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnline);
       stopServerMute();
@@ -393,6 +455,8 @@ async function performJoinRoom(generation: number, onMissingMicrophone?: () => v
     voiceJoinSent = true;
     setServerConnectionStatus('connecting');
 
+    let rotatedBrowserSeat: { peerId: string; seatToken: string } | undefined;
+    let rotatedBrowserSeatReady = false;
     const openBrowser = async (fresh?: { roomId: string; peerId: string; seatToken: string }) => {
       if (!isCurrent() || state.callId !== callId) return false;
       if (fresh) {
@@ -401,18 +465,29 @@ async function performJoinRoom(generation: number, onMissingMicrophone?: () => v
           !waitForPrivateJoin ||
           fresh.roomId !== state.roomId ||
           !fresh.peerId ||
-          fresh.peerId === state.peerId ||
           !fresh.seatToken ||
-          fresh.seatToken === state.sessionToken
+          (rotatedBrowserSeat
+            ? fresh.peerId !== rotatedBrowserSeat.peerId || fresh.seatToken !== rotatedBrowserSeat.seatToken
+            : fresh.peerId === state.peerId || fresh.seatToken === state.sessionToken)
         )
           return false;
-        state.sessionToken = fresh.seatToken;
-        state.peerId = fresh.peerId;
-        if (state.self) state.self.id = fresh.peerId;
-        state.serverPeerSyncReady = false;
-        const roster = waitForOwnerSeat();
-        joinSeat();
-        await Promise.all([roster, waitPrivateReceipt()]);
+        if (!rotatedBrowserSeat) {
+          rotatedBrowserSeat = fresh;
+          state.sessionToken = fresh.seatToken;
+          state.peerId = fresh.peerId;
+          if (state.self) state.self.id = fresh.peerId;
+          state.serverPeerSyncReady = false;
+          rosterReady = false;
+          const roster = waitForOwnerSeat();
+          joinSeat();
+          await Promise.all([roster, waitPrivateReceipt()]);
+          rotatedBrowserSeatReady = true;
+        } else if (!rotatedBrowserSeatReady) {
+          // A retry can reuse only the exact already adopted seat. The room
+          // recovery gate has waited for its roster before entering again.
+          await waitPrivateReceipt();
+          rotatedBrowserSeatReady = true;
+        }
         if (!isCurrent() || state.callId !== callId || state.sessionToken !== fresh.seatToken) return false;
       }
       const capture = await openJoinMicrophone(isCurrent, onMissingMicrophone);
@@ -450,7 +525,7 @@ async function performJoinRoom(generation: number, onMissingMicrophone?: () => v
     };
     let connected: boolean;
     if (privateCandidate) {
-      connected = await connectNativePrivateCall(privateCandidate, openBrowser, failVoice);
+      connected = await connectNativePrivateCall(privateCandidate, openBrowser, failVoice, runNativeHandoff);
       if (connected && isCurrent()) setVoiceConnectionStatus('connected');
     } else if (candidate && seat?.ownerV2 && seat.stage === 'receive') {
       connected = await connectNativeOwner(
@@ -466,7 +541,8 @@ async function performJoinRoom(generation: number, onMissingMicrophone?: () => v
           );
           return openBrowser();
         },
-        failVoice
+        failVoice,
+        runNativeHandoff
       );
       if (connected && isCurrent()) setVoiceConnectionStatus('connected');
     } else {

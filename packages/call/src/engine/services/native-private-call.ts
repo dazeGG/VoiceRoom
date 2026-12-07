@@ -37,6 +37,7 @@ import { setParticipantSpeaking } from '../room/participants';
 import type { CallE2eeState } from '../core/types';
 import { ExclusivePlayoutWatch } from '../media/native-playout-watch';
 import { beginOwnerPlayout, endOwnerPlayout, observeOwnerPlayout } from '../media/native-playout-stats';
+import type { RunNativeHandoff } from '../transport';
 
 export type PrivateCandidate = {
   bridge: NativeVoiceBridge & PrivateBridge;
@@ -136,9 +137,14 @@ export function resetNativePrivateCall() {
   session = undefined;
   old?.reset();
 }
-export async function connectNativePrivateCall(candidate: PrivateCandidate, browser: OpenBrowser, failed: () => void) {
+export async function connectNativePrivateCall(
+  candidate: PrivateCandidate,
+  browser: OpenBrowser,
+  failed: () => void,
+  runHandoff: RunNativeHandoff = (action) => action()
+) {
   if (!state.callId || session) return false;
-  const next = new PrivateSession(candidate, state.callId, browser, failed);
+  const next = new PrivateSession(candidate, state.callId, browser, failed, runHandoff);
   session = next;
   return next.connect();
 }
@@ -187,7 +193,8 @@ class PrivateSession {
     private readonly candidate: PrivateCandidate,
     readonly callId: string,
     private readonly browser: OpenBrowser,
-    private readonly failed: () => void
+    private readonly failed: () => void,
+    private readonly runHandoff: RunNativeHandoff
   ) {}
 
   get active() {
@@ -294,6 +301,7 @@ class PrivateSession {
     if (!this.current) return;
     const paired = await this.waitForPairedRoster();
     if (!this.current) return;
+    this.safeRefusal = true;
     if (!compatible(this.candidate) || !reserveNativeCapture()) throw Error('Native capture unavailable');
     this.reserved = true;
     this.safeRefusal = false;
@@ -763,8 +771,9 @@ class PrivateSession {
       await this.initial?.catch(() => {});
       if (session !== this) return false;
       if (!this.binding && !this.safeRefusal) throw Error('Private admission unresolved');
-      const fresh = this.binding
-        ? await this.candidate.api.browser(this.callId, this.token, this.binding.generation)
+      const binding = this.binding;
+      const fresh = binding
+        ? await this.runHandoff(() => this.candidate.api.browser(this.callId, this.token, binding.generation))
         : undefined;
       if (session !== this) return false;
       if (this.binding && (!fresh || !fresh.seatToken || fresh.seatToken === this.token))
@@ -774,7 +783,7 @@ class PrivateSession {
         (fresh.roomId !== this.roomId || fresh.peerId === this.local || !/^c-[a-f0-9]{32}$/.test(fresh.peerId))
       )
         throw Error('Invalid browser handoff');
-      const connected = await this.browser(fresh);
+      const connected = await this.runHandoff(() => this.browser(fresh));
       if (session !== this) return false;
       if (!connected) throw Error('Private browser admission failed');
       session = undefined;

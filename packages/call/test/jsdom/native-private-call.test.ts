@@ -305,6 +305,40 @@ test('private capture requires a qualified APM, exact gain and supported noise m
   expect(await f.controller.probeNativePrivateCall()).toBeDefined();
   expect(f.api.bootstrap).not.toHaveBeenCalled();
 });
+
+test('a private profile refusal before bootstrap uses ordinary encrypted admission', async () => {
+  const f = await fixture();
+  const candidate = await f.controller.probeNativePrivateCall();
+  if (!candidate) throw Error('Expected qualified helper');
+  f.state.noiseMode = 'rnnoise';
+  expect(await f.controller.connectNativePrivateCall(candidate, f.browser, f.failure)).toBe(true);
+  expect(f.api.bootstrap).not.toHaveBeenCalled();
+  expect(f.api.browser).not.toHaveBeenCalled();
+  expect(f.browser).toHaveBeenCalledWith(undefined);
+  expect(f.failure).not.toHaveBeenCalled();
+});
+
+test('private handoff cuts off the helper before waiting for realtime recovery', async () => {
+  const f = await fixture();
+  const candidate = await f.controller.probeNativePrivateCall();
+  if (!candidate) throw Error('Expected qualified helper');
+  const ready = deferred<void>();
+  const connected = await f.controller.connectNativePrivateCall(candidate, f.browser, f.failure, async (action) => {
+    await ready.promise;
+    return action();
+  });
+  expect(connected).toBe(true);
+  const handoff = f.controller.requirePrivateBrowserMedia();
+  expect(f.bridge.stop).toHaveBeenCalledWith({ callId: generation });
+  await Promise.resolve();
+  expect(f.api.browser).not.toHaveBeenCalled();
+  ready.resolve();
+  expect(await handoff).toBe(true);
+  expect(f.api.browser).toHaveBeenCalledOnce();
+  expect(f.browser).toHaveBeenCalledWith(fresh);
+  expect(f.failure).not.toHaveBeenCalled();
+});
+
 test.each([403, 404, 409, 503])('ambiguous grants never fall back to the original seat (%i)', async (status) => {
   const f = await fixture();
   const definitive = status === 403;
