@@ -773,7 +773,9 @@ class PrivateSession {
       if (!this.binding && !this.safeRefusal) throw Error('Private admission unresolved');
       const binding = this.binding;
       const fresh = binding
-        ? await this.runHandoff(() => this.candidate.api.browser(this.callId, this.token, binding.generation))
+        ? await this.runHandoff(() => this.candidate.api.browser(this.callId, this.token, binding.generation), {
+            privateSeat: 'rotate'
+          })
         : undefined;
       if (session !== this) return false;
       if (this.binding && (!fresh || !fresh.seatToken || fresh.seatToken === this.token))
@@ -783,7 +785,7 @@ class PrivateSession {
         (fresh.roomId !== this.roomId || fresh.peerId === this.local || !/^c-[a-f0-9]{32}$/.test(fresh.peerId))
       )
         throw Error('Invalid browser handoff');
-      const connected = await this.runHandoff(() => this.browser(fresh));
+      const connected = await this.runHandoff(() => this.browser(fresh), fresh ? { privateSeat: 'adopt' } : undefined);
       if (session !== this) return false;
       if (!connected) throw Error('Private browser admission failed');
       session = undefined;

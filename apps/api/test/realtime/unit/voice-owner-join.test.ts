@@ -68,7 +68,11 @@ test('a failed room fallback releases the incompatible seat', async () => {
   const { room, connection, runtime } = harness(async () => {
     throw new Error('retirement unconfirmed');
   });
-  assert.deepEqual(await runtime.joinVoiceRoom(connection, join, null), { ok: false, code: 'room_media_unavailable' });
+  assert.deepEqual(await runtime.joinVoiceRoom(connection, join, null), {
+    ok: false,
+    code: 'room_media_unavailable',
+    message: 'Previous transport cleanup is incomplete'
+  });
   assert.equal(room.peers.size, 0);
 });
 

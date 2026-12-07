@@ -368,9 +368,9 @@ async function performJoinRoom(generation: number, onMissingMicrophone?: () => v
     let refreshAfterOffline = false;
     const nativeFallbackEvents = new EventTarget();
     const rosterAvailable = () => networkOnline && realtime.isConnected() && rosterReady;
-    const waitForNativeRoster = async () => {
+    const waitForHandoff = async (needsRoster = true) => {
       const deadline = AbortSignal.timeout(30_000);
-      while (isCurrent() && !rosterAvailable()) {
+      while (isCurrent() && !(networkOnline && realtime.isConnected() && (!needsRoster || rosterReady))) {
         deadline.throwIfAborted();
         await new Promise<void>((resolve) => {
           const wake = () => {
@@ -384,22 +384,26 @@ async function performJoinRoom(generation: number, onMissingMicrophone?: () => v
       }
       if (!isCurrent()) throw Error('Native handoff cancelled');
     };
-    const resumeNativeFallback = () => {
-      if (!rosterAvailable()) return;
-      nativeFallbackEvents.dispatchEvent(new Event('ready'));
-    };
-    const runNativeHandoff: RunNativeHandoff = async (action) => {
-      await waitForNativeRoster();
+    const resumeNativeFallback = () => nativeFallbackEvents.dispatchEvent(new Event('ready'));
+    const runNativeHandoff: RunNativeHandoff = async (action, options) => {
+      await waitForHandoff(options?.privateSeat !== 'adopt');
       try {
         return await action();
       } catch (error) {
         const failure = error instanceof LiveKitTransportError ? error : getCallPorts().transport.failure(error);
         if (rosterAvailable() && (!failure || !classifyRecoveryFailure(failure).retryable)) throw error;
+        if (options?.privateSeat === 'rotate') {
+          // A lost response can mean the original seat was already replaced.
+          // The server can replay the rotation with the same proof and generation.
+          await wait(1_000);
+          await waitForHandoff(false);
+          return action();
+        }
         // The helper can detect loss while the app WebSocket still looks open.
         // Require another roster before attempting the server fence again.
         rosterReady = false;
         if (networkOnline && realtime.isConnected()) refreshRoomAppSnapshot();
-        await waitForNativeRoster();
+        await waitForHandoff();
         return action();
       }
     };
@@ -417,6 +421,7 @@ async function performJoinRoom(generation: number, onMissingMicrophone?: () => v
         void requireBrowserMedia('connection');
       }
       notifyRoomAppConnection(connected, appEpoch);
+      if (connected) resumeNativeFallback();
     });
     const handleOffline = () => {
       networkOnline = false;

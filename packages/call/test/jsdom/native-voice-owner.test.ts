@@ -1075,7 +1075,7 @@ test('a transient browser admission failure reuses only the adopted private seat
   const f = await privateFixture();
   const fresh = { roomId, peerId: 'rotated-peer', seatToken: 'r'.repeat(32) };
   privateService.connectNativePrivateCall.mockImplementation(async (_candidate, fallback, _failed, run) =>
-    run(() => fallback(fresh))
+    run(() => fallback(fresh), { privateSeat: 'adopt' })
   );
   const { LiveKitTransportError } = await import('../../src/engine/room/join-error');
   f.browser.mockRejectedValueOnce(new LiveKitTransportError());
@@ -1094,6 +1094,36 @@ test('a transient browser admission failure reuses only the adopted private seat
   expect(f.browser).toHaveBeenCalledTimes(2);
   expect(f.state.joined).toBe(true);
   expect(f.state.peerId).toBe(fresh.peerId);
+});
+
+test('a lost private rotation response is replayed without waiting for the retired seat', async () => {
+  const f = await privateFixture();
+  const fresh = { roomId, peerId: 'rotated-peer', seatToken: 'r'.repeat(32) };
+  const lostResponse = Error('Rotation response lost');
+  const rotate = vi.fn<() => Promise<typeof fresh>>().mockResolvedValue(fresh).mockRejectedValueOnce(lostResponse);
+  vi.spyOn(f.ports.transport, 'failure').mockImplementation((error) =>
+    error === lostResponse ? { code: 'unavailable', status: 0, message: '' } : null
+  );
+  privateService.connectNativePrivateCall.mockImplementation(async (_candidate, fallback, _failed, run) => {
+    const seat = await run(rotate, { privateSeat: 'rotate' });
+    return run(() => fallback(seat), { privateSeat: 'adopt' });
+  });
+  const { joining } = await f.begin();
+  f.snapshot();
+  f.receipts.get(sessionToken)?.();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(rotate).toHaveBeenCalledOnce();
+  f.connectionState(false, 1);
+  f.connectionState(true, 2);
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(rotate).toHaveBeenCalledTimes(2);
+  expect(f.join).toHaveBeenCalledTimes(2);
+  expect(f.browser).not.toHaveBeenCalled();
+  f.snapshot('active', false, fresh.peerId);
+  f.receipts.get(fresh.seatToken)?.();
+  await joining;
+  expect(f.browser).toHaveBeenCalledOnce();
+  expect(f.state.joined).toBe(true);
 });
 
 test.each(['peer', 'token'] as const)(

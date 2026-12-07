@@ -143,6 +143,28 @@ test('private voice waits for the matching socket acknowledgement before request
   unsubscribe();
 });
 
+test('a media cutoff refusal reaches only the room voice subscriber for the correlated join', async () => {
+  await load();
+  const transport = await import('@/entities/room/room-realtime');
+  const roomId = 'room-0001';
+  const subscriber = vi.fn();
+  const unsubscribe = transport.subscribeRoomVoice(roomId, subscriber);
+  const socket = FakeWebSocket.latest();
+  socket.open();
+  transport.joinVoiceRoom({ roomId, peerId: 'peer-0001', sessionToken: 's'.repeat(32), name: 'Local' });
+  const join = socket.sent.find(({ type }) => type === 'room.join');
+  expect(join?.id).toEqual(expect.any(String));
+  const error = { code: 'room_media_unavailable', message: 'Previous transport cleanup is incomplete' };
+  socket.receive({ type: 'error', id: 'unrelated', error });
+  expect(subscriber).not.toHaveBeenCalled();
+  socket.receive({ type: 'error', id: join?.id, error });
+  expect(subscriber).toHaveBeenCalledWith(
+    expect.objectContaining({ type: 'error', payload: expect.objectContaining(error) })
+  );
+  transport.leaveVoiceRoom({ roomId, peerId: 'peer-0001', sessionToken: 's'.repeat(32) });
+  unsubscribe();
+});
+
 test('frames outside the contract ask for a version check at most once a minute', async () => {
   const realtime = await load();
   const { onContractViolation } = await import('../../src/api/contract-violations.ts');

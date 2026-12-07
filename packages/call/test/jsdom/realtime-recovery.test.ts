@@ -69,6 +69,17 @@ function createController(overrides: Partial<RealtimeRecoveryOptions> & { clock?
   return { controller, clock, snapshots, attempts, transitions };
 }
 
+test('successive explicit roster refreshes use distinct epochs before media connects', () => {
+  const { controller, snapshots } = createController();
+  controller.refreshAppSnapshot();
+  assert.equal(controller.appSnapshotApplied({ appEpoch: 4, active: true, hasLocalPeer: true }), true);
+  controller.refreshAppSnapshot();
+  assert.deepEqual(snapshots, [
+    { epoch: 2, appEpoch: 4 },
+    { epoch: 3, appEpoch: 4 }
+  ]);
+});
+
 test('a terminal failure waits for a later app socket epoch before trying once with its snapshot', async () => {
   const terminal = classifyRecoveryFailure({ status: 403, code: 'invalid_session' });
   const outcomes: ReplacementOutcome[] = [terminal, terminal, { ok: true }];

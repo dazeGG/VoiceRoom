@@ -153,6 +153,16 @@ function retainDetailDispatch(): void {
       for (const roomId of detailHandlers.keys()) dispatchRoomDetail(roomId, event);
       return;
     }
+    if (
+      event.type === 'error' &&
+      event.payload.code === 'room_media_unavailable' &&
+      event.payload.id === latestRoomJoinRequestId &&
+      activeVoiceJoin &&
+      !activeVoiceJoin.callId
+    ) {
+      dispatchRoomDetail(activeVoiceJoin.target.roomId, event);
+      return;
+    }
     for (const roomId of detailHandlers.keys()) {
       if (roomDetailEventTargetsRoom(event, roomId)) dispatchRoomDetail(roomId, event);
     }
@@ -176,6 +186,7 @@ let activeCallJoin: {
   nativePrivateVoice?: true;
   changed: EventTarget;
 } | null = null;
+let latestRoomJoinRequestId: string | undefined;
 let restoreHooked = false;
 let lastRestoreEpoch = 0;
 let lastActiveResyncKey = '';
@@ -441,6 +452,8 @@ function sendVoiceJoin(join: VoiceJoin, requestId?: string): void {
     getAppRealtime().send('call.voice.join', { callId: join.callId, seatToken: join.target.sessionToken }, id);
     return;
   }
+  const id = requestId ?? newId();
+  latestRoomJoinRequestId = id;
   const nativeVoicePreference = readDesktopNativeVoiceConnectionPreference();
   const guestAvatar = join.guest ? readGuestAvatar() : '';
   const guestAvatarAccent = guestAvatar ? readGuestAvatarAccent() : '';
@@ -452,7 +465,7 @@ function sendVoiceJoin(join: VoiceJoin, requestId?: string): void {
       ...(guestAvatarAccent && { guestAvatarAccent }),
       ...(nativeVoicePreference && { nativeVoicePreference })
     },
-    requestId
+    id
   );
 }
 
@@ -523,6 +536,7 @@ export function leaveVoiceRoom(payload: ClientCommands['room.leave']): void {
     stopCallJoinOnOpen = undefined;
     const previous = activeCallJoin;
     activeCallJoin = null;
+    latestRoomJoinRequestId = undefined;
     previous?.changed.dispatchEvent(new Event('change'));
     endDesktopNativeVoiceConnection();
     lastActiveResyncKey = '';
