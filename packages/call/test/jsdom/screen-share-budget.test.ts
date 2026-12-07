@@ -82,6 +82,11 @@ async function loadScreenShare(
     });
   });
   const applyScreenCaptureProfile = vi.fn(async () => {});
+  const openScreenShare = vi.fn(async () => ({
+    mode: 'games',
+    profile: (await import('@voiceroom/call/engine/media/profiles')).getScreenProfile('high-60'),
+    stream
+  }));
   const askForMedia = vi.fn(async () => {
     whileAsking(state);
     return grant;
@@ -105,11 +110,7 @@ async function loadScreenShare(
   vi.doMock(`${P}/services/screen-capture-service`, () => ({
     applyScreenCaptureProfile,
     // The desktop picker settles the profile: here the person picked 1080p 60 FPS.
-    openScreenShare: async () => ({
-      mode: 'games',
-      profile: (await import('@voiceroom/call/engine/media/profiles')).getScreenProfile('high-60'),
-      stream
-    })
+    openScreenShare
   }));
   vi.doMock(`${P}/services/desktop-screen-audio`, () => ({
     onDesktopScreenAudioLost: () => {},
@@ -132,6 +133,9 @@ async function loadScreenShare(
   }));
 
   await installWebCallPortsForTest();
+  const { getCallPorts } = await import('@voiceroom/call/engine/ports');
+  const diagnostics = getCallPorts().diagnostics;
+  const report = vi.spyOn(diagnostics, 'report').mockResolvedValue(true);
   const service = await import('@voiceroom/call/engine/services/screen-share-service');
   return {
     service,
@@ -140,11 +144,36 @@ async function loadScreenShare(
     showToast,
     publishLocalScreenTracks,
     applyScreenCaptureProfile,
+    openScreenShare,
+    report,
     askForMedia,
     startDiagnostics,
     stopDiagnostics
   };
 }
+
+test('a display capture denial is reported even though it can be a picker dismissal', async () => {
+  const { service, openScreenShare, publishLocalScreenTracks, report, state } = await loadScreenShare(null);
+  openScreenShare.mockRejectedValueOnce(Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' }));
+
+  await service.handleScreenButtonClick();
+
+  expect(publishLocalScreenTracks).not.toHaveBeenCalled();
+  expect(report).toHaveBeenCalledWith('screen capture interrupted', 'info');
+  expect(state.screenStarting).toBe(false);
+});
+
+test('a screen share without a video publication reports a startup error and releases capture', async () => {
+  const { service, publishLocalScreenTracks, report, showToast, state, stream } = await loadScreenShare(null);
+  publishLocalScreenTracks.mockResolvedValueOnce(undefined);
+
+  await service.handleScreenButtonClick();
+
+  expect(report).toHaveBeenCalledWith('screen share failed', 'error');
+  expect(state.localScreenStream).toBeNull();
+  expect(stream.track.stopped).toBe(true);
+  expect(showToast).toHaveBeenCalledWith('Не удалось показать экран', expect.objectContaining({ variant: 'error' }));
+});
 
 test('a busy server lowers 1080p 60 FPS to 720p at the same frame rate and says so', async () => {
   const { service, state, showToast, publishLocalScreenTracks, applyScreenCaptureProfile, askForMedia } =

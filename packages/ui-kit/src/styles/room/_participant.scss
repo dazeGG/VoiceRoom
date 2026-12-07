@@ -115,7 +115,8 @@
   object-fit: cover;
 }
 
-.participant--screen .participant__screen-action,
+// Static tiles open the stream through this button. Rooms have a separate stream tile.
+.participant--screen:not(:where(.participant--static)) .participant__screen-action,
 .participant__screen-action[hidden] {
   display: none;
 }
