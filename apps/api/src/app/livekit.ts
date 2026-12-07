@@ -103,6 +103,49 @@ export function createLiveKit(
       }
     });
   }
+  async function setOwnerRawVideo(
+    roomId: string,
+    identity: string,
+    media: RoomMediaAssignment,
+    leaseId: string,
+    expectedSid: string,
+    sources: readonly ('camera' | 'screen_share')[]
+  ) {
+    const target = await resolveTarget(roomId, media);
+    const client = roomService(media.region);
+    const before = await client.getParticipant(target.roomName, identity);
+    const bound = (participant: typeof before) =>
+      participant.sid === expectedSid &&
+      participant.identity === identity &&
+      participant.attributes['vr.owner.lease'] === leaseId &&
+      participant.permission?.canPublish === true &&
+      participant.permission.canSubscribe &&
+      !participant.permission.canPublishData &&
+      !participant.permission.canUpdateMetadata &&
+      participant.permission.canPublishSources.includes(TrackSource.MICROPHONE);
+    if (!bound(before)) throw new Error('Voice owner permission scope is stale');
+    const allowed = [
+      TrackSource.MICROPHONE,
+      ...sources.map((source) => (source === 'camera' ? TrackSource.CAMERA : TrackSource.SCREEN_SHARE))
+    ];
+    const participant = await client.updateParticipant(target.roomName, identity, {
+      permission: {
+        canPublish: true,
+        canSubscribe: true,
+        canPublishData: false,
+        canUpdateMetadata: false,
+        canPublishSources: allowed
+      }
+    });
+    const actual = participant.permission?.canPublishSources;
+    if (
+      !bound(participant) ||
+      !actual ||
+      actual.length !== allowed.length ||
+      !allowed.every((source) => actual.includes(source))
+    )
+      throw new Error('Voice owner video permission is unconfirmed');
+  }
   async function grantMediaSources(
     roomId: string,
     peerId: string,
@@ -197,6 +240,7 @@ export function createLiveKit(
     retireRoom,
     ownerParticipant,
     grantOwnerMicrophone,
+    setOwnerRawVideo,
     grantMediaSources,
     retireVoiceOwner,
     removeParticipant: admin.removeParticipant,

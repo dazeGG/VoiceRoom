@@ -9,6 +9,7 @@ import {
   NativeVoiceMediaAcknowledgement,
   NativeVoiceOwnerRequest,
   NativeVoiceOwnerLeaseRequest,
+  NativeVoiceOwnerRawVideoRequest,
   NativeVoiceOwnerAdmission,
   NativeVoiceOwnerAcknowledgement,
   NativeVoiceOwnerStatus,
@@ -49,6 +50,30 @@ export function registerNativeVoiceRoutes(root: FastifyInstance, ctx: ApiContext
   const admissionBudget = requestBudget(10, 20);
   const renewalBudget = requestBudget(10, 24);
   const mediaBudget = requestBudget(24, 48);
+  app.post(
+    '/api/native-voice/owner/raw-video',
+    {
+      schema: {
+        body: NativeVoiceOwnerRawVideoRequest,
+        response: { 200: NativeVoiceOwnerAcknowledgement, '4xx': RoomFailure, 503: RoomFailure }
+      }
+    },
+    async (request, reply) => {
+      const { user, session } = await requireSession(ctx, request);
+      const budget = mediaBudget(user.id, session.tokenHash);
+      if (!budget.allowed) return sendRateLimited(reply, { ...RATE_LIMITED, ...budget });
+      const result = await service
+        .setOwnerRawVideo(request.body, {
+          accountId: user.id,
+          authSessionHash: session.tokenHash,
+          ip: ctx.clientIp(request.raw)
+        })
+        .catch(() => ({ status: 'unavailable' as const }));
+      if (result.status === 'issued') return result.admission;
+      const { status, code } = REFUSALS[result.status];
+      return reply.code(status).send(failure('Voice owner video permission refused', { code }));
+    }
+  );
   app.post(
     '/api/native-voice/owner/media',
     {

@@ -364,6 +364,7 @@ export interface NativeVoiceOwnerTransfers {
   phase: string;
   previous_id: string | null;
   principal_epoch: number;
+  raw_video_sources: Generated<string[]>;
   room_id: string;
   target: string;
 }

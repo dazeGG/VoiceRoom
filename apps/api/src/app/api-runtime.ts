@@ -24,6 +24,7 @@ import {
   readApiConfig,
   readLiveKitPublicProbes,
   readNativeVoicePolicy,
+  readNativeRawVideoEnabled,
   resolveCursorHmacKeys as resolveCursorHmacKeysFor
 } from './config.ts';
 import { registerApiRoutes } from './api-routes.ts';
@@ -173,6 +174,11 @@ export function createApiRuntime({
     banned: hub.findRoomBan,
     roomName: liveKit.roomName,
     removeParticipant: liveKit.removeNativeVoiceParticipant,
+    rawVideo: {
+      enabled: () => readNativeRawVideoEnabled(env),
+      compatible: hub.presence.rawVideoRoomCompatible,
+      set: liveKit.setOwnerRawVideo
+    },
     mixed: {
       enabled: () => env.NATIVE_VOICE_MIXED_V1 === '1',
       compatible: hub.presence.mixedRoomCompatible,

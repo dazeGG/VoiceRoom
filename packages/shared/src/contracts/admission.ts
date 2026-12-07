@@ -137,6 +137,13 @@ export const NativeVoiceOwnerRequest = Type.Object({
 export type NativeVoiceOwnerRequest = Static<typeof NativeVoiceOwnerRequest>;
 export const NativeVoiceOwnerLeaseRequest = Type.Object({ ...OwnerSeat, leaseId: NativeVoiceLeaseId });
 export type NativeVoiceOwnerLeaseRequest = Static<typeof NativeVoiceOwnerLeaseRequest>;
+export const NativeVoiceOwnerRawVideoRequest = Type.Object({
+  ...OwnerSeat,
+  leaseId: NativeVoiceLeaseId,
+  camera: Type.Boolean(),
+  screen: Type.Boolean()
+});
+export type NativeVoiceOwnerRawVideoRequest = Static<typeof NativeVoiceOwnerRawVideoRequest>;
 export const NativeVoiceOwnerAdmission = Ok({
   version: Type.Literal(2),
   leaseId: NativeVoiceLeaseId,

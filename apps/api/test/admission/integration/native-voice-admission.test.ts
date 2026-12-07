@@ -212,6 +212,7 @@ async function harness(
     NATIVE_VOICE_STAGE: 'internal-join',
     NATIVE_VOICE_OWNER_V2: '0',
     NATIVE_VOICE_MIXED_V1: '0',
+    NATIVE_VOICE_EXPERIMENTAL_RAW_VIDEO: '0',
     NATIVE_VOICE_ACCOUNT_IDS: '',
     NATIVE_VOICE_DEFAULT_PERCENT: '0',
     NATIVE_VOICE_MAX_COMPANIONS_PER_ROOM: '1',
@@ -283,7 +284,8 @@ async function harness(
     supportsReceive = true,
     nativeVoicePreference?: NativeVoicePreference,
     supportsOwner = false,
-    supportsMixed = false
+    supportsMixed = false,
+    supportsH264 = false
   ) {
     const session = await socket(cookie);
     const snapshot = await joinVoiceRoom(session, {
@@ -292,6 +294,7 @@ async function harness(
       ...(supportsReceive && { nativeVoiceReceive: true, nativeVoicePolicyUpdates: true }),
       ...(supportsOwner && { nativeVoiceOwnerV2: true }),
       ...(supportsMixed && { nativeVoiceMixedV1: true }),
+      ...(supportsH264 && { nativeVoiceH264Receive: true }),
       ...(nativeVoicePreference && { nativeVoicePreference })
     });
     const capability = snapshot.payload.nativeVoice;
@@ -363,6 +366,52 @@ async function validate(admission: { url: string; token: string }, path = '/rtc/
 }
 
 const skip = !process.env.TEST_DATABASE_URL;
+
+test('raw owner video grants only requested, budgeted sources on the active lease', { skip }, async (t) => {
+  const h = await harness(t);
+  h.env.NATIVE_VOICE_STAGE = 'receive';
+  h.env.NATIVE_VOICE_OWNER_V2 = '1';
+  h.env.NATIVE_VOICE_MIXED_V1 = '1';
+  const { body, session } = await h.join(h.account.cookie, TARGET, true, 'on', true, true, true);
+  const seat = { ...body, version: 2 } as const;
+  const send = (path: string, payload: object) => h.post('/api/native-voice/owner' + path, payload, h.account.cookie);
+  const bootstrap = await send('', { ...seat, operationId: randomUUID(), target: 'native', previousLeaseId: null });
+  assert.equal(bootstrap.statusCode, 200, bootstrap.body);
+  const owner = checked(NativeVoiceOwnerAdmission, bootstrap.json<unknown>(), 'owner');
+  await h.upgrade(owner);
+  const bound = { ...seat, leaseId: owner.leaseId };
+  const request = { ...bound, camera: true, screen: false };
+  const admin = new RoomServiceClient(`http://127.0.0.1:${h.sfu.adminPort}`, API_KEY, API_SECRET);
+  const allowed = async () => (await admin.getParticipant(owner.room, owner.identity)).permission?.canPublishSources;
+  assert.equal((await send('/raw-video', request)).statusCode, 403);
+  h.env.NATIVE_VOICE_EXPERIMENTAL_RAW_VIDEO = '1';
+  assert.equal((await send('/raw-video', request)).statusCode, 409);
+  const activated = await send('/activate', bound);
+  assert.equal(activated.statusCode, 200, activated.body);
+  assert.deepEqual(await allowed(), [TrackSource.MICROPHONE]);
+  assert.equal((await send('/raw-video', request)).statusCode, 409);
+  sendWs(session.ws, 'room.media.request', { ...TARGET, kind: 'camera' });
+  await waitForWsType(session.frames, 'room.media.grant', (f) => f.payload.kind === 'camera' && f.payload.granted);
+  assert.equal((await send('/raw-video', { ...request, screen: true })).statusCode, 409);
+  const granted = await send('/raw-video', request);
+  assert.equal(granted.statusCode, 200, granted.body);
+  assert.deepEqual(await allowed(), [TrackSource.MICROPHONE, TrackSource.CAMERA]);
+  await waitForWsType(session.frames, 'room.media_owners.updated', (f) =>
+    f.payload.owners.some((item) => item.identity === owner.identity && item.rawVideo?.[0] === 'camera')
+  );
+  const crossSeat = await h.post('/api/native-voice/owner/raw-video', request, h.owner.cookie);
+  assert.equal(crossSeat.statusCode, 403);
+  const mixed = await send('/media', { ...bound, version: 1, operationId: randomUUID(), sources: ['camera'] });
+  assert.equal(mixed.statusCode, 409);
+  const cutoff = await send('/raw-video', { ...request, camera: false });
+  assert.equal(cutoff.statusCode, 200, cutoff.body);
+  assert.deepEqual(await allowed(), [TrackSource.MICROPHONE]);
+  const restored = await send('/raw-video', request);
+  assert.equal(restored.statusCode, 200, restored.body);
+  const legacyViewer = await h.join(h.owner.cookie, { ...TARGET, peerId: 'without-h264' }, true, 'on', true, true);
+  assert.ok(!legacyViewer.snapshot.nativeVoiceOwners?.owners.some((item) => item.identity === owner.identity));
+  assert.ok(h.sfu.removed.includes(owner.identity));
+});
 
 test(
   'authenticated managed seat transfers a single-use browser owner to native and drains for a legacy listener',

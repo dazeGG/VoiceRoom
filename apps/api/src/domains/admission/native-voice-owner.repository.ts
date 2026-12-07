@@ -411,6 +411,20 @@ export function createVoiceOwnerRepository(db: Database) {
       await retireVoiceOwner(trx, row);
     });
   }
+  async function setRawVideo(owner: VoiceOwner, sources: readonly ('camera' | 'screen_share')[]) {
+    return db.transaction().execute(async (trx) => {
+      const row = await trx
+        .updateTable('native_voice_owner_transfers')
+        .set({ raw_video_sources: [...sources] })
+        .where('id', '=', owner.id)
+        .where('phase', '=', 'active')
+        .where('id', 'in', liveOwner(owner.id).select('o.id'))
+        .returning('id')
+        .executeTakeFirst();
+      if (row) await bumpMapping(trx, owner.room_id, owner.media_revision);
+      return Boolean(row);
+    });
+  }
   async function confirmRetired(id: string) {
     await db.transaction().execute(async (trx) => {
       const row = await trx
@@ -562,8 +576,9 @@ export function createVoiceOwnerRepository(db: Database) {
         invalid_media: boolean;
         child_id: string | null;
         sources: NativeVoiceMediaSource[] | null;
+        raw_video_sources: ('camera' | 'screen_share')[] | null;
       }>`
-      SELECT m.media_revision,m.mapping_revision,o.id AS owner_id,o.peer_id,c.id AS child_id,c.sources,
+      SELECT m.media_revision,m.mapping_revision,o.id AS owner_id,o.peer_id,c.id AS child_id,c.sources,o.raw_video_sources,
         (c.id IS NOT NULL AND (EXISTS(SELECT 1 FROM native_voice_mixed_blocks b WHERE b.room_id=m.room_id) OR c.expires_at<=clock_timestamp() OR gate.revoked_at IS NOT NULL OR gate.expires_at<=clock_timestamp() OR gate.id IS NULL)) AS invalid_media,
         (o.id IS NOT NULL AND o.id NOT IN (${authorized})) AS invalid FROM native_voice_owner_rooms m
       JOIN rooms r ON r.id=m.room_id AND r.media_revision=m.media_revision
@@ -614,6 +629,7 @@ export function createVoiceOwnerRepository(db: Database) {
               {
                 peerId: row.peer_id,
                 identity: nativeVoiceOwnerIdentity(row.peer_id, row.owner_id),
+                ...(row.raw_video_sources?.length && { rawVideo: row.raw_video_sources }),
                 ...(row.child_id &&
                   row.sources && {
                     media: { identity: nativeVoiceMediaIdentity(row.peer_id, row.child_id), sources: row.sources }
@@ -672,6 +688,7 @@ export function createVoiceOwnerRepository(db: Database) {
     consumeOwnerForward,
     claimGrant,
     finishGrant,
+    setRawVideo,
     retireOwner,
     confirmRetired,
     startLegacy,

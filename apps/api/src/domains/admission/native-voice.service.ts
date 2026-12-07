@@ -4,6 +4,7 @@ import type {
   NativeVoiceAdmissionBody,
   NativeVoiceOwnerRequest,
   NativeVoiceOwnerLeaseRequest,
+  NativeVoiceOwnerRawVideoRequest,
   NativeVoiceOwnerAdmission,
   NativeVoiceOwnerAcknowledgement,
   NativeVoiceOwnerStatus,
@@ -43,12 +44,15 @@ type Decision<T> =
   | { status: 'issued'; admission: T }
   | { status: 'off' | 'ineligible' | 'wrong_room' | 'stale' | 'banned' | 'capacity' | 'unavailable' };
 type Caller = { accountId: string; authSessionHash: string; ip: string };
+type RawVideoSource = 'camera' | 'screen_share';
 type LiveLease = NativeVoiceLease & {
   authSessionHash: string;
   sliding: boolean;
   livekitRoom: string;
   attempt: NativeVoiceAttempt;
   policyRevoked?: true;
+  rawVideo?: readonly RawVideoSource[];
+  rawVideoBusy?: boolean;
 };
 
 function owns(
@@ -75,6 +79,18 @@ export function createNativeVoiceService(deps: {
   roomName(roomId: string): string;
   removeParticipant(roomId: string, identity: string, media: RoomMediaAssignment): Promise<void>;
   mixed?: MediaAdmin & { provider(): Pick<LiveKitCredentialProvider, 'mixedBootstrap'> | null };
+  rawVideo?: {
+    enabled(): boolean;
+    compatible(roomId: string): boolean;
+    set(
+      roomId: string,
+      identity: string,
+      media: RoomMediaAssignment,
+      leaseId: string,
+      sid: string,
+      sources: readonly RawVideoSource[]
+    ): Promise<void>;
+  };
   owner?: {
     enabled(): boolean;
     compatible(roomId: string): boolean;
@@ -95,6 +111,10 @@ export function createNativeVoiceService(deps: {
     provider: () => deps.mixed?.provider() ?? null,
     owns: (request, caller) => owns(deps.rosterPeer(request.roomId, request.peerId), request, caller),
     allowed: (request, caller) => Boolean(ownerAllowed({ ...request, version: 2 }, caller)),
+    rawVideoActive: (id) => {
+      const owner = live.get(id);
+      return !!owner && (!!owner.rawVideoBusy || !!owner.rawVideo?.length);
+    },
     ownerEligible,
     banned: (room, account, ip) => deps.banned(room, account, ip),
     publish: publishOwners,
@@ -158,6 +178,7 @@ export function createNativeVoiceService(deps: {
     const stage = stageFor(lease.account_id, peer);
     return (
       !lease.policyRevoked &&
+      (!lease.rawVideo?.length || rawVideoAllowed(lease.room_id, lease.peer_id, lease.rawVideo)) &&
       lease.expires_at.getTime() > Date.now() &&
       peer?.desktop === true &&
       (!lease.is_owner ||
@@ -680,9 +701,110 @@ export function createNativeVoiceService(deps: {
     lease.expires_at = expiry;
     return { status: 'issued', admission: { ok: true, version: 2, leaseId: owner.id, expiresAt: +expiry } };
   }
+  function rawVideoAllowed(roomId: string, peerId: string, sources: readonly RawVideoSource[]): boolean {
+    return (
+      deps.rawVideo?.enabled() === true &&
+      deps.rawVideo.compatible(roomId) &&
+      deps.mixed?.enabled() === true &&
+      deps.mixed.authorized(roomId, peerId, sources)
+    );
+  }
+  const rawPublishers = (roomId: string) =>
+    [...live.values()].filter((lease) => lease.room_id === roomId && (lease.rawVideoBusy || lease.rawVideo?.length));
+  async function requireRawVideoCompatibility(roomId: string): Promise<void> {
+    const publishers = rawPublishers(roomId);
+    if (!publishers.length) return;
+    const repo = deps.repository();
+    if (!repo) throw new Error('Voice owner video cutoff is unavailable');
+    await Promise.all(
+      publishers.map(async (lease) => {
+        const owner = await repo.owners.byId(lease.id);
+        if (owner) await stopOwner(repo, owner);
+      })
+    );
+  }
+  async function setOwnerRawVideo(
+    request: NativeVoiceOwnerRawVideoRequest,
+    caller: Caller
+  ): Promise<Decision<NativeVoiceOwnerAcknowledgement>> {
+    const raw = deps.rawVideo;
+    const repo = deps.repository();
+    const { roomId, peerId, leaseId } = request;
+    if (!raw?.enabled() || !repo || !ownerAllowed(request, caller)) return { status: 'ineligible' };
+    if (await deps.banned(roomId, caller.accountId, caller.ip)) return { status: 'banned' };
+    const owner = await repo.owners.byId(leaseId);
+    const lease = live.get(leaseId);
+    const stillCurrent = () =>
+      !!lease && live.get(leaseId) === lease && current(lease) && ownerAllowed(request, caller);
+    if (
+      !lease?.is_owner ||
+      !owner ||
+      owner.phase !== 'active' ||
+      owner.target !== 'native' ||
+      !owner.participant_sid ||
+      owner.room_id !== roomId ||
+      owner.peer_id !== peerId ||
+      owner.generation !== request.generation ||
+      owner.account_id !== caller.accountId ||
+      !stillCurrent()
+    )
+      return { status: 'stale' };
+    if (lease.rawVideoBusy) return { status: 'capacity' };
+    const sources: RawVideoSource[] = [];
+    if (request.camera) sources.push('camera');
+    if (request.screen) sources.push('screen_share');
+    if (sources.length > 1) return { status: 'capacity' };
+    if (sources.length && !rawVideoAllowed(roomId, peerId, sources)) return { status: 'capacity' };
+    const ack = (): Decision<NativeVoiceOwnerAcknowledgement> => ({
+      status: 'issued',
+      admission: { ok: true, version: 2, leaseId, expiresAt: +lease.expires_at }
+    });
+    if (sources.length === (lease.rawVideo?.length ?? 0) && sources.every((source) => lease.rawVideo?.includes(source)))
+      return ack();
+    lease.rawVideoBusy = true;
+    try {
+      if (sources.length && (await repo.media.forOwner(leaseId)).some((child) => child.sources.length > 0))
+        return { status: 'capacity' };
+      if (!stillCurrent()) return { status: 'stale' };
+      await raw.set(
+        roomId,
+        nativeVoiceOwnerIdentity(peerId, leaseId),
+        nativeVoiceMedia(owner),
+        leaseId,
+        owner.participant_sid,
+        sources
+      );
+      if (
+        !stillCurrent() ||
+        (sources.length && !rawVideoAllowed(roomId, peerId, sources)) ||
+        !(await repo.owners.setRawVideo(owner, sources)) ||
+        !stillCurrent()
+      ) {
+        await stopOwner(repo, owner);
+        return { status: 'stale' };
+      }
+      lease.rawVideo = sources;
+      await publishOwners(roomId);
+      return ack();
+    } catch (error) {
+      // The update may have reached the SFU even when its response was lost.
+      // Retire this identity before allowing the renderer to fall back.
+      await stopOwner(repo, owner).catch(report);
+      report(error);
+      return { status: 'unavailable' };
+    } finally {
+      lease.rawVideoBusy = false;
+    }
+  }
   return {
+    setOwnerRawVideo,
     mixedEligible: mixed.mixedEligible,
-    requireMixedCompatibility: mixed.requireMixedCompatibility,
+    requireMixedCompatibility: async (roomId: string) => {
+      await requireRawVideoCompatibility(roomId);
+      await mixed.requireMixedCompatibility(roomId);
+    },
+    hasRawVideoOwners: (roomId: string) => rawPublishers(roomId).length > 0,
+    requireRawVideoCompatibility,
     admitMedia: mixed.admit,
     useMedia: mixed.use,
     requireLegacyRoom,

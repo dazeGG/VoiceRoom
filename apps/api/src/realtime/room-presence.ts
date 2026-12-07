@@ -22,6 +22,7 @@ export interface RosterPeer extends PresencePeer {
   nativeVoiceReceive?: true;
   nativeVoiceOwnerV2?: true;
   nativeVoiceMixedV1?: true;
+  nativeVoiceH264Receive?: true;
   mediaAdmissionPending?: boolean;
   nativeVoicePolicyUpdates?: true;
   nativeVoiceAttempt?: NativeVoiceAttempt;
@@ -262,7 +263,7 @@ export function createRoomPresence(deps: RoomPresenceDeps) {
         (requireMixed && !peer.nativeVoiceMixedV1) ||
         peer.closed ||
         peer.replaced ||
-        peer.mediaAdmissionPending ||
+        (peer.mediaAdmissionPending && !peer.nativeVoiceMixedV1) ||
         !socket ||
         socket.closed ||
         seat?.roomId !== roomId ||
@@ -276,6 +277,15 @@ export function createRoomPresence(deps: RoomPresenceDeps) {
 
   function mixedRoomCompatible(roomId: string): boolean {
     return ownerRoomCompatible(roomId, true);
+  }
+
+  function rawVideoRoomCompatible(roomId: string): boolean {
+    const room = rooms.get(roomId);
+    return (
+      !!room &&
+      mixedRoomCompatible(roomId) &&
+      [...room.peers.values()].every((peer) => peer.nativeVoiceH264Receive === true)
+    );
   }
 
   function mixedMediaAuthorized(roomId: string, peerId: string, sources: readonly NativeVoiceMediaSource[]): boolean {
@@ -384,6 +394,7 @@ export function createRoomPresence(deps: RoomPresenceDeps) {
     currentRosterPeer,
     ownerRoomCompatible,
     mixedRoomCompatible,
+    rawVideoRoomCompatible,
     mixedMediaAuthorized,
     prune,
     reset,

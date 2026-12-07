@@ -60,6 +60,8 @@ export interface VoiceJoinDeps {
   nativeVoiceOwnerEligible?: ((roomId: string, peerId: string) => Promise<boolean>) | undefined;
   nativeVoiceMixedEligible?: ((roomId: string, peerId: string) => Promise<boolean>) | undefined;
   requireMixedCompatibility?: ((roomId: string) => Promise<void>) | undefined;
+  hasRawVideoOwners?: ((roomId: string) => boolean) | undefined;
+  requireRawVideoCompatibility?: ((roomId: string) => Promise<void>) | undefined;
   requireLegacyRoom?: ((roomId: string) => Promise<void>) | undefined;
   leaveVoiceRoom: (
     connection: WsConnection,
@@ -394,7 +396,9 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
         ? deps.requireLegacyRoom
         : !payload.nativeVoiceMixedV1
           ? deps.requireMixedCompatibility
-          : undefined;
+          : !payload.nativeVoiceH264Receive && deps.hasRawVideoOwners?.(roomId)
+            ? deps.requireRawVideoCompatibility
+            : undefined;
       const waitForLegacyMedia = scope === 'room' && roomAllowsSurface(room, 'main') && mediaBarrier;
       const guestAvatar =
         !sessionUser && roomAllowsSurface(room, 'main')
@@ -417,6 +421,7 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
         ...(payload.nativeVoiceReceive && { nativeVoiceReceive: payload.nativeVoiceReceive }),
         ...(payload.nativeVoiceOwnerV2 && { nativeVoiceOwnerV2: payload.nativeVoiceOwnerV2 }),
         ...(payload.nativeVoiceMixedV1 && { nativeVoiceMixedV1: true as const }),
+        ...(payload.nativeVoiceH264Receive && { nativeVoiceH264Receive: true as const }),
         mediaAdmissionPending: Boolean(waitForLegacyMedia),
         ...(payload.nativeVoicePolicyUpdates && { nativeVoicePolicyUpdates: payload.nativeVoicePolicyUpdates }),
         ...(previous?.nativeVoiceAttempt &&

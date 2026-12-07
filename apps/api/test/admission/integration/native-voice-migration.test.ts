@@ -11,7 +11,22 @@ import { rollBackThrough } from '../../migration-steps.ts';
 
 const MIGRATION = '20261124120000_create_native_voice_leases';
 const PRIVATE_MEDIA_MIGRATION = '20261203150000_private_call_media';
+const RAW_VIDEO_MIGRATION = '20261203160000_native_owner_raw_video';
 const SILENT = { log() {}, info() {}, warn() {}, error() {} };
+
+test('raw owner video mapping can be rolled back after publishers have retired', async (t) => {
+  const { databaseUrl, pool, cleanup } = await createTestDatabase(t);
+  t.after(cleanup);
+  const columns = () =>
+    pool.query(
+      "SELECT column_default FROM information_schema.columns WHERE table_name='native_voice_owner_transfers' AND column_name='raw_video_sources'"
+    );
+  assert.equal((await columns()).rowCount, 1);
+  await rollBackThrough(databaseUrl, RAW_VIDEO_MIGRATION);
+  assert.equal((await columns()).rowCount, 0);
+  assert.ok((await runMigrations({ databaseUrl, logger: SILENT })).some((row) => row.name === RAW_VIDEO_MIGRATION));
+  assert.equal((await columns()).rowCount, 1);
+});
 
 test('private call media migration is reversible and does not change ordinary credentials', async (t) => {
   const { databaseUrl, pool, cleanup } = await createTestDatabase(t);

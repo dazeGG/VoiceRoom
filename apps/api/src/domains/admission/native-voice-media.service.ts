@@ -37,6 +37,7 @@ export function createNativeVoiceMediaService(deps: {
   provider(): Pick<LiveKitCredentialProvider, 'mixedBootstrap'> | null;
   owns(request: Seat, caller: Caller): boolean;
   allowed(request: Seat, caller: Caller): boolean;
+  rawVideoActive?(ownerId: string): boolean;
   ownerEligible(room: string, peer: string): Promise<boolean>;
   banned(room: string, account: string, ip: string): Promise<unknown>;
   participant(room: string, identity: string, media: RoomMediaAssignment): Promise<ParticipantInfo>;
@@ -75,6 +76,7 @@ export function createNativeVoiceMediaService(deps: {
   async function admit(request: NativeVoiceMediaRequest, caller: Caller): Promise<Decision<NativeVoiceMediaAdmission>> {
     if (!deps.admin?.enabled()) return { status: 'off' };
     if (!eligible(request, caller)) return { status: 'ineligible' };
+    if (request.sources.length && deps.rawVideoActive?.(request.leaseId)) return { status: 'capacity' };
     if (await deps.banned(request.roomId, caller.accountId, caller.ip)) return { status: 'banned' };
     if (!deps.admin.authorized(request.roomId, request.peerId, request.sources)) return { status: 'capacity' };
     const repo = deps.repo(),
@@ -95,7 +97,11 @@ export function createNativeVoiceMediaService(deps: {
       epoch: row.principal_epoch,
       sources
     });
-    if (!eligible(request, caller) || !(await repo.media.prepare(row, grant.gateCredentialHash)))
+    if (
+      !eligible(request, caller) ||
+      (sources.length && deps.rawVideoActive?.(request.leaseId)) ||
+      !(await repo.media.prepare(row, grant.gateCredentialHash))
+    )
       return { status: 'stale' };
     return {
       status: 'issued',
@@ -144,6 +150,7 @@ export function createNativeVoiceMediaService(deps: {
     if (await deps.banned(request.roomId, caller.accountId, caller.ip)) return { status: 'banned' };
     const sources = orderedMediaSources(row.sources);
     if (sources.length !== row.sources.length) return { status: 'stale' };
+    if (sources.length && deps.rawVideoActive?.(request.leaseId)) return { status: 'capacity' };
     if (!admin.authorized(row.room_id, row.peer_id, sources)) {
       await stop(row);
       return { status: 'capacity' };

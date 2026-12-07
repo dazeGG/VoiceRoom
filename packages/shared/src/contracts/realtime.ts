@@ -318,6 +318,7 @@ export const ClientCommandFrames = {
       /** This receiver can render versioned media owners as their logical room peer. */
       nativeVoiceOwnerV2: Type.Optional(Type.Literal(true)),
       nativeVoiceMixedV1: Type.Optional(Type.Literal(true)),
+      nativeVoiceH264Receive: Type.Optional(Type.Literal(true)),
       nativeVoicePreference: Type.Optional(NativeVoicePreference),
       /** Random browser/application installation id, independent of the signed-in account. */
       clientId: Type.Optional(
@@ -398,6 +399,13 @@ export const NativeVoiceOwners = Type.Object({
     Type.Object({
       identity: Type.String({ pattern: '^[A-Za-z0-9_-]{8,80}#owner[.][0-9a-f]{32}$' }),
       peerId: PeerId,
+      rawVideo: Type.Optional(
+        Type.Array(Type.Union([Type.Literal('camera'), Type.Literal('screen_share')]), {
+          minItems: 1,
+          maxItems: 1,
+          uniqueItems: true
+        })
+      ),
       media: Type.Optional(
         Type.Object({
           identity: Type.String({ pattern: '^[A-Za-z0-9_-]{8,80}#media[.][0-9a-f]{32}$' }),
