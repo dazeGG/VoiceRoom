@@ -1728,6 +1728,8 @@ test('G08 admission gate service exported decisions and server paths are exercis
   );
   await new Promise((resolve) => setImmediate(resolve));
   upstream.emit('connect');
+  assert.deepEqual(upstream.writes, []);
+  await new Promise((resolve) => setImmediate(resolve));
   assert.match(String(upstream.writes[0]), /^GET \/rtc\?access_token=[^ ]+ HTTP\/1\.1/);
   assert.equal(String(upstream.writes[1]), 'head');
 
