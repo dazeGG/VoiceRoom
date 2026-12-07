@@ -153,14 +153,12 @@ test('a media cutoff refusal reaches only the room voice subscriber for the corr
   socket.open();
   transport.joinVoiceRoom({ roomId, peerId: 'peer-0001', sessionToken: 's'.repeat(32), name: 'Local' });
   const join = socket.sent.find(({ type }) => type === 'room.join');
-  expect(join?.id).toEqual(expect.any(String));
+  if (!join?.id) throw Error('Expected the room join request ID');
   const error = { code: 'room_media_unavailable', message: 'Previous transport cleanup is incomplete' };
   socket.receive({ type: 'error', id: 'unrelated', error });
   expect(subscriber).not.toHaveBeenCalled();
-  socket.receive({ type: 'error', id: join?.id, error });
-  expect(subscriber).toHaveBeenCalledWith(
-    expect.objectContaining({ type: 'error', payload: expect.objectContaining(error) })
-  );
+  socket.receive({ type: 'error', id: join.id, error });
+  expect(subscriber).toHaveBeenCalledExactlyOnceWith({ type: 'error', payload: { ...error, id: join.id } });
   transport.leaveVoiceRoom({ roomId, peerId: 'peer-0001', sessionToken: 's'.repeat(32) });
   unsubscribe();
 });
