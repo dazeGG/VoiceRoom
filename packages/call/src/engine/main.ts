@@ -1,4 +1,5 @@
 import { setCallPeerTakesRed } from './services/livekit/local-publications';
+import { resetMediaOwners } from './core/media-owners';
 import { getCallPorts } from './ports';
 import { t } from '@voiceroom/ui-kit/i18n';
 import { GATE_THRESHOLD_MIN_DB } from './core/config';
@@ -106,8 +107,8 @@ export function mountRoomClient(
         (action, phase, options) => {
           if (!state.joined) return;
           if (action === 'push-to-talk') {
-            if (phase === 'pressed') beginPushToTalk();
-            else endPushToTalk({ immediate: options?.immediate });
+            if (phase === 'pressed') beginPushToTalk(options?.pressId);
+            else endPushToTalk({ immediate: options?.immediate, pressId: options?.pressId });
             return;
           }
           if (phase !== 'pressed') return;
@@ -227,6 +228,7 @@ export function mountRoomClient(
     state.voiceRealtimeTeardown = null;
     state.peers.clear();
     state.serverPeerIds.clear();
+    resetMediaOwners();
     state.serverPeerSyncReady = false;
     state.self = null;
     state.roomName = friendCall?.name ?? '';

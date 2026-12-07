@@ -1,3 +1,4 @@
+import { hasOwnerPlayout, takeOwnerPlayoutDeltas } from '../media/native-playout-stats';
 import { getCallPorts, getInstalledCallPorts } from '../ports';
 import { PEER_LATENCY_INTERVAL_MS } from '../core/config';
 import { state } from '../core/room-runtime.store';
@@ -254,7 +255,7 @@ type OutboundCounts = Pick<PollCounts, 'outboundPackets' | 'outboundLost' | 'rtt
 
 /** The growth of a counter since the last reading; a counter that went back (a new stream) starts over from zero. */
 function readNativeInbound(counts: InboundCounts): [bufferSeconds: number, bufferSamples: number] {
-  const deltas = takeNativeVoiceDeltas();
+  const deltas = hasOwnerPlayout() ? takeOwnerPlayoutDeltas() : takeNativeVoiceDeltas();
   if (!deltas) return [0, 0];
   const { playedSamples, concealedSamples, gaps, bufferSeconds, bufferSamples } = deltas;
   counts.playedSamples += playedSamples;
@@ -287,7 +288,7 @@ function playoutDelta(readings: Map<string, PlayoutReading>): PlayoutPoll | null
 }
 
 async function updateInboundAudioStats(isCurrent: () => boolean): Promise<InboundCounts> {
-  const native = isNativeVoiceReceiving();
+  const native = hasOwnerPlayout() || isNativeVoiceReceiving();
   const counts: InboundCounts = {
     inboundPackets: 0,
     inboundLost: 0,
@@ -426,7 +427,8 @@ async function readVideoStrain(isCurrent: () => boolean): Promise<VideoCounts> {
   ].map((publication) => publication?.track);
   if (isSystemBusy()) {
     for (const peer of state.peers.values()) {
-      for (const publication of peer.livekitParticipant?.videoTrackPublications?.values() || []) {
+      const participant = peer.livekitMediaParticipant ?? peer.livekitParticipant;
+      for (const publication of participant?.videoTrackPublications?.values() || []) {
         tracks.push(publication.track);
       }
     }

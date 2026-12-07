@@ -1,3 +1,4 @@
+import { privateMediaSources } from '../services/native-private-call';
 import { getCallPorts } from '../ports';
 import { state } from '../core/room-runtime.store';
 import { getDisplayName, persistName } from '../ui/names';
@@ -29,18 +30,19 @@ export function publishGuestAvatar(avatar: string | null, accent: string | null 
 
 export async function postState(): Promise<void> {
   if (!state.joined) return;
+  const screen = Boolean(state.localScreenStream) || privateMediaSources.value.includes('screen_share');
   getCallPorts().transport.realtime.updatePeer({
     peerId: state.peerId,
     roomId: state.roomId,
     sessionToken: state.sessionToken,
     patch: {
-      camera: Boolean(state.localCameraStream),
+      camera: Boolean(state.localCameraStream) || privateMediaSources.value.includes('camera'),
       deafened: state.outputMuted,
       muted: isMicrophoneShownMuted(),
       name: getDisplayName(),
-      screen: Boolean(state.localScreenStream),
-      screenAudio: hasLocalScreenAudio(),
-      screenProfileId: state.localScreenStream ? state.localScreenProfileId : '',
+      screen,
+      screenAudio: hasLocalScreenAudio() || privateMediaSources.value.includes('screen_share_audio'),
+      screenProfileId: screen ? state.localScreenProfileId : '',
       screenStreamId: state.localScreenStream?.id || '',
       viewedScreenPeerId: state.self?.viewedScreenPeerId || ''
     }

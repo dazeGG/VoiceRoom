@@ -1,3 +1,12 @@
+import {
+  canTryOwnerRawVideo,
+  getBrowserVideoRoom,
+  hasOwnerRawVideo,
+  prepareBrowserVideo,
+  stopOwnerRawVideo,
+  tryOwnerRawVideo
+} from './native-voice-owner';
+import { privateMediaSources, togglePrivateMedia } from './native-private-call';
 import { getInstalledCallPorts } from '../ports';
 import { t } from '@voiceroom/ui-kit/i18n';
 import type { LocalTrackPublication } from 'livekit-client';
@@ -35,6 +44,7 @@ import type { ParsedScreenStats, ScreenProfile, ScreenStatsPrevious, ScreenStrea
 import { createLogger, errorContext } from '../diagnostics';
 
 const log = createLogger('room:screen-share');
+let screenAttempt = 0;
 let stopStartupDiagnostics: (() => void) | undefined;
 let startupPublicationId = '';
 // Sustained observation is per publication; a new viewer never restarts it.
@@ -64,6 +74,16 @@ async function restartScreenShare(): Promise<void> {
 }
 
 export async function handleScreenButtonClick(): Promise<void> {
+  const privateRoute =
+    state.joined &&
+    togglePrivateMedia(
+      'screen_share',
+      privateMediaSources.value.includes('screen_share') ? undefined : getSelectedScreenProfileId()
+    );
+  if (privateRoute) {
+    if (await privateRoute) await postState();
+    return;
+  }
   if (state.localScreenStream) {
     await stopScreenShare();
     return;
@@ -88,18 +108,22 @@ async function startScreenShare(profileId: string = getSelectedScreenProfileId()
     showToast(t('Сначала подключитесь к комнате'));
     return;
   }
-  if (state.localScreenStream) return;
+  if (state.localScreenStream || state.screenStarting || state.screenStopping) return;
 
+  const attempt = ++screenAttempt;
+  const self = state.self;
+  const current = () => state.joined && state.self === self && screenAttempt === attempt;
+  let pending: MediaStream | undefined;
   let profile = getScreenProfile(profileId);
   state.screenStarting = true;
   try {
     const capture = await openScreenShare(profile);
     const stream = capture.stream;
+    pending = stream;
+    if (!current()) return;
     profile = capture.profile || profile;
     const [videoTrack] = stream.getVideoTracks();
     if (!videoTrack) {
-      stopLocalScreenAudioCapture();
-      stopStream(stream);
       showToast(t('Браузер не отдал видео экрана'));
       return;
     }
@@ -107,15 +131,48 @@ async function startScreenShare(profileId: string = getSelectedScreenProfileId()
     const mode = capture.mode || getScreenModeForProfile(profile.id);
     // Asked once the picker settled the profile: a busy server may offer a
     // lower one, or refuse. The person's chosen mode stays as it was.
-    const grant = await askForMedia('screen', profile.id);
+    const seat = state.sessionToken;
+    let grant = await askForMedia('screen', profile.id);
     // While the server answered, the person may have left the room or ended
     // the capture from the browser's sharing bar.
-    if ((grant && !grant.granted) || !state.joined || videoTrack.readyState === 'ended') {
-      stopLocalScreenAudioCapture();
-      stopStream(stream);
-      if (grant && !grant.granted) showToast(describeMediaRefusal(grant), { duration: 12000, variant: 'error' });
+    if (!current() || videoTrack.readyState === 'ended') return;
+    if (grant && !grant.granted) {
+      showToast(describeMediaRefusal(grant), { duration: 12000, variant: 'error' });
       return;
     }
+    const audio = stream.getAudioTracks().some((track) => track.readyState !== 'ended');
+    const rawProfile = getScreenProfile(grant?.profileId || profile.id);
+    const raw =
+      !audio &&
+      canTryOwnerRawVideo() &&
+      ['balanced-30', 'high-30'].includes(rawProfile.id) &&
+      (await tryOwnerRawVideo(
+        videoTrack,
+        {
+          source: 'screen',
+          width: rawProfile.width,
+          height: rawProfile.height,
+          maxBitrate: rawProfile.videoBitrate,
+          maxFramerate: rawProfile.frameRate
+        },
+        current
+      ));
+    const route = raw
+      ? undefined
+      : prepareBrowserVideo(audio ? ['screen_share', 'screen_share_audio'] : ['screen_share']);
+    if (route && !(await route)) return;
+    if (!current()) return;
+    if (seat !== state.sessionToken) {
+      grant = await askForMedia('screen', profile.id);
+      if (!current()) return;
+      if (grant && !grant.granted) {
+        showToast(describeMediaRefusal(grant), { duration: 12000, variant: 'error' });
+        return;
+      }
+    }
+    if (!stream.getVideoTracks().some((track) => track.readyState === 'live')) return;
+    const room = getBrowserVideoRoom();
+    if (route && !room) return;
     const requestedLabel = profile.label;
     const grantedProfileId = grant?.profileId || profile.id;
     const lowered = screenProfileBitrate(grantedProfileId) < screenProfileBitrate(profile.id);
@@ -123,21 +180,26 @@ async function startScreenShare(profileId: string = getSelectedScreenProfileId()
       profile = getScreenProfile(grantedProfileId);
       await applyScreenCaptureProfile(stream, profile);
     }
+    if (!current() || (!raw && getBrowserVideoRoom() !== room)) return;
     profile = createSourceScreenProfile(profile, videoTrack);
 
     state.localScreenStream = stream;
+    pending = undefined;
     applyLocalScreenProfileState(profile, mode);
     state.screenStopping = false;
     setLocalAppAudioSuppressed(false);
     // 'ended' never fires for our own stop(): the OS, the browser's sharing bar,
     // a closed window or a capture helper that gave up ended the share.
     videoTrack.addEventListener('ended', () => {
+      if (state.localScreenStream !== stream) return;
       stopScreenShare({ offerRestart: true }).catch((error: unknown) =>
         log.error('screen share failed', errorContext(error))
       );
     });
-    await publishLocalScreenTracks();
-    await applyLocalScreenEncodingProfile(profile);
+    if (!raw) await publishLocalScreenTracks();
+    if (!current() || state.localScreenStream !== stream) return;
+    if (!raw) await applyLocalScreenEncodingProfile(profile);
+    if (!current() || state.localScreenStream !== stream) return;
     startLocalScreenStatsMonitor();
 
     updateParticipant({
@@ -161,6 +223,7 @@ async function startScreenShare(profileId: string = getSelectedScreenProfileId()
       showScreenShareStartedToast(profile);
     }
   } catch (error) {
+    if (!current()) return;
     const cancelled = isCaptureCancelled(error);
     if (!cancelled) log.error('screen share failed', errorContext(error));
     if (state.localScreenStream) {
@@ -175,7 +238,12 @@ async function startScreenShare(profileId: string = getSelectedScreenProfileId()
       cancelled ? undefined : { duration: 12000, variant: 'error' }
     );
   } finally {
-    state.screenStarting = false;
+    if (pending) {
+      const audio = state.localScreenAudioCapture;
+      if (audio && pending.getAudioTracks().includes(audio.track)) stopLocalScreenAudioCapture();
+      stopStream(pending);
+    }
+    if (screenAttempt === attempt) state.screenStarting = false;
   }
 }
 
@@ -184,6 +252,7 @@ async function stopScreenShare(
 ): Promise<void> {
   if (!state.localScreenStream || state.screenStopping) return;
 
+  const attempt = screenAttempt;
   state.screenStopping = true;
   try {
     const { notify = true, offerRestart = false, quiet = false } = options;
@@ -191,9 +260,11 @@ async function stopScreenShare(
     state.localScreenStream = null;
     stopLocalScreenStatsMonitor({ refresh: false });
 
-    await unpublishLocalScreenTracks(false);
+    const unpublishing = stopOwnerRawVideo('screen') ?? unpublishLocalScreenTracks(false);
     stopLocalScreenAudioCapture();
     stopStream(previousStream);
+    await unpublishing;
+    if (attempt !== screenAttempt) return;
     setLocalAppAudioSuppressed(false);
 
     updateParticipant({
@@ -220,7 +291,7 @@ async function stopScreenShare(
       );
     }
   } finally {
-    state.screenStopping = false;
+    if (attempt === screenAttempt) state.screenStopping = false;
   }
 }
 
@@ -247,12 +318,15 @@ function showScreenShareStartedToast(profile: ScreenProfile): void {
 }
 
 export function stopLocalScreenStream(): void {
+  void stopOwnerRawVideo('screen');
+  screenAttempt++;
+  state.screenStarting = false;
+  state.screenStopping = false;
   stopLocalScreenStatsMonitor({ refresh: false });
   if (!state.localScreenStream) return;
   stopLocalScreenAudioCapture();
   stopStream(state.localScreenStream);
   state.localScreenStream = null;
-  state.screenStopping = false;
   setLocalAppAudioSuppressed(false);
   hideScreenStage();
 }
@@ -337,6 +411,7 @@ async function updateLocalScreenStats(): Promise<void> {
     stopLocalScreenStatsMonitor();
     return;
   }
+  if (hasOwnerRawVideo('screen')) return;
 
   const publication = findLocalScreenVideoPublication();
   const track = publication?.track;

@@ -139,13 +139,18 @@ watch(
   ([on, id], _before, onCleanup) => {
     if (!on) return;
     latestMicVolume = micVolume.value;
-    let active = true;
+    const intent = new AbortController();
     let meter: MicMeter | null = null;
 
-    void startMicMeter(id, latestMicVolume, (db) => {
-      if (active) micLevelDb.value = db;
-    }).then((started) => {
-      if (!active) {
+    void startMicMeter(
+      id,
+      latestMicVolume,
+      (db) => {
+        if (!intent.signal.aborted) micLevelDb.value = db;
+      },
+      intent.signal
+    ).then((started) => {
+      if (intent.signal.aborted) {
         started?.stop();
         return;
       }
@@ -155,16 +160,16 @@ watch(
         started.setVolume(latestMicVolume);
         // Permission granted: device labels are now readable, so refresh the lists.
         void enumerateMicrophones().then((list) => {
-          if (active) microphones.value = list;
+          if (!intent.signal.aborted) microphones.value = list;
         });
         void enumerateSpeakers().then((list) => {
-          if (active) speakers.value = list;
+          if (!intent.signal.aborted) speakers.value = list;
         });
       }
     });
 
     onCleanup(() => {
-      active = false;
+      intent.abort();
       if (activeMicMeter === meter) activeMicMeter = null;
       meter?.stop();
       micLevelDb.value = GATE_THRESHOLD_MIN_DB;

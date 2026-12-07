@@ -1,4 +1,13 @@
+import { pendingNativeCaptureCutoff } from '../core/native-capture-cutoff';
 import { callPageState } from '../core/call-page.store';
+import {
+  probeNativeOwner,
+  requireBrowserMedia,
+  resetNativeOwner,
+  waitForOwnerSeat
+} from '../services/native-voice-owner';
+import { probeNativePrivateCall, connectNativePrivateCall } from '../services/native-private-call';
+import { resetMediaOwners } from '../core/media-owners';
 import { getCallPorts, getInstalledCallPorts } from '../ports';
 import { t } from '@voiceroom/ui-kit/i18n';
 import { useStartUiStore } from '../core/start-ui.store';
@@ -13,12 +22,18 @@ import { getRoomShell, isRoomEmbedded } from '../core/embed';
 import { CALL_FEEDBACK_MAX_DURATION_S } from '@voiceroom/shared/contracts/feedback';
 import { getDisplayName, updateNameStatuses } from '../ui/names';
 import { resetConnectionStatus, setServerConnectionStatus, setVoiceConnectionStatus } from '../ui/status';
-import { resetPushToTalkState } from '../ui/controls';
+import { watch } from 'vue';
+import { applyServerMicrophoneMute, resetPushToTalkState, syncDeferredBrowserMicrophone } from '../ui/controls';
 import { stopLocalScreenStream } from '../services/screen-share-service';
 import { stopLocalCamera } from '../services/camera-service';
 import { closeScreenView, refreshScreenStage } from '../ui/screen-view';
 import { createParticipant, removeAudioElements, updatePeerStatus } from './participants';
-import { connectLiveKitRoom, disconnectLiveKitRoom, syncRemoteVideoVisibility } from '../services/livekit-service';
+import {
+  connectNativeOwner,
+  connectLiveKitRoom,
+  disconnectLiveKitRoom,
+  syncRemoteVideoVisibility
+} from '../services/livekit-service';
 import { formatJoinError, LiveKitTransportError } from './join-error';
 import { loadLiveKitClient } from '../media/livekit-runtime';
 import {
@@ -75,7 +90,7 @@ import { GATE_THRESHOLD_MIN_DB } from '../core/config';
 import { resolveRoomEntryName } from './room-entry';
 import { createVoiceEventHandler } from './voice-events';
 import { createProcessingReliefRecorder } from './processing-relief';
-import { isMicrophoneShownMuted } from '../core/microphone-mute';
+import { isMicrophoneShownMuted, hasMicrophoneCaptureIntent } from '../core/microphone-mute';
 import type { MicrophoneCapture } from '../core/types';
 import {
   cancelRoomRecovery,
@@ -84,12 +99,16 @@ import {
   notifyRoomAppConnection,
   notifyRoomNetworkOffline,
   notifyRoomNetworkOnline,
+  refreshRoomAppSnapshot,
   requestLiveKitReplacement,
   notifyLiveKitReconciled,
-  startRoomRecovery
+  startRoomRecovery,
+  subscribeRoomRecoveryTransitions
 } from '../recovery/room-recovery';
 
 import { createLogger, errorContext } from '../diagnostics';
+import { classifyRecoveryFailure } from '../recovery/realtime-recovery';
+import type { RunNativeHandoff } from '../transport';
 
 const log = createLogger('room');
 
@@ -201,7 +220,9 @@ export async function reconnectRoomVoice(): Promise<void> {
   if (!state.voiceRecoveryFailed || state.connecting || callPageState().screen !== 'room') return;
 
   const roomId = state.roomId;
+  const muted = state.muted;
   leaveRoom();
+  state.muted = muted;
   state.voiceRecoveryFailed = true;
   const generation = joinAttemptGeneration + 1;
   voiceReconnectGeneration = generation;
@@ -266,9 +287,19 @@ async function performJoinRoom(generation: number, onMissingMicrophone?: () => v
     loadLiveKitClient().catch(() => {});
     // Side by side: every step that waits for another is one more round trip
     // for a visitor far from the server.
+    const callId = state.callId;
+    const waitForPrivateJoin = getCallPorts().transport.waitForPrivateVoiceJoin;
+    const probe = callId ? undefined : probeNativeOwner();
+    const privateProbe = callId && waitForPrivateJoin ? probeNativePrivateCall() : undefined;
+    const candidate = probe && (await probe);
+    const privateCandidate = privateProbe && (await privateProbe);
+    const deferredMicrophone = !!candidate || !!privateCandidate;
+    if (!isCurrent()) return;
     const roomCheck =
       state.callId || roomCheckIsFresh(state.roomId) ? Promise.resolve(true) : checkRoomExists(state.roomId);
-    const openingMicrophone = openJoinMicrophone(isCurrent, onMissingMicrophone);
+    const openingMicrophone = deferredMicrophone
+      ? Promise.resolve(null)
+      : openJoinMicrophone(isCurrent, onMissingMicrophone, 'initial-browser');
     const discardMicrophone = () =>
       openingMicrophone.then((capture) => {
         if (capture) disposePreparedMicrophoneForJoin(capture);
@@ -294,7 +325,7 @@ async function performJoinRoom(generation: number, onMissingMicrophone?: () => v
       return;
     }
     markJoinStage('microphoneMs');
-    if (!microphoneCapture) {
+    if (!deferredMicrophone && !microphoneCapture && !state.microphoneDeferred) {
       state.microphoneMissing = true;
       onMissingMicrophone?.();
     }
@@ -318,6 +349,13 @@ async function performJoinRoom(generation: number, onMissingMicrophone?: () => v
     const realtime = getCallPorts().transport.realtime;
     realtime.ensureConnected();
     state.voiceRealtimeTeardown?.();
+    const stopServerMute = watch(
+      () => state.self?.serverMuted,
+      (muted) => {
+        if (muted) applyServerMicrophoneMute();
+      },
+      { flush: 'sync', immediate: true }
+    );
     const detachVoiceEvents = realtime.subscribeRoom(state.roomId, (event) => {
       handleVoiceEvent(event).catch((err: unknown) => {
         log.error('voice realtime handler failed', errorContext(err));
@@ -325,29 +363,201 @@ async function performJoinRoom(generation: number, onMissingMicrophone?: () => v
     });
 
     startRoomRecovery(realtime.getConnectionEpoch(), realtime.isConnected(), resumeNativeVoiceAfterReconnect);
+    let rosterReady = false;
+    let networkOnline = navigator.onLine !== false;
+    let refreshAfterOffline = false;
+    const nativeFallbackEvents = new EventTarget();
+    const rosterAvailable = () => networkOnline && realtime.isConnected() && rosterReady;
+    const waitForHandoff = async (needsRoster = true) => {
+      const deadline = AbortSignal.timeout(30_000);
+      while (isCurrent() && !(networkOnline && realtime.isConnected() && (!needsRoster || rosterReady))) {
+        deadline.throwIfAborted();
+        await new Promise<void>((resolve) => {
+          const wake = () => {
+            nativeFallbackEvents.removeEventListener('ready', wake);
+            deadline.removeEventListener('abort', wake);
+            resolve();
+          };
+          nativeFallbackEvents.addEventListener('ready', wake);
+          deadline.addEventListener('abort', wake);
+        });
+      }
+      if (!isCurrent()) throw Error('Native handoff cancelled');
+    };
+    const resumeNativeFallback = () => nativeFallbackEvents.dispatchEvent(new Event('ready'));
+    const runNativeHandoff: RunNativeHandoff = async (action, options) => {
+      await waitForHandoff(options?.privateSeat !== 'adopt');
+      try {
+        return await action();
+      } catch (error) {
+        const failure = error instanceof LiveKitTransportError ? error : getCallPorts().transport.failure(error);
+        if (rosterAvailable() && (!failure || !classifyRecoveryFailure(failure).retryable)) throw error;
+        if (options?.privateSeat === 'rotate') {
+          // A lost response can mean the original seat was already replaced.
+          // The server can replay the rotation with the same proof and generation.
+          await wait(1_000);
+          await waitForHandoff(false);
+          return action();
+        }
+        // The helper can detect loss while the app WebSocket still looks open.
+        // Require another roster before attempting the server fence again.
+        rosterReady = false;
+        if (networkOnline && realtime.isConnected()) refreshRoomAppSnapshot();
+        await waitForHandoff();
+        return action();
+      }
+    };
+    const detachRecoveryTransitions = subscribeRoomRecoveryTransitions(({ trigger, result }) => {
+      if (trigger !== 'app_snapshot' || result !== 'accepted') return;
+      rosterReady = true;
+      resumeNativeFallback();
+    });
     // Surface WS drops in the status pill; the snapshot that follows the
     // automatic re-join flips it back to 'connected'.
     const detachConnState = realtime.onStateChange((connected, appEpoch) => {
       setServerConnectionStatus(connected ? 'connecting' : 'reconnecting');
+      if (!connected) {
+        rosterReady = false;
+        void requireBrowserMedia('connection');
+      }
       notifyRoomAppConnection(connected, appEpoch);
+      if (connected) resumeNativeFallback();
     });
-    const handleOffline = () => notifyRoomNetworkOffline();
-    const handleOnline = () => notifyRoomNetworkOnline();
+    const handleOffline = () => {
+      networkOnline = false;
+      refreshAfterOffline = Boolean(requireBrowserMedia('connection'));
+      if (refreshAfterOffline) rosterReady = false;
+      notifyRoomNetworkOffline();
+    };
+    const handleOnline = () => {
+      networkOnline = true;
+      notifyRoomNetworkOnline();
+      if (refreshAfterOffline && !rosterReady && realtime.isConnected()) refreshRoomAppSnapshot();
+      refreshAfterOffline = false;
+      resumeNativeFallback();
+    };
     window.addEventListener('offline', handleOffline);
     window.addEventListener('online', handleOnline);
     state.voiceRealtimeTeardown = () => {
       // The normal join tears down its recovery on refusal. Keep the retry action visible.
       cancelRoomRecovery(reconnectingVoice);
+      detachRecoveryTransitions();
+      nativeFallbackEvents.dispatchEvent(new Event('ready'));
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnline);
+      stopServerMute();
       detachConnState();
       detachVoiceEvents();
     };
-    realtime.join({ roomId: state.roomId, peerId: state.peerId, sessionToken: state.sessionToken, name }, state.callId);
+    const joinSeat = () =>
+      realtime.join({ roomId: state.roomId, peerId: state.peerId, sessionToken: state.sessionToken, name }, callId);
+    const waitPrivateReceipt = () =>
+      callId && waitForPrivateJoin
+        ? waitForPrivateJoin(callId, state.sessionToken, AbortSignal.timeout(10_000))
+        : undefined;
+    const personalSeat = deferredMicrophone ? waitForOwnerSeat() : undefined;
+    joinSeat();
     voiceJoinSent = true;
     setServerConnectionStatus('connecting');
 
-    const connected = await connectLiveKitRoom(name, isCurrent, microphoneCapture);
+    let rotatedBrowserSeat: { peerId: string; seatToken: string } | undefined;
+    let rotatedBrowserSeatReady = false;
+    const openBrowser = async (
+      fresh?: { roomId: string; peerId: string; seatToken: string },
+      entry: BrowserMicrophoneEntry = 'native-fallback'
+    ) => {
+      if (!isCurrent() || state.callId !== callId) return false;
+      if (fresh) {
+        if (
+          !callId ||
+          !waitForPrivateJoin ||
+          fresh.roomId !== state.roomId ||
+          !fresh.peerId ||
+          !fresh.seatToken ||
+          (rotatedBrowserSeat
+            ? fresh.peerId !== rotatedBrowserSeat.peerId || fresh.seatToken !== rotatedBrowserSeat.seatToken
+            : fresh.peerId === state.peerId || fresh.seatToken === state.sessionToken)
+        )
+          return false;
+        if (!rotatedBrowserSeat) {
+          rotatedBrowserSeat = fresh;
+          state.sessionToken = fresh.seatToken;
+          state.peerId = fresh.peerId;
+          if (state.self) state.self.id = fresh.peerId;
+          state.serverPeerSyncReady = false;
+          rosterReady = false;
+          const roster = waitForOwnerSeat();
+          joinSeat();
+          await Promise.all([roster, waitPrivateReceipt()]);
+          rotatedBrowserSeatReady = true;
+        } else if (!rotatedBrowserSeatReady) {
+          // A retry can reuse only the exact already adopted seat. The room
+          // recovery gate has waited for its roster before entering again.
+          await waitPrivateReceipt();
+          rotatedBrowserSeatReady = true;
+        }
+        if (!isCurrent() || state.callId !== callId || state.sessionToken !== fresh.seatToken) return false;
+      }
+      const capture = await openJoinMicrophone(isCurrent, onMissingMicrophone, entry);
+      try {
+        if (!isCurrent()) return false;
+        state.microphoneMissing = !capture && !state.microphoneDeferred;
+        if (state.microphoneMissing) onMissingMicrophone?.();
+        const ok = await connectLiveKitRoom(name, isCurrent, capture);
+        if (ok && isCurrent() && capture && state.localStream === capture.stream) {
+          watchLocalMicrophone();
+          if (state.joined) attachMeter(state.self, state.localStream);
+        }
+        if (ok && state.joined && isCurrent()) {
+          syncDeferredBrowserMicrophone();
+          useVoiceSessionStore().setVoiceControlsState({
+            muted: isMicrophoneShownMuted(),
+            deafened: state.outputMuted
+          });
+          void postState().catch(() => {});
+        }
+        return ok;
+      } finally {
+        if (capture && state.localStream !== capture.stream) disposePreparedMicrophoneForJoin(capture);
+      }
+    };
+    const [readSeat] = await Promise.all([personalSeat, privateCandidate && waitPrivateReceipt()]);
+    const seat = readSeat?.();
+    if (!isCurrent()) return;
+    const failVoice = () => {
+      if (!isCurrent()) return;
+      reportOutcome('failure');
+      leaveRoom();
+      state.muted = true;
+      markRoomVoiceFailed();
+    };
+    let connected: boolean;
+    if (privateCandidate) {
+      connected = await connectNativePrivateCall(privateCandidate, openBrowser, failVoice, runNativeHandoff);
+      if (connected && isCurrent()) setVoiceConnectionStatus('connected');
+    } else if (candidate && seat?.ownerV2 && seat.stage === 'receive') {
+      connected = await connectNativeOwner(
+        candidate,
+        seat.generation,
+        (reason) => {
+          showToast(
+            reason === 'profile'
+              ? t('Для выбранных настроек звука используется браузер')
+              : reason === 'media'
+                ? t('Для видео и демонстрации экрана используется браузер')
+                : t('Нативный звук недоступен. Голос переключён на браузер')
+          );
+          return openBrowser();
+        },
+        failVoice,
+        runNativeHandoff
+      );
+      if (connected && isCurrent()) setVoiceConnectionStatus('connected');
+    } else {
+      connected = candidate
+        ? await openBrowser(undefined, 'initial-browser')
+        : await connectLiveKitRoom(name, isCurrent, microphoneCapture);
+    }
     if (!connected || !isCurrent()) {
       if (microphoneCapture && state.localStream === microphoneCapture.stream) stopLocalStream();
       if (isCurrent()) reportOutcome('failure');
@@ -357,6 +567,7 @@ async function performJoinRoom(generation: number, onMissingMicrophone?: () => v
     attachMeter(state.self, state.localStream);
     notifyLiveKitReconciled();
     state.joined = true;
+    syncDeferredBrowserMicrophone();
     state.voiceRecoveryFailed = false;
     syncNativeVoiceReceive();
     startMicrophoneCall();
@@ -424,7 +635,9 @@ async function performJoinRoom(generation: number, onMissingMicrophone?: () => v
     state.voiceRealtimeTeardown?.();
     state.voiceRealtimeTeardown = null;
     state.serverPeerIds.clear();
+    resetMediaOwners();
     state.serverPeerSyncReady = false;
+    resetNativeOwner();
     await disconnectLiveKitRoom();
     if (reconnectingVoice && !isCurrent()) return;
     state.self = null;
@@ -437,17 +650,33 @@ async function performJoinRoom(generation: number, onMissingMicrophone?: () => v
   }
 }
 
+type BrowserMicrophoneEntry = 'initial-browser' | 'native-fallback';
+
 /**
  * A missing or refused microphone does not keep anyone out of the call: they
  * join to listen, and the microphone button or a plugged-in device adds it.
  */
 async function openJoinMicrophone(
   isCurrent: () => boolean,
-  onMissingMicrophone: (() => void) | undefined
+  onMissingMicrophone: (() => void) | undefined,
+  entry: BrowserMicrophoneEntry
 ): Promise<MicrophoneCapture | null> {
+  // Ordinary browser PTT needs a prepared, gated graph for the first keydown.
+  // Native fallback can stay listen-only until the user next opens the mic.
+  const wantsCapture = () =>
+    hasMicrophoneCaptureIntent() ||
+    (entry === 'initial-browser' &&
+      state.microphoneMode === 'push-to-talk' &&
+      !state.outputMuted &&
+      !state.self?.serverMuted);
+  const permitted = () => isCurrent() && wantsCapture();
   try {
-    return await acquireMicrophoneForJoin(
-      isCurrent,
+    if (!permitted()) return null;
+    const cutoff = pendingNativeCaptureCutoff();
+    if (cutoff && !(await cutoff)) return null;
+    if (!permitted()) return null;
+    const capture = await acquireMicrophoneForJoin(
+      permitted,
       () => {
         if (!onMissingMicrophone)
           showToast(t('Микрофон не ответил вовремя: вы в комнате без микрофона'), { duration: 8000 });
@@ -457,19 +686,26 @@ async function openJoinMicrophone(
           showToast(t('Микрофон ещё занят прошлой операцией: вы в комнате без микрофона'), { duration: 8000 });
       }
     );
+    if (permitted()) return capture;
+    if (capture) disposePreparedMicrophoneForJoin(capture);
+    return null;
   } catch (error) {
+    if (!permitted()) return null;
     log.warn('joining without a microphone', errorContext(error));
     if (isCurrent() && !onMissingMicrophone)
       showToast(t('{p0}: вы в комнате без микрофона', { p0: describeMicrophoneError(error) }), {
         duration: 8000
       });
     return null;
+  } finally {
+    if (isCurrent()) state.microphoneDeferred = !wantsCapture();
   }
 }
 
 export function leaveRoom(): void {
   const relief = processingReliefForPoll();
   const nativeVoice = nativeVoiceTelemetryForReport();
+  resetNativeOwner();
   invalidateMicrophoneActions();
   setMicrophoneRecoveryObserver(null);
   stopCaptureDiagnostics();
@@ -509,6 +745,7 @@ export function leaveRoom(): void {
   state.voiceRealtimeTeardown?.();
   state.voiceRealtimeTeardown = null;
   state.serverPeerIds.clear();
+  resetMediaOwners();
   state.serverPeerSyncReady = false;
   disconnectLiveKitRoom().catch((error: unknown) => log.warn('liveKit disconnect failed', errorContext(error)));
   if (state.screenSourceRequest) cancelScreenSourcePicker();
@@ -538,6 +775,7 @@ export function leaveRoom(): void {
 
   state.muted = false;
   state.microphoneMissing = false;
+  state.microphoneDeferred = false;
   state.videoRelieved = false;
   resetPushToTalkState();
   clearAllPeerJoinCues();

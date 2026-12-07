@@ -21,6 +21,8 @@ import { showToast } from '../ui/toast';
 import { applyRoomDeleted, applyRoomUpdated } from './lifecycle';
 import { createParticipant, removePeer, syncPeers, updateParticipant } from './participants';
 import { postState } from './presence';
+import { applyOwnerSeat, requireBrowserMedia, revokeOwnerSeat } from '../services/native-voice-owner';
+import { advanceMediaOwnersRoom, applyMediaOwners } from '../core/media-owners';
 import {
   revokeNativeVoiceCapability,
   setNativeVoiceCapability,
@@ -72,15 +74,32 @@ export function createVoiceEventHandler(room: {
         syncAuthoritativeScreenPresence(peer.id, Boolean(peer.screen));
         createParticipant({ ...peer, screenAuthoritative: true });
       }
-      syncLiveKitParticipants(state.livekitRoom);
+      if (snapshot.mode === 'active') {
+        if (snapshot.room.mediaRevision !== undefined)
+          advanceMediaOwnersRoom(snapshot.roomId, snapshot.room.mediaRevision);
+        if (snapshot.nativeVoiceOwners) applyMediaOwners(snapshot.roomId, snapshot.nativeVoiceOwners);
+      }
+      syncLiveKitParticipants();
       setNativeVoiceCompanions(snapshot.nativeVoiceCompanions);
-      if (snapshot.mode === 'active') setNativeVoiceCapability(localPeer ? snapshot.nativeVoice : undefined);
+      if (snapshot.mode === 'active') {
+        if (localPeer) applyOwnerSeat(snapshot.nativeVoice);
+        else void requireBrowserMedia();
+        setNativeVoiceCapability(localPeer ? snapshot.nativeVoice : undefined);
+      }
       notifyRoomSnapshotApplied({
         appEpoch: getCallPorts().transport.realtime.getConnectionEpoch(),
         active: snapshot.mode === 'active',
         hasLocalPeer: Boolean(localPeer)
       });
       if (state.joined) postState().catch(() => {});
+      return;
+    }
+
+    if (event.type === 'room.media_owners.updated') {
+      if (event.payload.roomId === state.roomId && applyMediaOwners(event.payload.roomId, event.payload)) {
+        syncLiveKitParticipants();
+        syncNativeVoiceReceive();
+      }
       return;
     }
 
@@ -91,7 +110,10 @@ export function createVoiceEventHandler(room: {
 
     if (event.type === 'room.native_voice.updated') {
       const { roomId, generation } = event.payload;
-      if (roomId === state.roomId) revokeNativeVoiceCapability(generation);
+      if (roomId === state.roomId) {
+        revokeOwnerSeat(generation);
+        revokeNativeVoiceCapability(generation);
+      }
       return;
     }
 
@@ -104,6 +126,7 @@ export function createVoiceEventHandler(room: {
       if (
         event.payload.code === 'invalid_session' ||
         event.payload.code === 'join_failed' ||
+        event.payload.code === 'room_media_unavailable' ||
         event.payload.code === 'room_full'
       ) {
         leaveRoom();

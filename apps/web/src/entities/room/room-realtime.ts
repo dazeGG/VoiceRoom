@@ -97,6 +97,7 @@ const ROOM_OF: { [Type in ServerEventType]: ((payload: ServerEvents[Type]) => st
   'room.summary': (payload) => payload.room.roomId,
   'room.snapshot': (payload) => payload.roomId,
   'room.companions.updated': (payload) => payload.roomId,
+  'room.media_owners.updated': (payload) => payload.roomId,
   'room.native_voice.updated': (payload) => payload.roomId,
   'room.updated': (payload) => payload.room.roomId,
   'room.deleted': (payload) => payload.roomId,
@@ -152,6 +153,16 @@ function retainDetailDispatch(): void {
       for (const roomId of detailHandlers.keys()) dispatchRoomDetail(roomId, event);
       return;
     }
+    if (
+      event.type === 'error' &&
+      event.payload.code === 'room_media_unavailable' &&
+      event.payload.id === latestRoomJoinRequestId &&
+      activeVoiceJoin &&
+      !activeVoiceJoin.callId
+    ) {
+      dispatchRoomDetail(activeVoiceJoin.target.roomId, event);
+      return;
+    }
     for (const roomId of detailHandlers.keys()) {
       if (roomDetailEventTargetsRoom(event, roomId)) dispatchRoomDetail(roomId, event);
     }
@@ -169,7 +180,13 @@ function releaseDetailDispatch(): void {
 type VoiceJoin = { target: ClientCommands['room.join']; callId?: string; guest?: boolean };
 let activeVoiceJoin: VoiceJoin | null = null;
 let stopCallJoinOnOpen: (() => void) | undefined;
-let activeCallJoin: { requestId: string; result: 'pending' | 'joined' | ApiError; changed: EventTarget } | null = null;
+let activeCallJoin: {
+  requestId: string;
+  result: 'pending' | 'joined' | ApiError;
+  nativePrivateVoice?: true;
+  changed: EventTarget;
+} | null = null;
+let latestRoomJoinRequestId: string | undefined;
 let restoreHooked = false;
 let lastRestoreEpoch = 0;
 let lastActiveResyncKey = '';
@@ -413,6 +430,11 @@ export function joinVoiceRoom(
     ...payload,
     nativeVoiceReceive: true,
     nativeVoicePolicyUpdates: true,
+    nativeVoiceOwnerV2: true,
+    nativeVoiceMixedV1: true,
+    ...(globalThis.RTCRtpReceiver?.getCapabilities?.('video')?.codecs.some(
+      (codec) => codec.mimeType.toLowerCase() === 'video/h264'
+    ) && { nativeVoiceH264Receive: true }),
     ...(guestId ? { guestId, clientId: guestId } : {}),
     ...(desktopVersion ? { desktopVersion } : {})
   };
@@ -430,6 +452,8 @@ function sendVoiceJoin(join: VoiceJoin, requestId?: string): void {
     getAppRealtime().send('call.voice.join', { callId: join.callId, seatToken: join.target.sessionToken }, id);
     return;
   }
+  const id = requestId ?? newId();
+  latestRoomJoinRequestId = id;
   const nativeVoicePreference = readDesktopNativeVoiceConnectionPreference();
   const guestAvatar = join.guest ? readGuestAvatar() : '';
   const guestAvatarAccent = guestAvatar ? readGuestAvatarAccent() : '';
@@ -441,7 +465,7 @@ function sendVoiceJoin(join: VoiceJoin, requestId?: string): void {
       ...(guestAvatarAccent && { guestAvatarAccent }),
       ...(nativeVoicePreference && { nativeVoicePreference })
     },
-    requestId
+    id
   );
 }
 
@@ -457,11 +481,17 @@ function acknowledgeCallVoiceJoin(event: RealtimeEvent): void {
     event.payload.roomId === activeVoiceJoin?.target.roomId
   ) {
     activeCallJoin.result = 'joined';
+    if (event.payload.nativePrivateVoice) activeCallJoin.nativePrivateVoice = true;
   } else return;
   activeCallJoin.changed.dispatchEvent(new Event('change'));
 }
 
-export function waitForCallVoiceJoin(callId: string, seatToken: string, signal: AbortSignal): Promise<void> {
+export function waitForCallVoiceJoin(
+  callId: string,
+  seatToken: string,
+  signal: AbortSignal,
+  requireNativeVoice = false
+): Promise<void> {
   // The token endpoint requires the socket to hold this seat first.
   return new Promise((resolve, reject) => {
     const onAbort = () => finish(new ApiError(errorText('unavailable') ?? '', 0, { code: 'unavailable' }));
@@ -484,8 +514,13 @@ export function waitForCallVoiceJoin(callId: string, seatToken: string, signal: 
       else if (activeVoiceJoin?.callId !== callId || activeVoiceJoin.target.sessionToken !== seatToken) {
         finish(new ApiError(errorText('call_not_found') ?? '', 404, { code: 'call_not_found' }));
       } else if (activeCallJoin?.result instanceof ApiError) finish(activeCallJoin.result);
-      else if (activeCallJoin?.result === 'joined' && connection.isConnected()) finish();
-      else {
+      else if (activeCallJoin?.result === 'joined' && connection.isConnected()) {
+        finish(
+          requireNativeVoice && !activeCallJoin.nativePrivateVoice
+            ? new ApiError(errorText('native_voice_off') ?? '', 403, { code: 'native_voice_off' })
+            : undefined
+        );
+      } else {
         waitTarget?.removeEventListener('change', check);
         waitTarget = activeCallJoin?.changed;
         waitTarget?.addEventListener('change', check);
@@ -501,6 +536,7 @@ export function leaveVoiceRoom(payload: ClientCommands['room.leave']): void {
     stopCallJoinOnOpen = undefined;
     const previous = activeCallJoin;
     activeCallJoin = null;
+    latestRoomJoinRequestId = undefined;
     previous?.changed.dispatchEvent(new Event('change'));
     endDesktopNativeVoiceConnection();
     lastActiveResyncKey = '';

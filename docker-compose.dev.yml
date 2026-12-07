@@ -56,6 +56,10 @@ services:
       LIVEKIT_INTERNAL_URL: ws://livekit:7880
       LIVEKIT_GATE_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL:-ws://localhost:7880}
       NATIVE_VOICE_STAGE: ${NATIVE_VOICE_STAGE:-off}
+      NATIVE_VOICE_OWNER_V2: ${NATIVE_VOICE_OWNER_V2:-0}
+      NATIVE_VOICE_MIXED_V1: ${NATIVE_VOICE_MIXED_V1:-0}
+      NATIVE_VOICE_EXPERIMENTAL_RAW_VIDEO: ${NATIVE_VOICE_EXPERIMENTAL_RAW_VIDEO:-0}
+      NATIVE_VOICE_PRIVATE_CALL_V1: ${NATIVE_VOICE_PRIVATE_CALL_V1:-0}
       NATIVE_VOICE_ACCOUNT_IDS: ${NATIVE_VOICE_ACCOUNT_IDS:-}
       NATIVE_VOICE_DEFAULT_PERCENT: ${NATIVE_VOICE_DEFAULT_PERCENT:-0}
       NATIVE_VOICE_MAX_COMPANIONS_PER_ROOM: ${NATIVE_VOICE_MAX_COMPANIONS_PER_ROOM:-2}
@@ -144,7 +148,7 @@ services:
       - admin_node_modules:/app/apps/admin/node_modules
       - shared_node_modules:/app/packages/shared/node_modules
   livekit:
-    image: ${LIVEKIT_IMAGE:-livekit/livekit-server:v1.13.11}
+    image: ${LIVEKIT_IMAGE:-ghcr.io/dazegg/livekit-server:v1.13.11-vr.1@sha256:637c3df899b897110a93be2fe0eb1efd6dce5c4057cb50ae30fd6613d6277091}
     command: --dev --bind 0.0.0.0
     environment:
       # Keep the server's key/secret in lockstep with the API (which signs the

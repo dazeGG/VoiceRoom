@@ -25,10 +25,15 @@ export interface DesktopHotkeyRegistrationResult {
 }
 
 type RegistrationStatusHandler = (result: DesktopHotkeyRegistrationResult) => void;
+interface DesktopActionOptions {
+  immediate?: boolean;
+  pressId?: number;
+}
+
 type DesktopActionHandler = (
   action: DesktopGlobalHotkeyAction,
   phase: DesktopGlobalHotkeyPhase,
-  options?: { immediate?: boolean }
+  options?: DesktopActionOptions
 ) => void;
 
 const GLOBAL_ACTIONS: readonly DesktopGlobalHotkeyAction[] = ['mic-mute', 'output-mute', 'push-to-talk'];
@@ -42,11 +47,13 @@ let pendingRegistrationActions = new Set<DesktopGlobalHotkeyAction>();
 let pendingActionEvents: Array<{
   action: DesktopGlobalHotkeyAction;
   phase: DesktopGlobalHotkeyPhase;
+  options?: DesktopActionOptions;
 }> = [];
 let pendingRegistrationStatus: DesktopHotkeyRegistrationResult | null = null;
 let desktopActionHandler: DesktopActionHandler | null = null;
 let registrationStatusHandler: RegistrationStatusHandler | null = null;
 let desktopPushToTalkPressed = false;
+let desktopPressId: number | undefined;
 
 function getBridge(): DesktopCapabilities['hotkeys'] | undefined {
   if (typeof window === 'undefined') return undefined;
@@ -73,9 +80,13 @@ function applyRegistrationResult(result: DesktopHotkeyRegistrationResult): void 
 function deliverDesktopAction(
   action: DesktopGlobalHotkeyAction,
   phase: DesktopGlobalHotkeyPhase,
-  options?: { immediate?: boolean }
+  options?: DesktopActionOptions
 ): void {
-  if (action === 'push-to-talk') desktopPushToTalkPressed = phase === 'pressed';
+  if (action === 'push-to-talk') {
+    if (phase === 'released' && desktopPressId !== options?.pressId) return;
+    desktopPushToTalkPressed = phase === 'pressed';
+    desktopPressId = desktopPushToTalkPressed ? options?.pressId : undefined;
+  }
   desktopActionHandler?.(action, phase, options);
 }
 
@@ -107,7 +118,7 @@ function finishPendingSync(generation: number, effectiveResult: DesktopHotkeyReg
     if (payload.action === 'push-to-talk') finalPushToTalk = payload;
   }
   if (finalPushToTalk?.phase === 'pressed' && finalRegistrations.has('push-to-talk'))
-    deliverDesktopAction('push-to-talk', 'pressed');
+    deliverDesktopAction('push-to-talk', 'pressed', finalPushToTalk.options);
 }
 
 export function desktopGlobalHotkeysAvailable(): boolean {
@@ -121,7 +132,10 @@ export function isDesktopGlobalHotkeyRegistered(action: DesktopGlobalHotkeyActio
 
 export async function syncDesktopGlobalHotkeys(active = voiceActive): Promise<DesktopHotkeyRegistrationResult | null> {
   if (desktopPushToTalkPressed) {
-    deliverDesktopAction('push-to-talk', 'released', { immediate: true });
+    deliverDesktopAction('push-to-talk', 'released', {
+      immediate: true,
+      ...(desktopPressId !== undefined && { pressId: desktopPressId })
+    });
   }
   voiceActive = Boolean(active);
   const bridge = getBridge();
@@ -186,11 +200,13 @@ export function bindDesktopGlobalHotkeys(
     bridge?.onAction?.((payload) => {
       if (!voiceActive || !isGlobalAction(payload?.action) || !configurationMatches(payload.configurationId)) return;
       const phase = payload?.phase === 'released' ? 'released' : 'pressed';
+      const options =
+        payload.action === 'push-to-talk' && payload.pressId !== undefined ? { pressId: payload.pressId } : undefined;
       if (pendingSyncGeneration !== 0) {
-        pendingActionEvents.push({ action: payload.action, phase });
+        pendingActionEvents.push({ action: payload.action, phase, ...(options && { options }) });
         return;
       }
-      if (registeredActions.has(payload.action)) deliverDesktopAction(payload.action, phase);
+      if (registeredActions.has(payload.action)) deliverDesktopAction(payload.action, phase, options);
     }) ?? (() => {});
   const removeStatusListener =
     bridge?.onStatus?.((result) => {

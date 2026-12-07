@@ -13,7 +13,7 @@ import { isGatePrincipal } from './gate-principal.ts';
 export type PrincipalEpoch = { status: 'ready'; epoch: number } | { status: 'invalid'; epoch: null };
 export type PrincipalRevocation = { status: 'revoked'; epoch: number };
 
-async function lockPrincipal(db: Database, roomId: string, principal: GatePrincipal): Promise<void> {
+export async function lockPrincipal(db: Database, roomId: string, principal: GatePrincipal): Promise<void> {
   const key = `voice-room:livekit-gate:${roomId}:${principal.principalType}:${principal.principalId}`;
   await sql`SELECT pg_advisory_xact_lock(hashtext(${key}))`.execute(db);
 }
@@ -99,9 +99,13 @@ export function createGateCredentialRepository({ db }: { db: Database }) {
     peerId,
     principal,
     principalEpoch = null,
+    ownerCompatible,
+    mixedCompatible,
     roomId,
     now = Date.now()
   }: {
+    ownerCompatible?: true;
+    mixedCompatible?: true;
     credentialHash?: string;
     credentialId?: string;
     expiresAt?: number;
@@ -129,6 +133,12 @@ export function createGateCredentialRepository({ db }: { db: Database }) {
           principal_id: principal.principalId,
           principal_epoch: credentialEpoch,
           credential_hash: credentialHash,
+          ...((ownerCompatible === true || mixedCompatible === true) && {
+            metadata: {
+              ...(ownerCompatible === true && { ownerCompatible }),
+              ...(mixedCompatible === true && { mixedCompatible })
+            }
+          }),
           created_at: toDate(now),
           expires_at: toDate(expiresAt ?? Date.now())
         })
@@ -268,6 +278,7 @@ export function createGateCredentialRepository({ db }: { db: Database }) {
 
   async function revokeLiveKitGatePeer({
     roomId,
+    retiringCallPeerId,
     accountUserId = null,
     guestPrincipalId = '',
     now = Date.now()
@@ -275,12 +286,40 @@ export function createGateCredentialRepository({ db }: { db: Database }) {
     roomId?: string | undefined;
     /** Accepted for callers that name it; the whole principal is revoked. */
     peerId?: string;
+    retiringCallPeerId?: string | undefined;
     accountUserId?: string | null;
     guestPrincipalId?: string;
     now?: number;
   } = {}) {
     const principal = normalizeGatePrincipal({ accountUserId, guestPrincipalId, roomId });
     if (!principal) return { status: 'invalid' as const, epoch: null };
+    if (roomId && accountUserId && retiringCallPeerId) {
+      const fenced = await db.transaction().execute(async (trx) => {
+        const managed = await trx
+          .selectFrom('private_call_owners')
+          .select(['id', 'principal_epoch'])
+          .where('room_id', '=', roomId)
+          .where('peer_id', '=', retiringCallPeerId)
+          .where('account_id', '=', accountUserId)
+          .forUpdate()
+          .executeTakeFirst();
+        if (!managed) return null;
+        await trx
+          .updateTable('private_call_owners')
+          .set({ phase: 'retiring' })
+          .where('id', '=', managed.id)
+          .where('phase', 'not in', ['retired', 'rotated'])
+          .execute();
+        await trx
+          .updateTable('livekit_gate_credentials')
+          .set({ revoked_at: new Date(now) })
+          .where('id', '=', managed.id)
+          .where('revoked_at', 'is', null)
+          .execute();
+        return { status: 'revoked' as const, epoch: managed.principal_epoch };
+      });
+      if (fenced) return fenced;
+    }
     return revokeLiveKitGatePrincipal({ principal, roomId, now });
   }
 

@@ -1122,3 +1122,110 @@ test('voice poll counts a native reset followed by growth beyond the prior poll 
   expect(report.mock.lastCall?.[0].nativeHeard).toBeUndefined();
   expect(call.screenAudio.calls.subscribed).toEqual([true]);
 });
+
+function reportOutput(
+  call: Awaited<ReturnType<typeof loadReceive>>,
+  effective: string | null,
+  requested: string | null = null
+) {
+  call.emit({
+    kind: 'device',
+    outputDeviceId: requested,
+    effectiveOutputDeviceId: effective,
+    defaultOutputDeviceId: effective,
+    fallback: requested && requested !== effective ? 'selected-output-unavailable' : null,
+    muted: call.state.outputMuted
+  });
+}
+
+test.each([null, 'headset'])(
+  'missing native output restores Chromium despite incoming audio (%s)',
+  async (requested) => {
+    const call = await loadReceive(2);
+    await call.activate();
+    reportOutput(call, null, requested);
+    await vi.advanceTimersByTimeAsync(900);
+    call.stats(96_000);
+    reportOutput(call, null, requested);
+    expect(call.bridge.stop).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(call.microphone.calls.enabled).toEqual([false, true]);
+    expect(call.logger.warn).toHaveBeenCalledWith('native receive fallback', {
+      reason: 'unsupported_output',
+      code: 'output-not-rendering'
+    });
+  }
+);
+
+test('native output restoration cancels the grace timer, including on an alternate endpoint', async () => {
+  const call = await loadReceive(2);
+  await call.activate();
+  reportOutput(call, null, 'headset');
+  await vi.advanceTimersByTimeAsync(900);
+  reportOutput(call, 'speakers', 'headset');
+  await vi.advanceTimersByTimeAsync(200);
+  expect(call.bridge.stop).not.toHaveBeenCalled();
+});
+
+test('deafen pauses output-loss recovery until the listener resumes', async () => {
+  const call = await loadReceive(2);
+  await call.activate();
+  reportOutput(call, null);
+  call.toggleOutputMute();
+  await vi.advanceTimersByTimeAsync(1100);
+  expect(call.bridge.stop).not.toHaveBeenCalled();
+  call.toggleOutputMute();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(call.bridge.stop).toHaveBeenCalledTimes(1);
+});
+
+test('probe keeps Chromium audible while the helper reports no route', async () => {
+  const call = await loadReceive(2);
+  await call.start();
+  reportOutput(call, null);
+  await call.probe();
+  expect(call.bridge.update).not.toHaveBeenCalledWith(expect.objectContaining({ muted: false }));
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(call.bridge.stop).toHaveBeenCalledTimes(1);
+  expect(call.microphone.calls.enabled).toEqual([]);
+});
+
+test('reason-aware shells receive the bounded fallback reason on stop', async () => {
+  const call = await loadReceive(2);
+  const stopWithReason = vi.fn(async () => {});
+  Object.assign(call.bridge, { stopWithReason });
+  await call.activate();
+  reportOutput(call, null);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(stopWithReason).toHaveBeenCalledExactlyOnceWith({
+    callId: call.bridge.start.mock.lastCall?.[0].callId,
+    reason: 'unsupported_output'
+  });
+  expect(call.bridge.stop).not.toHaveBeenCalled();
+});
+
+test.each([true, false])('restored output requires fresh confirmation (new media progress %s)', async (progress) => {
+  const call = await loadReceive(2);
+  await call.start();
+  await call.probe();
+  await vi.advanceTimersByTimeAsync(900);
+  call.stats(48_000);
+  reportOutput(call, null);
+  const audio = defined(call.elements.get('browser-mic'), 'browser audio');
+  expect(audio.muted).toBe(false);
+  await vi.advanceTimersByTimeAsync(200);
+  call.stats(96_000);
+  expect(call.receiver.isNativeVoiceReceiving()).toBe(false);
+  reportOutput(call, 'restored');
+  expect(call.receiver.isNativeVoiceReceiving()).toBe(false);
+  expect(audio.muted).toBe(true);
+  await vi.advanceTimersByTimeAsync(1000);
+  call.stats(144_000); // First report may include synthetic samples generated during route loss.
+  await vi.advanceTimersByTimeAsync(1000);
+  if (progress) call.stats(192_000);
+  expect(call.receiver.isNativeVoiceReceiving()).toBe(false);
+  await vi.advanceTimersByTimeAsync(100);
+  expect(call.receiver.isNativeVoiceReceiving()).toBe(progress);
+  expect(call.bridge.stop).toHaveBeenCalledTimes(progress ? 0 : 1);
+  if (!progress) expect(audio.muted).toBe(false);
+});

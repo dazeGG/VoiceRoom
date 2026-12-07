@@ -136,6 +136,44 @@ function sessionSink({ fails = false } = {}) {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
+test('only a room of negotiated current receivers is eligible for versioned media owners', (t) => {
+  const { presence } = harness();
+  const room = presence.room('owner-room');
+  const one = transport('one');
+  t.after(() => sockets.removeConnection(one.connection));
+  const peer = seat('receiver-a', one);
+  assert.equal(presence.ownerRoomCompatible(room.id), false);
+  one.connection.activeVoice = { roomId: room.id, peerId: peer.id, transportId: one.id, sessionToken: 'token' };
+  peer.nativeVoiceOwnerV2 = true;
+  room.peers.set(peer.id, peer);
+  assert.equal(presence.ownerRoomCompatible(room.id), true);
+  assert.equal(presence.currentRosterPeer(room.id, peer.id)?.nativeVoiceOwnerV2, true);
+  assert.equal(presence.mixedRoomCompatible(room.id), false);
+  peer.nativeVoiceMixedV1 = true;
+  assert.equal(presence.mixedRoomCompatible(room.id), true);
+  assert.equal(presence.mixedMediaAuthorized(room.id, peer.id, []), true);
+  peer.camera = true;
+  assert.equal(presence.mixedMediaAuthorized(room.id, peer.id, ['camera']), false);
+  peer.mediaClaims = { camera: { expiresAt: Date.now() + 60_000 } };
+  assert.equal(presence.mixedMediaAuthorized(room.id, peer.id, ['camera']), true);
+  assert.equal(presence.mixedMediaAuthorized(room.id, peer.id, ['screen_share_audio']), false);
+  room.peers.set('legacy', seat('legacy'));
+  assert.equal(presence.ownerRoomCompatible(room.id), false);
+  room.peers.delete('legacy');
+  peer.mediaAdmissionPending = true;
+  assert.equal(presence.currentRosterPeer(room.id, peer.id), null);
+  assert.equal(presence.ownerRoomCompatible(room.id), false);
+  peer.mediaAdmissionPending = 'raw-video';
+  assert.equal(presence.currentRosterPeer(room.id, peer.id), null);
+  assert.equal(presence.mixedRoomCompatible(room.id), true);
+  assert.equal(presence.rawVideoRoomCompatible(room.id), false);
+  peer.mediaAdmissionPending = false;
+  one.connection.activeVoice.transportId = 'different';
+  assert.equal(presence.ownerRoomCompatible(room.id), false);
+  assert.equal(presence.currentRosterPeer(room.id, peer.id)?.nativeVoiceOwnerV2, undefined);
+  assert.equal(presence.mixedMediaAuthorized(room.id, peer.id, ['camera']), false);
+});
+
 test('stored rooms share the live roster', () => {
   const { presence } = harness();
   assert.equal(presence.attach(null), null);

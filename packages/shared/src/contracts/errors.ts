@@ -114,6 +114,10 @@ export const ERROR_CODES = [
   'livekit_gate_principal_missing',
   'native_voice_off',
   'native_voice_ineligible',
+  'private_media_ineligible',
+  'private_media_pending',
+  'private_media_sources',
+  'private_media_stale',
   'native_voice_stale',
   'native_voice_capacity',
 

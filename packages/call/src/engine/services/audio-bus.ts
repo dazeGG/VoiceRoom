@@ -1,3 +1,5 @@
+import { openOwnerPlayoutSink, type SendOwnerPlayout } from './owner-browser-playout';
+import { hasNativeOwner } from './native-voice-owner';
 import { state } from '../core/room-runtime.store';
 import { getNotificationVolumeMultiplier, getStoredMasterVolume } from '../core/settings';
 import {
@@ -42,6 +44,8 @@ const routedSources = new WeakMap<HTMLMediaElement, RoutedSource>();
 // the master volume, mute or output device changes.
 const voiceElements = new Map<HTMLMediaElement, VoicePlayback>();
 let voiceHandoffMuted = false;
+let ownerPlayoutFault: ((reason: string) => void) | null = null;
+let ownerPlayoutPending = false;
 let graph: AudioBusGraph | null = null;
 let sinkDestination: MediaStreamAudioDestinationNode | null = null;
 let sinkElement: HTMLAudioElement | null = null;
@@ -89,6 +93,68 @@ function createGraph(): AudioBusGraph {
   return graph;
 }
 
+/** The lifecycle calls stop after the helper confirms capture cutoff. */
+export async function beginOwnerBrowserPlayout(send: SendOwnerPlayout, onFault: (reason?: string) => void) {
+  if (ownerPlayoutFault || ownerPlayoutPending) throw new Error('Owner playout already in progress');
+  ownerPlayoutPending = true;
+  try {
+    const current = getAudioBusGraph();
+    let failed = false;
+    const sink = await openOwnerPlayoutSink(current.context, send, (reason) => {
+      failed = true;
+      ownerPlayoutFault?.(reason);
+    });
+    let outputDisconnected = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const activation = queueAudioOutputTransition(async () => {
+        if (failed) throw new Error('Owner playout unavailable');
+        current.limiter.disconnect();
+        outputDisconnected = true;
+        removeSinkElement();
+        current.limiter.connect(sink.node);
+        let reported = false;
+        ownerPlayoutFault = (reason) => {
+          if (reported) return;
+          reported = true;
+          sink.close();
+          log.warn('owner browser playout unavailable', { reason });
+          onFault(reason);
+        };
+        syncAudioBusSettings();
+        return true;
+      });
+      // A pending browser sink selection can wait indefinitely for a missing device.
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Browser output transition timed out')), 2000);
+      });
+      await Promise.race([activation, timeout]);
+    } catch (error) {
+      failed = true;
+      sink.close();
+      ownerPlayoutFault = null;
+      if (outputDisconnected) await restoreSavedOutput();
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+    let teardown: Promise<void> | undefined;
+    async function restore() {
+      await queueAudioOutputTransition(async () => {
+        current.limiter.disconnect();
+        sink.close();
+        ownerPlayoutFault = null;
+        syncAudioBusSettings();
+        return true;
+      });
+      await restoreSavedOutput();
+    }
+    return { stop: () => (teardown ??= restore()) };
+  } finally {
+    ownerPlayoutPending = false;
+  }
+}
+
 export function getAudioBusGraph(): AudioBusGraph {
   return graph || createGraph();
 }
@@ -105,7 +171,7 @@ export function syncAudioBusSettings(options: { muteDelayMs?: number } = {}): vo
   nativeReceiveRoute.settingsChanged?.();
   syncVoiceElements(options.muteDelayMs || 0);
   if (!graph) return;
-  graph.sfx.gain.value = getNotificationVolumeMultiplier();
+  graph.sfx.gain.value = !ownerPlayoutFault && hasNativeOwner() ? 0 : getNotificationVolumeMultiplier();
   const now = graph.context.currentTime;
   const muted = state.outputMuted || state.localAppAudioSuppressed;
   const muteDelayMs = muted ? Math.max(0, options.muteDelayMs || 0) : 0;
@@ -135,6 +201,7 @@ function connectDefaultOutput(current: AudioBusGraph): void {
 async function applyAudioBusOutput(sinkId: string): Promise<boolean> {
   const current = getAudioBusGraph();
 
+  if (ownerPlayoutFault) return true;
   const contextWithSink = current.context;
   if (supportsContextSink() && hasContextSink(contextWithSink)) {
     removeSinkElement();
@@ -271,7 +338,7 @@ export function setBrowserVoiceHandoffMuted(muted: boolean): void {
 
 function applyVoicePlayback(element: HTMLMediaElement, playback: VoicePlayback): VoicePlaybackPath {
   const requested = Number.isFinite(playback.volume) ? Math.min(2, Math.max(0, playback.volume)) : 1;
-  const level = voiceHandoffMuted || playback.muted ? 0 : requested * outputGain();
+  const level = ownerPlayoutFault || voiceHandoffMuted || playback.muted ? 0 : requested * outputGain();
   if (level > 1) {
     return routeMediaStreamElement(element, 'voice', { muted: playback.muted, volume: requested }) ? 'mixed' : 'none';
   }
@@ -317,7 +384,14 @@ export function routeMediaStreamElement(
   let routed = routedSources.get(mediaElement);
   if (!routed || routed.stream !== stream || routed.bus !== kind) {
     releaseRoutedSource(mediaElement);
-    const source = current.context.createMediaStreamSource(stream);
+    let source: MediaStreamAudioSourceNode;
+    try {
+      source = current.context.createMediaStreamSource(stream);
+    } catch (error) {
+      mediaElement.muted = true;
+      ownerPlayoutFault?.('playout-media-source-failed');
+      throw error;
+    }
     const gain = current.context.createGain();
     source.connect(gain);
     gain.connect(busNode(current, kind));

@@ -52,6 +52,7 @@ test('a delayed retryable error cannot cancel a newer successful voice resync at
       sessionToken: 'r'.repeat(32),
       name: 'Retry peer'
     });
+    const sentBeforeResync = sent.length;
 
     assert.equal(realtime.requestActiveVoiceResync(1, 7), true);
     const firstRequestId = defined(sent.at(-1)?.id, 'first resync request id');
@@ -71,7 +72,7 @@ test('a delayed retryable error cannot cancel a newer successful voice resync at
       true
     );
     assert.equal(failures.length, 0);
-    assert.equal(sent.filter((entry) => entry.id).length, 2);
+    assert.equal(sent.length - sentBeforeResync, 2);
 
     assert.equal(
       realtime.acknowledgeActiveVoiceResync({

@@ -1,3 +1,4 @@
+import { acquireBrowserInput } from '../core/native-capture-cutoff';
 import { createRnnoiseNode } from '../../rnnoise-node';
 import { getCallPorts } from '../ports';
 import { t } from '@voiceroom/ui-kit/i18n';
@@ -81,7 +82,7 @@ export function setNoiseMode(mode: unknown): void {
 }
 
 function getRequestedNoiseMode(): NoiseMode {
-  return state.noiseMode === 'auto' && state.autoNoiseRelieved ? 'browser' : resolveNoiseMode(state.noiseMode);
+  return resolveNoiseMode(state.noiseMode, state.autoNoiseRelieved);
 }
 
 async function openMicrophone(mode: NoiseMode, isCurrent: () => boolean): Promise<MediaStream> {
@@ -102,7 +103,7 @@ async function openMicrophone(mode: NoiseMode, isCurrent: () => boolean): Promis
     video: false
   });
   try {
-    const stream = await navigator.mediaDevices.getUserMedia(constraints(deviceId));
+    const stream = await acquireBrowserInput(constraints(deviceId), isCurrent);
     for (const track of stream.getAudioTracks()) track.enabled = false;
     if (!isCurrent()) {
       stopStream(stream);
@@ -115,7 +116,8 @@ async function openMicrophone(mode: NoiseMode, isCurrent: () => boolean): Promis
     const name = error instanceof DOMException ? error.name : '';
     if (!deviceId || (name !== 'OverconstrainedError' && name !== 'NotFoundError')) throw error;
     log.warn('stored microphone unavailable, opening the default', errorContext(error));
-    const stream = await navigator.mediaDevices.getUserMedia(constraints(''));
+    if (!isCurrent()) throw error;
+    const stream = await acquireBrowserInput(constraints(''), isCurrent);
     for (const track of stream.getAudioTracks()) track.enabled = false;
     if (!isCurrent()) {
       stopStream(stream);
@@ -601,6 +603,7 @@ export function setMicrophoneCaptureEnabled(capture: MicrophoneCapture, enabled:
   const permitted =
     enabled &&
     !capture.barrier &&
+    !state.self?.serverMuted &&
     !state.outputMuted &&
     (state.microphoneMode !== 'push-to-talk' || state.pushToTalkActive);
   for (const stage of getMicrophoneProcessors(capture.processor)) {

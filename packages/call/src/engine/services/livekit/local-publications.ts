@@ -2,16 +2,15 @@
 
 import { t } from '@voiceroom/ui-kit/i18n';
 import type { LocalTrack, LocalTrackPublication, Room } from 'livekit-client';
-import {
-  CAMERA_CAPTURE,
-  CAMERA_SIMULCAST_LAYERS,
-  CAMERA_VIDEO_BACKUP_CODEC,
-  CAMERA_VIDEO_BITRATE,
-  MICROPHONE_AUDIO_BITRATE,
-  SCREEN_AUDIO_BITRATE
-} from '../../core/config';
+import { MICROPHONE_AUDIO_BITRATE } from '../../core/config';
 import { state } from '../../core/room-runtime.store';
-import { getPreferredCameraVideoCodec, getScreenProfile, getScreenPublishVideoOptions } from '../../media/profiles';
+import {
+  cameraPublishOptions,
+  getPreferredCameraVideoCodec,
+  getScreenProfile,
+  getScreenPublishVideoOptions,
+  screenAudioPublishOptions
+} from '../../media/profiles';
 import { createProcessingReliefRecorder } from '../../room/processing-relief';
 import { applyVideoReliefToCamera, applyVideoReliefToScreen, reportVideoRelief } from '../video-relief';
 import { loadLiveKitClient } from '../../media/livekit-runtime';
@@ -20,9 +19,11 @@ import { isMicrophoneShownMuted } from '../../core/microphone-mute';
 import { UserFacingError } from '../../core/utils';
 
 import { isCameraPublication, isMicrophonePublication } from './publication-kinds';
+import { getBrowserVideoRoom } from '../native-voice-owner';
 import { receiverTakesRed } from '../../e2ee/call-room-e2ee';
 
 // Keep detached captures available for retry without holding on to a room after it goes away.
+const publicationRooms = new WeakMap<LocalTrackPublication, Room>();
 const cameraUnpublishes = new WeakMap<Room, Map<LocalTrack | MediaStreamTrack, 'pending' | 'failed'>>();
 
 // Under E2EE the SFU cannot strip RED for a subscriber that does not take it, and that subscriber then hears
@@ -159,15 +160,15 @@ async function syncMicrophonePublicationMuted(publication: LocalTrackPublication
 }
 
 export async function publishLocalCamera(): Promise<void> {
-  const room = state.livekitRoom;
+  const room = getBrowserVideoRoom();
   const stream = state.localCameraStream;
   if (!room || !stream) return;
   const publication = await publishLocalCameraForRoom(
     room,
     stream,
-    () => state.livekitRoom === room && state.localCameraStream === stream
+    () => getBrowserVideoRoom() === room && state.localCameraStream === stream
   );
-  if (publication && state.livekitRoom === room && state.localCameraStream === stream) {
+  if (publication && getBrowserVideoRoom() === room && state.localCameraStream === stream) {
     state.localCameraPublication = publication;
   }
 }
@@ -179,23 +180,14 @@ export async function publishLocalCameraForRoom(
 ): Promise<LocalTrackPublication | null> {
   const [track] = stream?.getVideoTracks() ?? [];
   if (!track || track.readyState === 'ended' || !isCurrent()) return null;
-  const { Track, VideoPreset } = await loadLiveKitClient();
+  const sdk = await loadLiveKitClient();
   if (!isCurrent()) return null;
 
-  // Simulcast: a grid tile asks for a small layer, the spotlight for the top one.
-  const videoCodec = getPreferredCameraVideoCodec();
-  const encoding = { maxBitrate: CAMERA_VIDEO_BITRATE, maxFramerate: CAMERA_CAPTURE.frameRate };
-  const publication = await room.localParticipant.publishTrack(track, {
-    name: 'camera',
-    simulcast: true,
-    source: Track.Source.Camera,
-    videoCodec,
-    backupCodec: videoCodec === CAMERA_VIDEO_BACKUP_CODEC ? false : { codec: CAMERA_VIDEO_BACKUP_CODEC, encoding },
-    videoEncoding: encoding,
-    videoSimulcastLayers: CAMERA_SIMULCAST_LAYERS.map(
-      (layer) => new VideoPreset(layer.width, layer.height, layer.bitrate, CAMERA_CAPTURE.frameRate)
-    )
-  });
+  const publication = await room.localParticipant.publishTrack(
+    track,
+    cameraPublishOptions(sdk, getPreferredCameraVideoCodec())
+  );
+  publicationRooms.set(publication, room);
   if (!isCurrent()) {
     void unpublishCameraTrack(room, track).catch(() => {});
     return null;
@@ -228,8 +220,9 @@ export async function unpublishCameraTrack(room: Room, track: LocalTrack | Media
 }
 
 export async function unpublishLocalCamera(): Promise<void> {
-  const room = state.livekitRoom;
-  const track = state.localCameraPublication?.track;
+  const publication = state.localCameraPublication;
+  const room = (publication && publicationRooms.get(publication)) ?? getBrowserVideoRoom();
+  const track = publication?.track;
   state.localCameraPublication = null;
   if (!room) return;
   const tracks = new Set(
@@ -244,29 +237,41 @@ export async function ensureLocalCameraPublished(room: Room, isCurrent: () => bo
   if (!stream || !isCurrent()) return;
   const existing = [...room.localParticipant.trackPublications.values()].find(isCameraPublication);
   if (existing) {
+    publicationRooms.set(existing, room);
     state.localCameraPublication = existing;
     return;
   }
   const publication = await publishLocalCameraForRoom(
     room,
     stream,
-    () => isCurrent() && state.livekitRoom === room && state.localCameraStream === stream
+    () => isCurrent() && getBrowserVideoRoom() === room && state.localCameraStream === stream
   );
-  if (publication && isCurrent() && state.livekitRoom === room && state.localCameraStream === stream) {
+  if (publication && isCurrent() && getBrowserVideoRoom() === room && state.localCameraStream === stream) {
     state.localCameraPublication = publication;
   }
 }
 
 export async function publishLocalScreenTracks(): Promise<void> {
-  const room = state.livekitRoom;
+  const room = getBrowserVideoRoom();
   const stream = state.localScreenStream;
-  if (!room || !stream) return;
+  if (!stream) return;
+  if (!room) throw new Error('No LiveKit room for screen publication');
   const publications = await publishLocalScreenTracksForRoom(
     room,
     stream,
-    () => state.livekitRoom === room && state.localScreenStream === stream
+    () => getBrowserVideoRoom() === room && state.localScreenStream === stream
   );
-  if (state.livekitRoom === room && state.localScreenStream === stream) state.localScreenPublications = publications;
+  if (state.localScreenStream !== stream) return;
+  if (getBrowserVideoRoom() === room) {
+    state.localScreenPublications = publications;
+    return;
+  }
+  // A concurrent handoff can already have republished this same capture.
+  // Announce the share only when its picture has a live publication there.
+  const video = stream.getVideoTracks()[0];
+  const adopted = video && state.localScreenPublications.get(video.id);
+  if (!adopted || publicationRooms.get(adopted) !== getBrowserVideoRoom())
+    throw new Error('Screen publishing room changed');
 }
 
 export async function publishLocalScreenTracksForRoom(
@@ -275,44 +280,46 @@ export async function publishLocalScreenTracksForRoom(
   isCurrent: () => boolean,
   existing: Map<string, LocalTrackPublication> = new Map()
 ): Promise<Map<string, LocalTrackPublication>> {
-  const publications = new Map<string, LocalTrackPublication>(existing);
+  const publications = new Map(
+    [...existing].filter(([, publication]) => {
+      const publisher = publicationRooms.get(publication);
+      return !publisher || publisher === room;
+    })
+  );
   const created = new Map<string, LocalTrackPublication>();
   if (!stream || !isCurrent()) return publications;
   const profile = getScreenProfile(state.localScreenProfileId);
-  const { Track } = await loadLiveKitClient();
+  const sdk = await loadLiveKitClient();
   let publishedVideo = false;
-  for (const track of stream.getTracks().filter((candidate) => candidate.readyState !== 'ended')) {
-    if (publications.has(track.id)) continue;
-    const videoOptions = track.kind === 'video' ? await getScreenPublishVideoOptions(profile) : null;
-    if (!isCurrent()) break;
-    const publisher = room.engine?.pcManager?.publisher;
-    if (track.kind === 'video' && publisher) prepareScreenStartBitrate(publisher, track.id);
-    const publication = await room.localParticipant.publishTrack(track, {
-      // Shared audio is music and game sound: keep it stereo and continuous,
-      // and skip RED, which would double a 192 kbps stream for little gain.
-      ...(track.kind === 'audio'
-        ? {
-            audioPreset: { maxBitrate: SCREEN_AUDIO_BITRATE, priority: 'low' },
-            dtx: false,
-            forceStereo: true,
-            red: false
-          }
-        : {}),
-      name: track.kind === 'video' ? 'screen' : 'screen-audio',
-      // The video options name their own source.
-      ...(videoOptions ?? { source: Track.Source.ScreenShareAudio }),
-      stream: stream.id
-    });
-    if (!isCurrent()) {
-      await room.localParticipant.unpublishTrack(publication.track ?? track, false).catch(() => {});
-      break;
+  try {
+    for (const track of stream.getTracks().filter((candidate) => candidate.readyState !== 'ended')) {
+      if (publications.has(track.id)) continue;
+      const videoOptions = track.kind === 'video' ? await getScreenPublishVideoOptions(profile) : null;
+      if (!isCurrent()) break;
+      const publisher = room.engine?.pcManager?.publisher;
+      if (track.kind === 'video' && publisher) prepareScreenStartBitrate(publisher, track.id);
+      const publication = await room.localParticipant.publishTrack(track, {
+        ...(videoOptions ? { ...videoOptions, name: 'screen' } : screenAudioPublishOptions(sdk)),
+        stream: stream.id
+      });
+      if (!isCurrent()) {
+        await room.localParticipant.unpublishTrack(publication.track ?? track, false).catch(() => {});
+        break;
+      }
+      publicationRooms.set(publication, room);
+      publications.set(track.id, publication);
+      created.set(track.id, publication);
+      if (track.kind === 'video') publishedVideo = true;
     }
-    publications.set(track.id, publication);
-    created.set(track.id, publication);
-    if (track.kind === 'video') publishedVideo = true;
+  } catch (error) {
+    await disposeCandidatePublications(room, created);
+    throw error;
   }
-  if (!isCurrent()) await disposeCandidatePublications(room, created);
-  else if (publishedVideo && state.videoRelieved) {
+  if (!isCurrent()) {
+    await disposeCandidatePublications(room, created);
+    return new Map(existing);
+  }
+  if (publishedVideo && state.videoRelieved) {
     const record = createProcessingReliefRecorder();
     await reportVideoRelief('screen', applyVideoReliefToScreen(stream), (result) => {
       if (isCurrent()) record(result);
@@ -335,19 +342,16 @@ export async function disposeCandidatePublications(
 }
 
 export async function unpublishLocalScreenTracks(stopOnUnpublish = false): Promise<void> {
-  const room = state.livekitRoom;
-  if (!room || state.localScreenPublications.size === 0) {
-    state.localScreenPublications.clear();
-    return;
-  }
-
+  const room = getBrowserVideoRoom();
   const publications = [...state.localScreenPublications.values()];
   state.localScreenPublications.clear();
   await Promise.allSettled(
-    publications
-      .map((publication) => publication.track)
-      .filter((track): track is NonNullable<typeof track> => Boolean(track))
-      .map((track) => room.localParticipant.unpublishTrack(track, stopOnUnpublish))
+    publications.map((publication) => {
+      const publisher = publicationRooms.get(publication) ?? room;
+      return publication.track && publisher
+        ? publisher.localParticipant.unpublishTrack(publication.track, stopOnUnpublish)
+        : Promise.resolve();
+    })
   );
 }
 
@@ -364,10 +368,10 @@ export async function ensureLocalScreenPublished(room: Room, isCurrent: () => bo
   const publications = await publishLocalScreenTracksForRoom(
     room,
     stream,
-    () => isCurrent() && state.livekitRoom === room && state.localScreenStream === stream,
+    () => isCurrent() && getBrowserVideoRoom() === room && state.localScreenStream === stream,
     state.localScreenPublications
   );
-  if (isCurrent() && state.livekitRoom === room && state.localScreenStream === stream) {
+  if (isCurrent() && getBrowserVideoRoom() === room && state.localScreenStream === stream) {
     state.localScreenPublications = publications;
   }
 }

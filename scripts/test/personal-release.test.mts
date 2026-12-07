@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { parse } from 'yaml';
 import { isRecord } from '../../packages/shared/src/guards.ts';
 import { buildPersonalRelease } from '../cd/build-personal-release.mts';
 
@@ -15,7 +17,7 @@ const compose = {
     'livekit-gate': apiService,
     caddy: { build: { context: '.', target: 'personal-web' } },
     postgres: { image: 'postgres' },
-    livekit: { image: 'livekit/livekit-server' }
+    livekit: { image: 'ghcr.io/dazegg/livekit-server' }
   },
   volumes,
   'x-api-image': apiService
@@ -43,7 +45,7 @@ test('the installer manifest binds the emitted Compose and installer to the immu
       api,
       caddy,
       postgres: pinImage('postgres'),
-      livekit: pinImage('livekit/livekit-server')
+      livekit: pinImage('ghcr.io/dazegg/livekit-server')
     }
   });
   const asset: unknown = JSON.parse(composeAsset);
@@ -86,6 +88,21 @@ test('the bundle rejects unpinned images and unaccounted-for services', () => {
     () => buildPersonalRelease({ compose: withWorker, installer, version, api, caddy, pinImage }),
     /Unexpected personal Compose services/
   );
+});
+
+test('the personal Compose LiveKit pin can ship in the installer manifest', () => {
+  const deployment: unknown = parse(
+    readFileSync(new URL('../../docker-compose.personal.yml', import.meta.url), 'utf8')
+  );
+  const { manifest } = buildPersonalRelease({
+    compose: deployment,
+    installer,
+    version,
+    api,
+    caddy,
+    pinImage: (image) => (image.startsWith('postgres:') ? pinImage('postgres') : image)
+  });
+  assert.match(manifest.images.livekit, /^ghcr\.io\/dazegg\/livekit-server@sha256:[a-f0-9]{64}$/u);
 });
 
 test('only a stable Meet tag can become a new installer manifest version', () => {

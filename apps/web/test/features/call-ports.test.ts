@@ -267,6 +267,97 @@ test('embedded cached account entry applies its name and starts host effects syn
   await expect(entering).resolves.toBe('authenticated');
 });
 
+test('native owner HTTP operations post the seat proof and validate lease responses', async () => {
+  const { webCallTransport } = await import('@/features/room/adapters/web-call-transport');
+  const owner = webCallTransport.nativeOwner;
+  if (!owner) throw Error('missing native owner transport');
+  const root = '/api/native-voice/owner';
+  const seat = {
+    version: 2,
+    roomId: 'room-123',
+    peerId: 'peer-123',
+    generation: 'a'.repeat(32),
+    sessionToken: 'b'.repeat(32)
+  } as const;
+  const operationId = '12345678-1234-1234-1234-123456789012';
+  const leaseId = 'abcdef01-1234-4321-8765-123456789012';
+  const admission = { ...seat, operationId, previousLeaseId: null, target: 'native' } as const;
+  const proof = { ...seat, leaseId };
+  const acknowledgement = { ok: true, version: 2, leaseId, expiresAt: 123000 };
+  const grant = {
+    ...acknowledgement,
+    generation: seat.generation,
+    operationId,
+    room: 'sfu-room',
+    identity: 'peer-123#owner.abcdef01123443218765123456789012',
+    url: 'wss://sfu.invalid',
+    token: 'fixture-token',
+    ttlSeconds: 60
+  };
+  const status = { ok: true, version: 2, leaseId, operationId, phase: 'active' };
+  const { calls } = stubFetch({
+    [`POST ${root}`]: { body: grant },
+    [`POST ${root}/status`]: { body: status },
+    [`POST ${root}/activate`]: { body: acknowledgement },
+    [`POST ${root}/renew`]: { body: acknowledgement },
+    [`POST ${root}/legacy`]: { body: acknowledgement }
+  });
+  await expect(owner.admit(admission)).resolves.toEqual(grant);
+  await expect(owner.status(seat)).resolves.toEqual(status);
+  const actions = ['activate', 'renew', 'legacy'] as const;
+  for (const action of actions) await expect(owner.lease(action, proof)).resolves.toEqual(acknowledgement);
+  expect(calls).toEqual([
+    { method: 'POST', url: root, body: admission },
+    { method: 'POST', url: `${root}/status`, body: seat },
+    ...actions.map((action) => ({ method: 'POST', url: `${root}/${action}`, body: proof }))
+  ]);
+  stubFetch({ [`POST ${root}/status`]: { body: { ...status, phase: 'unexpected' } } });
+  await expect(owner.status(seat)).rejects.toThrow();
+});
+
+test('the mixed media transport preserves a receiver-only grant and addresses the exact child lease', async () => {
+  const { webCallTransport } = await import('@/features/room/adapters/web-call-transport');
+  const media = webCallTransport.nativeOwner?.media;
+  if (!media) throw Error('Missing media transport');
+  const root = '/api/native-voice/owner/media';
+  const seat = {
+    roomId: 'room-123',
+    peerId: 'peer-123',
+    generation: 'a'.repeat(32),
+    sessionToken: 'b'.repeat(32),
+    leaseId: 'abcdef01-1234-4321-8765-123456789012',
+    version: 1
+  } as const;
+  const operationId = '12345678-1234-1234-1234-123456789012';
+  const mediaLeaseId = '22222222-1234-4321-8765-123456789012';
+  const request = { ...seat, operationId, sources: [] };
+  const child = { ...seat, mediaLeaseId };
+  const receipt = { ok: true, version: 1, mediaLeaseId, ownerLeaseId: seat.leaseId, expiresAt: 123000 };
+  const grant = {
+    ...receipt,
+    room: 'sfu-room',
+    identity: 'peer-123#media.22222222123443218765123456789012',
+    url: 'wss://sfu.invalid',
+    token: 'receiver-token',
+    sources: []
+  };
+  const { calls } = stubFetch({
+    [`POST ${root}`]: { body: grant },
+    [`POST ${root}/activate`]: { body: receipt },
+    [`POST ${root}/renew`]: { body: receipt },
+    [`POST ${root}/retire`]: { body: receipt }
+  });
+  await expect(media.admit(request)).resolves.toEqual(grant);
+  const actions = ['activate', 'renew', 'retire'] as const;
+  for (const action of actions) await expect(media.lease(action, child)).resolves.toEqual(receipt);
+  expect(calls).toEqual([
+    { method: 'POST', url: root, body: request },
+    ...actions.map((action) => ({ method: 'POST', url: `${root}/${action}`, body: child }))
+  ]);
+  stubFetch({ [`POST ${root}`]: { body: { ...grant, sources: ['microphone'] } } });
+  await expect(media.admit(request)).rejects.toThrow();
+});
+
 test('production visibility combines browser and desktop visibility and unsubscribes its listener', async () => {
   const { createWebCallPorts } = await import('@/features/room/adapters/web-call-ports');
   const { setDesktopWindowVisible } = await import('@/platform/app-visibility');

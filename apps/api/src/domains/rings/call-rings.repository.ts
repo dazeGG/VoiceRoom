@@ -54,12 +54,22 @@ export type VoiceCall = Pick<
   callerId: string;
   recipientId: string;
   roomId: string;
+  privateCallerPeer?: string;
+  privateRecipientPeer?: string;
   mutualMs: number;
   mutualSince: number | null;
 };
 
 export function callDuration(call: VoiceCall, now: number): number {
   return call.mutualMs + (call.mutualSince === null ? 0 : Math.max(0, now - call.mutualSince));
+}
+
+export async function publishPrivateBrowserSeat(db: Database, callId: string, isCaller: boolean, peerId: string) {
+  await db
+    .updateTable('room_rings')
+    .set(isCaller ? { private_caller_browser_peer_id: peerId } : { private_recipient_browser_peer_id: peerId })
+    .where('id', '=', callId)
+    .execute();
 }
 
 function toCall(row: Selectable<RoomRings>): VoiceCall | null {
@@ -82,6 +92,8 @@ function toCall(row: Selectable<RoomRings>): VoiceCall | null {
   return {
     id: row.id,
     roomId: row.room_id,
+    ...(row.private_caller_browser_peer_id && { privateCallerPeer: row.private_caller_browser_peer_id }),
+    ...(row.private_recipient_browser_peer_id && { privateRecipientPeer: row.private_recipient_browser_peer_id }),
     callerId: row.caller_user_id,
     recipientId: row.recipient_user_id,
     messageId: row.invite_message_id,

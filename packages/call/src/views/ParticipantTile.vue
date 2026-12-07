@@ -3,6 +3,7 @@ import { t } from '@voiceroom/ui-kit/i18n';
 import { Button, ParticipantTileFace, type ParticipantTileFaceProps } from '@voiceroom/ui-kit/components';
 import { MonitorPlay } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
+import { presentRemoteCamera } from '../engine/services/livekit/remote-participants';
 import type { Participant } from '../engine/core/types';
 import { keepVideoFitted } from '../engine/ui/video-fit';
 import type { CallAvatar } from './types';
@@ -51,12 +52,14 @@ const screenActionLabel = computed(() => (screenRequesting ? t('Подключе
 const cameraStream = computed(() => (connected.value ? participant.cameraStream : null));
 
 watch(
-  [cameraVideo, cameraStream],
-  ([video, stream], _previous, onCleanup) => {
+  [cameraVideo, cameraStream, () => participant.isLocal, () => variant],
+  ([video, stream, local, presentation], _previous, onCleanup) => {
     if (!video || !stream) return;
     video.srcObject = stream;
     void video.play().catch(() => {});
+    const stop = local ? undefined : presentRemoteCamera(stream, presentation === 'focus' ? undefined : video);
     onCleanup(() => {
+      stop?.();
       video.srcObject = null;
     });
   },

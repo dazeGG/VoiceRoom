@@ -43,7 +43,7 @@ export interface KeyAgreementOptions {
   callId: string;
   channel: KeyAgreementChannel;
   red: boolean;
-  onKey(agreed: AgreedKey): void;
+  onKey(agreed: AgreedKey, peerState: string): void;
   onFailure(reason: KeyAgreementFailure): void;
   /** How long one step may wait for the peer. */
   stepTimeoutMs?: number;
@@ -93,7 +93,9 @@ export async function deriveCallKey(input: {
 }): Promise<{ key: ArrayBuffer; code: SafetyEmoji[] }> {
   const peer = await crypto.subtle.importKey('raw', input.peerPublic, { name: 'X25519' }, true, []);
   const shared = await crypto.subtle.deriveBits({ name: 'X25519', public: peer }, input.privateKey, 256);
-  const material = await crypto.subtle.importKey('raw', shared, 'HKDF', false, ['deriveBits']);
+  const material = await crypto.subtle
+    .importKey('raw', shared, 'HKDF', false, ['deriveBits'])
+    .finally(() => new Uint8Array(shared).fill(0));
   const transcript = concat(
     utf8(LABEL),
     utf8(input.callId),
@@ -109,9 +111,13 @@ export async function deriveCallKey(input: {
       material,
       bits
     );
-  const key = await expand('media', 256);
-  const code = safetyCode(new Uint8Array(await expand('sas', 32)));
-  return { key, code };
+  const verification = new Uint8Array(await expand('sas', 32));
+  try {
+    const code = safetyCode(verification);
+    return { key: await expand('media', 256), code };
+  } finally {
+    verification.fill(0);
+  }
 }
 
 async function ephemeral(): Promise<Ephemeral> {
@@ -182,7 +188,7 @@ export function startKeyAgreement(options: KeyAgreementOptions) {
     });
   }
 
-  async function initiatorStep(peer: CallKeyAgreementState) {
+  async function initiatorStep(peer: CallKeyAgreementState, peerState: string) {
     if (pending && peer.sid !== pending.peerSid) pending = undefined;
     if (!pending) {
       if (peer.sid !== agreedWith) await beginAgreement(peer.sid);
@@ -203,10 +209,11 @@ export function startKeyAgreement(options: KeyAgreementOptions) {
       responder: { sid: peerSid, publicKey: responderPublic }
     });
     agreedWith = peerSid;
-    if (!stopped) options.onKey({ key, index, code, peerRed: peer.red });
+    if (!stopped) options.onKey({ key, index, code, peerRed: peer.red }, peerState);
+    else new Uint8Array(key).fill(0);
   }
 
-  async function responderStep(peer: CallKeyAgreementState) {
+  async function responderStep(peer: CallKeyAgreementState, peerState: string) {
     const { hs, commit, index } = peer;
     if (peer.to !== sid || !hs || !commit || index === undefined || completed.has(hs)) return;
     if (answering?.hs !== hs) {
@@ -235,7 +242,8 @@ export function startKeyAgreement(options: KeyAgreementOptions) {
       initiator: { sid: current.peerSid, publicKey: initiatorPublic },
       responder: { sid, publicKey: current.publicKey }
     });
-    if (!stopped) options.onKey({ ...derived, index: current.index, peerRed: peer.red });
+    if (!stopped) options.onKey({ ...derived, index: current.index, peerRed: peer.red }, peerState);
+    else new Uint8Array(derived.key).fill(0);
   }
 
   function enqueue(step: () => Promise<unknown>) {
@@ -253,14 +261,16 @@ export function startKeyAgreement(options: KeyAgreementOptions) {
     if (stopped) return;
     void enqueue(async () => {
       if (stopped) return;
-      const peer = parseCallKeyAgreementState(channel.read());
+      const raw = channel.read();
+      if (!raw) return;
+      const peer = parseCallKeyAgreementState(raw);
       if (peer === 'unsupported') {
         fail('unsupported');
         return;
       }
       if (!peer) return;
-      if (role === 'initiator') await initiatorStep(peer);
-      else await responderStep(peer);
+      if (role === 'initiator') await initiatorStep(peer, raw);
+      else await responderStep(peer, raw);
     });
   }
 

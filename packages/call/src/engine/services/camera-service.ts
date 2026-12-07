@@ -1,3 +1,13 @@
+import { cameraVideoConstraints } from '../media/profiles';
+import {
+  canTryOwnerRawVideo,
+  getBrowserVideoRoom,
+  hasOwnerRawVideo,
+  prepareBrowserVideo,
+  stopOwnerRawVideo,
+  tryOwnerRawVideo
+} from './native-voice-owner';
+import { privateMediaSources, requirePrivateBrowserMedia, togglePrivateMedia } from './native-private-call';
 import { getInstalledCallPorts } from '../ports';
 import { writeStorage, removeStorage } from '../core/storage';
 // The local camera: open the capture, show it in our own tile and publish it.
@@ -5,7 +15,7 @@ import { writeStorage, removeStorage } from '../core/storage';
 
 import { t } from '@voiceroom/ui-kit/i18n';
 import { markRaw } from 'vue';
-import { CAMERA_CAPTURE, CAMERA_DEVICE_STORAGE_KEY } from '../core/config';
+import { CAMERA_CAPTURE, CAMERA_DEVICE_STORAGE_KEY, CAMERA_VIDEO_BITRATE } from '../core/config';
 import { state } from '../core/room-runtime.store';
 import type { CameraFacing } from '../core/types';
 import { stopStream } from '../core/utils';
@@ -25,7 +35,12 @@ const log = createLogger('room:camera');
 let pendingCameraStream: MediaStream | null = null;
 
 export async function toggleCamera(): Promise<void> {
-  if (state.cameraStarting) return;
+  if (state.cameraStarting || !state.joined || getInstalledCallPorts()?.mediaPolicy.camera === false) return;
+  const privateRoute = togglePrivateMedia('camera');
+  if (privateRoute) {
+    if (await privateRoute) await postState();
+    return;
+  }
   if (state.localCameraStream) {
     await stopCamera();
     return;
@@ -52,22 +67,71 @@ async function startCamera(): Promise<void> {
   const canUseCamera = () => isCurrent() && getInstalledCallPorts()?.mediaPolicy.camera !== false;
   let stream: MediaStream | undefined;
   try {
+    const seat = state.sessionToken;
     const grant = await askForMedia('camera');
     if (!canUseCamera()) return;
     if (grant && !grant.granted) {
       showToast(describeMediaRefusal(grant), { duration: 12000, variant: 'error' });
       return;
     }
+    const rawCandidate = canTryOwnerRawVideo();
+    const route = rawCandidate ? undefined : prepareBrowserVideo(['camera']);
+    if (route && !(await route)) return;
+    if (!canUseCamera()) return;
+    if (seat !== state.sessionToken) {
+      const currentGrant = await askForMedia('camera');
+      if (!canUseCamera()) return;
+      if (currentGrant && !currentGrant.granted) {
+        showToast(describeMediaRefusal(currentGrant), { duration: 12000, variant: 'error' });
+        return;
+      }
+    }
+    const initialRoom = getBrowserVideoRoom();
+    if (route && !initialRoom) return;
     stream = await openCameraCapture(state.cameraDeviceId);
     if (!canUseCamera()) {
       stopStream(stream);
       return;
     }
     pendingCameraStream = stream;
-    const room = state.livekitRoom;
-    const isCurrentPublication = () => canUseCamera() && state.livekitRoom === room && pendingCameraStream === stream;
-    const publication = room && (await publishLocalCameraForRoom(room, stream, isCurrentPublication));
     const [track] = stream.getVideoTracks();
+    if (
+      rawCandidate &&
+      track &&
+      (await tryOwnerRawVideo(
+        track,
+        {
+          source: 'camera',
+          width: CAMERA_CAPTURE.width,
+          height: CAMERA_CAPTURE.height,
+          maxBitrate: CAMERA_VIDEO_BITRATE,
+          maxFramerate: CAMERA_CAPTURE.frameRate
+        },
+        () => canUseCamera() && (pendingCameraStream === stream || state.localCameraStream === stream)
+      ))
+    ) {
+      adoptCameraStream(stream);
+      pendingCameraStream = null;
+      await postState();
+      return;
+    }
+    if (rawCandidate) {
+      const browser = prepareBrowserVideo(['camera']);
+      if (browser && !(await browser)) return;
+      if (!canUseCamera()) return;
+      if (seat !== state.sessionToken) {
+        const renewed = await askForMedia('camera');
+        if (!canUseCamera()) return;
+        if (renewed && !renewed.granted) {
+          showToast(describeMediaRefusal(renewed), { duration: 12000, variant: 'error' });
+          return;
+        }
+      }
+    }
+    const room = rawCandidate ? getBrowserVideoRoom() : initialRoom;
+    const isCurrentPublication = () =>
+      canUseCamera() && getBrowserVideoRoom() === room && pendingCameraStream === stream;
+    const publication = room && (await publishLocalCameraForRoom(room, stream, isCurrentPublication));
     if (
       !publication ||
       !isCurrentPublication() ||
@@ -113,17 +177,20 @@ async function startCamera(): Promise<void> {
 
 export async function stopCamera(): Promise<void> {
   const stream = state.localCameraStream;
+  const rawCutoff = stopOwnerRawVideo('camera');
   releaseLocalCamera();
   if (stream) stopStream(stream);
   const unpublishing = unpublishLocalCamera().catch((error: unknown) =>
     log.warn('camera unpublish failed', errorContext(error))
   );
+  if (rawCutoff) await rawCutoff;
   if (stream) await postState();
   await unpublishing;
 }
 
 /** Leaving the room: the LiveKit room goes away with the publication. */
 export function stopLocalCamera(): void {
+  void stopOwnerRawVideo('camera');
   const stream = state.localCameraStream;
   const pending = pendingCameraStream;
   pendingCameraStream = null;
@@ -135,22 +202,44 @@ export function stopLocalCamera(): void {
 }
 
 export async function switchCamera(deviceId: string): Promise<void> {
+  const self = state.self;
+  const switchPrivateCamera =
+    !!deviceId && deviceId !== 'default' && !!self && privateMediaSources.value.includes('camera');
   persistCameraDeviceId(deviceId);
+  if (switchPrivateCamera) {
+    if (
+      (await requirePrivateBrowserMedia()) &&
+      state.joined &&
+      state.self === self &&
+      state.cameraDeviceId === deviceId
+    )
+      await startCamera();
+    return;
+  }
   if (getInstalledCallPorts()?.mediaPolicy.camera === false || !state.localCameraStream || state.cameraStarting) return;
+  if (hasOwnerRawVideo('camera') && !(await prepareBrowserVideo(['camera']))) return;
+  if (state.self !== self || !state.localCameraStream) return;
 
+  const previous = state.localCameraStream;
+  const room = getBrowserVideoRoom();
+  const current = () =>
+    state.joined && state.self === self && getBrowserVideoRoom() === room && state.localCameraStream === previous;
   state.cameraStarting = true;
+  let next: MediaStream | undefined;
   try {
-    const next = await openCameraCapture(state.cameraDeviceId);
-    const previous = state.localCameraStream;
+    next = await openCameraCapture(state.cameraDeviceId);
+    if (!current()) return;
     await unpublishLocalCamera().catch((error: unknown) => log.warn('camera unpublish failed', errorContext(error)));
-    if (previous) stopStream(previous);
+    if (!current()) return;
+    stopStream(previous);
     adoptCameraStream(next);
     await publishLocalCamera();
   } catch (error) {
     log.warn('camera switch failed', errorContext(error));
-    showToast(describeCameraError(error));
+    if (state.self === self) showToast(describeCameraError(error));
   } finally {
-    state.cameraStarting = false;
+    if (next && state.localCameraStream !== next) stopStream(next);
+    if (state.self === self) state.cameraStarting = false;
   }
 }
 
@@ -162,6 +251,12 @@ export async function switchCamera(deviceId: string): Promise<void> {
 export async function flipCamera(): Promise<void> {
   const previous = state.localCameraStream;
   if (getInstalledCallPorts()?.mediaPolicy.camera === false || !previous || state.cameraStarting) return;
+  const self = state.self;
+  if (hasOwnerRawVideo('camera') && !(await prepareBrowserVideo(['camera']))) return;
+  if (state.self !== self || state.localCameraStream !== previous) return;
+  const room = getBrowserVideoRoom();
+  const current = () =>
+    state.joined && state.self === self && getBrowserVideoRoom() === room && state.localCameraStream === previous;
   const to: CameraFacing = state.cameraFacing === 'user' ? 'environment' : 'user';
   // Reopened by its device if the other side fails: not every camera reports a facing.
   const previousDeviceId = previous.getVideoTracks()[0]?.getSettings?.().deviceId ?? '';
@@ -169,32 +264,35 @@ export async function flipCamera(): Promise<void> {
   state.cameraStarting = true;
   try {
     await unpublishLocalCamera().catch((error: unknown) => log.warn('camera unpublish failed', errorContext(error)));
+    if (!current()) return;
     stopStream(previous);
     let next: MediaStream;
     let facing: CameraFacing | undefined;
     try {
       next = await openFacingCapture(to);
       facing = to;
-      // The facing now picks the camera; a remembered device would override it.
-      persistCameraDeviceId('');
     } catch (error) {
+      if (!current()) return;
       log.warn('camera flip failed', errorContext(error));
       showToast(isMissingDeviceError(error) ? t('Другой камеры нет') : describeCameraError(error));
       next = await openCameraCapture(previousDeviceId);
     }
     // Leaving the room while the capture opened drops it.
-    if (state.localCameraStream !== previous) {
+    if (!current()) {
       stopStream(next);
       return;
     }
+    // A selected facing now supersedes the remembered device.
+    if (facing) persistCameraDeviceId('');
     adoptCameraStream(next, facing);
     await publishLocalCamera();
   } catch (error) {
+    if (state.self !== self || getBrowserVideoRoom() !== room) return;
     log.warn('camera reopen failed', errorContext(error));
     await stopCamera();
     showToast(describeCameraError(error));
   } finally {
-    state.cameraStarting = false;
+    if (state.self === self) state.cameraStarting = false;
   }
 }
 
@@ -227,11 +325,7 @@ function releaseLocalCamera(): void {
   }
 }
 
-const CAMERA_VIDEO_CONSTRAINTS = {
-  width: { ideal: CAMERA_CAPTURE.width },
-  height: { ideal: CAMERA_CAPTURE.height },
-  frameRate: { ideal: CAMERA_CAPTURE.frameRate, max: CAMERA_CAPTURE.frameRate }
-};
+const CAMERA_VIDEO_CONSTRAINTS = cameraVideoConstraints();
 
 function openFacingCapture(facing: CameraFacing): Promise<MediaStream> {
   return navigator.mediaDevices.getUserMedia({

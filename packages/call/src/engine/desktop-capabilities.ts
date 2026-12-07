@@ -1,6 +1,8 @@
-import type { NativeVoicePreference } from '@voiceroom/shared/contracts/admission';
+import type { PrivateBridge } from './native-private-api';
+import type { NativeVoiceFallbackReason, NativeVoicePreference } from '@voiceroom/shared/contracts/admission';
 import type { HotkeyBinding } from '@voiceroom/ui-kit/hotkey';
-import type { DesktopCaptureSource, DesktopPickerSelection } from './core/types';
+import type { NoiseMode } from './core/config';
+import type { CallE2eeState, DesktopCaptureSource, DesktopPickerSelection } from './core/types';
 
 export interface NativeVoiceStats {
   jitterBufferDelaySeconds: number;
@@ -10,11 +12,33 @@ export interface NativeVoiceStats {
   concealmentEvents: number;
   totalSamplesReceived?: number;
   packetsLost: number;
+  packetsReceived?: number;
   rttSeconds: number | null;
   at: number;
 }
 
+export interface OwnerMediaSnapshot {
+  generation: string;
+  sequence: number;
+  localSpeaking?: boolean;
+  localLevel?: number;
+  peers: Array<{
+    identity: string;
+    speaking: boolean;
+    tracks: Array<{
+      sid: string;
+      kind: 'audio' | 'video';
+      source: 'camera' | 'microphone' | 'screen_share' | 'screen_share_audio' | 'unknown';
+      muted: boolean;
+      available: boolean;
+      subscribed: boolean;
+    }>;
+  }>;
+}
+
 export type NativeVoiceEvent = { callId: string } & (
+  | ({ kind: 'owner-media' } & OwnerMediaSnapshot)
+  | ({ kind: 'private-status' } & CallE2eeState)
   | { kind: 'media-ready' }
   | { kind: 'transport'; state: 'connected' | 'reconnecting' | 'disconnected' }
   | {
@@ -32,8 +56,75 @@ export type NativeVoiceEvent = { callId: string } & (
 
 type NativeVoiceResult = { ok: true } | { ok: false; code: string };
 
-export interface NativeVoiceBridge {
-  getCapability(): Promise<{ available: boolean; protocol: { major: 1; minor: number }; reason?: string }>;
+type OwnerCall = { callId: string; leaseId: string };
+export type NativeRawVideoProfile = {
+  source: 'camera' | 'screen';
+  width: number;
+  height: number;
+  maxBitrate: number;
+  maxFramerate: number;
+};
+export type NativeRawVideoCommand =
+  | { command: 'owner-raw-video-add'; payload: NativeRawVideoProfile }
+  | { command: 'owner-raw-video-remove' | 'owner-raw-video-demand'; payload: { sid: string } }
+  | {
+      command: 'owner-raw-video-frame';
+      payload: {
+        sid: string;
+        sequence: number;
+        timestampUs: number;
+        width: number;
+        height: number;
+        bytes: Uint8Array;
+      };
+    };
+export interface NativeOwnerCommands {
+  ownerRawVideo?(
+    input: OwnerCall & { generation: string } & NativeRawVideoCommand
+  ): Promise<
+    { ok: true; sid?: string; removed?: true; accepted?: true; needed?: boolean } | { ok: false; code: string }
+  >;
+  pushOwnerPlayout?(
+    input: OwnerCall & { generation: string; sequence: number; pcm: Int16Array }
+  ): Promise<NativeVoiceResult>;
+  startOwner(
+    input: Parameters<NativeVoiceBridge['start']>[0] &
+      OwnerCall & {
+        identity: string;
+        room: string;
+        generation: string;
+        expiresAt: number;
+      }
+  ): Promise<{ ok: true; rawVideoVersion?: 1; rawVideoDemandVersion?: 1 } | { ok: false; code: string }>;
+  listOwnerInputs(input: OwnerCall): Promise<Array<{ id: string; name: string; isDefault: boolean }>>;
+  setOwnerProcessing(
+    input: OwnerCall & { gain: number; gateThreshold: number; noiseMode?: NoiseMode }
+  ): Promise<NativeVoiceResult>;
+  armOwner(input: OwnerCall & { expiresAt: number }): Promise<NativeVoiceResult>;
+  setOwnerMic(
+    input: OwnerCall & { enabled: boolean; inputDeviceId: string | null; pressId?: number }
+  ): Promise<{ ok: true; pttReleased?: true } | { ok: false; code: string }>;
+  renewOwner(input: OwnerCall & { expiresAt: number }): Promise<NativeVoiceResult>;
+  readOwnerMedia(input: OwnerCall): Promise<OwnerMediaSnapshot>;
+}
+
+export interface NativeVoiceBridge extends Partial<NativeOwnerCommands>, Partial<PrivateBridge> {
+  awaitCaptureCutoff?(): Promise<boolean>;
+  getCapability(): Promise<{
+    available: boolean;
+    protocol: { major: 1; minor: number };
+    reason?: string;
+    ownerVersion?: 2;
+    rawVideoVersion?: 1;
+    privateVersion?: 1;
+    privateMediaVersion?: 1 | 2;
+    ownerAudio?: {
+      profile: 'webrtc-apm';
+      noiseModes?: readonly NoiseMode[];
+      maxGain?: number;
+      browserPlayoutVersion?: 1;
+    };
+  }>;
   listOutputs(): Promise<Array<{ id: string; name: string; isDefault: boolean }>>;
   start(input: {
     callId: string;
@@ -54,6 +145,7 @@ export interface NativeVoiceBridge {
     masterVolume?: number;
   }): Promise<NativeVoiceResult>;
   stop(input: { callId: string }): Promise<void>;
+  stopWithReason?(input: { callId: string; reason: NativeVoiceFallbackReason }): Promise<void>;
   onEvent(handler: (event: NativeVoiceEvent) => void): () => void;
 }
 
@@ -160,6 +252,7 @@ export interface DesktopCapabilities {
             action: 'mic-mute' | 'output-mute' | 'push-to-talk';
             configurationId?: number;
             phase: 'pressed' | 'released';
+            pressId?: number;
           }) => void
         ) => () => void;
         onStatus: (

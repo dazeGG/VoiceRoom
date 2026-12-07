@@ -1,5 +1,14 @@
 import { state } from './room-runtime.store';
 
+export function hasMicrophoneCaptureIntent(): boolean {
+  return (
+    !state.muted &&
+    !state.outputMuted &&
+    !state.self?.serverMuted &&
+    (state.microphoneMode !== 'push-to-talk' || state.pushToTalkActive)
+  );
+}
+
 /**
  * Whether the room should see this microphone as muted.
  *

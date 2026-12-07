@@ -1,3 +1,5 @@
+import { hasNativeOwner, resetNativeOwner } from './native-voice-owner';
+export { connectNativeOwner } from './native-voice-owner';
 import { getCallPorts } from '../ports';
 import { t } from '@voiceroom/ui-kit/i18n';
 import type { LocalTrackPublication, Room, TrackPublication } from 'livekit-client';
@@ -28,7 +30,8 @@ import { showToast } from '../ui/toast';
 import { queueAudioUnlock, syncRemoteAudioPlayback } from './media-playback-service';
 import { loadLiveKitClient } from '../media/livekit-runtime';
 import { isMicrophoneInputSilent } from '../media/input-silence';
-import { detachLiveKitParticipant, setParticipantSpeaking, updateParticipant } from '../room/participants';
+import { setParticipantSpeaking, updateParticipant } from '../room/participants';
+import { mediaPeerId } from '../core/media-owners';
 import {
   isCurrentRoomRecoveryEpoch,
   notifyLiveKitDisconnected,
@@ -101,6 +104,8 @@ import {
 import {
   clearAllScreenSubscriptionRetries,
   createLiveKitParticipant,
+  detachRemoteMediaParticipant,
+  mayReceive,
   handleLiveKitTrackSubscribed,
   handleLiveKitTrackSubscriptionFailed,
   handleLiveKitTrackUnpublished,
@@ -227,7 +232,13 @@ export async function connectLiveKitRoom(
     await disconnectLiveKitRoomInstance(room);
     return false;
   }
-  // A camera turned on while the call was still connecting goes out now.
+  // A fenced handover can keep the original browser camera and screen tracks.
+  if (state.localScreenStream && !state.screenStarting) {
+    await ensureLocalScreenPublished(room, () => isCurrent() && state.livekitRoom === room).catch(() => {
+      if (isCurrent() && state.livekitRoom === room) showToast(t('Не удалось показать экран'));
+    });
+    if (!isCurrent() || state.livekitRoom !== room) return false;
+  }
   void republishLocalCamera(room, () => isCurrent() && state.livekitRoom === room);
   syncLiveKitParticipants(room);
   setVoiceConnectionStatus('connected');
@@ -240,6 +251,7 @@ export async function attemptFreshLiveKitReplacement({
   epoch: number;
   attempt: number;
 }): Promise<ReplacementOutcome> {
+  if (!state.joined || hasNativeOwner()) return { retryable: true, code: 'transport_error' };
   const oldRoom = state.livekitRoom;
   const microphoneStream = state.localStream;
   const microphoneCapture = getLocalMicrophoneCapture();
@@ -402,8 +414,7 @@ async function bindLiveKitRoomEvents(room: Room, isCurrent: () => boolean): Prom
   });
   room.on(RoomEvent.ParticipantDisconnected, (participant) => {
     if (!current()) return;
-    const peer = state.peers.get(participant.identity);
-    if (peer) detachLiveKitParticipant(peer, t('голос переподключается'));
+    detachRemoteMediaParticipant(participant, t('голос переподключается'));
     syncNativeVoiceReceive();
   });
   room.on(RoomEvent.SignalReconnecting, () => {
@@ -457,6 +468,10 @@ async function bindLiveKitRoomEvents(room: Room, isCurrent: () => boolean): Prom
   });
   room.on(RoomEvent.TrackPublished, (publication, participant) => {
     if (!current()) return;
+    if (!mayReceive(participant, publication)) {
+      publication.setSubscribed(false);
+      return;
+    }
     const peer = createLiveKitParticipant(participant);
     if (!peer) return;
     updateLiveKitPublicationState(peer, publication);
@@ -487,7 +502,7 @@ async function bindLiveKitRoomEvents(room: Room, isCurrent: () => boolean): Prom
       syncNativeVoiceSpeakers(speakers);
       return;
     }
-    const activeIds = new Set(speakers.map(({ identity }) => identity));
+    const activeIds = new Set(speakers.map(({ identity }) => mediaPeerId(identity)));
     for (const peer of state.peers.values()) {
       if (peer.isLocal || peer.id === state.peerId) continue;
       // Fallback only: this tab's own speaking detector (media/meters) owns the
@@ -513,7 +528,8 @@ async function bindLiveKitRoomEvents(room: Room, isCurrent: () => boolean): Prom
   room.on(RoomEvent.ParticipantNameChanged, (name, participant) => {
     // A call's names come from the API roster: an E2EE call token lets a participant rename itself in LiveKit.
     if (!current() || state.callId) return;
-    updateParticipant({ id: participant.identity, name: name || participant.identity });
+    const peerId = mediaPeerId(participant.identity);
+    if (peerId === participant.identity) updateParticipant({ id: peerId, name: name || peerId });
   });
   if (state.callId)
     void startCallRoomE2ee(room, current, (peerTakesRed) => followCallPeerRed(room, current, peerTakesRed));
@@ -545,6 +561,7 @@ function followCallPeerRed(room: Room, current: () => boolean, peerTakesRed: boo
 }
 
 export async function disconnectLiveKitRoom(): Promise<void> {
+  resetNativeOwner();
   resetNativeVoiceReceive();
   const room = state.livekitRoom;
   if (!room) {

@@ -8,6 +8,9 @@ import {
   queueAudioUnlock
 } from '../services/media-playback-service';
 import { getAudioBusInput } from '../services/audio-bus';
+import { getNotificationVolumeMultiplier } from '../core/settings';
+import { playNativePrivateCue } from '../services/native-private-call';
+import type { PrivateMediaCue } from '../native-private-api';
 
 import { createLogger, errorContext } from '../diagnostics';
 
@@ -22,6 +25,18 @@ function isCuePlaybackSuppressed(): boolean {
 
 function getCueGain(value: number): number {
   return value * NOTIFICATION_VOLUME_BOOST;
+}
+
+function playCallCue(cue: PrivateMediaCue, play: () => void, allowDeafened = false) {
+  const suppressed = () =>
+    allowDeafened
+      ? getInstalledCallPorts()?.host.suppressCuePlayback() || isLocalAppAudioSuppressed()
+      : isCuePlaybackSuppressed();
+  if (suppressed()) return;
+  const fallback = () => {
+    if (!suppressed()) play();
+  };
+  if (!playNativePrivateCue(cue, getNotificationVolumeMultiplier(), fallback)) fallback();
 }
 
 interface CueNote {
@@ -236,8 +251,10 @@ function shouldPlayStreamViewerCue(type: 'join' | 'leave'): boolean {
 }
 
 export function playPeerCue(type: 'join' | 'leave'): void {
-  if (isCuePlaybackSuppressed()) return;
+  playCallCue(`peer-${type}`, () => renderPeerCue(type));
+}
 
+function renderPeerCue(type: 'join' | 'leave'): void {
   try {
     const context = getSharedAudioContext();
     if (context.state !== 'running') {
@@ -276,8 +293,10 @@ export function playPeerCue(type: 'join' | 'leave'): void {
 }
 
 export function playMicCue(muted: boolean): void {
-  if (isCuePlaybackSuppressed()) return;
+  playCallCue(muted ? 'mic-mute' : 'mic-unmute', () => renderMicCue(muted));
+}
 
+function renderMicCue(muted: boolean): void {
   try {
     const context = getSharedAudioContext();
     if (context.state !== 'running') {
@@ -323,8 +342,10 @@ export function playMicCue(muted: boolean): void {
 }
 
 export function playOutputCue(muted: boolean): void {
-  if (getInstalledCallPorts()?.host.suppressCuePlayback() || isLocalAppAudioSuppressed()) return;
+  playCallCue(muted ? 'output-mute' : 'output-unmute', () => renderOutputCue(muted), true);
+}
 
+function renderOutputCue(muted: boolean): void {
   try {
     const context = getSharedAudioContext();
     if (context.state !== 'running') {
@@ -362,8 +383,10 @@ export function playOutputCue(muted: boolean): void {
 }
 
 export function playStreamCue(type: 'start' | 'stop'): void {
-  if (isCuePlaybackSuppressed()) return;
+  playCallCue(`stream-${type}`, () => renderStreamCue(type));
+}
 
+function renderStreamCue(type: 'start' | 'stop'): void {
   try {
     const context = getSharedAudioContext();
     if (context.state !== 'running') {
@@ -404,7 +427,10 @@ export function playStreamCue(type: 'start' | 'stop'): void {
 export function playStreamViewerCue(type: 'join' | 'leave'): void {
   if (isCuePlaybackSuppressed()) return;
   if (!shouldPlayStreamViewerCue(type)) return;
+  playCallCue(`stream-viewer-${type}`, () => renderStreamViewerCue(type));
+}
 
+function renderStreamViewerCue(type: 'join' | 'leave'): void {
   try {
     const context = getSharedAudioContext();
     if (context.state !== 'running') {
