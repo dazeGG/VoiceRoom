@@ -91,7 +91,9 @@ test('the bundle rejects unpinned images and unaccounted-for services', () => {
 });
 
 test('the personal Compose LiveKit pin can ship in the installer manifest', () => {
-  const deployment: unknown = parse(readFileSync(new URL('../../docker-compose.personal.yml', import.meta.url), 'utf8'));
+  const deployment: unknown = parse(
+    readFileSync(new URL('../../docker-compose.personal.yml', import.meta.url), 'utf8')
+  );
   const { manifest } = buildPersonalRelease({
     compose: deployment,
     installer,
