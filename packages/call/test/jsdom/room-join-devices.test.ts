@@ -131,7 +131,7 @@ test.each([
       expect(state.muted).toBe(true);
       expect(state.microphoneDeferred).toBe(!preparesMicrophone);
     } finally {
-      vi.mocked(openLocalMicrophone).mockReset().mockResolvedValue(null);
+      vi.mocked(openLocalMicrophone).mockReset();
       room.leaveRoom();
     }
   }
