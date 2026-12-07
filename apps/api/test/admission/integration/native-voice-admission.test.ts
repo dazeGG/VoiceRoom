@@ -498,7 +498,7 @@ test(
     if (executable) {
       assert.equal(
         execFileSync(executable, ['--version'], { encoding: 'utf8', windowsHide: true }).trim(),
-        'livekit-server version 1.13.11'
+        'livekit-server version 1.13.11-vr.1'
       );
       const config = [
         `port: ${port}`,

@@ -3,10 +3,10 @@
 import crypto from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { runAuthGateProof } from './run-auth-gate-proof.mts';
-import { runReplayScenario } from './run-replay-scenario.mts';
+import { LIVEKIT_REPLAY_IMAGE, runReplayScenario } from './run-replay-scenario.mts';
 
 const APPROVED_SHAPE = Object.freeze({
-  provider: 'livekit/livekit-server:v1.13.11',
+  provider: LIVEKIT_REPLAY_IMAGE,
   topology: 'docker-compose.lkv.yml',
   credentialForm: 'standard-livekit-jwt',
   appAuthority: 'VoiceRoom API can mint future credentials and remove connected participants',

@@ -15,7 +15,7 @@ const compose = {
     'livekit-gate': apiService,
     caddy: { build: { context: '.', target: 'personal-web' } },
     postgres: { image: 'postgres' },
-    livekit: { image: 'livekit/livekit-server' }
+    livekit: { image: 'ghcr.io/dazegg/livekit-server' }
   },
   volumes,
   'x-api-image': apiService
@@ -43,7 +43,7 @@ test('the installer manifest binds the emitted Compose and installer to the immu
       api,
       caddy,
       postgres: pinImage('postgres'),
-      livekit: pinImage('livekit/livekit-server')
+      livekit: pinImage('ghcr.io/dazegg/livekit-server')
     }
   });
   const asset: unknown = JSON.parse(composeAsset);

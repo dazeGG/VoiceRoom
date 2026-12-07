@@ -84,7 +84,7 @@ test('confirmed retirement of a generation leaves its independently addressed su
   const sender = process.env.VR_VOICE_TEST_SENDER;
   assert.ok(binary && sender, 'set VR_VOICE_TEST_LIVEKIT and VR_VOICE_TEST_SENDER to the pinned fixture binaries');
   const version = execFileSync(binary, ['--version'], { encoding: 'utf8', windowsHide: true });
-  assert.equal(version.trim(), 'livekit-server version 1.13.11');
+  assert.equal(version.trim(), 'livekit-server version 1.13.11-vr.1');
   const config = [`port: ${port}`, 'rtc:', `  tcp_port: ${port + 1}`, `  udp_port: ${port + 2}`].join('\n');
   // An unrelated listener must never be treated as our private server.
   const existing = await fetch(httpUrl, { signal: AbortSignal.timeout(500) }).then(

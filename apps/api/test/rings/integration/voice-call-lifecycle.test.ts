@@ -380,7 +380,10 @@ async function physicalCall(t: TestContext) {
     gatePort = 19784;
   const sfuOrigin = `http://127.0.0.1:${sfuPort}`,
     gateUrl = `ws://127.0.0.1:${gatePort}`;
-  assert.equal(execFileSync(executable, ['--version'], { encoding: 'utf8' }).trim(), 'livekit-server version 1.13.11');
+  assert.equal(
+    execFileSync(executable, ['--version'], { encoding: 'utf8' }).trim(),
+    'livekit-server version 1.13.11-vr.1'
+  );
   assert.equal(
     await fetch(sfuOrigin).then(
       () => true,

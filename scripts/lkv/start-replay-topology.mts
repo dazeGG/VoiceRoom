@@ -2,6 +2,7 @@
 
 import { spawn } from 'node:child_process';
 import { parseArgs } from 'node:util';
+import { LIVEKIT_REPLAY_IMAGE } from './run-replay-scenario.mts';
 
 export const REPLAY_COMPOSE_FILE = 'docker-compose.lkv.yml';
 
@@ -15,7 +16,7 @@ export function buildReplayTopologyCommand(options: TopologyOptions = {}) {
     command: 'docker',
     args,
     env: {
-      LIVEKIT_REPLAY_IMAGE: 'livekit/livekit-server:v1.13.11'
+      LIVEKIT_REPLAY_IMAGE
     }
   };
 }

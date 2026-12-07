@@ -11,6 +11,7 @@ import { runMigrations } from '../../apps/api/src/lib/migrate.ts';
 import { createRoomStore } from '../../apps/api/src/app/room-store.ts';
 import type { GatePrincipal } from '../../apps/api/src/domains/admission/gate-principal.ts';
 import { isRecord } from '../../packages/shared/src/guards.ts';
+import { LIVEKIT_REPLAY_IMAGE } from './run-replay-scenario.mts';
 
 type ReplayCase = { detail: unknown; id: string; passed: boolean };
 type SocketOutcome = {
@@ -262,7 +263,7 @@ export async function runPhysicalReplay() {
     topology: {
       databaseUrl: DATABASE_URL.replace(/:\/\/([^:]+):([^@]+)@/, '://$1:<redacted>@'),
       gateEntrypoint: 'apps/api/src/domains/admission/livekit-auth-gate.service.ts',
-      livekitImage: 'livekit/livekit-server:v1.13.11',
+      livekitImage: LIVEKIT_REPLAY_IMAGE,
       livekitInternalUrl: LIVEKIT_INTERNAL_URL
     }
   };

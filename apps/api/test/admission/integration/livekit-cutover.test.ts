@@ -223,7 +223,7 @@ test(
     assert.match(await upgrade(gatePort, pathFor(tabA)), /^HTTP\/1\.1 403/);
     assert.match(
       fs.readFileSync(path.resolve(import.meta.dirname, '../../../../../docker-compose.dev.yml'), 'utf8'),
-      /livekit\/livekit-server:v1\.13\.11/
+      /image: \$\{LIVEKIT_IMAGE:-ghcr\.io\/dazegg\/livekit-server:v1\.13\.11-vr\.1@sha256:[a-f0-9]{64}\}/
     );
   }
 );

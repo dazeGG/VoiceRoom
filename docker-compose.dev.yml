@@ -148,7 +148,7 @@ services:
       - admin_node_modules:/app/apps/admin/node_modules
       - shared_node_modules:/app/packages/shared/node_modules
   livekit:
-    image: ${LIVEKIT_IMAGE:-livekit/livekit-server:v1.13.11}
+    image: ${LIVEKIT_IMAGE:-ghcr.io/dazegg/livekit-server:v1.13.11-vr.1@sha256:637c3df899b897110a93be2fe0eb1efd6dce5c4057cb50ae30fd6613d6277091}
     command: --dev --bind 0.0.0.0
     environment:
       # Keep the server's key/secret in lockstep with the API (which signs the
