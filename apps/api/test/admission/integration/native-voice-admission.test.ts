@@ -367,6 +367,43 @@ async function validate(admission: { url: string; token: string }, path = '/rtc/
 
 const skip = !process.env.TEST_DATABASE_URL;
 
+test('owner endpoints share the appropriate per-session budget and report a missing owner', { skip }, async (t) => {
+  const h = await harness(t);
+  h.env.NATIVE_VOICE_STAGE = 'receive';
+  const { body } = await h.join(h.account.cookie, TARGET, true, 'on', true, true, true);
+  const seat = { ...body, version: 2 } as const;
+  const ownerId = randomUUID();
+  const mediaId = randomUUID();
+  const request = { ...seat, operationId: randomUUID(), target: 'native', previousLeaseId: null };
+  const child = { ...body, leaseId: ownerId, mediaLeaseId: mediaId };
+  const raw = { ...seat, leaseId: ownerId, camera: false, screen: false };
+  const send = (resource: string, payload: object) =>
+    h.post(`/api/native-voice/owner${resource}`, payload, h.account.cookie);
+  const empty = await send('/status', seat);
+  assert.equal(empty.statusCode, 200, empty.body);
+  assert.deepEqual(empty.json<unknown>(), { ok: true, version: 2, leaseId: null, operationId: null, phase: 'none' });
+  const foreign = await h.post('/api/native-voice/owner/status', seat, h.owner.cookie);
+  assert.equal(foreign.statusCode, 403, foreign.body);
+  assert.equal(foreign.json<{ code: string }>().code, 'native_voice_ineligible');
+
+  for (let attempt = 0; attempt < 10; attempt++) assert.equal((await send('', request)).statusCode, 403);
+  assert.equal((await send('', request)).statusCode, 429);
+  for (let attempt = 1; attempt < 10; attempt++) assert.equal((await send('/status', seat)).statusCode, 200);
+  assert.equal((await send('/status', seat)).statusCode, 429);
+  assert.equal((await send('/renew', { ...seat, leaseId: ownerId })).statusCode, 429);
+
+  for (let attempt = 0; attempt < 24; attempt++) assert.equal((await send('/raw-video', raw)).statusCode, 403);
+  for (const [resource, payload] of [
+    ['/raw-video', raw],
+    ['/media', { ...body, leaseId: ownerId, operationId: randomUUID(), sources: [] }],
+    ['/media/activate', child]
+  ] as const) {
+    const limited = await send(resource, payload);
+    assert.equal(limited.statusCode, 429, limited.body);
+    assert.equal(limited.json<{ code: string }>().code, 'rate_limited');
+  }
+});
+
 test('default-off native ownership accepts canonical credentials from a previous API', { skip }, async (t) => {
   const h = await harness(t);
   h.env.NATIVE_VOICE_STAGE = 'off';
@@ -622,6 +659,23 @@ test(
     );
     assert.equal(viewerAck.statusCode, 200, viewerAck.body);
     const child = { ...mediaSeat, mediaLeaseId: camera.mediaLeaseId };
+    if (!executable) {
+      h.sfu.faults.get = async (identity) => {
+        if (identity === camera.identity) throw Error('SFU lookup unavailable');
+      };
+      try {
+        const unavailable = await send('/media/activate', child);
+        assert.equal(unavailable.statusCode, 503, unavailable.body);
+        assert.equal(unavailable.json<{ code: string }>().code, 'livekit_gate_unavailable');
+        const persisted = await h.database.pool.query<{ phase: string }>(
+          'SELECT phase FROM native_voice_media_leases WHERE id=$1',
+          [camera.mediaLeaseId]
+        );
+        assert.equal(persisted.rows[0]?.phase, 'ready');
+      } finally {
+        delete h.sfu.faults.get;
+      }
+    }
     const cameraAck = await send('/media/activate', child);
     assert.equal(cameraAck.statusCode, 200, cameraAck.body);
     await waitForWsType(session.frames, 'room.media_owners.updated', (f) =>
