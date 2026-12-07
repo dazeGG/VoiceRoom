@@ -163,6 +163,10 @@ test('only a room of negotiated current receivers is eligible for versioned medi
   peer.mediaAdmissionPending = true;
   assert.equal(presence.currentRosterPeer(room.id, peer.id), null);
   assert.equal(presence.ownerRoomCompatible(room.id), false);
+  peer.mediaAdmissionPending = 'raw-video';
+  assert.equal(presence.currentRosterPeer(room.id, peer.id), null);
+  assert.equal(presence.mixedRoomCompatible(room.id), true);
+  assert.equal(presence.rawVideoRoomCompatible(room.id), false);
   peer.mediaAdmissionPending = false;
   one.connection.activeVoice.transportId = 'different';
   assert.equal(presence.ownerRoomCompatible(room.id), false);

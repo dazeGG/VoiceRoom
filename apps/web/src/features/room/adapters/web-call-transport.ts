@@ -114,11 +114,11 @@ export const webCallTransport: CallTransport = {
   privateCall: {
     async bootstrap(callId, seatToken, operationId, mixed) {
       const signal = AbortSignal.timeout(10000);
-      await waitForCallVoiceJoin(callId, seatToken, signal);
+      await waitForCallVoiceJoin(callId, seatToken, signal, true);
       return api.post(
         `/api/call-rings/${encodeURIComponent(callId)}/native-voice`,
         PrivateCallBootstrap,
-        { seatToken, e2ee: 1, operationId, ...(mixed && { mixed }) },
+        { seatToken, e2ee: 1, optIn: true, operationId, ...(mixed && { mixed }) },
         { bodySchema: PrivateCallBootstrapBody, signal }
       );
     },

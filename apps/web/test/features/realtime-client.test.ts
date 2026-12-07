@@ -110,6 +110,12 @@ test('private voice waits for the matching socket acknowledgement before request
   transport.joinVoiceRoom({ roomId, peerId, sessionToken: token, name: 'Local' }, callId);
   const ready = vi.fn<() => void>();
   const pending = transport.waitForCallVoiceJoin(callId, token, controller.signal).then(ready);
+  const nativeRefusal = expect(
+    transport.waitForCallVoiceJoin(callId, token, controller.signal, true)
+  ).rejects.toMatchObject({
+    status: 403,
+    code: 'native_voice_off'
+  });
   expect(socket.sent).toHaveLength(0);
   socket.open();
   const join = socket.sent.find(({ type }) => type === 'call.voice.join');
@@ -131,6 +137,7 @@ test('private voice waits for the matching socket acknowledgement before request
   expect(ready).not.toHaveBeenCalled();
   socket.receive({ ...snapshot, id: join?.id });
   await pending;
+  await nativeRefusal;
   expect(ready).toHaveBeenCalledOnce();
   transport.leaveVoiceRoom({ roomId, peerId, sessionToken: token });
   unsubscribe();

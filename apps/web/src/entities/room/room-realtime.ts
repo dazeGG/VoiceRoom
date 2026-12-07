@@ -170,7 +170,12 @@ function releaseDetailDispatch(): void {
 type VoiceJoin = { target: ClientCommands['room.join']; callId?: string; guest?: boolean };
 let activeVoiceJoin: VoiceJoin | null = null;
 let stopCallJoinOnOpen: (() => void) | undefined;
-let activeCallJoin: { requestId: string; result: 'pending' | 'joined' | ApiError; changed: EventTarget } | null = null;
+let activeCallJoin: {
+  requestId: string;
+  result: 'pending' | 'joined' | ApiError;
+  nativePrivateVoice?: true;
+  changed: EventTarget;
+} | null = null;
 let restoreHooked = false;
 let lastRestoreEpoch = 0;
 let lastActiveResyncKey = '';
@@ -463,11 +468,17 @@ function acknowledgeCallVoiceJoin(event: RealtimeEvent): void {
     event.payload.roomId === activeVoiceJoin?.target.roomId
   ) {
     activeCallJoin.result = 'joined';
+    if (event.payload.nativePrivateVoice) activeCallJoin.nativePrivateVoice = true;
   } else return;
   activeCallJoin.changed.dispatchEvent(new Event('change'));
 }
 
-export function waitForCallVoiceJoin(callId: string, seatToken: string, signal: AbortSignal): Promise<void> {
+export function waitForCallVoiceJoin(
+  callId: string,
+  seatToken: string,
+  signal: AbortSignal,
+  requireNativeVoice = false
+): Promise<void> {
   // The token endpoint requires the socket to hold this seat first.
   return new Promise((resolve, reject) => {
     const onAbort = () => finish(new ApiError(errorText('unavailable') ?? '', 0, { code: 'unavailable' }));
@@ -490,8 +501,13 @@ export function waitForCallVoiceJoin(callId: string, seatToken: string, signal: 
       else if (activeVoiceJoin?.callId !== callId || activeVoiceJoin.target.sessionToken !== seatToken) {
         finish(new ApiError(errorText('call_not_found') ?? '', 404, { code: 'call_not_found' }));
       } else if (activeCallJoin?.result instanceof ApiError) finish(activeCallJoin.result);
-      else if (activeCallJoin?.result === 'joined' && connection.isConnected()) finish();
-      else {
+      else if (activeCallJoin?.result === 'joined' && connection.isConnected()) {
+        finish(
+          requireNativeVoice && !activeCallJoin.nativePrivateVoice
+            ? new ApiError(errorText('native_voice_off') ?? '', 403, { code: 'native_voice_off' })
+            : undefined
+        );
+      } else {
         waitTarget?.removeEventListener('change', check);
         waitTarget = activeCallJoin?.changed;
         waitTarget?.addEventListener('change', check);

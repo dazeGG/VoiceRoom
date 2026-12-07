@@ -133,9 +133,9 @@ async function setup(t: TestContext, envOverrides: Record<string, string> = {}) 
     return {
       close,
       socketPath,
-      enablePrivate(account: string) {
+      enablePrivate() {
         runtimeEnv.NATIVE_VOICE_PRIVATE_CALL_V1 = '1';
-        runtimeEnv.NATIVE_VOICE_ACCOUNT_IDS = account;
+        runtimeEnv.NATIVE_VOICE_STAGE = 'receive';
       },
       async socket(cookie: string, desktop = false) {
         const socket = openWs(socketPath, {
@@ -365,7 +365,7 @@ test('a fresh private bootstrap distinguishes ordinary encrypted admission from 
   assert.equal(off.status, 403);
   assert.equal(off.body.code, 'native_voice_off');
   await issue(api, a, opened.call.id, aSeat.seatToken);
-  api.enablePrivate(a.id);
+  api.enablePrivate();
   const legacy = await privateToken();
   assert.equal(legacy.status, 403);
   assert.equal(legacy.body.code, 'native_voice_ineligible');
@@ -449,7 +449,7 @@ test(
   async (t) => {
     const { desktop, api, sfuOrigin, apiKey, apiSecret } = await physicalCall(t);
     const [a, b] = await Promise.all([api.account('private-a'), api.account('private-b')]);
-    api.enablePrivate(a.id);
+    api.enablePrivate();
     await befriend(api, a, b);
     const [aWs, bWs] = await Promise.all([api.socket(a.cookie, true), api.socket(b.cookie)]);
     const opened = await start(api, a, b),
@@ -459,7 +459,7 @@ test(
     const callId = opened.call.id;
     const other = await issue(api, b, callId, remoteSeat.seatToken);
     const endpoint = `${basePath}/${callId}/native-voice`,
-      operation = { seatToken: oldSeat.seatToken, e2ee: 1, mixed: 1, operationId: randomUUID() };
+      operation = { seatToken: oldSeat.seatToken, e2ee: 1, optIn: true, mixed: 1, operationId: randomUUID() };
     const response = await request(api.socketPath, {
       method: 'POST',
       pathname: endpoint,
@@ -552,7 +552,7 @@ test(
   async (t) => {
     const { desktop, api, sfuOrigin, apiKey, apiSecret } = await physicalCall(t);
     const [a, b] = await Promise.all([api.account('dual-alice'), api.account('dual-bob')]);
-    api.enablePrivate([a.id, b.id].join(','));
+    api.enablePrivate();
     await befriend(api, a, b);
     const [aWs, bWs] = await Promise.all([api.socket(a.cookie, true), api.socket(b.cookie, true)]);
     const opened = await start(api, a, b),
@@ -561,7 +561,7 @@ test(
     const endpoint = `${basePath}/${callId}/native-voice`;
     const send = (cookie: string, path: string, body: object) =>
       request(api.socketPath, { method: 'POST', pathname: endpoint + path, cookie, body });
-    const firstOp = { seatToken: aSeat.seatToken, e2ee: 1, mixed: 1, operationId: randomUUID() };
+    const firstOp = { seatToken: aSeat.seatToken, e2ee: 1, optIn: true, mixed: 1, operationId: randomUUID() };
     const waiting = await send(a.cookie, '', firstOp);
     assert.equal(waiting.status, 403);
     assert.equal(waiting.body.code, 'native_voice_ineligible');
@@ -725,7 +725,7 @@ test(
   async (t) => {
     const { desktop, api, sfuOrigin, apiKey, apiSecret } = await physicalCall(t);
     const [a, b] = await Promise.all([api.account('packaged-a'), api.account('packaged-b')]);
-    api.enablePrivate([a.id, b.id].join(','));
+    api.enablePrivate();
     await befriend(api, a, b);
     const [aWs, bWs] = await Promise.all([api.socket(a.cookie, true), api.socket(b.cookie, true)]);
     const opened = await start(api, a, b);
@@ -743,7 +743,7 @@ test(
           {
             method: 'POST',
             pathname: basePath + '/' + opened.call.id + '/native-voice',
-            body: { seatToken: seat.seatToken, operationId: randomUUID(), e2ee: 1, mixed: 1 },
+            body: { seatToken: seat.seatToken, operationId: randomUUID(), e2ee: 1, optIn: true, mixed: 1 },
             cookie: account.cookie
           },
           PrivateCallBootstrap

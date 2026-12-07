@@ -95,7 +95,7 @@ export interface AdmissionDeps {
   roomAllowed?(roomId: string, surface: RoomSurface): Promise<boolean>;
   ownerRoomCompatible?(roomId: string): boolean;
   mixedRoomCompatible?(roomId: string): boolean;
-  allowCanonical?(roomId: string, peerId: string, accountId: string, current: () => boolean): Promise<void>;
+  allowCanonical?(roomId: string, peerId: string, accountId: string | null, current: () => boolean): Promise<void>;
   findRoomBan(roomId: string, userId: string | undefined, ip: string): Promise<unknown>;
   waitForRosterPeer(roomId: string, peerId: string): Promise<AdmissionPeer | null>;
   currentRosterPeer(roomId: string, peerId: string): AdmissionPeer | null;
@@ -298,7 +298,7 @@ export function createAdmissionService(deps: AdmissionDeps) {
       return refuse('livekit_gate_unavailable');
     }
 
-    if (surface === 'main' && accountUserId && deps.allowCanonical) {
+    if (surface === 'main' && deps.allowCanonical) {
       await deps.allowCanonical(roomId, peerId, accountUserId, current);
       if (!current()) return refuse('invalid_session');
     }

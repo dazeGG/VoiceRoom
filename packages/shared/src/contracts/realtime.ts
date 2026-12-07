@@ -436,6 +436,8 @@ export const RoomSnapshot = Type.Object({
   mode: Type.Union([Type.Literal('preview'), Type.Literal('active')]),
   nativeVoiceCompanions: Type.Optional(NativeVoiceCompanions),
   nativeVoiceOwners: Type.Optional(NativeVoiceOwners),
+  /** Private native media is available on this authenticated call seat. */
+  nativePrivateVoice: Type.Optional(Type.Literal(true)),
   /** Personal capability, sent only to the peer that owns this generation. */
   nativeVoice: Type.Optional(NativeVoiceCapability)
 });

@@ -598,14 +598,13 @@ export function createCallRingService({
   async function privateBootstrap(
     viewer: Viewer,
     id: string,
-    body: { seatToken: string; operationId: string; mixed?: 1 }
+    body: { seatToken: string; operationId: string; mixed?: 1; optIn?: true }
   ) {
     if (!voice.privateCall) return notFound();
-    return voice.privateCall.bootstrap(
-      await activePrivateSeat(viewer, id, body.seatToken),
-      body.operationId,
-      body.mixed === 1
-    );
+    return voice.privateCall.bootstrap(await activePrivateSeat(viewer, id, body.seatToken), body.operationId, {
+      mixed: body.mixed === 1,
+      optIn: body.optIn === true
+    });
   }
   async function privateActivate(viewer: Viewer, id: string, body: { seatToken: string; generation: string }) {
     if (!voice.privateCall) return notFound();

@@ -23,7 +23,7 @@ export interface RosterPeer extends PresencePeer {
   nativeVoiceOwnerV2?: true;
   nativeVoiceMixedV1?: true;
   nativeVoiceH264Receive?: true;
-  mediaAdmissionPending?: boolean;
+  mediaAdmissionPending?: boolean | 'raw-video';
   nativeVoicePolicyUpdates?: true;
   nativeVoiceAttempt?: NativeVoiceAttempt;
   closed?: boolean;
@@ -263,7 +263,7 @@ export function createRoomPresence(deps: RoomPresenceDeps) {
         (requireMixed && !peer.nativeVoiceMixedV1) ||
         peer.closed ||
         peer.replaced ||
-        (peer.mediaAdmissionPending && !peer.nativeVoiceMixedV1) ||
+        (peer.mediaAdmissionPending && peer.mediaAdmissionPending !== 'raw-video') ||
         !socket ||
         socket.closed ||
         seat?.roomId !== roomId ||

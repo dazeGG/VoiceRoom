@@ -147,6 +147,7 @@ export const CallVoiceJoin = Type.Object({ callId: CallId, ...CallVoiceProof.pro
 export const PrivateCallBootstrapBody = Type.Object({
   ...CallVoiceProof.properties,
   e2ee: Type.Literal(1),
+  optIn: Type.Optional(Type.Literal(true)),
   mixed: Type.Optional(Type.Literal(1)),
   operationId: Type.String({ format: 'uuid' })
 });

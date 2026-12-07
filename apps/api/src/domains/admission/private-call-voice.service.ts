@@ -24,7 +24,7 @@ function matches(row: PrivateCallOwner, seat: PrivateOwnerSeat, generation: stri
 }
 export function createPrivateCallVoice(deps: {
   repo(): ReturnType<typeof createPrivateCallOwnerRepository> | null;
-  enabled(account: string): boolean;
+  enabled(): boolean;
   current(seat: PrivateOwnerSeat): boolean;
   sign(
     this: void,
@@ -40,10 +40,7 @@ export function createPrivateCallVoice(deps: {
     Boolean(deps.media?.enabled()) &&
     [local, remote].every(
       (owner) =>
-        owner.phase === 'active' &&
-        owner.mixed_compatible &&
-        deps.enabled(owner.account_id) &&
-        deps.current(originalSeat(owner))
+        owner.phase === 'active' && owner.mixed_compatible && deps.enabled() && deps.current(originalSeat(owner))
     ) &&
     local.call_id === remote.call_id &&
     local.room_id === remote.room_id &&
@@ -99,7 +96,7 @@ export function createPrivateCallVoice(deps: {
           local.remote_peer_id !== seat.remotePeerId ||
           (remote &&
             (!remote.mixed_compatible ||
-              !deps.enabled(remote.account_id) ||
+              !deps.enabled() ||
               ['retiring', 'retired', 'rotated'].includes(remote.phase))) ||
           (!remote && (await repo.canonicalSeat(seat.roomId, seat.remotePeerId)))
         ) {
@@ -108,10 +105,14 @@ export function createPrivateCallVoice(deps: {
         return null;
       }
     });
-  async function bootstrap(seat: PrivateOwnerSeat, operationId: string, mixedCompatible = false) {
+  async function bootstrap(
+    seat: PrivateOwnerSeat,
+    operationId: string,
+    { mixed, optIn }: { mixed: boolean; optIn: boolean }
+  ) {
     const repo = repository();
-    const enabled = deps.enabled(seat.accountId);
-    const row = enabled && deps.current(seat) ? await repo.begin(seat, operationId, mixedCompatible) : null;
+    const enabled = deps.enabled();
+    const row = enabled && optIn && deps.current(seat) ? await repo.begin(seat, operationId, mixed) : null;
     if (!row) {
       const recorded = await repo.owner(seat.callId, seat.accountId);
       if (!recorded || recorded.account_id !== seat.accountId || recorded.phase === 'rotated') {
@@ -146,7 +147,7 @@ export function createPrivateCallVoice(deps: {
     };
   }
   async function activate(seat: PrivateOwnerSeat, generation: string) {
-    if (!deps.enabled(seat.accountId) || !deps.current(seat)) return unavailable();
+    if (!deps.enabled() || !deps.current(seat)) return unavailable();
     const repo = repository(),
       row = await repo.owner(seat.callId, seat.accountId);
     if (
@@ -228,7 +229,7 @@ export function createPrivateCallVoice(deps: {
       row.phase !== 'retired' &&
       row.phase !== 'retiring' &&
       row.phase !== 'rotated' &&
-      deps.enabled(accountId) &&
+      deps.enabled() &&
       deps.current(seat)
     )
       return null;
@@ -243,7 +244,7 @@ export function createPrivateCallVoice(deps: {
     for (const row of await repo.pending()) {
       if (
         row.phase === 'retiring' ||
-        !deps.enabled(row.account_id) ||
+        !deps.enabled() ||
         !deps.current(originalSeat(row)) ||
         (row.phase !== 'active' && +row.expires_at <= Date.now())
       ) {

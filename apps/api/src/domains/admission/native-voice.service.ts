@@ -185,8 +185,7 @@ export function createNativeVoiceService(deps: {
         (peer.nativeVoiceOwnerV2 === true &&
           peer.nativeVoicePreference === 'on' &&
           deps.owner?.enabled() === true &&
-          deps.owner.compatible(lease.room_id) &&
-          deps.policy().accounts.has(lease.account_id))) &&
+          deps.owner.compatible(lease.room_id))) &&
       peer.accountUserId === lease.account_id &&
       peer.transportId === lease.generation &&
       tokensMatch(peer.authSessionHash, lease.authSessionHash) &&
@@ -457,7 +456,6 @@ export function createNativeVoiceService(deps: {
       deps.owner.compatible(request.roomId) &&
       policy.stage === 'receive' &&
       policy.cap > 0 &&
-      policy.accounts.has(caller.accountId) &&
       peer?.nativeVoiceOwnerV2 === true &&
       peer.nativeVoicePreference === 'on' &&
       !isReservedPeerId(request.peerId) &&
@@ -506,7 +504,6 @@ export function createNativeVoiceService(deps: {
       peer.nativeVoicePreference !== 'on' ||
       policy.stage !== 'receive' ||
       policy.cap <= 0 ||
-      !policy.accounts.has(peer.accountUserId) ||
       !deps.owner.compatible(roomId)
     )
       return false;
@@ -561,7 +558,12 @@ export function createNativeVoiceService(deps: {
     if (!drained) return { status: 'stale' };
     return { status: 'issued', admission: { ok: true, version: 2, leaseId: request.leaseId, expiresAt: Date.now() } };
   }
-  async function allowCanonical(roomId: string, peerId: string, accountId: string, current: () => boolean) {
+  async function allowCanonical(roomId: string, peerId: string, accountId: string | null, current: () => boolean) {
+    if (!deps.owner?.enabled()) {
+      await requireLegacyRoom(roomId);
+      return;
+    }
+    if (!accountId) return;
     // A cold client may have lost its lease before the feature was disabled.
     // A replacement realtime transport can also recover an orphaned owner.
     const repo = deps.repository();
@@ -709,19 +711,11 @@ export function createNativeVoiceService(deps: {
       deps.mixed.authorized(roomId, peerId, sources)
     );
   }
-  const rawPublishers = (roomId: string) =>
-    [...live.values()].filter((lease) => lease.room_id === roomId && (lease.rawVideoBusy || lease.rawVideo?.length));
   async function requireRawVideoCompatibility(roomId: string): Promise<void> {
-    const publishers = rawPublishers(roomId);
-    if (!publishers.length) return;
     const repo = deps.repository();
-    if (!repo) throw new Error('Voice owner video cutoff is unavailable');
-    await Promise.all(
-      publishers.map(async (lease) => {
-        const owner = await repo.owners.byId(lease.id);
-        if (owner) await stopOwner(repo, owner);
-      })
-    );
+    if (!repo) return;
+    const publishers = await repo.owners.rawVideoPublishers(roomId);
+    await Promise.all(publishers.map((owner) => stopOwner(repo, owner)));
   }
   async function setOwnerRawVideo(
     request: NativeVoiceOwnerRawVideoRequest,
@@ -766,6 +760,15 @@ export function createNativeVoiceService(deps: {
       if (sources.length && (await repo.media.forOwner(leaseId)).some((child) => child.sources.length > 0))
         return { status: 'capacity' };
       if (!stillCurrent()) return { status: 'stale' };
+      // Persist the intended source before the SFU update so a lost response,
+      // interrupted API or incompatible join can fence the grant durably.
+      if (sources.length) {
+        if (!(await repo.owners.setRawVideo(owner, sources))) return { status: 'stale' };
+        if (!stillCurrent() || !rawVideoAllowed(roomId, peerId, sources)) {
+          await stopOwner(repo, owner);
+          return { status: 'stale' };
+        }
+      }
       await raw.set(
         roomId,
         nativeVoiceOwnerIdentity(peerId, leaseId),
@@ -777,7 +780,7 @@ export function createNativeVoiceService(deps: {
       if (
         !stillCurrent() ||
         (sources.length && !rawVideoAllowed(roomId, peerId, sources)) ||
-        !(await repo.owners.setRawVideo(owner, sources)) ||
+        (!sources.length && !(await repo.owners.setRawVideo(owner, sources))) ||
         !stillCurrent()
       ) {
         await stopOwner(repo, owner);
@@ -803,7 +806,6 @@ export function createNativeVoiceService(deps: {
       await requireRawVideoCompatibility(roomId);
       await mixed.requireMixedCompatibility(roomId);
     },
-    hasRawVideoOwners: (roomId: string) => rawPublishers(roomId).length > 0,
     requireRawVideoCompatibility,
     admitMedia: mixed.admit,
     useMedia: mixed.use,

@@ -367,11 +367,26 @@ async function validate(admission: { url: string; token: string }, path = '/rtc/
 
 const skip = !process.env.TEST_DATABASE_URL;
 
+test('default-off native ownership accepts canonical credentials from a previous API', { skip }, async (t) => {
+  const h = await harness(t);
+  h.env.NATIVE_VOICE_STAGE = 'off';
+  await h.join(h.account.cookie, TARGET, true, 'on', true, true, true);
+  const newCredential = await h.post('/api/livekit-token', TARGET, h.account.cookie);
+  assert.equal(newCredential.statusCode, 200, newCredential.body);
+  await h.database.pool.query(
+    `INSERT INTO livekit_gate_credentials
+       (id, room_id, peer_id, principal_type, principal_id, principal_epoch, credential_hash, expires_at)
+     VALUES ($1, $2, 'previous-api-peer', 'account', $3, 0, repeat('a',64), now()+interval '1 minute')`,
+    [randomUUID(), TARGET.roomId, h.owner.accountId]
+  );
+});
+
 test('raw owner video grants only requested, budgeted sources on the active lease', { skip }, async (t) => {
   const h = await harness(t);
   h.env.NATIVE_VOICE_STAGE = 'receive';
   h.env.NATIVE_VOICE_OWNER_V2 = '1';
   h.env.NATIVE_VOICE_MIXED_V1 = '1';
+  h.env.NATIVE_VOICE_ACCOUNT_IDS = '';
   const { body, session } = await h.join(h.account.cookie, TARGET, true, 'on', true, true, true);
   const seat = { ...body, version: 2 } as const;
   const send = (path: string, payload: object) => h.post('/api/native-voice/owner' + path, payload, h.account.cookie);
@@ -408,6 +423,24 @@ test('raw owner video grants only requested, budgeted sources on the active leas
   assert.deepEqual(await allowed(), [TrackSource.MICROPHONE]);
   const restored = await send('/raw-video', request);
   assert.equal(restored.statusCode, 200, restored.body);
+  h.sfu.faults.remove = async (id, reply) => {
+    if (id !== owner.identity) return false;
+    reply.writeHead(503).end();
+    return true;
+  };
+  const incompatible = await h.socket(h.owner.cookie);
+  sendWs(incompatible.ws, 'room.join', {
+    ...TARGET,
+    peerId: 'without-h264',
+    name: 'Older receiver',
+    nativeVoiceReceive: true,
+    nativeVoiceOwnerV2: true,
+    nativeVoiceMixedV1: true
+  });
+  const refused = await waitForWsType(incompatible.frames, 'error');
+  assert.equal(refused.error.code, 'room_media_unavailable');
+  assert.ok(h.sfu.participants.has(owner.identity));
+  h.sfu.faults.remove = async () => false;
   const legacyViewer = await h.join(h.owner.cookie, { ...TARGET, peerId: 'without-h264' }, true, 'on', true, true);
   assert.ok(!legacyViewer.snapshot.nativeVoiceOwners?.owners.some((item) => item.identity === owner.identity));
   assert.ok(h.sfu.removed.includes(owner.identity));
@@ -752,6 +785,10 @@ test('cold canonical recovery retires the previous microphone when the owner fla
   const recovered = await h.post('/api/livekit-token', TARGET, h.account.cookie);
   assert.equal(recovered.statusCode, 200, recovered.body);
   assert.ok(h.sfu.removed.includes(owner.identity));
+  const browser = { ...TARGET, peerId: 'ordinary-browser', sessionToken: 'b'.repeat(32) };
+  await h.join(h.owner.cookie, browser, true, 'default', true);
+  const browserCredential = await h.post('/api/livekit-token', browser, h.owner.cookie);
+  assert.equal(browserCredential.statusCode, 200, browserCredential.body);
 });
 test('moderator mute retires the managed microphone identity and prevents another promotion', { skip }, async (t) => {
   const h = await harness(t);
@@ -1200,6 +1237,9 @@ test(
     const h = await harness(t);
     h.env.NATIVE_VOICE_STAGE = 'receive';
     const { body } = await h.join();
+    // PostgreSQL uses its wall clock when checking the heartbeat deadline.
+    // Fixture setup may have taken longer than one lease heartbeat.
+    t.mock.timers.setTime(Math.ceil(performance.timeOrigin + performance.now()));
     const admission = await h.issue(body);
     const { leaseId } = admission;
     assert.ok(leaseId);

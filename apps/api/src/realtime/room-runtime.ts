@@ -57,7 +57,6 @@ export type RoomRuntimeDeps = {
     ownerMapping?(roomId: string): Promise<RoomSnapshot['nativeVoiceOwners']>;
     mixedEligible?(this: void, roomId: string, peerId: string): Promise<boolean>;
     requireMixedCompatibility?(this: void, roomId: string): Promise<void>;
-    hasRawVideoOwners?(this: void, roomId: string): boolean;
     requireRawVideoCompatibility?(this: void, roomId: string): Promise<void>;
     ownerEligible?(this: void, roomId: string, peerId: string): Promise<boolean>;
   };
@@ -183,7 +182,6 @@ function createRoomRealtimeRuntime(
     nativeVoiceOwnerEligible: nativeVoice?.ownerEligible,
     nativeVoiceMixedEligible: nativeVoice?.mixedEligible,
     requireMixedCompatibility: nativeVoice?.requireMixedCompatibility,
-    hasRawVideoOwners: nativeVoice?.hasRawVideoOwners,
     requireRawVideoCompatibility: nativeVoice?.requireRawVideoCompatibility,
     requireLegacyRoom: nativeVoice?.requireLegacyRoom,
     buildRoomSnapshot,

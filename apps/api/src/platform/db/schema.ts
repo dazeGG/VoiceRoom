@@ -426,12 +426,6 @@ export interface NotificationRoomMutes {
   user_id: string;
 }
 
-export interface Pgmigrations {
-  id: Generated<number>;
-  name: string;
-  run_on: Timestamp;
-}
-
 export interface PrivateCallCanonicalSeats {
   peer_id: string;
   room_id: string;
@@ -857,13 +851,6 @@ export interface VoiceCallEvents {
   stay_id: string;
 }
 
-export interface VoiceroomMigrationGuard {
-  id: number;
-  marker: string | null;
-  state: string;
-  updated_at: Generated<Timestamp>;
-}
-
 export interface VoiceSessions {
   browser: string | null;
   client: string | null;
@@ -986,7 +973,6 @@ export interface DB {
   notification_outbox: NotificationOutbox;
   notification_preferences: NotificationPreferences;
   notification_room_mutes: NotificationRoomMutes;
-  pgmigrations: Pgmigrations;
   private_call_canonical_seats: PrivateCallCanonicalSeats;
   private_call_media_leases: PrivateCallMediaLeases;
   private_call_owners: PrivateCallOwners;
@@ -1023,7 +1009,6 @@ export interface DB {
   voice_call_events: VoiceCallEvents;
   voice_session_samples: VoiceSessionSamples;
   voice_sessions: VoiceSessions;
-  voiceroom_migration_guard: VoiceroomMigrationGuard;
   widget_boundary_activation: WidgetBoundaryActivation;
   widget_runtime_owners: WidgetRuntimeOwners;
 }

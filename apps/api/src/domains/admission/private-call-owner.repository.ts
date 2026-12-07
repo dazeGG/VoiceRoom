@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { publishPrivateBrowserSeat } from '../rings/call-rings.repository.ts';
 import { isUuid } from '@voiceroom/shared/validation';
 import { sql, type Selectable } from 'kysely';
 import type { Database } from '../../platform/db/kysely.ts';
@@ -326,15 +327,7 @@ export function createPrivateCallOwnerRepository(db: Database) {
         .returning('id')
         .executeTakeFirst();
       if (!rotated) return false;
-      await trx
-        .updateTable('room_rings')
-        .set(
-          ring.caller_user_id === row.account_id
-            ? { private_caller_browser_peer_id: row.browser_peer_id }
-            : { private_recipient_browser_peer_id: row.browser_peer_id }
-        )
-        .where('id', '=', row.call_id)
-        .execute();
+      await publishPrivateBrowserSeat(trx, row.call_id, ring.caller_user_id === row.account_id, row.browser_peer_id);
       return true;
     });
   }

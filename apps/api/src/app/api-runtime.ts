@@ -47,9 +47,6 @@ import type { Timer } from '../platform/types.ts';
 export type { ApiServer };
 
 import { createAdmissionService } from '../domains/admission/admission.service.ts';
-import { kyselyOn } from '../platform/db/kysely.ts';
-import { createPrivateCallOwnerRepository } from '../domains/admission/private-call-owner.repository.ts';
-import { createPrivateCallMediaRepository } from '../domains/admission/private-call-media.repository.ts';
 import { createPrivateCallVoice } from '../domains/admission/private-call-voice.service.ts';
 import { createNativeVoiceService } from '../domains/admission/native-voice.service.ts';
 import { buildServerEnvelope } from '../realtime/envelope.ts';
@@ -165,8 +162,12 @@ export function createApiRuntime({
   const widgetCanAdmit = async () =>
     config.WIDGET_ENABLED && widgetOwner !== null && (await widgetOwner.capture()) !== null;
   const limits = createRateLimits(config);
+  const nativeVoicePolicy = () => readNativeVoicePolicy(env, config.MAX_ROOM_PEERS);
+  const nativeVoiceOwnerEnabled = () => env.NATIVE_VOICE_OWNER_V2 === '1' && nativeVoicePolicy().stage === 'receive';
+  const nativePrivateVoiceEnabled = () =>
+    env.NATIVE_VOICE_PRIVATE_CALL_V1 === '1' && nativeVoicePolicy().stage === 'receive';
   const nativeVoice = createNativeVoiceService({
-    policy: () => readNativeVoicePolicy(env, config.MAX_ROOM_PEERS),
+    policy: nativeVoicePolicy,
     repository: services.getNativeVoiceRepository,
     provider: services.getLiveKitCredentialProvider,
     rosterPeer: hub.presence.currentRosterPeer,
@@ -187,7 +188,7 @@ export function createApiRuntime({
       provider: services.getLiveKitCredentialProvider
     },
     owner: {
-      enabled: () => env.NATIVE_VOICE_OWNER_V2 === '1',
+      enabled: nativeVoiceOwnerEnabled,
       compatible: hub.presence.ownerRoomCompatible,
       participant: liveKit.ownerParticipant,
       grant: liveKit.grantOwnerMicrophone,
@@ -215,8 +216,9 @@ export function createApiRuntime({
     recordFailure: recordCredentialRevokeCleanupFailure
   });
   const admissionService = createAdmissionService({
-    mixedRoomCompatible: hub.presence.mixedRoomCompatible,
-    ownerRoomCompatible: hub.presence.ownerRoomCompatible,
+    mixedRoomCompatible: (roomId) =>
+      nativeVoiceOwnerEnabled() && env.NATIVE_VOICE_MIXED_V1 === '1' && hub.presence.mixedRoomCompatible(roomId),
+    ownerRoomCompatible: (roomId) => nativeVoiceOwnerEnabled() && hub.presence.ownerRoomCompatible(roomId),
     allowCanonical: nativeVoice.allowCanonical,
     maxRoomPeers: config.MAX_ROOM_PEERS,
     livekitConfig: liveKit.config,
@@ -391,18 +393,14 @@ export function createApiRuntime({
 
     const primaryCallMedia = { region: 'spb', revision: 0 } as const;
     const privateCall = createPrivateCallVoice({
-      repo: () => {
-        const pool = services.getPool();
-        return pool && createPrivateCallOwnerRepository(kyselyOn(pool));
-      },
-      enabled: (account) =>
-        env.NATIVE_VOICE_PRIVATE_CALL_V1 === '1' &&
-        readNativeVoicePolicy(env, config.MAX_ROOM_PEERS).accounts.has(account),
+      repo: services.getPrivateCallOwnerRepository,
+      enabled: nativePrivateVoiceEnabled,
       current: (seat) => {
         const local = hub.presence.currentRosterPeer(seat.roomId, seat.peerId);
         const remote = hub.presence.currentRosterPeer(seat.roomId, seat.remotePeerId);
         return (
-          local?.accountUserId === seat.accountId &&
+          local?.desktop === true &&
+          local.accountUserId === seat.accountId &&
           local.authSessionHash === seat.sessionHash &&
           local.transportId === seat.transportId &&
           Boolean(remote?.accountUserId && remote.accountUserId !== seat.accountId)
@@ -417,11 +415,8 @@ export function createApiRuntime({
       grant: (room, peer) => liveKit.grantOwnerMicrophone(room, peer, primaryCallMedia, true),
       remove: (room, peer) => liveKit.retireVoiceOwner(room, peer, primaryCallMedia),
       media: {
-        enabled: () => env.NATIVE_VOICE_PRIVATE_CALL_V1 === '1' && env.NATIVE_VOICE_MIXED_V1 === '1',
-        repo: () => {
-          const pool = services.getPool();
-          return pool && createPrivateCallMediaRepository(kyselyOn(pool));
-        },
+        enabled: () => nativePrivateVoiceEnabled() && env.NATIVE_VOICE_MIXED_V1 === '1',
+        repo: services.getPrivateCallMediaRepository,
         grant: (row, sid, sources) =>
           liveKit.grantMediaSources(row.room_id, row.peer_id, primaryCallMedia, row.owner_id, row.id, sid, sources, {
             callId: row.call_id,
@@ -444,7 +439,15 @@ export function createApiRuntime({
         privateCall,
         seat: (roomId, peerId) => hub.runtime().callSeat(roomId, peerId),
         join: (connection, target, user, ip, requestId) =>
-          hub.runtime().joinCallVoice(connection, target, user, ip, requestId),
+          hub
+            .runtime()
+            .joinCallVoice(
+              connection,
+              { ...target, ...(nativePrivateVoiceEnabled() && { nativePrivateVoice: true }) },
+              user,
+              ip,
+              requestId
+            ),
         revoke: (roomId, userId, peerId) => hub.runtime().revokeCallSeat(roomId, userId, peerId),
         fence: (roomId, userId, peerId) => hub.runtime().fenceCallSeat(roomId, userId, peerId),
         cleanup: hub.callSeatCleanup,

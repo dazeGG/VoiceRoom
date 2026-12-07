@@ -22,6 +22,21 @@ test('raw owner video mapping can be rolled back after publishers have retired',
       "SELECT column_default FROM information_schema.columns WHERE table_name='native_voice_owner_transfers' AND column_name='raw_video_sources'"
     );
   assert.equal((await columns()).rowCount, 1);
+  const active = randomUUID();
+  await pool.query(
+    `INSERT INTO native_voice_owner_transfers
+      (id, room_id, media_revision, media_region, peer_id, account_id, generation, operation_id,
+       target, phase, issued_at, bootstrap_expires_at, principal_epoch, raw_video_sources)
+     VALUES ($1, 'raw-test', 0, 'spb', 'peer', 'account', repeat('a',32), $2, 'native', 'active',
+             now(), now()+interval '1 minute', 0, ARRAY['camera'])`,
+    [active, randomUUID()]
+  );
+  await assert.rejects(
+    rollBackThrough(databaseUrl, RAW_VIDEO_MIGRATION),
+    /Retire native video owners before downgrading/
+  );
+  assert.equal((await columns()).rowCount, 1);
+  await pool.query("UPDATE native_voice_owner_transfers SET phase='retired' WHERE id=$1", [active]);
   await rollBackThrough(databaseUrl, RAW_VIDEO_MIGRATION);
   assert.equal((await columns()).rowCount, 0);
   assert.ok((await runMigrations({ databaseUrl, logger: SILENT })).some((row) => row.name === RAW_VIDEO_MIGRATION));

@@ -658,6 +658,15 @@ export function createVoiceOwnerRepository(db: Database) {
       .where('phase', '!=', 'retired')
       .execute();
   }
+  async function rawVideoPublishers(roomId: string) {
+    return db
+      .selectFrom('native_voice_owner_transfers')
+      .selectAll()
+      .where('room_id', '=', roomId)
+      .where('phase', '!=', 'retired')
+      .where(sql<boolean>`cardinality(raw_video_sources) > 0`)
+      .execute();
+  }
   async function latest(roomId: string, peerId: string, accountId: string, includePrevious = false) {
     return db
       .selectFrom('native_voice_owner_transfers as o')
@@ -695,6 +704,7 @@ export function createVoiceOwnerRepository(db: Database) {
     finishLegacy,
     mapping,
     eligible,
-    forPeer
+    forPeer,
+    rawVideoPublishers
   };
 }
