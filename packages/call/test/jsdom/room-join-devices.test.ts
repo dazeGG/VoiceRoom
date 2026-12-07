@@ -95,6 +95,48 @@ test('device enumeration failure does not prevent joining', async () => {
   expect(vi.mocked(reportVoiceJoinOutcome).mock.calls.map(([event]) => event.outcome)).toEqual(['success']);
 });
 
+test.each([
+  { deafened: false, preparesMicrophone: true },
+  { deafened: true, preparesMicrophone: false }
+])(
+  'a browser PTT join with deafened=$deafened prepares the correct input',
+  async ({ deafened, preparesMicrophone }) => {
+    vi.resetModules();
+    setActivePinia(createPinia());
+    await installWebCallPortsForTest();
+    vi.stubGlobal('WebSocket', FakeWebSocket);
+    stubFetch({ '/api/rooms/abc123': { body: roomStatus({ roomId: 'abc123' }) } });
+    const room = await import('@voiceroom/call/engine/room/room');
+    const { state } = await import('@voiceroom/call/engine/core/room-runtime.store');
+    const { openLocalMicrophone } = await import('@voiceroom/call/engine/services/microphone-service');
+    const { connectLiveKitRoom } = await import('@voiceroom/call/engine/services/livekit-service');
+    const { capture } = pendingCapture();
+    vi.mocked(openLocalMicrophone).mockReset().mockResolvedValue(capture);
+    vi.mocked(connectLiveKitRoom).mockClear();
+    Object.assign(state, {
+      roomId: 'abc123',
+      peerId: 'peer-1',
+      sessionToken: 'session-1',
+      microphoneMode: 'push-to-talk',
+      outputMuted: deafened
+    });
+
+    try {
+      await room.joinRoom();
+      expect(connectLiveKitRoom).toHaveBeenLastCalledWith(
+        expect.any(String),
+        expect.any(Function),
+        preparesMicrophone ? capture : null
+      );
+      expect(state.muted).toBe(true);
+      expect(state.microphoneDeferred).toBe(!preparesMicrophone);
+    } finally {
+      vi.mocked(openLocalMicrophone).mockReset().mockResolvedValue(null);
+      room.leaveRoom();
+    }
+  }
+);
+
 test('a slow permission prompt explains listen-only join and late permission is stopped', async () => {
   vi.resetModules();
   vi.useFakeTimers();

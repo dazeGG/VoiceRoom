@@ -299,7 +299,7 @@ async function performJoinRoom(generation: number, onMissingMicrophone?: () => v
       state.callId || roomCheckIsFresh(state.roomId) ? Promise.resolve(true) : checkRoomExists(state.roomId);
     const openingMicrophone = deferredMicrophone
       ? Promise.resolve(null)
-      : openJoinMicrophone(isCurrent, onMissingMicrophone);
+      : openJoinMicrophone(isCurrent, onMissingMicrophone, 'initial-browser');
     const discardMicrophone = () =>
       openingMicrophone.then((capture) => {
         if (capture) disposePreparedMicrophoneForJoin(capture);
@@ -462,7 +462,10 @@ async function performJoinRoom(generation: number, onMissingMicrophone?: () => v
 
     let rotatedBrowserSeat: { peerId: string; seatToken: string } | undefined;
     let rotatedBrowserSeatReady = false;
-    const openBrowser = async (fresh?: { roomId: string; peerId: string; seatToken: string }) => {
+    const openBrowser = async (
+      fresh?: { roomId: string; peerId: string; seatToken: string },
+      entry: BrowserMicrophoneEntry = 'native-fallback'
+    ) => {
       if (!isCurrent() || state.callId !== callId) return false;
       if (fresh) {
         if (
@@ -495,7 +498,7 @@ async function performJoinRoom(generation: number, onMissingMicrophone?: () => v
         }
         if (!isCurrent() || state.callId !== callId || state.sessionToken !== fresh.seatToken) return false;
       }
-      const capture = await openJoinMicrophone(isCurrent, onMissingMicrophone);
+      const capture = await openJoinMicrophone(isCurrent, onMissingMicrophone, entry);
       try {
         if (!isCurrent()) return false;
         state.microphoneMissing = !capture && !state.microphoneDeferred;
@@ -551,7 +554,9 @@ async function performJoinRoom(generation: number, onMissingMicrophone?: () => v
       );
       if (connected && isCurrent()) setVoiceConnectionStatus('connected');
     } else {
-      connected = candidate ? await openBrowser() : await connectLiveKitRoom(name, isCurrent, microphoneCapture);
+      connected = candidate
+        ? await openBrowser(undefined, 'initial-browser')
+        : await connectLiveKitRoom(name, isCurrent, microphoneCapture);
     }
     if (!connected || !isCurrent()) {
       if (microphoneCapture && state.localStream === microphoneCapture.stream) stopLocalStream();
@@ -645,15 +650,26 @@ async function performJoinRoom(generation: number, onMissingMicrophone?: () => v
   }
 }
 
+type BrowserMicrophoneEntry = 'initial-browser' | 'native-fallback';
+
 /**
  * A missing or refused microphone does not keep anyone out of the call: they
  * join to listen, and the microphone button or a plugged-in device adds it.
  */
 async function openJoinMicrophone(
   isCurrent: () => boolean,
-  onMissingMicrophone: (() => void) | undefined
+  onMissingMicrophone: (() => void) | undefined,
+  entry: BrowserMicrophoneEntry
 ): Promise<MicrophoneCapture | null> {
-  const permitted = () => isCurrent() && hasMicrophoneCaptureIntent();
+  // Ordinary browser PTT needs a prepared, gated graph for the first keydown.
+  // Native fallback can stay listen-only until the user next opens the mic.
+  const wantsCapture = () =>
+    hasMicrophoneCaptureIntent() ||
+    (entry === 'initial-browser' &&
+      state.microphoneMode === 'push-to-talk' &&
+      !state.outputMuted &&
+      !state.self?.serverMuted);
+  const permitted = () => isCurrent() && wantsCapture();
   try {
     if (!permitted()) return null;
     const cutoff = pendingNativeCaptureCutoff();
@@ -682,7 +698,7 @@ async function openJoinMicrophone(
       });
     return null;
   } finally {
-    if (isCurrent()) state.microphoneDeferred = !hasMicrophoneCaptureIntent();
+    if (isCurrent()) state.microphoneDeferred = !wantsCapture();
   }
 }
 
