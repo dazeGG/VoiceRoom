@@ -29,6 +29,10 @@ export function useFriendCallEngine(): void {
             initiator: call.caller.id === calls.userId,
             name: callPeer(call, calls.userId).displayName,
             session: { peerId, sessionToken: seatToken },
+            onSeatRotated(next) {
+              // Keep the mounted engine; subsequent call actions use the replacement proof.
+              if (!disposed && calls.voice === seat) Object.assign(seat, next);
+            },
             onMissingMicrophone: () =>
               toasts.pushToast(t('Не удалось включить микрофон'), {
                 variant: 'error',

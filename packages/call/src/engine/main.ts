@@ -48,6 +48,7 @@ import {
 import { createLogger, errorContext, reportClientLogs } from './diagnostics';
 import { DISPLAY_NAME_STORAGE_KEY, readStorage } from './core/storage';
 import type { PeerSession } from './core/types';
+import type { PrivateSeat } from './native-private-api';
 
 const log = createLogger('room');
 
@@ -80,6 +81,7 @@ export function mountRoomClient(
       name: string;
       onMissingMicrophone: () => void;
       onJoinFailed: () => void;
+      onSeatRotated?: (seat: PrivateSeat) => void;
     };
   } = {}
 ): () => void {
@@ -288,7 +290,7 @@ export function mountRoomClient(
   } else if (state.roomId) {
     if (friendCall) {
       // The signed-in action admitted this seat. It has no public room status or preview.
-      void joinRoom(undefined, friendCall.onMissingMicrophone).then(() => {
+      void joinRoom(undefined, friendCall.onMissingMicrophone, friendCall.onSeatRotated).then(() => {
         if (!listenerSignal.aborted && !state.joined) friendCall.onJoinFailed();
       });
     } else if (options.guestEntry) {
