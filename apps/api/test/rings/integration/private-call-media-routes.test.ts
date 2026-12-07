@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import {
   ParticipantInfo,
   ParticipantPermission,
@@ -11,10 +11,12 @@ import {
   type UpdateParticipantOptions
 } from 'livekit-server-sdk';
 import { Me } from '@voiceroom/shared/contracts/account';
-import { NativeVoiceMediaAcknowledgement } from '@voiceroom/shared/contracts/admission';
+import { LiveKitAdmission, NativeVoiceMediaAcknowledgement } from '@voiceroom/shared/contracts/admission';
 import {
   CallAnswer,
+  CallDetails,
   PrivateCallBootstrap,
+  PrivateCallBrowser,
   PrivateCallMediaAdmission,
   PrivateCallMediaMapping
 } from '@voiceroom/shared/contracts/rings';
@@ -35,10 +37,8 @@ import {
 } from '../../fakes/server-process.ts';
 import { openWs, sendRawWs, waitForWsType, type WsSession } from '../../ws-harness.ts';
 
-test(
-  'authenticated private media routes authorize only the bound call seat and track sources',
-  { skip: !process.env.TEST_DATABASE_URL },
-  async (t) => {
+function exercisePrivateMediaRoutes(browserPeer: boolean) {
+  return async (t: TestContext) => {
     const { pool, databaseUrl, cleanup } = await createTestDatabase(t);
     const db = kyselyOn(pool);
     const ownerRepo = createPrivateCallOwnerRepository(db);
@@ -102,13 +102,15 @@ test(
       server.listen(socketPath, (error?: Error) => (error ? reject(error) : resolve()))
     );
 
-    async function account(login: string) {
+    async function account(login: string, desktop = true) {
       const cookie = await registerAccount(socketPath, login);
       const { body } = await request(socketPath, { pathname: '/api/auth/me', cookie }, Me);
       assert.ok(body.user);
       const socket = openWs(socketPath, {
         cookie,
-        headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) VoiceRoomDesktop/9.9.9 Electron/41.0.0' }
+        ...(desktop && {
+          headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) VoiceRoomDesktop/9.9.9 Electron/41.0.0' }
+        })
       });
       sockets.push(socket);
       await socket.ready;
@@ -116,7 +118,7 @@ test(
     }
 
     const alice = await account('route-media-alice');
-    const bob = await account('route-media-bob');
+    const bob = await account('route-media-bob', !browserPeer);
     await sendFriendRequest(socketPath, alice.cookie, 'route-media-bob');
     await acceptFirstFriendRequest(socketPath, bob.cookie);
     const forPost = (pathname: string, cookie: string, body: object) => ({ method: 'POST', pathname, cookie, body });
@@ -184,6 +186,48 @@ test(
     }
 
     const aliceProof = await activateOwner(alice.cookie, aliceSeat.seatToken);
+    if (browserPeer) {
+      const callPath = '/api/call-rings/' + callId;
+      const token = (cookie: string, seatToken: string) =>
+        request(socketPath, forPost(callPath + '/livekit-token', cookie, { seatToken, e2ee: 1 }), LiveKitAdmission);
+      assert.equal((await token(bob.cookie, bobSeat.seatToken)).status, 200);
+      const incompatible = await request(
+        socketPath,
+        forPost(nativePath + '/media', alice.cookie, { ...aliceProof, operationId: randomUUID(), sources: [] })
+      );
+      assert.equal(incompatible.status, 409);
+      assert.equal(incompatible.body.code, 'private_media_ineligible');
+
+      const fallback = await request(
+        socketPath,
+        forPost(nativePath + '/browser', alice.cookie, aliceProof),
+        PrivateCallBrowser
+      );
+      assert.equal(fallback.status, 200);
+      const call = (await request(socketPath, { pathname: callPath, cookie: alice.cookie }, CallDetails)).body.call;
+      assert.deepEqual(
+        call.seats?.map(({ userId, status }) => [userId, status]),
+        [
+          [alice.id, 'reconnecting'],
+          [bob.id, 'present']
+        ]
+      );
+      const state = await waitForWsType(
+        alice.socket.frames,
+        'call.state',
+        (frame) => frame.payload.call.revision === call.revision
+      );
+      assert.equal(state.payload.call.seats?.find(({ userId }) => userId === alice.id)?.status, 'reconnecting');
+      assert.deepEqual(call.allowedActions, ['leave']);
+      const next = await enter(alice.socket, { ...opened.body, voiceAdmission: fallback.body.voiceAdmission });
+      assert.notEqual(next.peerId, aliceSeat.peerId);
+      assert.equal((await token(alice.cookie, next.seatToken)).status, 200);
+      const connected = (await request(socketPath, { pathname: callPath, cookie: alice.cookie }, CallDetails)).body
+        .call;
+      assert.equal(connected.phase, 'connected');
+      assert.ok(connected.seats?.every(({ status }) => status === 'present'));
+      return;
+    }
     const bobProof = await activateOwner(bob.cookie, bobSeat.seatToken);
     const path = nativePath + '/media';
     const body = { ...aliceProof, operationId: randomUUID(), sources: ['camera', 'screen_share'] };
@@ -253,5 +297,17 @@ test(
       ],
       ['private_media_stale', 'private_media_stale']
     );
-  }
+  };
+}
+
+test(
+  'authenticated private media routes authorize only the bound call seat and track sources',
+  { skip: !process.env.TEST_DATABASE_URL },
+  exercisePrivateMediaRoutes(false)
+);
+
+test(
+  'a native caller keeps their call seat while falling back to encrypted browser media',
+  { skip: !process.env.TEST_DATABASE_URL },
+  exercisePrivateMediaRoutes(true)
 );

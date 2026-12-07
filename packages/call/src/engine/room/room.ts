@@ -109,6 +109,7 @@ import {
 import { createLogger, errorContext } from '../diagnostics';
 import { classifyRecoveryFailure } from '../recovery/realtime-recovery';
 import type { RunNativeHandoff } from '../transport';
+import type { PrivateSeat } from '../native-private-api';
 
 const log = createLogger('room');
 
@@ -202,12 +203,16 @@ function showRoomModerationScreen(reason: 'banned' | 'kicked'): void {
   document.title = reason === 'banned' ? t('Доступ к комнате закрыт · VoiceRoom') : t('Вы исключены · VoiceRoom');
 }
 
-export async function joinRoom(event?: Event, onMissingMicrophone?: () => void): Promise<void> {
+export async function joinRoom(
+  event?: Event,
+  onMissingMicrophone?: () => void,
+  onPrivateSeatRotated?: (seat: PrivateSeat) => void
+): Promise<void> {
   event?.preventDefault();
   if (state.joined || state.connecting) return;
 
   const generation = ++joinAttemptGeneration;
-  const attempt = performJoinRoom(generation, onMissingMicrophone);
+  const attempt = performJoinRoom(generation, onMissingMicrophone, onPrivateSeatRotated);
   activeJoinAttempt = attempt;
   try {
     await attempt;
@@ -240,7 +245,11 @@ export async function reconnectRoomVoice(): Promise<void> {
   }
 }
 
-async function performJoinRoom(generation: number, onMissingMicrophone?: () => void): Promise<void> {
+async function performJoinRoom(
+  generation: number,
+  onMissingMicrophone?: () => void,
+  onPrivateSeatRotated?: (seat: PrivateSeat) => void
+): Promise<void> {
   const isCurrent = (): boolean => isCurrentJoinAttempt(generation);
   const reconnectingVoice = voiceReconnectGeneration === generation;
   let pendingMicrophoneCapture: MicrophoneCapture | null = null;
@@ -460,12 +469,9 @@ async function performJoinRoom(generation: number, onMissingMicrophone?: () => v
     voiceJoinSent = true;
     setServerConnectionStatus('connecting');
 
-    let rotatedBrowserSeat: { peerId: string; seatToken: string } | undefined;
+    let rotatedBrowserSeat: PrivateSeat | undefined;
     let rotatedBrowserSeatReady = false;
-    const openBrowser = async (
-      fresh?: { roomId: string; peerId: string; seatToken: string },
-      entry: BrowserMicrophoneEntry = 'native-fallback'
-    ) => {
+    const openBrowser = async (fresh?: PrivateSeat, entry: BrowserMicrophoneEntry = 'native-fallback') => {
       if (!isCurrent() || state.callId !== callId) return false;
       if (fresh) {
         if (
@@ -481,6 +487,7 @@ async function performJoinRoom(generation: number, onMissingMicrophone?: () => v
           return false;
         if (!rotatedBrowserSeat) {
           rotatedBrowserSeat = fresh;
+          onPrivateSeatRotated?.(fresh);
           state.sessionToken = fresh.seatToken;
           state.peerId = fresh.peerId;
           if (state.self) state.self.id = fresh.peerId;

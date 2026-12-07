@@ -3,6 +3,9 @@ import { defineComponent, h } from 'vue';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import type { CallAnswer, CallBootstrap } from '@voiceroom/shared/contracts/rings';
 import { useVoiceSessionStore } from '@voiceroom/call/engine';
+import type { NativeVoiceBridge } from '@voiceroom/call/engine/desktop-capabilities';
+import type { PrivateCommands } from '@voiceroom/call/engine/native-private-api';
+import { getCallPorts } from '@voiceroom/call/engine/ports';
 import { useSessionStore } from '@/features/auth/session.store';
 import FriendCallHost from '@/features/friend-call/FriendCallHost.vue';
 import { useFriendCallStore } from '@/features/friend-call/friend-call.store';
@@ -124,4 +127,171 @@ test('browsing away and opening the DM from the rail retains one voice join with
   expect(voice.roomId).toBe('opaque-room');
   page.unmount();
   expect(voice.roomId).toBeNull();
+});
+
+test('a private call stays mounted during browser handoff and leaves with the replacement proof', async () => {
+  installFakeWebSocket();
+  connect.mockClear();
+  const self = authUser();
+  const peer = authUser({ id: 'ada', displayName: 'Ада' });
+  const callId = 'cafe0000-0000-4000-8000-000000000001';
+  const roomId = 'opaque-room';
+  const peerId = 'c-' + '1'.repeat(32);
+  const remote = 'c-' + '2'.repeat(32);
+  const seatToken = crypto.randomUUID();
+  const fresh = { roomId, peerId: 'c-' + '3'.repeat(32), seatToken: crypto.randomUUID() };
+  const generation = '4'.repeat(32);
+  const now = Date.now();
+  const call: CallAnswer['call'] = {
+    id: callId,
+    caller: self,
+    recipient: peer,
+    attempt: 1,
+    attemptInviterUserId: self.id,
+    phase: 'connected',
+    attemptResult: 'accepted',
+    revision: 4,
+    ringingExpiresAt: now + 45_000,
+    aloneDeadline: null,
+    startedAt: now,
+    firstConnectedAt: now,
+    endedAt: null,
+    durationMs: 0,
+    endReason: null,
+    endedByUserId: null,
+    allowedActions: ['leave'],
+    seats: [self, peer].map(({ id }) => ({ userId: id, status: 'present', reconnectUntil: null })),
+    serverNow: now,
+    messageId: 'voice-message'
+  };
+  const nativePath = `/api/call-rings/${callId}/native-voice`;
+  const actionPath = `/api/call-rings/${callId}/actions`;
+  const requests = stubFetch({
+    '/api/call-rings': { body: { ok: true, enabled: true, activeCalls: [], incoming: [], missed: [], serverNow: now } },
+    'POST /api/call-rings': {
+      body: { ok: true, disposition: 'start', call, voiceAdmission: { roomId, peerId, seatToken } }
+    },
+    [nativePath]: {
+      body: {
+        ok: true,
+        callId,
+        roomId,
+        room: roomId,
+        identity: peerId,
+        peer: remote,
+        generation,
+        url: 'wss://test.invalid',
+        token: 'scoped',
+        ttlSeconds: 30
+      }
+    },
+    [nativePath + '/activate']: { body: { ok: true } },
+    [nativePath + '/browser']: () => {
+      socket.receive({
+        type: 'call.state',
+        payload: {
+          call: {
+            ...call,
+            phase: 'connecting',
+            revision: 5,
+            seats: [
+              { userId: self.id, status: 'reconnecting', reconnectUntil: now + 30_000 },
+              { userId: peer.id, status: 'present', reconnectUntil: null }
+            ]
+          }
+        }
+      });
+      return { body: { ok: true, voiceAdmission: fresh } };
+    },
+    [actionPath]: { body: { ok: true, disposition: 'open', call } }
+  });
+  function privateCommand<K extends keyof PrivateCommands>(input: {
+    callId: string;
+    generation: string;
+    command: K;
+    payload: PrivateCommands[K][0];
+  }): Promise<PrivateCommands[K][1]>;
+  async function privateCommand({ command }: { command: keyof PrivateCommands }): Promise<unknown> {
+    switch (command) {
+      case 'private-status':
+        return { phase: 'secured', code: ['🐶', '🐱', '🐭', '🐰'], failure: null };
+      case 'owner-processing':
+        return { applied: true };
+      case 'owner-arm':
+        return { armed: true };
+      case 'owner-mic':
+        return { enabled: false };
+      case 'private-media-open':
+        throw new Error('private_media_ineligible');
+      default:
+        throw new Error('Unexpected private command');
+    }
+  }
+  const bridge: NativeVoiceBridge = {
+    getCapability: async () => ({
+      available: true,
+      protocol: { major: 1, minor: 3 },
+      privateVersion: 1,
+      privateMediaVersion: 2,
+      ownerAudio: { profile: 'webrtc-apm', maxGain: 2, noiseModes: ['browser', 'off', 'rnnoise'] }
+    }),
+    startPrivate: async () => ({ ok: true }),
+    privateCommand,
+    awaitCaptureCutoff: async () => true,
+    update: async () => ({ ok: true }),
+    start: vi.fn(),
+    stop: vi.fn(async () => {}),
+    listOutputs: async () => [],
+    onEvent: () => () => {}
+  };
+  const page = await renderWithApp(FriendCallHost, { route: APP_HOME });
+  await installWebCallPortsForTest();
+  getCallPorts().platform.desktop = { nativeVoice: bridge, nativeVoicePreference: 'on' };
+  useSessionStore(page.pinia).setUser(self);
+  const calls = useFriendCallStore(page.pinia);
+  const socket = FakeWebSocket.latest();
+  socket.open();
+  socket.receive({ type: 'ready', payload: { userId: self.id } });
+  await vi.waitFor(() => expect(calls.enabled).toBe(true));
+  const joins = () => socket.sent.filter(({ type }) => type === 'call.voice.join');
+  const replyToJoin = (id: string | undefined, local: string) => {
+    socket.receive({
+      type: 'room.snapshot',
+      id,
+      payload: {
+        roomId,
+        room: { roomId, avatarUrl: null, createdAt: 1, isStatic: false, name: '', peers: 2, relationship: 'member' },
+        peers: [
+          [local, self.id],
+          [remote, peer.id]
+        ].map(([id, accountUserId]) => ({
+          id,
+          accountUserId,
+          avatarAccent: null,
+          avatarColorKey: '',
+          avatarUrl: null,
+          serverMuted: false
+        })),
+        recentMessages: [],
+        voiceActiveSince: now,
+        mode: 'active',
+        nativePrivateVoice: true
+      }
+    });
+  };
+  await calls.dial(peer.id);
+  await vi.waitFor(() => expect(joins()).toHaveLength(1));
+  replyToJoin(joins()[0]?.id, peerId);
+  await vi.waitFor(() => expect(joins()).toHaveLength(2));
+  expect(joins()[1]?.payload).toEqual({ callId, seatToken: fresh.seatToken });
+  replyToJoin(joins()[1]?.id, fresh.peerId);
+  await vi.waitFor(() => expect(connect).toHaveBeenCalledOnce());
+  expect(calls.voice?.callId).toBe(callId);
+  expect(requests.calls.filter(({ url }) => url === actionPath)).toHaveLength(0);
+  await calls.leave();
+  const leaves = requests.calls.filter(({ url }) => url === actionPath);
+  expect(leaves).toHaveLength(1);
+  expect(leaves[0]?.body).toMatchObject({ action: 'leave', seatToken: fresh.seatToken });
+  expect(joins()).toHaveLength(2);
+  page.unmount();
 });

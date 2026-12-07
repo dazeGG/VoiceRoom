@@ -126,6 +126,7 @@ export function createCallRingService({
   // after-commit effects, without holding transactions across voice operations.
   let work = Promise.resolve();
   const intents = new Map<string, SeatIntent>();
+  const browserHandoffs = new Map<string, { peerId: string; reconnectUntil: number }>();
   // An existing call has one durable creation key. Keep coalesced starts
   // fenced against a later attempt while this roster process is alive.
   const coalescedStarts = new BoundedMap<
@@ -157,7 +158,12 @@ export function createCallRingService({
 
   function seats(call: VoiceCall): CallSeat[] {
     return users(call).map((userId) => {
-      const seat = call.phase === 'closed' ? null : voice.seat(call.roomId, seatId(call, userId));
+      const peerId = seatId(call, userId);
+      const seat = call.phase === 'closed' ? null : voice.seat(call.roomId, peerId);
+      const handoff = call.phase === 'closed' ? undefined : browserHandoffs.get(key(call, userId));
+      if (!seat && handoff?.peerId === peerId) {
+        return { userId, status: 'reconnecting', reconnectUntil: handoff.reconnectUntil };
+      }
       return {
         userId,
         status: !seat ? 'absent' : seat.connection ? 'present' : 'reconnecting',
@@ -216,6 +222,7 @@ export function createCallRingService({
 
   function fenceSeat(call: VoiceCall, userId: string) {
     intents.delete(key(call, userId));
+    browserHandoffs.delete(key(call, userId));
     voice.fence(call.roomId, userId, seatId(call, userId));
   }
 
@@ -224,6 +231,7 @@ export function createCallRingService({
     if (call.phase === 'closed' && !scheduledClosedEvictions.has(call.id)) {
       for (const userId of users(call)) {
         intents.delete(key(call, userId));
+        browserHandoffs.delete(key(call, userId));
         if (!change.changed || voice.seat(call.roomId, seatId(call, userId))) fenceSeat(call, userId);
       }
       scheduledClosedEvictions.add(call.id);
@@ -557,7 +565,9 @@ export function createCallRingService({
         }
         const result = await voice.join(connection, handoff, user, ip, requestId);
         if (result.ok) {
-          const intent = intents.get(key(call, user.id));
+          const id = key(call, user.id);
+          browserHandoffs.delete(id);
+          const intent = intents.get(id);
           if (intent) intent.joined = true;
           const current = await settle(call.id, user.id, { userId: user.id, departed: false });
           if (intent && result.reconnecting) intent.leaveSinceRevision = current.call.revision;
@@ -651,6 +661,14 @@ export function createCallRingService({
     if (!row || row.account_id !== viewer.userId || row.id.replaceAll('-', '') !== body.generation) return notFound();
     if (row.phase !== 'rotated') {
       const seat = await activePrivateSeat(viewer, id, body.seatToken);
+      const handoffKey = `${id}:${viewer.userId}`;
+      // The durable peer ID changes before the client can join with its new proof.
+      if (!browserHandoffs.has(handoffKey)) {
+        browserHandoffs.set(handoffKey, {
+          peerId: row.browser_peer_id,
+          reconnectUntil: (clock ?? Date.now)() + graceMs
+        });
+      }
       await mode.rotate(seat, body.generation);
     } else if (
       !tokensMatch(row.seat_proof_hash, createHash('sha256').update(body.seatToken).digest('hex')) ||
@@ -712,6 +730,7 @@ export function createCallRingService({
       const now = await repository.now();
       for (const [id, intent] of intents) if (!intent.joined && intent.expiresAt <= now) intents.delete(id);
       for (const call of await repository.list()) await settle(call.id, null);
+      for (const [id, handoff] of browserHandoffs) if (handoff.reconnectUntil <= now) browserHandoffs.delete(id);
       await repository.checkpointConnected(now);
       for (const call of await repository.listClosed(now - CALL_RETENTION_MS)) {
         if (!voice.cleanup.pendingInRoom(call.roomId) && (await repository.prune(call, now))) {
