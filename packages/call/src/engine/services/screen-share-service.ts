@@ -1,4 +1,11 @@
-import { getBrowserVideoRoom, prepareBrowserVideo } from './native-voice-owner';
+import {
+  canTryOwnerRawVideo,
+  getBrowserVideoRoom,
+  hasOwnerRawVideo,
+  prepareBrowserVideo,
+  stopOwnerRawVideo,
+  tryOwnerRawVideo
+} from './native-voice-owner';
 import { privateMediaSources, togglePrivateMedia } from './native-private-call';
 import { getInstalledCallPorts } from '../ports';
 import { t } from '@voiceroom/ui-kit/i18n';
@@ -134,7 +141,25 @@ async function startScreenShare(profileId: string = getSelectedScreenProfileId()
       return;
     }
     const audio = stream.getAudioTracks().some((track) => track.readyState !== 'ended');
-    const route = prepareBrowserVideo(audio ? ['screen_share', 'screen_share_audio'] : ['screen_share']);
+    const rawProfile = getScreenProfile(grant?.profileId || profile.id);
+    const raw =
+      !audio &&
+      canTryOwnerRawVideo() &&
+      ['balanced-30', 'high-30'].includes(rawProfile.id) &&
+      (await tryOwnerRawVideo(
+        videoTrack,
+        {
+          source: 'screen',
+          width: rawProfile.width,
+          height: rawProfile.height,
+          maxBitrate: rawProfile.videoBitrate,
+          maxFramerate: rawProfile.frameRate
+        },
+        current
+      ));
+    const route = raw
+      ? undefined
+      : prepareBrowserVideo(audio ? ['screen_share', 'screen_share_audio'] : ['screen_share']);
     if (route && !(await route)) return;
     if (!current()) return;
     if (seat !== state.sessionToken) {
@@ -155,7 +180,7 @@ async function startScreenShare(profileId: string = getSelectedScreenProfileId()
       profile = getScreenProfile(grantedProfileId);
       await applyScreenCaptureProfile(stream, profile);
     }
-    if (!current() || getBrowserVideoRoom() !== room) return;
+    if (!current() || (!raw && getBrowserVideoRoom() !== room)) return;
     profile = createSourceScreenProfile(profile, videoTrack);
 
     state.localScreenStream = stream;
@@ -171,9 +196,9 @@ async function startScreenShare(profileId: string = getSelectedScreenProfileId()
         log.error('screen share failed', errorContext(error))
       );
     });
-    await publishLocalScreenTracks();
+    if (!raw) await publishLocalScreenTracks();
     if (!current() || state.localScreenStream !== stream) return;
-    await applyLocalScreenEncodingProfile(profile);
+    if (!raw) await applyLocalScreenEncodingProfile(profile);
     if (!current() || state.localScreenStream !== stream) return;
     startLocalScreenStatsMonitor();
 
@@ -235,7 +260,7 @@ async function stopScreenShare(
     state.localScreenStream = null;
     stopLocalScreenStatsMonitor({ refresh: false });
 
-    const unpublishing = unpublishLocalScreenTracks(false);
+    const unpublishing = stopOwnerRawVideo('screen') ?? unpublishLocalScreenTracks(false);
     stopLocalScreenAudioCapture();
     stopStream(previousStream);
     await unpublishing;
@@ -293,6 +318,7 @@ function showScreenShareStartedToast(profile: ScreenProfile): void {
 }
 
 export function stopLocalScreenStream(): void {
+  void stopOwnerRawVideo('screen');
   screenAttempt++;
   state.screenStarting = false;
   state.screenStopping = false;
@@ -385,6 +411,7 @@ async function updateLocalScreenStats(): Promise<void> {
     stopLocalScreenStatsMonitor();
     return;
   }
+  if (hasOwnerRawVideo('screen')) return;
 
   const publication = findLocalScreenVideoPublication();
   const track = publication?.track;

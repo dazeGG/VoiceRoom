@@ -4,7 +4,8 @@ import { Pressable, Button } from '@voiceroom/ui-kit/components';
 // whole, and a blurred copy of the same frame fills the rest of the tile.
 import { t } from '@/shared/i18n';
 import { HeadphoneOff, MicOff, MonitorPlay } from '@lucide/vue';
-import { computed, ref, type Directive } from 'vue';
+import { computed, ref, watch, type Directive } from 'vue';
+import { presentRemoteCamera } from '@voiceroom/call/engine/services/livekit/remote-participants';
 import type { Participant } from '@voiceroom/call/engine/core/types';
 import { state as roomState } from '@voiceroom/call/engine/core/room-runtime.store';
 import { enterScreenView } from '@voiceroom/call/engine/ui/screen-view';
@@ -35,6 +36,14 @@ const imageFailed = computed(() => failedAvatarUrl.value !== null && failedAvata
 const cameraStream = computed(() => participant.cameraStream);
 const mirrored = computed(() => participant.isLocal && roomState.cameraFacing !== 'environment');
 const canWatch = computed(() => !participant.isLocal && participant.screen);
+
+watch(
+  [cameraStream, () => participant.isLocal],
+  ([stream, local], _previous, onCleanup) => {
+    if (stream && !local) onCleanup(presentRemoteCamera(stream));
+  },
+  { immediate: true, flush: 'post' }
+);
 
 function showCamera(video: HTMLVideoElement, stream: MediaStream): void {
   video.srcObject = stream;

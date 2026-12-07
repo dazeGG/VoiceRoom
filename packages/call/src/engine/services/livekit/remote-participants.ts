@@ -1,3 +1,4 @@
+import { isCameraOffscreen, observeCameraPresentation } from './camera-presentation';
 import { isCallPublicationAllowed } from '../../e2ee/call-room-e2ee';
 import { getCallPorts, getInstalledCallPorts } from '../../ports';
 // The other people in the call as LiveKit reports them: their participants,
@@ -50,6 +51,7 @@ import { nativeReceiveRoute } from '../../core/native-receive-route';
 import {
   mediaCompanionIdentity,
   mediaOwnerIdentity,
+  videoPublisherIdentity,
   mediaParticipantPeerId,
   mediaPeerId
 } from '../../core/media-owners';
@@ -166,8 +168,9 @@ export function detachRemoteMediaParticipant(participant: RemoteParticipant, iss
   if (peer.livekitParticipant === participant) detachLiveKitParticipant(peer, issue);
 }
 
-function unsubscribeAll(participant: RemoteParticipant): void {
+function unsubscribeAll(participant: RemoteParticipant, preserveMicrophone = false): void {
   participant.trackPublications.forEach((publication) => {
+    if (preserveMicrophone && isMicrophonePublication(publication)) return;
     clearScreenSubscriptionRetry(publication);
     if (publication.isSubscribed || publication.isDesired) setRemotePublicationSubscribed(publication, false);
   });
@@ -185,8 +188,9 @@ export function syncLiveKitParticipants(room: Room | null = state.livekitRoom ??
       peer.stream = null;
     }
     const video = peer.livekitMediaParticipant;
-    if (video && mediaParticipantPeerId(video.identity) !== peer.id) {
-      unsubscribeAll(video);
+    const publisher = videoPublisherIdentity(peer.id) ?? peer.id;
+    if (video && video.identity !== publisher) {
+      unsubscribeAll(video, video === peer.livekitParticipant);
       releaseVideo(peer);
     }
   }
@@ -224,7 +228,7 @@ export function createLiveKitParticipant(participant: RemoteParticipant): Partic
   )
     return null;
 
-  const media = mediaCompanionIdentity(peerId);
+  const media = videoPublisherIdentity(peerId);
   const carriesMic = mediaPeerId(participant.identity) === peerId && !isMixedReceiverParticipant(participant);
   const carriesVideo = media === participant.identity || (!isLiveKitOnlyIdentity(participant.identity) && !media);
   const screenPresence = getScreenPublicationPresence(
@@ -343,7 +347,7 @@ export function syncLiveKitPublicationSubscription(peer: Participant, publicatio
     const subscribed = getInstalledCallPorts()?.mediaPolicy.camera !== false;
     setRemotePublicationSubscribed(publication, subscribed);
     if (!subscribed) return;
-    applyRemoteVideoVisibility(publication);
+    applyRemoteVideoVisibility(peer, publication);
     void applyRemoteCameraDemand(peer, publication);
     return;
   }
@@ -353,7 +357,7 @@ export function syncLiveKitPublicationSubscription(peer: Participant, publicatio
     if (!subscribed) clearScreenSubscriptionRetry(publication);
     setRemotePublicationSubscribed(publication, subscribed);
     if (subscribed && isScreenVideoPublication(publication)) {
-      applyRemoteVideoVisibility(publication);
+      applyRemoteVideoVisibility(peer, publication);
       void applyRemoteScreenVideoDemand(peer, publication);
     }
     if (subscribed) {
@@ -432,12 +436,19 @@ async function applyRemoteCameraDemand(peer: Participant, publication: RemoteTra
  * it. The subscription stays, so the picture is back with the next keyframe as
  * soon as the app is shown, and screen audio and voices keep playing.
  */
-function applyRemoteVideoVisibility(publication: RemoteTrackPublication): void {
+function applyRemoteVideoVisibility(peer: Participant, publication: RemoteTrackPublication): void {
   if (!isCameraPublication(publication) && !isScreenVideoPublication(publication)) return;
   if (isCameraPublication(publication) && getInstalledCallPorts()?.mediaPolicy.camera === false) return;
   // setEnabled only works on a publication we subscribe to.
   if (typeof publication.setEnabled !== 'function' || publication.isDesired === false) return;
-  const visible = getCallPorts().platform.isVisible();
+  const offscreen =
+    isCameraPublication(publication) &&
+    !mixedReceiver &&
+    !nativeReceiveRoute.active &&
+    peer.cameraStream &&
+    peer.cameraStream.getVideoTracks()[0] === publication.track?.mediaStreamTrack &&
+    isCameraOffscreen(peer.cameraStream);
+  const visible = getCallPorts().platform.isVisible() && !offscreen;
   if (publication.isEnabled === visible) return;
   publication.setEnabled(visible);
 }
@@ -446,7 +457,23 @@ export function syncRemoteVideoVisibility(): void {
   for (const peer of state.peers.values()) {
     const participant = videoParticipant(peer);
     participant?.trackPublications.forEach((publication) => {
-      if (mayReceive(participant, publication)) applyRemoteVideoVisibility(publication);
+      if (mayReceive(participant, publication)) applyRemoteVideoVisibility(peer, publication);
+    });
+  }
+}
+
+export function presentRemoteCamera(stream: MediaStream, video?: HTMLVideoElement): () => void {
+  return observeCameraPresentation(stream, () => syncRemoteCameraVisibility(stream), video);
+}
+
+function syncRemoteCameraVisibility(stream: MediaStream): void {
+  for (const peer of state.peers.values()) {
+    if (peer.cameraStream !== stream) continue;
+    const participant = videoParticipant(peer);
+    participant?.trackPublications.forEach((publication) => {
+      if (isCameraPublication(publication) && mayReceive(participant, publication)) {
+        applyRemoteVideoVisibility(peer, publication);
+      }
     });
   }
 }
@@ -507,7 +534,7 @@ async function scheduleScreenSubscriptionRetry(
     retry: () => {
       publication.setSubscribed(false);
       publication.setSubscribed(true);
-      applyRemoteVideoVisibility(publication);
+      applyRemoteVideoVisibility(peer, publication);
       if (isScreenVideoPublication(publication)) void applyRemoteScreenVideoDemand(peer, publication);
     }
   });
@@ -623,8 +650,11 @@ export function handleLiveKitTrackSubscribed(
       return;
     }
     peer.camera = true;
-    peer.cameraStream = mediaTrack.readyState === 'ended' ? null : markRaw(new MediaStream([mediaTrack]));
-    applyRemoteVideoVisibility(publication);
+    if (mediaTrack.readyState === 'ended') peer.cameraStream = null;
+    else if (peer.cameraStream?.getVideoTracks()[0] !== mediaTrack) {
+      peer.cameraStream = markRaw(new MediaStream([mediaTrack]));
+    }
+    applyRemoteVideoVisibility(peer, publication);
     void applyRemoteCameraDemand(peer, publication);
     return;
   }
@@ -632,7 +662,7 @@ export function handleLiveKitTrackSubscribed(
   const stream = track.mediaStream || new MediaStream([mediaTrack]);
   if (isScreenVideoPublication(publication)) {
     screenRecoveryGrace.cancel(peer.id);
-    applyRemoteVideoVisibility(publication);
+    applyRemoteVideoVisibility(peer, publication);
     void applyRemoteScreenVideoDemand(peer, publication);
     if (mediaTrack.readyState !== 'ended') attachRemoteScreenStream(peer, screenPublicationStream(peer, track));
     if (mediaTrack.readyState !== 'ended') clearScreenSubscriptionRetry(publication);

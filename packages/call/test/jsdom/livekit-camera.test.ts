@@ -981,3 +981,65 @@ test('camera-off policy blocks local capture and remote camera subscription', as
   expect(remoteCamera.calls.subscribed).not.toContain(true);
   expect(microphone.calls.subscribed).toEqual([true]);
 });
+
+test('camera forwarding pauses only when every presentation is confidently offscreen', async () => {
+  const { lk, camera, participant } = await loadRemoteCamera();
+  await lk.service.connectLiveKitRoom('room-1');
+  const peer = defined(lk.syncParticipant(participant), 'peer');
+  const stream = defined(peer.cameraStream, 'camera stream');
+  const { presentRemoteCamera } = await import('@voiceroom/call/engine/services/livekit/remote-participants');
+  const observers: Array<(visible: boolean, known: boolean) => void> = [];
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(readonly notify: (entries: unknown[]) => void) {}
+      observe() {
+        observers.push((visible, known) => {
+          const rect = new DOMRect(0, 0, 100, 100);
+          this.notify([{ isIntersecting: visible, boundingClientRect: rect, rootBounds: known ? rect : null }]);
+        });
+      }
+      disconnect() {}
+    }
+  );
+  const first = document.createElement('video');
+  const second = document.createElement('video');
+  document.body.append(first, second);
+  vi.useFakeTimers();
+  const stopFirst = presentRemoteCamera(stream, first);
+  const stopSecond = presentRemoteCamera(stream, second);
+  try {
+    const observeFirst = defined(observers[0], 'first observer');
+    const observeSecond = defined(observers[1], 'second observer');
+    observeFirst(false, true);
+    observeSecond(false, false);
+    vi.advanceTimersByTime(300);
+    expect(camera.calls.enabled).toEqual([]);
+
+    observeSecond(false, true);
+    vi.advanceTimersByTime(299);
+    observeSecond(true, true);
+    vi.advanceTimersByTime(300);
+    expect(camera.calls.enabled).toEqual([]);
+
+    observeSecond(false, true);
+    vi.advanceTimersByTime(300);
+    expect(camera.calls.enabled).toEqual([false]);
+    expect(camera.calls.subscribed).toEqual([true]);
+    lk.syncParticipant(participant);
+    expect(peer.cameraStream).toBe(stream);
+    expect(camera.calls.enabled).toEqual([false]);
+    const stopPip = presentRemoteCamera(stream);
+    expect(camera.calls.enabled).toEqual([false, true]);
+    stopPip();
+    expect(camera.calls.enabled).toEqual([false, true, false]);
+    observeFirst(true, true);
+    expect(camera.calls.enabled).toEqual([false, true, false, true]);
+  } finally {
+    stopFirst();
+    stopSecond();
+    first.remove();
+    second.remove();
+    vi.useRealTimers();
+  }
+});

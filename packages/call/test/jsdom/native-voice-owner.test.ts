@@ -1273,6 +1273,138 @@ test('mixed voice-only entry accepts generation-bound PCM before capture and ign
   expect(f.stopBus).toHaveBeenCalledOnce();
 });
 
+test.each(['I420', 'NV12'])('the ordinary camera button publishes and revokes a consented %s track', async (format) => {
+  const f = await mixedFixture();
+  const ySize = 1280 * 720;
+  const chromaSize = ySize / 4;
+  const expected = new Uint8Array(ySize + 2 * chromaSize);
+  const captured = new Uint8Array(expected.length);
+  for (let i = 0; i < ySize; i++) expected[i] = i % 251;
+  captured.set(expected.subarray(0, ySize));
+  for (let i = 0; i < chromaSize; i++) {
+    const u = i % 256;
+    const v = 255 - u;
+    expected[ySize + i] = u;
+    expected[ySize + chromaSize + i] = v;
+    captured[ySize + (format === 'NV12' ? 2 * i : i)] = u;
+    captured[ySize + (format === 'NV12' ? 2 * i + 1 : chromaSize + i)] = v;
+  }
+  const frame = {
+    format,
+    visibleRect: { x: 0, y: 0, width: 1280, height: 720 },
+    displayWidth: 960,
+    displayHeight: 540,
+    colorSpace: { transfer: 'smpte170m' },
+    timestamp: 1000,
+    copyTo: vi.fn(async (destination: Uint8Array) => {
+      destination.set(captured);
+      return [];
+    }),
+    close: vi.fn()
+  };
+  vi.stubGlobal('VideoFrame', function VideoFrame() {});
+  const secondFrame = {
+    ...frame,
+    timestamp: 100_000,
+    copyTo: vi.fn(async (destination: Uint8Array) => {
+      destination.set(captured);
+      return [];
+    }),
+    close: vi.fn()
+  };
+  let offerSecondFrame: () => void = () => {
+    throw Error('missing camera processor');
+  };
+  vi.stubGlobal(
+    'MediaStreamTrackProcessor',
+    class {
+      readable = new ReadableStream<typeof frame>({
+        start(sink) {
+          sink.enqueue(frame);
+          offerSecondFrame = () => sink.enqueue(secondFrame);
+        }
+      });
+    }
+  );
+  const grant = vi.fn<NonNullable<NonNullable<CallTransport['nativeOwner']>['rawVideo']>>(async () => ({
+    ok: true,
+    version: 2,
+    leaseId,
+    expiresAt: Date.now() + 60_000
+  }));
+  let demandSid = 'TR_camera';
+  const raw = vi.fn<NonNullable<NativeOwnerCommands['ownerRawVideo']>>(async ({ command }) => {
+    if (command === 'owner-raw-video-add') return { ok: true, sid: 'TR_camera' };
+    if (command === 'owner-raw-video-remove') return { ok: true, removed: true };
+    if (command === 'owner-raw-video-demand') return { ok: true, sid: demandSid, needed: false };
+    return { ok: true, accepted: true };
+  });
+  raw.mockResolvedValueOnce({ ok: false, code: 'video-source-denied' });
+  f.ports.platform.desktop.nativeVoice = { ...f.bridge, pushOwnerPlayout: f.push, ownerRawVideo: raw };
+  f.ports.transport.nativeOwner = { ...f.api, media: { admit: vi.fn(), lease: vi.fn() }, rawVideo: grant };
+  f.bridge.getCapability.mockResolvedValue({
+    ...multiModeCapability,
+    rawVideoVersion: 1,
+    ownerAudio: { ...multiModeCapability.ownerAudio, browserPlayoutVersion: 1 }
+  });
+  const supportsDemand = format === 'NV12';
+  f.bridge.startOwner.mockResolvedValue({
+    ok: true,
+    rawVideoVersion: 1,
+    ...(supportsDemand && { rawVideoDemandVersion: 1 })
+  });
+  await f.startMixed();
+  expect(f.owner.canTryOwnerRawVideo()).toBe(true);
+  expect(grant).not.toHaveBeenCalled();
+  f.ports.transport.realtime.requestMediaGrant = async () => ({ roomId, kind: 'camera', granted: true });
+  const track = new FakeMediaStreamTrack('consented-camera', 'video');
+  vi.spyOn(track, 'getSettings').mockReturnValue({ width: 960, height: 540, frameRate: 24 });
+  const camera = markRaw(new FakeMediaStream([track]));
+  const getUserMedia = vi.fn(async () => camera);
+  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } });
+  const { toggleCamera } = await import('../../src/engine/services/camera-service');
+  const starting = toggleCamera();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(raw).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(50);
+  await starting;
+  expect(getUserMedia).toHaveBeenCalledBefore(grant);
+  expect(grant).toHaveBeenCalledExactlyOnceWith({ ...member, leaseId, camera: true, screen: false });
+  expect(raw.mock.calls.map(([message]) => message.command)).toEqual([
+    'owner-raw-video-add',
+    'owner-raw-video-add',
+    'owner-raw-video-frame',
+    ...(supportsDemand ? ['owner-raw-video-demand'] : [])
+  ]);
+  expect(raw.mock.calls[2]?.[0].payload).toMatchObject({ width: 1280, height: 720, sequence: 1 });
+  const sent = raw.mock.calls[2]?.[0];
+  if (sent?.command !== 'owner-raw-video-frame') throw Error('missing raw camera frame');
+  expect(frame.copyTo.mock.calls[0]?.[0]).toBe(sent.payload.bytes);
+  expect(sent.payload.bytes.byteLength).toBe(expected.length);
+  expect(sent.payload.bytes.every((byte, i) => byte === expected[i])).toBe(true);
+  expect(frame.close).toHaveBeenCalledOnce();
+  offerSecondFrame();
+  await vi.advanceTimersByTimeAsync(350);
+  if (supportsDemand) {
+    expect(secondFrame.copyTo).not.toHaveBeenCalled();
+    expect(track.readyState).toBe('live');
+    // A reply for a different publication must release the pause.
+    demandSid = 'TR_retired';
+    await vi.advanceTimersByTimeAsync(100);
+  }
+  expect(secondFrame.copyTo).toHaveBeenCalledOnce();
+  expect(secondFrame.close).toHaveBeenCalledOnce();
+  expect(raw.mock.calls.filter(([request]) => request.command === 'owner-raw-video-frame')).toHaveLength(2);
+  expect(f.state.localCameraStream).toBe(camera);
+  expect(f.ensure).not.toHaveBeenCalled();
+  await toggleCamera();
+  expect(track.readyState).toBe('ended');
+  expect(raw.mock.lastCall?.[0]).toMatchObject({ command: 'owner-raw-video-remove', payload: { sid: 'TR_camera' } });
+  expect(grant).toHaveBeenLastCalledWith({ ...member, leaseId, camera: false, screen: false });
+  expect(f.bridge.stop).not.toHaveBeenCalled();
+  expect(f.browser).not.toHaveBeenCalled();
+});
+
 test('mixed camera and screen demand expands and shrinks exact companion sources while native voice stays active', async () => {
   const f = await mixedFixture();
   await f.startMixed();

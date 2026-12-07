@@ -416,6 +416,9 @@ export function joinVoiceRoom(
     nativeVoicePolicyUpdates: true,
     nativeVoiceOwnerV2: true,
     nativeVoiceMixedV1: true,
+    ...(globalThis.RTCRtpReceiver?.getCapabilities?.('video')?.codecs.some(
+      (codec) => codec.mimeType.toLowerCase() === 'video/h264'
+    ) && { nativeVoiceH264Receive: true }),
     ...(guestId ? { guestId, clientId: guestId } : {}),
     ...(desktopVersion ? { desktopVersion } : {})
   };

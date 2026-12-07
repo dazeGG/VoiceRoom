@@ -57,7 +57,33 @@ export type NativeVoiceEvent = { callId: string } & (
 type NativeVoiceResult = { ok: true } | { ok: false; code: string };
 
 type OwnerCall = { callId: string; leaseId: string };
+export type NativeRawVideoProfile = {
+  source: 'camera' | 'screen';
+  width: number;
+  height: number;
+  maxBitrate: number;
+  maxFramerate: number;
+};
+export type NativeRawVideoCommand =
+  | { command: 'owner-raw-video-add'; payload: NativeRawVideoProfile }
+  | { command: 'owner-raw-video-remove' | 'owner-raw-video-demand'; payload: { sid: string } }
+  | {
+      command: 'owner-raw-video-frame';
+      payload: {
+        sid: string;
+        sequence: number;
+        timestampUs: number;
+        width: number;
+        height: number;
+        bytes: Uint8Array;
+      };
+    };
 export interface NativeOwnerCommands {
+  ownerRawVideo?(
+    input: OwnerCall & { generation: string } & NativeRawVideoCommand
+  ): Promise<
+    { ok: true; sid?: string; removed?: true; accepted?: true; needed?: boolean } | { ok: false; code: string }
+  >;
   pushOwnerPlayout?(
     input: OwnerCall & { generation: string; sequence: number; pcm: Int16Array }
   ): Promise<NativeVoiceResult>;
@@ -69,7 +95,7 @@ export interface NativeOwnerCommands {
         generation: string;
         expiresAt: number;
       }
-  ): Promise<NativeVoiceResult>;
+  ): Promise<{ ok: true; rawVideoVersion?: 1; rawVideoDemandVersion?: 1 } | { ok: false; code: string }>;
   listOwnerInputs(input: OwnerCall): Promise<Array<{ id: string; name: string; isDefault: boolean }>>;
   setOwnerProcessing(
     input: OwnerCall & { gain: number; gateThreshold: number; noiseMode?: NoiseMode }
@@ -89,6 +115,7 @@ export interface NativeVoiceBridge extends Partial<NativeOwnerCommands>, Partial
     protocol: { major: 1; minor: number };
     reason?: string;
     ownerVersion?: 2;
+    rawVideoVersion?: 1;
     privateVersion?: 1;
     privateMediaVersion?: 1 | 2;
     ownerAudio?: {

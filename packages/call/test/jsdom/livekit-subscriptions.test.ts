@@ -130,6 +130,42 @@ test('a mapped camera and a separate native microphone share one roster peer acr
   expect(peer?.livekitParticipant?.identity).toBe(identity);
 });
 
+test('revoking native camera permission keeps the microphone subscribed on the same participant', async () => {
+  const lk = await loadLiveKitHarness({ autoResolveClient: true });
+  const { applyMediaOwners } = await import('../../src/engine/core/media-owners');
+  const peerId = 'raw-peer';
+  const identity = peerId + '#owner.' + '1'.repeat(32);
+  const microphone = fakePublication('microphone');
+  const camera = fakePublication('camera');
+  const audio = fakePublication('screen-audio');
+  const publisher = fakeParticipant(identity, [microphone.publication, camera.publication, audio.publication]);
+  lk.syncParticipant(publisher);
+  lk.state.serverPeerIds.add(peerId);
+  lk.state.serverPeerSyncReady = true;
+  expect(
+    applyMediaOwners('room', {
+      version: 2,
+      mediaRevision: 17,
+      revision: 1,
+      owners: [{ peerId, identity, rawVideo: ['camera'] }]
+    })
+  ).toBe(true);
+  const peer = lk.service.syncLiveKitParticipantById(peerId);
+  expect(peer?.livekitParticipant?.identity).toBe(identity);
+  expect(peer?.livekitMediaParticipant?.identity).toBe(identity);
+  expect(microphone.calls.subscribed).toEqual([true]);
+  expect(camera.calls.subscribed).toEqual([true]);
+  expect(audio.calls.subscribed).not.toContain(true);
+
+  expect(applyMediaOwners('room', { version: 2, mediaRevision: 17, revision: 2, owners: [{ peerId, identity }] })).toBe(
+    true
+  );
+  lk.service.syncLiveKitParticipants();
+  expect(peer?.livekitMediaParticipant).toBeNull();
+  expect(camera.calls.subscribed).toEqual([true, false]);
+  expect(microphone.calls.subscribed).toEqual([true]);
+});
+
 test('remote voices are subscribed while the output is on and unsubscribed while deafened', async () => {
   const lk = await loadLiveKitHarness({ autoResolveClient: true });
   const mic = fakePublication('microphone', { isSubscribed: true, track: liveAudioTrack() });

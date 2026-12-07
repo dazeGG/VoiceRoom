@@ -7,6 +7,7 @@ import {
 import type { NativeVoiceOwnerStatusRequest, NativeVoiceFallbackReason } from '@voiceroom/shared/contracts/admission';
 import type { Room } from 'livekit-client';
 import type { NativeOwnerMedia, OwnerMediaSource } from './native-owner-media';
+import { NativeOwnerRawVideo, supportsRawVideoCapture } from './native-owner-raw-video';
 import { beginOwnerBrowserPlayout } from './audio-bus';
 import type { RoomSnapshot } from '@voiceroom/shared/contracts/realtime';
 import { nativeVoiceOwnerIdentity } from '@voiceroom/shared/validation';
@@ -33,7 +34,12 @@ import {
   getStoredNotificationVolume,
   resolveNoiseMode
 } from '../core/settings';
-import type { NativeVoiceBridge, NativeOwnerCommands, OwnerMediaSnapshot } from '../desktop-capabilities';
+import type {
+  NativeVoiceBridge,
+  NativeOwnerCommands,
+  NativeRawVideoProfile,
+  OwnerMediaSnapshot
+} from '../desktop-capabilities';
 import { getInstalledCallPorts } from '../ports';
 import { setParticipantSpeaking } from '../room/participants';
 import { ExclusivePlayoutWatch } from '../media/native-playout-watch';
@@ -49,6 +55,7 @@ type Candidate = {
   api: Api;
   apm: boolean;
   mixed: boolean;
+  rawVideo?: boolean;
   maxGain: number;
   modes: readonly NoiseMode[] | undefined;
 };
@@ -92,6 +99,8 @@ export function probeNativeOwner(): Promise<Candidate | undefined> | undefined {
               bridge,
               api,
               apm: cap.ownerAudio?.profile === 'webrtc-apm',
+              rawVideo:
+                cap.rawVideoVersion === 1 && !!bridge.ownerRawVideo && !!api.rawVideo && supportsRawVideoCapture(),
               mixed:
                 !!api.media &&
                 !!bridge.pushOwnerPlayout &&
@@ -184,6 +193,26 @@ export function prepareBrowserVideo(sources: readonly OwnerMediaSource[]): Promi
   return owner?.prepareVideo(sources) ?? requirePrivateBrowserMedia();
 }
 
+export function canTryOwnerRawVideo(): boolean {
+  return owner?.canStartRawVideo() === true;
+}
+
+export function tryOwnerRawVideo(
+  track: MediaStreamTrack,
+  profile: NativeRawVideoProfile,
+  isCurrent: () => boolean
+): Promise<boolean> | undefined {
+  return owner?.startRawVideo(track, profile, isCurrent);
+}
+
+export function hasOwnerRawVideo(source: NativeRawVideoProfile['source']): boolean {
+  return owner?.rawVideoSource === source;
+}
+
+export function stopOwnerRawVideo(source: NativeRawVideoProfile['source']): Promise<void> | undefined {
+  return owner?.stopRawVideo(source);
+}
+
 export function requireBrowserMedia(reason: OwnerHandoffReason = 'media'): Promise<boolean> | undefined {
   return owner?.fallback(reason) ?? requirePrivateBrowserMedia();
 }
@@ -206,10 +235,10 @@ export function connectNativeOwner(
   return next.connect();
 }
 
-function hasVideoDemand(): boolean {
+function hasVideoDemand(rawSource?: NativeRawVideoProfile['source']): boolean {
   return !!(
-    state.localCameraStream ||
-    state.localScreenStream ||
+    (rawSource !== 'camera' && state.localCameraStream) ||
+    (rawSource !== 'screen' && state.localScreenStream) ||
     state.screenSubscribedPeerIds.size ||
     [...state.peers.values()].some((p) => !p.isLocal && (p.camera || p.screen))
   );
@@ -260,6 +289,7 @@ class OwnerSession {
   private inputId = '';
   private endpoint: string | null = null;
   private companion?: NativeOwnerMedia;
+  private rawVideo?: NativeOwnerRawVideo;
   private readonly requestedSources = new Set<OwnerMediaSource>();
   private mediaTransition?: { target: string; done: Promise<boolean> };
   private browserPlayout?: Promise<Awaited<ReturnType<typeof beginOwnerBrowserPlayout>>>;
@@ -311,10 +341,45 @@ class OwnerSession {
     return this.companion?.room;
   }
 
+  get rawVideoSource() {
+    return this.rawVideo?.source;
+  }
+
+  canStartRawVideo(): boolean {
+    return (
+      this.current &&
+      this.armed &&
+      !!this.rawVideo &&
+      !this.rawVideo.source &&
+      !this.requestedSources.size &&
+      !state.callId &&
+      !state.videoRelieved
+    );
+  }
+
+  async startRawVideo(
+    track: MediaStreamTrack,
+    profile: NativeRawVideoProfile,
+    current: () => boolean
+  ): Promise<boolean> {
+    const raw = this.rawVideo;
+    if (!raw || !this.canStartRawVideo()) return false;
+    const started = await raw.start(track, profile, () => this.current && current());
+    if (started && this.current && current()) return true;
+    await raw.stop(profile.source);
+    return false;
+  }
+
+  stopRawVideo(source: NativeRawVideoProfile['source']): Promise<void> | undefined {
+    if (this.rawVideo?.source !== source) return;
+    return this.rawVideo.stop(source);
+  }
+
   async prepareVideo(sources: readonly OwnerMediaSource[]): Promise<boolean> {
     if (this.switching) return this.switching;
     if (!this.current) return false;
     if (!this.armed || !this.companion) return this.fallback('media');
+    if (sources.length && this.rawVideoSource) return this.fallback('media');
     for (const source of sources) this.requestedSources.add(source);
     let transition = this.routeVideo(true);
     while (transition) {
@@ -340,9 +405,9 @@ class OwnerSession {
 
   private syncVideo(needed: boolean, refreshSubscriptions: boolean): void {
     if (!this.companion) return;
-    if (state.localCameraStream) this.requestedSources.add('camera');
+    if (this.rawVideoSource !== 'camera' && state.localCameraStream) this.requestedSources.add('camera');
     else if (!state.cameraStarting) this.requestedSources.delete('camera');
-    if (state.localScreenStream) {
+    if (this.rawVideoSource !== 'screen' && state.localScreenStream) {
       this.requestedSources.add('screen_share');
       if (state.localScreenStream.getAudioTracks().some((track) => track.readyState !== 'ended'))
         this.requestedSources.add('screen_share_audio');
@@ -536,6 +601,33 @@ class OwnerSession {
       );
     }
     this.armed = true;
+    const send = bridge.ownerRawVideo?.bind(bridge);
+    const authorize = api.rawVideo?.bind(api);
+    if (this.mixed && this.candidate.rawVideo && joined.rawVideoVersion === 1 && send && authorize) {
+      this.rawVideo = new NativeOwnerRawVideo(
+        (command) => send({ ...this.call, generation: this.seat.generation, ...command }),
+        async (source) => {
+          try {
+            const result = await authorize({
+              ...this.seat,
+              leaseId: this.leaseId,
+              camera: source === 'camera',
+              screen: source === 'screen'
+            });
+            if (result.leaseId === this.leaseId && result.expiresAt > Date.now()) return true;
+          } catch (error) {
+            const status = getInstalledCallPorts()?.transport.failure(error)?.status;
+            if (source && (status === 403 || status === 404 || status === 409)) return false;
+          }
+          if (this.current) void this.fallback('media');
+          return false;
+        },
+        () => {
+          if (this.current) void this.fallback('media');
+        },
+        joined.rawVideoDemandVersion === 1
+      );
+    }
     beginOwnerPlayout(this.leaseId);
     nativeReceiveRoute.settingsChanged = this.settingsChanged;
     this.unwatch = watch(
@@ -552,6 +644,7 @@ class OwnerSession {
         state.cameraStarting,
         state.localScreenStream,
         state.screenStarting,
+        state.videoRelieved,
         state.self?.serverMuted
       ],
       () => this.sync(),
@@ -622,7 +715,11 @@ class OwnerSession {
     const tracks: string[] = [];
     const volumes: Record<string, number> = {};
     const speakers = new Set<string>();
-    let needsBrowserVideo = hasVideoDemand();
+    if (this.rawVideoSource && state.videoRelieved) {
+      void this.fallback('media');
+      return;
+    }
+    let needsBrowserVideo = hasVideoDemand(this.rawVideoSource);
     let audibleTracks = 0;
     let audibleSpeaker = false;
     for (const remote of this.media.peers) {
@@ -754,6 +851,7 @@ class OwnerSession {
 
   stop(reason?: NativeVoiceFallbackReason): void {
     this.closed = true;
+    this.rawVideo?.close();
     this.playout.stop();
     this.mediaRetired ??= this.companion?.retire() ?? Promise.resolve(true);
     endOwnerPlayout(this.leaseId);

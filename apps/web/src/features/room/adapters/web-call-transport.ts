@@ -16,6 +16,7 @@ import {
   NativeVoiceMediaAcknowledgement,
   NativeVoiceOwnerRequest,
   NativeVoiceOwnerLeaseRequest,
+  NativeVoiceOwnerRawVideoRequest,
   NativeVoiceOwnerStatusRequest,
   NativeVoiceOwnerAdmission,
   NativeVoiceOwnerAcknowledgement,
@@ -141,6 +142,11 @@ export const webCallTransport: CallTransport = {
     }
   },
   nativeOwner: {
+    rawVideo: (input) =>
+      api.post('/api/native-voice/owner/raw-video', NativeVoiceOwnerAcknowledgement, input, {
+        bodySchema: NativeVoiceOwnerRawVideoRequest,
+        signal: AbortSignal.timeout(10_000)
+      }),
     media: {
       admit: (input) =>
         api.post('/api/native-voice/owner/media', NativeVoiceMediaAdmission, input, {

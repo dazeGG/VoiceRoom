@@ -8,6 +8,7 @@ import type {
   NativeVoiceMediaAcknowledgement,
   NativeVoiceOwnerRequest,
   NativeVoiceOwnerLeaseRequest,
+  NativeVoiceOwnerRawVideoRequest,
   NativeVoiceOwnerStatusRequest,
   NativeVoiceOwnerAdmission,
   NativeVoiceOwnerAcknowledgement,
@@ -65,6 +66,7 @@ export interface CallTransport {
   requestNativeVoiceAdmission?: (input: NativeVoiceAdmissionBody) => Promise<NativeVoiceAdmission>;
   renewNativeVoiceLease?: (input: NativeVoiceRenewalBody, signal: AbortSignal) => Promise<NativeVoiceRenewal>;
   nativeOwner?: {
+    rawVideo?(input: NativeVoiceOwnerRawVideoRequest): Promise<NativeVoiceOwnerAcknowledgement>;
     media?: {
       admit(input: NativeVoiceMediaRequest): Promise<NativeVoiceMediaAdmission>;
       lease(
