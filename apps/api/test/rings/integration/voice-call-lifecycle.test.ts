@@ -394,6 +394,7 @@ async function physicalCall(t: TestContext) {
     '  tcp_port: 19782',
     '  udp_port: 19783',
     '  use_external_ip: false',
+    '  enable_loopback_candidate: true',
     'keys:',
     `  ${apiKey}: ${apiSecret}`
   ].join('\n');

@@ -99,7 +99,9 @@ async function browsers(t) {
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
-  const browser = await chromium.launch({ args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required'] });
+  const browser = await chromium.launch({
+    args: ['--allow-loopback-in-peer-connection', '--mute-audio', '--autoplay-policy=no-user-gesture-required']
+  });
   t.after(() => browser.close());
   /** @param {BrowserInput} input @param {boolean} old */
   const connect = async (input, old) => {
@@ -467,7 +469,12 @@ async function admittedElectron(t, desktop, { socketPath, sfuOrigin, apiKey, api
   assert.ok(typeof launcher === 'string');
   const child = spawn(
     launcher,
-    ['--user-data-dir=' + path.join(temp, 'profile'), path.join(fixtureDir, 'private-media-host-electron.cjs')],
+    [
+      '--allow-loopback-in-peer-connection',
+      '--mute-audio',
+      '--user-data-dir=' + path.join(temp, 'profile'),
+      path.join(fixtureDir, 'private-media-host-electron.cjs')
+    ],
     { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }
   );
   /** @type {Promise<number|null>} */
