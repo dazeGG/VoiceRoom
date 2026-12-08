@@ -478,9 +478,13 @@ when the setting was off.
 ### Wire contract for VoiceRoomDesktop
 
 Both POST requests take JSON, with a 1 KiB body limit and a shared rate limit
-of 120 requests per minute per address key. The server does not store the
-address key in Desktop metrics. Successful ingestion or a duplicate returns
-`200 {"ok":true}`. Drop completed or rejected facts. On transport errors,
+of 120 requests per minute per address key. Lifecycle intake admits up to
+10 unseen installation IDs per address key and Moscow date of receipt.
+The daily counter stores the keyed address and a count without installation
+IDs. Cleanup removes expired counter dates. Known installations continue to
+send under the request rate limit. Successful ingestion, duplicates and facts
+ignored by the enrollment cap return `200 {"ok":true}`. Drop completed or
+rejected facts. On transport errors,
 `429` or `503`, retry within the applicable lifetime, subject to the setting,
 with backoff and the same payload. Schedule intake independently of sign-in,
 registration, launch, update and call handling.
@@ -491,8 +495,10 @@ registration, launch, update and call handling.
   optional prerelease suffix (up to 64 characters), `platform` from
   `win32 | darwin | linux | unknown` and `arch` from
   `x64 | arm64 | ia32 | arm | unknown`. Extra fields are rejected, as are
-  timestamps more than five minutes ahead of the server. Facts from before
-  coverage or outside the 90-day intake window are acknowledged and discarded.
+  timestamps more than five minutes ahead of the server. Facts dated before
+  intake was enabled or outside the 90-day intake window are acknowledged and discarded.
+  The reported time supplies the lifecycle observation date and the daily-use
+  deduplication key. The server records its own receipt time for funnel ordering.
 - `kind: "first_launch"` records the first launch once per installation.
   `kind: "launch"` is a separate fact for each primary-process start,
   including the first start. `kind: "version_update"` records a confirmed
@@ -512,14 +518,18 @@ registration, launch, update and call handling.
   the trusted shell bridge. The server requires the configured site Origin,
   the matching request host and the Desktop user-agent marker. The session
   must be valid and issued to a Desktop user agent in the preceding 15 minutes.
-  The server resolves the account
-  from that session and uses the server's session creation time. During a
+  The server reads the session without refreshing it or recording account
+  activity. It resolves the account and uses the server's session creation time.
+  Send the first-launch fact before requesting activation. A session can
+  pair one installation, and an installation can pair once. During a
   retry the hosted app must still have the same session and enabled setting.
   The client owns the knowledge that this is the installation's first
   eligible authentication. The server can verify the session and request
   checks, while the platform marker and installation ID are client assertions.
-  The bridge must expose the ID only to the trusted hosted app. The pairing
-  is a metrics fact with no authorization effect. Repeats and later
+  The random installation ID is a secret that the bridge exposes only to the
+  trusted hosted app and that the product never shows to other users. A caller
+  that obtains another installation's ID can misattribute one activation with
+  their own eligible session. The pairing grants no authority. Repeats and later
   pairings leave the first activation intact, including after account
   erasure. Lifecycle facts and person activity remain independent.
 
@@ -530,10 +540,14 @@ registration, launch, update and call handling.
 The adoption panel shows counts of observed first launches, primary launches
 and confirmed version updates in the selected dates. Activation and use count
 distinct installations in first-launch cohorts whose full 30-day observation
-window has elapsed, with timestamps in `[first launch, first launch + 30 days)`.
+window has elapsed. Cohort dates and the inclusive lower and exclusive upper
+bounds use the server's receipt of the first launch. Use is timed by server
+receipt and activation by server session creation.
 The 30-day denominator excludes installations with an open window. Use
-requires at least one qualifying daily summary within the window. Coverage
-starts with deployment. The response identifies partial and provisional
+requires at least one qualifying daily summary within the window. The panel
+labels Desktop lifecycle and use as app-reported. Lifecycle coverage starts
+when the server accepts its first lifecycle fact. The section is unavailable
+before that. The response identifies partial and provisional
 periods and counts late records affecting frozen dates.
 
 Site CTA clicks use the acquisition report for the selected dates. Asset
@@ -548,11 +562,15 @@ account. Soft and hard account deletion remove that row. The first activation
 timestamp remains on the installation to preserve its adoption milestone
 and prevent a later account from claiming it.
 
-The history cleanup transaction closes Moscow dates as their 90-day cutoff
-starts to remove detail. It writes anonymous totals before advancing the
-exact cutoff. A database guard requires the persisted day and cutoff before
-deleting the facts. Admitted late facts are deduplicated and increment the
-affected frozen day's coverage counter. Its totals stay fixed. Cleanup and
+The history cleanup transaction deletes identifiable facts after 90 days
+from receipt and the reported time. This covers the allowed five minutes of
+clock skew during retries. Before deletion it folds expiring facts and mature cohorts into
+anonymous daily totals. A date remains open until the whole Moscow day and its
+30-day cohort windows are before the cutoff. Open totals combine the retained
+detail with the anonymous counts. A database guard requires a persisted day
+and cutoff before deleting facts. An admitted observation contributes to any
+open period it affects. If its lifecycle count belongs to a frozen date, it
+increments that date's late-record counter once and leaves the total fixed. Cleanup and
 operator erasure use the existing history advisory lock. The schema and guard
 survive migration rollback and reapplication.
 

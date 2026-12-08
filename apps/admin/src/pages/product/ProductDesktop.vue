@@ -33,7 +33,8 @@ const { data, busy, failure } = useAdminResource(
       </Stats>
       <template v-if="data.lifecycle">
         <p class="admin-metric-note">
-          Учёт запусков с {{ data.lifecycle.trackingSince }}.
+          Данные о запусках, обновлениях и использовании сообщает приложение Desktop. Учёт запусков с
+          {{ data.lifecycle.trackingSince }}.
           <template v-if="data.lifecycle.partial"> Данные неполные.</template>
           <template v-if="data.lifecycle.lateRecords"> Запоздавших событий: {{ data.lifecycle.lateRecords }}.</template>
         </p>
@@ -44,6 +45,7 @@ const { data, busy, failure } = useAdminResource(
         </Stats>
         <p v-if="data.lifecycle.provisional" class="admin-metric-note">Для части периода 30 дней ещё не прошли.</p>
       </template>
+      <EmptyState v-else title="Данные об использовании Desktop за этот период недоступны" compact />
     </template>
   </Panel>
 </template>

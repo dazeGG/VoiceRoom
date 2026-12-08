@@ -350,9 +350,10 @@ export interface MetricsDesktopDays {
   day: Timestamp;
   definition_version: number;
   first_launches: Generated<number>;
-  frozen_at: Timestamp;
+  frozen_at: Timestamp | null;
   late_records: Generated<number>;
   launches: Generated<number>;
+  mature: Generated<number>;
   timezone: string;
   used: Generated<number>;
   version_updates: Generated<number>;
@@ -372,12 +373,14 @@ export interface MetricsDesktopFacts {
   installation_id: string;
   kind: string;
   platform: string;
+  received_at: Timestamp;
   shell_visible: boolean | null;
   trusted_usage: boolean | null;
   version: string;
 }
 
 export interface MetricsDesktopGuard {
+  capture_started_at: Timestamp | null;
   detail_before: Timestamp | null;
   observed_from: Generated<Timestamp>;
   singleton: Generated<boolean>;
@@ -386,10 +389,17 @@ export interface MetricsDesktopGuard {
 export interface MetricsDesktopInstallations {
   first_activated_at: Timestamp | null;
   first_launch_at: Timestamp | null;
+  first_launch_received_at: Timestamp | null;
   id: string;
   last_launch_at: Timestamp | null;
   last_version: string | null;
   last_version_at: Timestamp | null;
+}
+
+export interface MetricsDesktopIntakeDays {
+  address_key: string;
+  day: Timestamp;
+  installations: number;
 }
 
 export interface MetricsEntrySources {
@@ -946,6 +956,7 @@ export interface RoomServerMutes {
 
 export interface Sessions {
   created_at: Generated<Timestamp>;
+  desktop_activation_claimed: Generated<boolean>;
   expires_at: Timestamp;
   id: string;
   last_seen_at: Generated<Timestamp>;
@@ -1234,6 +1245,7 @@ export interface DB {
   metrics_desktop_facts: MetricsDesktopFacts;
   metrics_desktop_guard: MetricsDesktopGuard;
   metrics_desktop_installations: MetricsDesktopInstallations;
+  metrics_desktop_intake_days: MetricsDesktopIntakeDays;
   metrics_entry_sources: MetricsEntrySources;
   metrics_guest_erasures: MetricsGuestErasures;
   metrics_guest_intake_days: MetricsGuestIntakeDays;

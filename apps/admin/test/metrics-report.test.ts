@@ -70,8 +70,28 @@ test('Desktop adoption renders the three sources and the cohort denominator inde
     'Подтверждённые обновления3'
   ]);
   expect(panel.getByText('Установки с полными 30 днями наблюдения')).toBeTruthy();
+  expect(panel.getByText(/Данные о запусках, обновлениях и использовании сообщает приложение Desktop/)).toBeTruthy();
   expect(panel.getByText('Для части периода 30 дней ещё не прошли.')).toBeTruthy();
   expect(new URLSearchParams(calls[0]?.url.search).get('from')).toBe('2026-12-01');
+});
+
+test('Desktop adoption shows unavailable lifecycle coverage while keeping download counts visible', async () => {
+  stubApi({
+    'GET /api/admin/metrics/desktop': {
+      body: {
+        ok: true,
+        from: '2026-12-01',
+        to: '2026-12-07',
+        siteDownloadClicks: 5,
+        assetDownloads: null,
+        lifecycle: null
+      }
+    }
+  });
+  renderAsStaff(ProductDesktop, { props: { range: { kind: 'preset', id: '30d' } } });
+  const panel = within(await screen.findByRole('region', { name: 'Desktop' }));
+  expect(await panel.findByText('Данные об использовании Desktop за этот период недоступны')).toBeTruthy();
+  expect(panel.getByText('5')).toBeTruthy();
 });
 
 test('Overview refreshes the aggregate on focus and every five minutes', async () => {

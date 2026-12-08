@@ -155,12 +155,14 @@ policy effective date to the publication date.
 ## Desktop statistics privacy
 
 Packaged Desktop uses a random installation UUID generated locally in
-`userData`. Lifecycle intake stores the event time, app version, platform and
+`userData`. Lifecycle intake stores the reported and server receipt times, app version, platform and
 architecture for first launch, primary-process launches and confirmed version
 updates. A daily summary reports whether the shell was visible, a call took
 place or the shell detected deliberate use. Lifecycle intake carries no
-account data, URLs, invite secrets or message or call content. The address
-key used for rate limiting is not stored in Desktop metrics.
+account data, URLs, invite secrets or message or call content. The intake
+quota stores a keyed address and a daily count of new installations without
+installation IDs or raw IP addresses. Scheduled cleanup deletes quota
+counters for past Moscow dates.
 
 At the first completed sign-in or registration with statistics enabled, the
 trusted shell and hosted-app bridge can pair the installation with the

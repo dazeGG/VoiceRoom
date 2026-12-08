@@ -158,6 +158,7 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
   registerMetricsDesktopRoutes(app, ctx, {
     database: metricsDatabase,
     addressKey: deps.services.ipKeyOf,
+    sessionToken: deps.sessionToken,
     origin: deps.config.SITE_ORIGIN
   });
   registerRoomRoutes(app, ctx, {

@@ -151,6 +151,9 @@ test('the published policy explains Desktop statistics, the activation link and 
   expect(screen.getByRole('heading', { name: 'Статистика приложения для компьютера' })).toBeTruthy();
   const text = container.textContent ?? '';
   expect(text).toContain('случайный идентификатор установки');
+  expect(text).toContain('мы временно храним ключ адреса и дневной счётчик');
+  expect(text).toContain('В счётчике нет IP-адреса и идентификаторов установок.');
+  expect(text).toContain('Счётчики за прошедшие дни удаляются при плановой очистке.');
   expect(text).toContain('один раз связываем идентификатор установки с аккаунтом');
   expect(text).toContain('«Отправлять анонимную статистику» включён по умолчанию');
   expect(text).toContain('Приложение удалит данные, которые ещё не успело отправить');

@@ -1,18 +1,17 @@
 import { sql } from 'kysely';
-import { isDesktopAppUserAgent } from '@voiceroom/shared/account-security';
 import type { DesktopLifecycleFact } from '@voiceroom/shared/contracts/desktop-telemetry';
 import type { Database, DatabaseTransaction } from '../../platform/db/kysely.ts';
 import { lockKeys, lockXact, tryLockXact } from '../../platform/db/locks.ts';
-import { moscowDay } from './metrics-calendar.policy.ts';
+import { lockDesktopActivationSession, markDesktopActivationClaimed } from '../account/session.repository.ts';
+import { calendarDate, moscowDay } from './metrics-calendar.policy.ts';
 import {
   DESKTOP_KEEP_MS,
-  DESKTOP_WINDOW_MS,
-  desktopFrozenThrough,
   desktopGuard,
+  isDesktopDayFrozen,
   markLateDesktopFact
 } from './metrics-desktop-history.repository.ts';
 
-const ACTIVATION_SESSION_MS = 15 * 60_000;
+const NEW_INSTALLATIONS_PER_ADDRESS_DAY = 10;
 const installationHash = (id: string) => sql<Buffer>`sha256(convert_to(${id}, 'UTF8'))`;
 
 export function writeDesktop(db: Database, run: (trx: DatabaseTransaction) => Promise<void>) {
@@ -25,28 +24,46 @@ export function writeDesktop(db: Database, run: (trx: DatabaseTransaction) => Pr
   });
 }
 
-async function installation(trx: DatabaseTransaction, id: string) {
+async function enrollInstallation(trx: DatabaseTransaction, id: string, addressKey: string, now: Date) {
   const erased = await trx
     .selectFrom('metrics_desktop_erasures')
     .select('installation_hash')
     .where('installation_hash', '=', installationHash(id))
     .executeTakeFirst();
   if (erased) return null;
-  await trx
-    .insertInto('metrics_desktop_installations')
-    .values({ id })
-    .onConflict((c) => c.doNothing())
-    .execute();
-  return trx.selectFrom('metrics_desktop_installations').selectAll().where('id', '=', id).executeTakeFirstOrThrow();
+  const admitted = await trx
+    .insertInto('metrics_desktop_intake_days')
+    .values({ day: calendarDate(moscowDay(+now)), address_key: addressKey, installations: 1 })
+    .onConflict((conflict) =>
+      conflict
+        .columns(['day', 'address_key'])
+        .doUpdateSet((eb) => ({ installations: eb('metrics_desktop_intake_days.installations', '+', 1) }))
+        .where('metrics_desktop_intake_days.installations', '<', NEW_INSTALLATIONS_PER_ADDRESS_DAY)
+    )
+    .returning('installations')
+    .executeTakeFirst();
+  if (!admitted) return null;
+  return trx.insertInto('metrics_desktop_installations').values({ id }).returningAll().executeTakeFirstOrThrow();
 }
 
-export async function recordDesktopFact(trx: DatabaseTransaction, fact: DesktopLifecycleFact, at: Date, now: Date) {
+export async function recordDesktopFact(
+  trx: DatabaseTransaction,
+  fact: DesktopLifecycleFact,
+  at: Date,
+  now: Date,
+  addressKey: string
+) {
   const guard = await desktopGuard(trx);
-  if (at < guard.observed_from || (guard.detail_before && at < guard.detail_before) || +at < +now - DESKTOP_KEEP_MS)
+  if (at < guard.observed_from || (guard.detail_before && now < guard.detail_before) || +at < +now - DESKTOP_KEEP_MS)
     return;
 
   const id = fact.installationId;
-  const row = await installation(trx, id);
+  const known = await trx
+    .selectFrom('metrics_desktop_installations')
+    .selectAll()
+    .where('id', '=', id)
+    .executeTakeFirst();
+  const row = known ?? (await enrollInstallation(trx, id, addressKey, now));
   if (!row || (fact.kind === 'first_launch' && row.first_launch_at)) return;
   const daily = fact.kind === 'daily_use' ? fact : null;
   const inserted = await trx
@@ -55,6 +72,7 @@ export async function recordDesktopFact(trx: DatabaseTransaction, fact: DesktopL
       installation_id: id,
       fact_id: fact.factId,
       at,
+      received_at: now,
       kind: fact.kind,
       version: fact.version,
       platform: fact.platform,
@@ -68,11 +86,19 @@ export async function recordDesktopFact(trx: DatabaseTransaction, fact: DesktopL
     .executeTakeFirst();
   if (!inserted) return;
 
+  if (!guard.capture_started_at || now < guard.capture_started_at) {
+    await trx
+      .updateTable('metrics_desktop_guard')
+      .set({ capture_started_at: now })
+      .where('singleton', '=', true)
+      .execute();
+  }
   const isLaunch = fact.kind === 'launch' || fact.kind === 'first_launch';
   await trx
     .updateTable('metrics_desktop_installations')
     .set({
       first_launch_at: fact.kind === 'first_launch' ? at : row.first_launch_at,
+      first_launch_received_at: fact.kind === 'first_launch' ? now : row.first_launch_received_at,
       last_launch_at: isLaunch && (!row.last_launch_at || row.last_launch_at < at) ? at : row.last_launch_at,
       last_version: !row.last_version_at || row.last_version_at < at ? fact.version : row.last_version,
       last_version_at: !row.last_version_at || row.last_version_at < at ? at : row.last_version_at
@@ -81,57 +107,29 @@ export async function recordDesktopFact(trx: DatabaseTransaction, fact: DesktopL
     .execute();
 
   const day = moscowDay(+at);
-  const frozen = desktopFrozenThrough(guard.detail_before);
-  if (day <= frozen) await markLateDesktopFact(trx, day, now);
-  const first = row.first_launch_at;
-  if (
-    daily &&
-    (daily.shellVisible || daily.inCall || daily.trustedUsage) &&
-    first &&
-    at >= first &&
-    +at < +first + DESKTOP_WINDOW_MS
-  ) {
-    const cohort = moscowDay(+first);
-    if (cohort !== day && cohort <= frozen) await markLateDesktopFact(trx, cohort, now);
-  }
+  if (!daily && (await isDesktopDayFrozen(trx, day, guard.detail_before))) await markLateDesktopFact(trx, day, now);
 }
 
-export async function recordDesktopActivation(
-  trx: DatabaseTransaction,
-  id: string,
-  accountId: string,
-  sessionHash: string,
-  now: Date
-) {
-  // Serialize against soft deletion as well as the activation foreign key's hard deletion.
-  const account = await trx
-    .selectFrom('users')
-    .select('id')
-    .where('id', '=', accountId)
-    .where('deleted_at', 'is', null)
-    .forUpdate()
+export async function recordDesktopActivation(trx: DatabaseTransaction, id: string, sessionHash: string, now: Date) {
+  const session = await lockDesktopActivationSession(trx, sessionHash, now);
+  if (!session) return false;
+  if (session.claimed) return true;
+  const row = await trx
+    .selectFrom('metrics_desktop_installations')
+    .select(['first_launch_received_at', 'first_activated_at'])
+    .where('id', '=', id)
     .executeTakeFirst();
-  if (!account) return false;
-  const session = await trx
-    .selectFrom('sessions')
-    .select(['created_at', 'user_agent'])
-    .where('user_id', '=', accountId)
-    .where('id', '=', sessionHash)
-    .where('expires_at', '>', now)
-    .where('created_at', '>=', new Date(+now - ACTIVATION_SESSION_MS))
-    .where('created_at', '<=', now)
-    .executeTakeFirst();
-  if (!session || !isDesktopAppUserAgent(session.user_agent)) return false;
-  const guard = await desktopGuard(trx);
-  if (session.created_at < guard.observed_from) return false;
-  const row = await installation(trx, id);
-  if (!row || row.first_activated_at) return true;
+  if (!row?.first_launch_received_at || row.first_launch_received_at > now || row.first_activated_at) return true;
+  await markDesktopActivationClaimed(trx, sessionHash);
   await trx
     .updateTable('metrics_desktop_installations')
-    .set({ first_activated_at: session.created_at })
+    .set({ first_activated_at: session.createdAt })
     .where('id', '=', id)
     .execute();
-  await trx.insertInto('metrics_desktop_activations').values({ installation_id: id, account_id: accountId }).execute();
+  await trx
+    .insertInto('metrics_desktop_activations')
+    .values({ installation_id: id, account_id: session.accountId })
+    .execute();
   return true;
 }
 

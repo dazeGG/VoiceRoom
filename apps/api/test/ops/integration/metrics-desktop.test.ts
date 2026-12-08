@@ -4,6 +4,8 @@ import test from 'node:test';
 import { Pool } from 'pg';
 import { ROLE_PERMISSIONS } from '@voiceroom/shared/contracts/staff';
 import type { DesktopLifecycleFact } from '@voiceroom/shared/contracts/desktop-telemetry';
+import { createApiRuntime } from '../../../src/app/api-runtime.ts';
+import { hashSessionToken } from '../../../src/domains/account/user-records.ts';
 import { DAY_MS } from '../../../src/domains/admin/metrics-calendar.policy.ts';
 import {
   eraseDesktopMetrics,
@@ -26,6 +28,7 @@ const lifecycle = '/api/metrics/desktop/lifecycle';
 const activation = '/api/metrics/desktop/activation';
 const origin = { host: 'desktop.test', origin: 'https://desktop.test', 'user-agent': 'VoiceRoom/2.0.0 Electron/30' };
 const silent = { log() {}, info() {}, warn() {}, error() {} };
+const addressKey = 'test-address-key';
 const fact = (installationId: string, at: Date) => ({
   installationId,
   at: at.toISOString(),
@@ -95,6 +98,7 @@ test(
       'installation_id',
       'kind',
       'platform',
+      'received_at',
       'shell_visible',
       'trusted_usage',
       'version'
@@ -102,6 +106,8 @@ test(
     assert.deepEqual(await db.selectFrom('metrics_guest_sightings').selectAll().execute(), []);
 
     const payload = { installationId: first.installationId };
+    const second = fact(randomUUID(), new Date());
+    const secondPayload = { installationId: second.installationId };
     assert.equal((await send(activation, { ...payload, accountId: firstAccount.id }, cookie)).status, 400);
     assert.equal((await send(activation, payload)).status, 401);
     assert.equal((await send(activation, payload, cookie, { ...origin, origin: 'https://other.test' })).status, 403);
@@ -110,8 +116,22 @@ test(
       (await send(activation, payload, await registerAccount(socketPath, 'desktop-browser-session'))).status,
       401
     );
+    assert.equal((await send(activation, secondPayload, cookie)).status, 200);
+    assert.equal(
+      await db
+        .selectFrom('metrics_desktop_installations')
+        .select('id')
+        .where('id', '=', second.installationId)
+        .executeTakeFirst(),
+      undefined
+    );
+    assert.equal((await send(lifecycle, { ...second, kind: 'launch', factId: randomUUID() })).status, 200);
+    assert.equal((await send(activation, secondPayload, cookie)).status, 200);
+    assert.deepEqual(await db.selectFrom('metrics_desktop_activations').selectAll().execute(), []);
     assert.equal((await send(activation, payload, cookie)).status, 200);
     assert.equal((await send(activation, payload, cookie)).status, 200);
+    assert.equal((await send(lifecycle, second)).status, 200);
+    assert.equal((await send(activation, secondPayload, cookie)).status, 200);
     assert.deepEqual(await db.selectFrom('metrics_desktop_activations').selectAll().execute(), [
       { installation_id: first.installationId, account_id: firstAccount.id }
     ]);
@@ -144,8 +164,261 @@ test(
   }
 );
 
+test('Desktop caps unseen IDs per address and Moscow day and keeps known writes successful', { skip }, async (t) => {
+  const { pool, cleanup, databaseUrl } = await createTestDatabase(t);
+  const db = kyselyOn(pool);
+  const beforeMidnight = Date.parse('2027-01-03T20:59Z');
+  await db
+    .updateTable('metrics_desktop_guard')
+    .set({ observed_from: new Date(beforeMidnight - DAY_MS) })
+    .execute();
+  t.mock.timers.enable({ apis: ['Date'], now: beforeMidnight });
+  const runtime = createApiRuntime({ env: { NODE_ENV: 'test', SITE_ORIGIN: origin.origin, TRUST_PROXY: 'true' } });
+  runtime.services.connect({ databaseUrl, logger: silent });
+  const app = runtime.createApp();
+  t.after(async () => {
+    await app.close();
+    await runtime.closeStores();
+    await cleanup();
+  });
+  const send = async (payload: DesktopLifecycleFact, ip = '192.0.2.1') => {
+    const response = await app.inject({
+      method: 'POST',
+      url: lifecycle,
+      headers: { ...origin, 'x-forwarded-for': ip },
+      payload
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json(), { ok: true });
+  };
+  const known = fact(randomUUID(), new Date());
+  await send(known);
+  for (let i = 0; i < 9; i++) await send(fact(randomUUID(), new Date()));
+  const denied = fact(randomUUID(), new Date());
+  await send(denied);
+  await send(denied);
+  await send({ ...fact(known.installationId, new Date()), kind: 'version_update' });
+  const facts = () => db.selectFrom('metrics_desktop_facts').select(['installation_id', 'kind']).execute();
+  const capped = await facts();
+  assert.equal(capped.length, 11);
+  assert.ok(
+    capped.some(({ installation_id, kind }) => installation_id === known.installationId && kind === 'version_update')
+  );
+  assert.ok(capped.every(({ installation_id }) => installation_id !== denied.installationId));
+  await send(fact(randomUUID(), new Date()), '192.0.2.2');
+  assert.equal((await facts()).length, 12);
+  t.mock.timers.setTime(beforeMidnight + 60_000);
+  await send(denied);
+  assert.ok((await facts()).some(({ installation_id }) => installation_id === denied.installationId));
+});
+
 test(
-  'Desktop reports mature installation cohorts and preserves frozen totals at the exact 90-day cutoff',
+  'A Desktop activation retry across Moscow midnight neither marks activity nor touches the session',
+  { skip },
+  async (t) => {
+    const { pool, cleanup, databaseUrl } = await createTestDatabase(t);
+    const db = kyselyOn(pool);
+    const clock = Date.parse('2027-01-03T20:59Z');
+    const first = fact(randomUUID(), new Date(clock));
+    const user = 'desktop-midnight';
+    const token = 'desktop-midnight-token';
+    const tokenHash = hashSessionToken(token);
+    // An old last-seen timestamp makes any accidental sliding refresh observable.
+    const sessionTimes = { last_seen_at: new Date(clock - DAY_MS), expires_at: new Date(clock + DAY_MS) };
+    await db
+      .updateTable('metrics_desktop_guard')
+      .set({ observed_from: new Date(clock - DAY_MS) })
+      .execute();
+    await db.insertInto('users').values({ id: user, login: user, password_hash: 'unused' }).execute();
+    await db
+      .insertInto('sessions')
+      .values({
+        id: tokenHash,
+        user_id: user,
+        user_agent: origin['user-agent'],
+        created_at: new Date(clock),
+        ...sessionTimes
+      })
+      .execute();
+    await db.insertInto('user_activity_days').values({ user_id: user, day: '2027-01-03', desktop_app: true }).execute();
+    t.mock.timers.enable({ apis: ['Date'], now: clock });
+    const runtime = createApiRuntime({ env: { NODE_ENV: 'test', SITE_ORIGIN: origin.origin } });
+    runtime.services.connect({ databaseUrl, logger: silent });
+    const app = runtime.createApp();
+    t.after(cleanup);
+    try {
+      assert.equal(
+        (await app.inject({ method: 'POST', url: lifecycle, payload: first, headers: origin })).statusCode,
+        200
+      );
+      const activate = () =>
+        app.inject({
+          method: 'POST',
+          url: activation,
+          headers: { ...origin, cookie: `${runtime.config.SESSION_COOKIE_NAME}=${token}` },
+          payload: { installationId: first.installationId }
+        });
+      assert.equal((await activate()).statusCode, 200);
+      t.mock.timers.setTime(clock + 60_000);
+      assert.equal((await activate()).statusCode, 200);
+    } finally {
+      await app.close();
+      await runtime.closeStores();
+    }
+    assert.deepEqual(await db.selectFrom('metrics_desktop_activations').select('installation_id').execute(), [
+      { installation_id: first.installationId }
+    ]);
+    assert.deepEqual(
+      await db
+        .selectFrom('sessions')
+        .select(['last_seen_at', 'expires_at'])
+        .where('id', '=', tokenHash)
+        .executeTakeFirst(),
+      sessionTimes
+    );
+    assert.equal(
+      await db
+        .selectFrom('user_activity_days')
+        .select('day')
+        .where('user_id', '=', user)
+        .where('day', '=', new Date('2027-01-04'))
+        .executeTakeFirst(),
+      undefined
+    );
+  }
+);
+
+test(
+  'Desktop coverage starts on acceptance and the funnel uses server time at both 30-day bounds',
+  { skip },
+  async (t) => {
+    const { pool, cleanup } = await createTestDatabase(t);
+    t.after(cleanup);
+    const db = kyselyOn(pool);
+    const start = Date.parse('2027-01-03T12:00Z');
+    let now = start;
+    await db
+      .updateTable('metrics_desktop_guard')
+      .set({ observed_from: new Date(start - DAY_MS) })
+      .execute();
+    const report = createMetricsDesktopService({
+      database: () => db,
+      now: () => now,
+      staff: { can: async () => true },
+      acquisition: async () => null,
+      release: { latest: async () => ({ status: 'unavailable' }) }
+    });
+    const launchDay = { from: '2027-01-03', to: '2027-01-03' };
+    const lifecycleReport = () => report('admin', launchDay).then((result) => result?.lifecycle);
+    const capture = (input: DesktopLifecycleFact) =>
+      writeDesktop(db, (trx) => recordDesktopFact(trx, input, new Date(input.at), new Date(now), addressKey));
+    const use = (id: string, clientAt: number) =>
+      capture({
+        ...fact(id, new Date(clientAt)),
+        kind: 'daily_use',
+        shellVisible: true,
+        inCall: false,
+        trustedUsage: false
+      });
+    const activate = async (id: string, session: string, sessionAt = now) => {
+      await db
+        .insertInto('sessions')
+        .values({
+          id: session,
+          user_id: 'clock-user',
+          user_agent: origin['user-agent'],
+          created_at: new Date(sessionAt),
+          last_seen_at: new Date(sessionAt),
+          expires_at: new Date(now + DAY_MS)
+        })
+        .execute();
+      assert.equal(
+        await db.transaction().execute((trx) => recordDesktopActivation(trx, id, session, new Date(now))),
+        true
+      );
+    };
+    await db.insertInto('users').values({ id: 'clock-user', login: 'clock-user', password_hash: 'unused' }).execute();
+    assert.equal(await lifecycleReport(), null);
+    await capture(fact(randomUUID(), new Date(start - 2 * DAY_MS)));
+    assert.equal(await lifecycleReport(), null);
+
+    const before = randomUUID();
+    const lower = randomUUID();
+    const inside = randomUUID();
+    const upper = randomUUID();
+    now = start - 1;
+    await use(before, start + 60_000);
+    now = start;
+    for (const id of [before, lower, inside, upper]) await capture(fact(id, new Date(start + 4 * 60_000)));
+    const fastUpdate = { ...fact(lower, new Date(start + 4 * 60_000)), kind: 'version_update' as const };
+    await capture(fastUpdate);
+    await activate(before, 'before', start - 1);
+    await activate(lower, 'lower');
+    await use(lower, start - 1);
+    assert.equal((await lifecycleReport())?.trackingSince, '2027-01-03');
+    assert.equal((await report('admin', { from: '2027-01-02', to: '2027-01-02' }))?.lifecycle, null);
+
+    now = start + 30 * DAY_MS - 1;
+    await activate(inside, 'inside');
+    await use(inside, now + 60_000);
+    assert.equal((await lifecycleReport())?.matureInstallations, 0);
+    now++;
+    await activate(upper, 'upper');
+    await use(upper, now - 60_000);
+    const mature = await lifecycleReport();
+    assert.equal(mature?.matureInstallations, 4);
+    assert.equal(mature?.activatedWithin30Days, 2);
+    assert.equal(mature?.usedWithin30Days, 2);
+
+    // Older builds could leave a frozen client observation date within intake.
+    // Its stored total stays fixed while new use still feeds an open receipt cohort.
+    const frozenDay = { from: '2027-01-04', to: '2027-01-04' };
+    await db
+      .insertInto('metrics_desktop_days')
+      .values({
+        day: frozenDay.from,
+        definition_version: 1,
+        timezone: 'Europe/Moscow',
+        frozen_at: new Date(now),
+        launches: 7
+      })
+      .execute();
+    const current = randomUUID();
+    await capture(fact(current, new Date(now)));
+    const lateLaunch = { ...fact(current, new Date(start + DAY_MS)), kind: 'launch' as const };
+    await capture(lateLaunch);
+    await capture(lateLaunch);
+    await use(current, start + DAY_MS);
+    const closed = (await report('admin', frozenDay))?.lifecycle;
+    assert.equal(closed?.launches, 7);
+    assert.equal(closed?.lateRecords, 1);
+    now += 30 * DAY_MS;
+    const receiptDay = { from: '2027-02-02', to: '2027-02-02' };
+    const open = (await report('admin', receiptDay))?.lifecycle;
+    assert.equal(open?.usedWithin30Days, 1);
+    assert.equal(open?.lateRecords, 0);
+
+    const history = createMetricsHistoryService({ pool });
+    now = start + 90 * DAY_MS + 1;
+    await history.scrubVoice(new Date(now - 90 * DAY_MS), new Date(now));
+    await capture(fastUpdate);
+    assert.equal((await lifecycleReport())?.versionUpdates, 1);
+    const updateReceipt = () =>
+      db
+        .selectFrom('metrics_desktop_facts')
+        .select('received_at')
+        .where('fact_id', '=', fastUpdate.factId)
+        .executeTakeFirst();
+    assert.deepEqual(await updateReceipt(), { received_at: new Date(start) });
+    now += 4 * 60_000;
+    await history.scrubVoice(new Date(now - 90 * DAY_MS), new Date(now));
+    assert.equal(await updateReceipt(), undefined);
+    assert.equal((await lifecycleReport())?.versionUpdates, 1);
+  }
+);
+
+test(
+  'Desktop folds expiring facts at 90 days and reconciles late launches until the whole date and cohort are frozen',
   { skip },
   async (t) => {
     const { pool, cleanup, databaseUrl } = await createTestDatabase(t);
@@ -161,15 +434,17 @@ test(
     const ids = [randomUUID(), randomUUID(), randomUUID()];
     const capture = async (input: DesktopLifecycleFact) => {
       assert.equal(
-        await writeDesktop(db, (trx) => recordDesktopFact(trx, input, new Date(input.at), new Date(now))),
+        await writeDesktop(db, (trx) => recordDesktopFact(trx, input, new Date(input.at), new Date(now), addressKey)),
         true
       );
     };
-    for (const id of ids) await capture(fact(id, at(0)));
     const [used, tray, late] = ids;
     assert.ok(used && tray && late);
+    now = +at(0, -1);
     await capture({ ...fact(used, at(0, -1)), kind: 'launch' });
     await capture({ ...fact(tray, at(0, -1)), kind: 'launch' });
+    now = +at(0);
+    for (const id of ids) await capture(fact(id, at(0)));
     await db
       .insertInto('users')
       .values({ id: 'desktop-user', login: 'desktop-user', password_hash: 'unused' })
@@ -185,18 +460,11 @@ test(
         expires_at: at(60)
       })
       .execute();
-    assert.ok(
-      await db
-        .transaction()
-        .execute((trx) => recordDesktopActivation(trx, used, 'desktop-user', 'desktop-session', at(1)))
-    );
+    assert.ok(await db.transaction().execute((trx) => recordDesktopActivation(trx, used, 'desktop-session', at(1))));
     assert.equal(
-      await db
-        .transaction()
-        .execute((trx) => recordDesktopActivation(trx, tray, 'desktop-user', 'desktop-session', at(30))),
+      await db.transaction().execute((trx) => recordDesktopActivation(trx, tray, 'desktop-session', at(30))),
       false
     );
-    now = +at(30);
     const use = (id: string, when: Date, trustedUsage: boolean) =>
       capture({
         ...fact(id, when),
@@ -206,8 +474,10 @@ test(
         inCall: false,
         trustedUsage
       });
+    now = +at(29);
     await use(used, at(29), true);
     await use(tray, at(29), false);
+    now = +at(30);
     await use(tray, at(30), true);
     const update = { ...fact(used, at(10)), kind: 'version_update' as const, version: '2.1.0' };
     await capture(update);
@@ -269,8 +539,8 @@ test(
     assert.equal(live?.siteDownloadClicks, 4);
     assert.deepEqual(live?.assetDownloads, { version: '2.1.0', count: 10 });
     assert.deepEqual(live?.lifecycle, {
-      trackingSince: '2026-12-31',
-      partial: false,
+      trackingSince: '2027-01-03',
+      partial: true,
       provisional: true,
       lateRecords: 0,
       firstLaunches: 3,
@@ -292,23 +562,25 @@ test(
     const history = createMetricsHistoryService({ pool });
     await history.scrubVoice(at(0), new Date(now));
     assert.equal(
-      (await db.selectFrom('metrics_desktop_facts').select('at').where('at', '<', at(0)).execute()).length,
+      (await db.selectFrom('metrics_desktop_facts').select('received_at').where('received_at', '<', at(0)).execute())
+        .length,
       0
     );
     assert.equal(
-      (await db.selectFrom('metrics_desktop_facts').select('at').where('at', '=', at(0)).execute()).length,
+      (await db.selectFrom('metrics_desktop_facts').select('received_at').where('received_at', '=', at(0)).execute())
+        .length,
       3
     );
     const lateLaunch = { ...fact(used, at(0, 1)), kind: 'launch' as const, version: '2.0.0' };
     await capture(lateLaunch);
     await capture(lateLaunch);
     await use(late, at(29), true);
-    assert.deepEqual((await report('admin', query))?.lifecycle, {
+    const reconciled = {
       ...live?.lifecycle,
-      partial: true,
       provisional: false,
-      lateRecords: 2
-    });
+      launches: 3
+    };
+    assert.deepEqual((await report('admin', query))?.lifecycle, reconciled);
     assert.deepEqual(
       await db
         .selectFrom('metrics_desktop_installations')
@@ -323,11 +595,23 @@ test(
       code: '23514'
     });
     await runMigrations({ databaseUrl, logger: silent });
-    now = +at(101);
-    await history.scrubActivity('2027-01-14', new Date(now));
+    const savedDay = () =>
+      db
+        .selectFrom('metrics_desktop_days')
+        .select('frozen_at')
+        .where('day', '=', new Date('2027-01-03'))
+        .executeTakeFirstOrThrow();
+    const freezeAt = +at(120, 9 * 60 * 60_000);
+    now = freezeAt - 1;
+    await history.scrubActivity('2027-02-02', new Date(now));
+    assert.equal((await savedDay()).frozen_at, null);
+    assert.deepEqual((await report('admin', query))?.lifecycle, reconciled);
+    now = freezeAt;
+    await history.scrubActivity('2027-02-03', new Date(now));
+    assert.deepEqual((await savedDay()).frozen_at, new Date(freezeAt));
     assert.deepEqual(await eraseDesktopMetrics(db, used), { installations: 1 });
     assert.deepEqual(await eraseDesktopMetrics(db, used), { installations: 0 });
-    await capture({ ...fact(used, at(101)), kind: 'launch' });
+    await capture({ ...fact(used, new Date(now)), kind: 'launch' });
     assert.equal(
       await db.selectFrom('metrics_desktop_installations').selectAll().where('id', '=', used).executeTakeFirst(),
       undefined
@@ -337,11 +621,6 @@ test(
       await db.selectFrom('metrics_desktop_facts').selectAll().where('installation_id', '=', used).execute(),
       []
     );
-    assert.deepEqual((await report('admin', query))?.lifecycle, {
-      ...live?.lifecycle,
-      partial: true,
-      provisional: false,
-      lateRecords: 2
-    });
+    assert.deepEqual((await report('admin', query))?.lifecycle, reconciled);
   }
 );

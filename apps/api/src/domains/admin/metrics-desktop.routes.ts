@@ -1,4 +1,5 @@
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
+import type { IncomingMessage } from 'node:http';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { TSchema } from 'typebox';
 import { Value } from 'typebox/value';
@@ -11,6 +12,7 @@ import type { Database, DatabaseTransaction } from '../../platform/db/kysely.ts'
 import { DomainError } from '../../platform/http/domain-error.ts';
 import { sendRateLimited } from '../../platform/http/http-kit.ts';
 import { hasValidSameOrigin } from '../../platform/http/origin-guard.mts';
+import { hashSessionToken } from '../account/user-records.ts';
 import { recordDesktopActivation, recordDesktopFact, writeDesktop } from './metrics-desktop.repository.ts';
 
 export function registerMetricsDesktopRoutes(
@@ -19,6 +21,7 @@ export function registerMetricsDesktopRoutes(
   deps: {
     database(): Database | null;
     addressKey(ip: string): string | null;
+    sessionToken(req: IncomingMessage): string | null | undefined;
     origin: string;
     now?: () => number;
   }
@@ -38,16 +41,17 @@ export function registerMetricsDesktopRoutes(
   async function capture(
     request: FastifyRequest,
     reply: FastifyReply,
-    run: (trx: DatabaseTransaction) => Promise<void>
+    run: (trx: DatabaseTransaction, addressKey: string) => Promise<void>
   ) {
     reply.header('Cache-Control', 'no-store');
-    const rate = limiter.check(deps.addressKey(ctx.clientIp(request.raw)) ?? 'unknown');
+    const addressKey = deps.addressKey(ctx.clientIp(request.raw)) ?? 'unknown';
+    const rate = limiter.check(addressKey);
     if (!rate.allowed) return sendRateLimited(reply, { ...rate, code: 'rate_limited', message: 'Too many requests' });
     const db = deps.database();
     if (db && inFlight < 2) {
       inFlight++;
       try {
-        if (await writeDesktop(db, run)) return { ok: true as const };
+        if (await writeDesktop(db, (trx) => run(trx, addressKey))) return { ok: true as const };
       } catch (error) {
         if (error instanceof DomainError) throw error;
         ctx.logger.warn('could not record desktop metrics intake');
@@ -63,7 +67,7 @@ export function registerMetricsDesktopRoutes(
     const nowAt = new Date(now());
     if (!Number.isFinite(+at) || at.toISOString() !== request.body.at || +at > +nowAt + 5 * 60_000)
       throw new DomainError('invalid_request', 400, 'Invalid desktop fact time');
-    return capture(request, reply, (trx) => recordDesktopFact(trx, request.body, at, nowAt));
+    return capture(request, reply, (trx, addressKey) => recordDesktopFact(trx, request.body, at, nowAt, addressKey));
   });
 
   app.post('/api/metrics/desktop/activation', options(DesktopActivation), (request, reply) =>
@@ -71,17 +75,10 @@ export function registerMetricsDesktopRoutes(
       const { origin, 'user-agent': agent } = request.headers;
       if (origin !== deps.origin || !hasValidSameOrigin(request.raw) || !isDesktopAppUserAgent(agent))
         throw new DomainError('cross_origin_rejected', 403, 'Desktop bridge required');
-      const session = await ctx.resolveSession(request.raw);
+      const token = deps.sessionToken(request.raw);
       if (
-        !session?.user ||
-        !session.session ||
-        !(await recordDesktopActivation(
-          trx,
-          request.body.installationId,
-          session.user.id,
-          session.session.tokenHash,
-          new Date(now())
-        ))
+        !token ||
+        !(await recordDesktopActivation(trx, request.body.installationId, hashSessionToken(token), new Date(now())))
       )
         throw new DomainError('authentication_required', 401, 'Recent Desktop sign-in required');
     })

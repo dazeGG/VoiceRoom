@@ -15,16 +15,17 @@ async function lifecycleReport(db: Database, start: number, end: number, asOf: D
     .setAccessMode('read only')
     .execute(async (trx) => {
       const guard = await desktopGuard(trx);
-      const first = moscowDay(+guard.observed_from);
+      if (!guard.capture_started_at || guard.capture_started_at > asOf) return null;
+      const first = moscowDay(+guard.capture_started_at);
       if (end < first) return null;
       const rows = await readDesktopDays(trx, Math.max(first, start), end, asOf, guard.detail_before);
       const sum = (
         field: 'first_launches' | 'launches' | 'version_updates' | 'mature' | 'activated' | 'used' | 'late_records'
-      ) => rows.reduce((total, row) => total + row[field], 0);
+      ) => rows.reduce((total, row) => total + Number(row[field] ?? 0), 0);
       const lateRecords = sum('late_records');
       return {
         trackingSince: calendarDate(first),
-        partial: moscowMidnight(start) < +guard.observed_from || lateRecords > 0,
+        partial: moscowMidnight(start) < +guard.capture_started_at || lateRecords > 0,
         provisional: moscowMidnight(end + 1) + DESKTOP_WINDOW_MS > +asOf,
         lateRecords,
         firstLaunches: sum('first_launches'),
