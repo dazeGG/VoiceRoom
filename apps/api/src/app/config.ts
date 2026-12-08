@@ -9,6 +9,7 @@ import { SESSION_ENDED_CLOSE_CODE } from '@voiceroom/shared/realtime';
 import { cleanLiveKitUrl } from '@voiceroom/shared/validation';
 import { normalizeLiveKitRoomPrefix } from '../domains/admission/livekit-token-binding.mts';
 import { readEnvBool, readEnvInt, readMessageDeliveryMode, readUploadsDir } from '../lib/config.ts';
+export { readDatabaseConfig } from '../lib/config.ts';
 
 type Env = Record<string, string | undefined>;
 

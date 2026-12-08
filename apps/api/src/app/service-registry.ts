@@ -71,6 +71,7 @@ import { createActivityRepository } from '../domains/account/activity.repository
 import { createProductSnapshotRepository } from '../domains/ops/product-snapshot.repository.ts';
 import { createSystemSnapshotRepository } from '../domains/ops/system-snapshot.repository.ts';
 import { createAdminStatsRepository } from '../domains/admin/admin-stats.repository.ts';
+import { createMetricsHistoryService } from '../domains/admin/metrics-history.service.ts';
 import { createAdminAccountsRepository } from '../domains/admin/admin-accounts.repository.ts';
 import { createAdminRoomsRepository } from '../domains/admin/admin-rooms.repository.ts';
 import { createAdminActionRepository } from '../domains/admin/admin-action.repository.ts';
@@ -349,6 +350,7 @@ export function createServiceRegistry(config: ServiceRegistryConfig, deps: Servi
   const productSnapshots = pooled((pool) => createProductSnapshotRepository({ pool }));
   const systemSnapshots = pooled((pool) => createSystemSnapshotRepository({ pool }));
   const adminStats = pooled((pool) => createAdminStatsRepository({ pool }));
+  const metricsHistory = pooled((pool) => createMetricsHistoryService({ pool }));
   const adminAccounts = pooled((pool) => createAdminAccountsRepository({ pool }));
   const adminRooms = pooled((pool) => createAdminRoomsRepository({ pool }));
   const adminActions = pooled((pool) => createAdminActionRepository({ pool }));
@@ -531,6 +533,7 @@ export function createServiceRegistry(config: ServiceRegistryConfig, deps: Servi
     getProductSnapshotRepository: () => productSnapshots.get(),
     getSystemSnapshotRepository: () => systemSnapshots.get(),
     getAdminStatsRepository: () => adminStats.get(),
+    getMetricsHistoryService: () => metricsHistory.get(),
     getAdminAccountsRepository: () => adminAccounts.get(),
     getAdminRoomsRepository: () => adminRooms.get(),
     getAdminActionRepository: () => adminActions.get(),

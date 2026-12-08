@@ -6,9 +6,8 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createActivityRepository } from '../../../src/domains/account/activity.repository.ts';
 import { createAdminStatsRepository } from '../../../src/domains/admin/admin-stats.repository.ts';
-import { createVoiceSessionRepository } from '../../../src/domains/rooms/voice-session.repository.ts';
+import { createMetricsHistoryService } from '../../../src/domains/admin/metrics-history.service.ts';
 import { apiMaintenanceTasks, type ApiMaintenanceDeps } from '../../../src/app/maintenance-tasks.ts';
 import { runMigrations } from '../../../src/lib/migrate.ts';
 import { createTestDatabase } from '../../db-harness.ts';
@@ -29,11 +28,9 @@ function depsWith(overrides: Partial<ApiMaintenanceDeps>): ApiMaintenanceDeps {
     finalizeDueDeletions: () => Promise.resolve(),
     linkPreviews: none,
     rooms: () => ({}),
-    voiceSessions: none,
+    metricsHistory: none,
     callFeedback: none,
     roomBans: none,
-    productStats: none,
-    activity: none,
     retention: { intervalMs: 0, keepDeletedMs: 0 },
     ...overrides
   };
@@ -78,9 +75,7 @@ test('old days become counts: the product numbers stay, whose they were goes', {
 
   const task = rollupTask(
     depsWith({
-      productStats: () => stats,
-      activity: () => createActivityRepository({ pool }),
-      voiceSessions: () => createVoiceSessionRepository({ pool }),
+      metricsHistory: () => createMetricsHistoryService({ pool }),
       now: () => NOW
     })
   );
@@ -122,28 +117,16 @@ test('old days become counts: the product numbers stay, whose they were goes', {
   assert.deepEqual(await read(), before);
 });
 
-test('the roll-up runs once a Moscow day: it counts first, then the owners forget', async () => {
+test('the roll-up runs once a Moscow day with the matching cutoff', async () => {
   let now = Date.parse('2026-10-26T20:30:00Z'); // 23:30 in Moscow
   const calls: string[] = [];
   const task = rollupTask(
     depsWith({
-      productStats: () => ({
-        rollUp: (cutoffDay: string, today: string) => {
-          calls.push(`count before ${cutoffDay} on ${today}`);
-          return Promise.resolve(0);
-        }
-      }),
-      activity: () => ({
-        forgetBefore: (cutoffDay: string) => {
-          calls.push(`forget activity before ${cutoffDay}`);
-          return Promise.resolve(0);
-        }
-      }),
-      voiceSessions: () => ({
-        forgetRoomsBefore: () => Promise.resolve(0),
-        forgetAccountsBefore: (cutoffDay: string) => {
-          calls.push(`forget stays before ${cutoffDay}`);
-          return Promise.resolve(0);
+      metricsHistory: () => ({
+        scrubVoice: () => Promise.resolve(0),
+        scrubActivity: (cutoffDay, asOf) => {
+          calls.push(`${cutoffDay} at ${asOf.toISOString()}`);
+          return Promise.resolve();
         }
       }),
       now: () => now
@@ -157,15 +140,46 @@ test('the roll-up runs once a Moscow day: it counts first, then the owners forge
   await tick();
   now += 20 * 60_000; // 23:50, the same Moscow day
   await tick();
-  assert.deepEqual(calls, [
-    'count before 2026-07-28 on 2026-10-26',
-    'forget activity before 2026-07-28',
-    'forget stays before 2026-07-28'
-  ]);
+  assert.deepEqual(calls, ['2026-07-28 at 2026-10-26T20:30:00.000Z']);
   now += 20 * 60_000; // 00:10, the next one
   await tick();
-  assert.equal(calls.length, 6);
-  assert.equal(calls[3], 'count before 2026-07-29 on 2026-10-27');
+  assert.deepEqual(calls, ['2026-07-28 at 2026-10-26T20:30:00.000Z', '2026-07-29 at 2026-10-26T21:10:00.000Z']);
+});
+
+test('maintenance does not queue duplicate scrubs while the previous tick is still running', async () => {
+  const voice = Promise.withResolvers<number>();
+  const activity = Promise.withResolvers<void>();
+  let voices = 0;
+  let activities = 0;
+  const tasks = apiMaintenanceTasks(
+    depsWith({
+      now: () => NOW,
+      metricsHistory: () => ({
+        scrubVoice: () => {
+          voices++;
+          return voice.promise;
+        },
+        scrubActivity: () => {
+          activities++;
+          return activity.promise;
+        }
+      })
+    })
+  );
+  const timer = tasks.find((task) => task.name === 'voice_history_forget');
+  const rollup = tasks.find((task) => task.name === 'activity_rollup');
+  assert.ok(timer && rollup);
+  const running = [timer.run(), rollup.run()];
+  assert.equal(timer.enabled?.(), false);
+  assert.equal(rollup.enabled?.(), false);
+  await Promise.all([timer.run(), rollup.run()]);
+  voice.resolve(0);
+  activity.resolve();
+  await Promise.all(running);
+  assert.equal(voices, 1);
+  assert.equal(activities, 1);
+  assert.equal(timer.enabled?.(), true);
+  assert.equal(rollup.enabled?.(), false);
 });
 
 test('the roll-up tables roll back, and the stays lose their cities on the way up', { skip }, async (t) => {

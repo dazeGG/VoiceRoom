@@ -32,6 +32,7 @@ export interface RosterPeer extends PresencePeer {
 
 export interface PresenceRoom {
   kind?: RoomKind;
+  isStatic?: boolean;
   widgetChatEnabled?: boolean;
   id: string;
   peers: Map<string, RosterPeer>;
@@ -91,12 +92,13 @@ export function createRoomPresence(deps: RoomPresenceDeps) {
   }
 
   /** Joins a stored room with its live roster (the roster object is shared, not copied). */
-  function attach<T extends RoomMedia & { kind?: RoomKind; peers?: Map<string, RosterPeer> }>(
+  function attach<T extends RoomMedia & { kind?: RoomKind; isStatic?: boolean; peers?: Map<string, RosterPeer> }>(
     dbRoom: T | null
   ): (T & { peers: Map<string, RosterPeer> }) | null {
     if (!dbRoom) return null;
     const presence = room(dbRoom.id);
     presence.kind = dbRoom.kind ?? 'main';
+    if (dbRoom.isStatic !== undefined) presence.isStatic = dbRoom.isStatic;
     syncMediaAssignment(dbRoom);
     if (dbRoom.peers instanceof Map && dbRoom.peers !== presence.peers) {
       for (const [peerId, peer] of dbRoom.peers) {

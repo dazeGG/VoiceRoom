@@ -9,7 +9,7 @@ import type pg from 'pg';
 import { sql } from 'kysely';
 import type { ProductDay, RetentionWeek } from '@voiceroom/shared/contracts/admin';
 import { REPORT_REASONS, type ReportReason } from '@voiceroom/shared/contracts/reports';
-import { kyselyOn } from '../../platform/db/kysely.ts';
+import { kyselyOn, type DatabaseTransaction } from '../../platform/db/kysely.ts';
 import { OFFICIAL_ACCOUNT_ID } from '@voiceroom/shared/official-account';
 
 /** The numbers are about people: the official VoiceRoom account is the service itself. */
@@ -424,10 +424,10 @@ export function createAdminStatsRepository({ pool }: { pool: pg.Pool }) {
    * and voice-session repositories forget them); a day already counted stays as
    * it was. Answers how many days it counted.
    */
-  async function rollUp(cutoffDay: string, today: string): Promise<number> {
+  async function rollUp(cutoffDay: string, today: string, transaction?: DatabaseTransaction): Promise<number> {
     const cutoff = sql`${cutoffDay}::date`;
     const cutoffAt = sql`(${cutoff})::timestamp AT TIME ZONE ${MSK}`;
-    return db.transaction().execute(async (trx) => {
+    const roll = async (trx: DatabaseTransaction) => {
       await sql`
         INSERT INTO retention_weeks (week, accounts, week1_pct, week2_pct, month1_pct)
         SELECT week, accounts, w1, w2, m1 FROM (${liveRetention}) live
@@ -459,7 +459,8 @@ export function createAdminStatsRepository({ pool }: { pool: pg.Pool }) {
         ON CONFLICT (day) DO NOTHING
       `.execute(trx);
       return Number(rolled.numAffectedRows ?? 0);
-    });
+    };
+    return transaction ? roll(transaction) : db.transaction().execute(roll);
   }
 
   return Object.freeze({ overview, widgetToday, productDays, retention, rollUp, openReports, firstAccountDay });

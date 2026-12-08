@@ -303,6 +303,86 @@ export interface MessageSendIdempotency {
   state: Generated<string>;
 }
 
+export interface MetricsConnectedDays {
+  as_of: Timestamp;
+  coverage: Json;
+  day: Timestamp;
+  definition_version: number;
+  mau: number;
+  timezone: string;
+  wau: number;
+}
+
+export interface MetricsGuestErasures {
+  erased_at: Timestamp;
+  guest_hash: Buffer;
+}
+
+export interface MetricsHistoryGuard {
+  accounts_scrubbed_through: Timestamp | null;
+  activity_before: Timestamp | null;
+  activity_dirty: Generated<boolean>;
+  as_of: Timestamp;
+  marks_scrubbed_through: Timestamp | null;
+  rooms_scrubbed_through: Timestamp | null;
+  singleton: Generated<boolean>;
+  voice_before: Timestamp | null;
+  voice_dirty: Generated<boolean>;
+}
+
+export interface MetricsLiveGroupWeeks {
+  as_of: Timestamp;
+  coverage: Json;
+  definition_version: number;
+  overlap_seconds: number;
+  people_count: number;
+  room_count: number;
+  room_kinds: Json;
+  timezone: string;
+  unknown_person_seconds: number;
+  unknown_person_stays: number;
+  week: Timestamp;
+}
+
+export interface MetricsMeaningfulDays {
+  account_dau: number;
+  account_mau: number;
+  account_wau: number;
+  actions: Json;
+  as_of: Timestamp;
+  coverage: Json;
+  dau: number;
+  day: Timestamp;
+  definition_version: number;
+  mau: number;
+  timezone: string;
+  wau: number;
+}
+
+export interface MetricsPersonMilestones {
+  coverage_partial: boolean;
+  first_seen_at: Timestamp;
+  first_voice_at: Timestamp | null;
+  last_seen_at: Timestamp;
+  namespace: string;
+  person_id: string;
+  registered_at: Timestamp | null;
+  source_from: Timestamp;
+  source_through: Timestamp;
+}
+
+export interface MetricsRetentionWeeks {
+  as_of: Timestamp;
+  cohort_size: number;
+  coverage: Json;
+  definition_version: number;
+  timezone: string;
+  w1: number | null;
+  w2: number | null;
+  w4: number | null;
+  week: Timestamp;
+}
+
 export interface NativeVoiceCanonicalSeats {
   media_revision: number;
   peer_id: string;
@@ -779,6 +859,7 @@ export interface UserActivityDays {
   browser: Generated<boolean>;
   day: Timestamp;
   desktop_app: Generated<boolean>;
+  metrics_late: Generated<boolean>;
   mobile: Generated<boolean>;
   user_id: string;
 }
@@ -866,6 +947,8 @@ export interface VoiceSessions {
   location: string | null;
   media_region: string | null;
   media_switched: boolean | null;
+  metrics_late: Generated<boolean>;
+  metrics_room_kind: string | null;
   network: Json | null;
   os: string | null;
   room_id: string | null;
@@ -962,6 +1045,13 @@ export interface DB {
   message_delivery_leases: MessageDeliveryLeases;
   message_delivery_outbox: MessageDeliveryOutbox;
   message_send_idempotency: MessageSendIdempotency;
+  metrics_connected_days: MetricsConnectedDays;
+  metrics_guest_erasures: MetricsGuestErasures;
+  metrics_history_guard: MetricsHistoryGuard;
+  metrics_live_group_weeks: MetricsLiveGroupWeeks;
+  metrics_meaningful_days: MetricsMeaningfulDays;
+  metrics_person_milestones: MetricsPersonMilestones;
+  metrics_retention_weeks: MetricsRetentionWeeks;
   native_voice_canonical_seats: NativeVoiceCanonicalSeats;
   native_voice_leases: NativeVoiceLeases;
   native_voice_media_leases: NativeVoiceMediaLeases;

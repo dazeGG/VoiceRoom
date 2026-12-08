@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { Pool } from 'pg';
 
 import { createAccountDeletionRepository } from '../../../src/domains/account/account-deletion.repository.ts';
+import { createMetricsHistoryService } from '../../../src/domains/admin/metrics-history.service.ts';
 import { createUserStore } from '../../../src/app/user-store.ts';
 import { runMigrations } from '../../../src/lib/migrate.ts';
 import { ACCOUNT_DELETION_GRACE_MS, DELETED_ACCOUNT_NAME } from '@voiceroom/shared/account-security';
@@ -122,6 +123,63 @@ test('a deletion request hides the account at once and a restore brings it back 
   assert.deepEqual(
     await deletion.restoreAccount({ login: 'ada', password: 'lovelace-1843', now: now + ACCOUNT_DELETION_GRACE_MS }),
     { status: 'expired', userId: null }
+  );
+});
+
+test('erasure removes milestones and recent detail without first aging it out', async (t) => {
+  const { pool, users, deletion } = await setup(t);
+  const user = await createUser(users, { login: 'metrics-erasure', password: 'metrics-password' });
+  const at = Date.now();
+  await pool.query(`INSERT INTO voice_sessions (room_id, user_id, joined_at, left_at) VALUES ('room', $1, $2, $2)`, [
+    user.id,
+    new Date(at)
+  ]);
+  await pool.query('INSERT INTO user_activity_days (user_id, day) VALUES ($1, CURRENT_DATE)', [user.id]);
+  await createMetricsHistoryService({ pool }).scrubVoice(new Date(at - DAY), new Date(at));
+  const history = () =>
+    pool.query('SELECT 1 FROM metrics_person_milestones WHERE namespace = $1 AND person_id = $2', ['account', user.id]);
+  assert.equal((await history()).rowCount, 1);
+  await assert.rejects(pool.query('DELETE FROM user_activity_days WHERE user_id = $1', [user.id]), /materialized/);
+  await deletion.requestDeletion({ userId: user.id, currentPassword: 'metrics-password', now: at });
+  const tomorrow = new Date(at + DAY * 2).toISOString().slice(0, 10);
+  await assert.rejects(pool.query('DELETE FROM user_activity_days WHERE day < $1::date', [tomorrow]), /materialized/);
+  assert.equal((await pool.query('SELECT 1 FROM user_activity_days WHERE user_id = $1', [user.id])).rowCount, 1);
+
+  assert.equal(
+    (await deletion.finalizeDeletion({ userId: user.id, now: at + ACCOUNT_DELETION_GRACE_MS })).status,
+    'deleted'
+  );
+  assert.equal((await history()).rowCount, 0);
+  assert.equal((await pool.query('SELECT 1 FROM voice_sessions WHERE user_id = $1', [user.id])).rowCount, 0);
+  assert.equal((await pool.query('SELECT 1 FROM user_activity_days WHERE user_id = $1', [user.id])).rowCount, 0);
+});
+
+test('the previous erasure SQL still removes recent detail and its materialized milestone', async (t) => {
+  const { pool, users } = await setup(t);
+  const user = await createUser(users, { login: 'metrics-legacy-erasure', password: 'metrics-password' });
+  const at = Date.now();
+  await pool.query(`INSERT INTO voice_sessions (room_id, user_id, joined_at, left_at) VALUES ('room', $1, $2, $2)`, [
+    user.id,
+    new Date(at)
+  ]);
+  await pool.query('INSERT INTO user_activity_days (user_id, day) VALUES ($1, CURRENT_DATE)', [user.id]);
+  await createMetricsHistoryService({ pool }).scrubVoice(new Date(at - DAY), new Date(at));
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('UPDATE users SET deletion_requested_at = now() WHERE id = $1', [user.id]);
+    assert.equal((await client.query('DELETE FROM voice_sessions WHERE user_id = $1', [user.id])).rowCount, 1);
+    assert.equal((await client.query('DELETE FROM user_activity_days WHERE user_id = $1', [user.id])).rowCount, 1);
+    await client.query('UPDATE users SET deleted_at = now() WHERE id = $1', [user.id]);
+    await client.query('COMMIT');
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
+  assert.equal(
+    (await pool.query('SELECT 1 FROM metrics_person_milestones WHERE person_id = $1', [user.id])).rowCount,
+    0
   );
 });
 

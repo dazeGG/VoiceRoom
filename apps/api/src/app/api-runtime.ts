@@ -311,12 +311,10 @@ export function createApiRuntime({
         finalizeDueDeletions: () => hub.accountLifecycle.finalizeDueDeletions(),
         linkPreviews: services.getLinkPreviewService,
         rooms: services.getRoomStore,
-        voiceSessions: services.getVoiceSessionRepository,
+        metricsHistory: services.getMetricsHistoryService,
         callFeedback: services.getCallFeedbackRepository,
         staffSessions: services.getStaffRepository,
         roomBans: () => services.getActiveBanService()?.repository ?? null,
-        productStats: services.getAdminStatsRepository,
-        activity: services.getActivityRepository,
         retention: { intervalMs: config.RETENTION_PURGE_INTERVAL_MS, keepDeletedMs: config.RETENTION_KEEP_DELETED_MS }
       })
     });

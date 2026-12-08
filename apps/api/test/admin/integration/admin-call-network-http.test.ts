@@ -14,7 +14,7 @@ import { AdminCallFeedbackPage, type CallFeedbackBody } from '@voiceroom/shared/
 import { hashPassword } from '../../../src/lib/password.ts';
 import { runMigrations } from '../../../src/lib/migrate.ts';
 import { createCallFeedbackRepository } from '../../../src/domains/feedback/call-feedback.repository.ts';
-import { createVoiceSessionRepository } from '../../../src/domains/rooms/voice-session.repository.ts';
+import { createMetricsHistoryService } from '../../../src/domains/admin/metrics-history.service.ts';
 import { createAdminRoomsRepository } from '../../../src/domains/admin/admin-rooms.repository.ts';
 import { cookieFrom, registerAccount, request, startApiServer } from '../../fakes/server-process.ts';
 import { staffCookie } from '../../staff-session.ts';
@@ -415,7 +415,7 @@ test(
     );
 
     const cutoff = new Date(old.getTime() + 1000);
-    assert.equal(await createVoiceSessionRepository({ pool }).forgetRoomsBefore(cutoff), 1);
+    assert.equal(await createMetricsHistoryService({ pool }).scrubVoice(cutoff, new Date()), 1);
     assert.equal(await createCallFeedbackRepository({ pool }).forgetAuthorsBefore(cutoff), 1);
     const stay = await pool.query<{ room_id: string | null; guest_id: string | null; network: unknown }>(
       'SELECT room_id, guest_id, network FROM voice_sessions'

@@ -4,7 +4,7 @@
 import type pg from 'pg';
 import { sql } from 'kysely';
 import type { ClientKind } from '@voiceroom/shared/contracts/admin';
-import { kyselyOn } from '../../platform/db/kysely.ts';
+import { kyselyOn, type Database } from '../../platform/db/kysely.ts';
 
 export type ActivityMark = {
   userId: string;
@@ -41,16 +41,20 @@ export function createActivityRepository({ pool }: { pool: pg.Pool }) {
       .execute();
   }
 
-  /** Forgets every mark of a day before `cutoffDay` (YYYY-MM-DD); answers how many went. Counted first by admin-stats rollUp. */
-  async function forgetBefore(cutoffDay: string): Promise<number> {
-    const result = await db
-      .deleteFrom('user_activity_days')
-      .where('day', '<', sql<Date>`${cutoffDay}::date`)
-      .executeTakeFirst();
-    return Number(result.numDeletedRows);
-  }
-
-  return Object.freeze({ recordActivity, forgetBefore });
+  return Object.freeze({ recordActivity, forgetBefore: (cutoffDay: string) => forgetActivityBefore(db, cutoffDay) });
 }
 
 export type ActivityRepository = ReturnType<typeof createActivityRepository>;
+
+/** Forgets the marks before a materialized Moscow day. */
+export async function forgetActivityBefore(db: Database, cutoffDay: string): Promise<number> {
+  const result = await db
+    .deleteFrom('user_activity_days')
+    .where('day', '<', sql<Date>`${cutoffDay}::date`)
+    .executeTakeFirst();
+  return Number(result.numDeletedRows);
+}
+
+export async function clearLateActivityDays(db: Database): Promise<void> {
+  await db.updateTable('user_activity_days').set({ metrics_late: false }).where('metrics_late', '=', true).execute();
+}

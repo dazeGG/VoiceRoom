@@ -20,6 +20,7 @@ export function createVoiceStays(deps: {
     return {
       roomId: target.id,
       roomKind: target.kind ?? null,
+      ...(target.isStatic === undefined ? {} : { roomIsStatic: target.isStatic }),
       ...(target.mediaRegion ? { mediaRegion: target.mediaRegion, mediaSwitched: target.mediaSwitched ?? false } : {}),
       userId,
       guestName: userId ? null : peer.name || null,
