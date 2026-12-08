@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { Pool } from 'pg';
 import { AcquisitionReport } from '@voiceroom/shared/contracts/metrics';
 import { calendarDate, DAY_MS, moscowDay } from '../../../src/domains/admin/metrics-calendar.policy.ts';
@@ -11,7 +12,10 @@ import { staffCookie } from '../../staff-session.ts';
 const endpoint = process.env.TEST_UMAMI_ORIGIN;
 const ownerUrl = process.env.TEST_UMAMI_DATABASE_URL;
 const readerUrl = process.env.TEST_UMAMI_READER_DATABASE_URL;
-const skip = !process.env.TEST_DATABASE_URL || !endpoint || !ownerUrl || !readerUrl;
+const retentionUrl = process.env.TEST_UMAMI_RETENTION_DATABASE_URL;
+const skip = !process.env.TEST_DATABASE_URL || !endpoint || !ownerUrl || !readerUrl || !retentionUrl;
+const acquisitionSql = new URL('../../../../../config/umami/acquisition.sql', import.meta.url);
+const retentionSql = new URL('../../../../../config/umami/retain.sql', import.meta.url);
 
 test(
   'pinned Umami stores only approved acquisition fields and the purge preserves staff totals',
@@ -22,13 +26,13 @@ test(
     const boundary = new Date(Date.now() - 90 * DAY_MS + 2 * 60_000);
     const owner = new Pool({ connectionString: ownerUrl });
     const reader = new Pool({ connectionString: readerUrl });
+    const retention = new Pool({ connectionString: retentionUrl });
     let fixtureInstalled = false;
     t.after(async () => {
       try {
         if (fixtureInstalled) {
-          await owner.query('RESET ROLE');
           await owner.query('GRANT SELECT ON voice_room_analytics.acquisition TO umami_reader');
-          await owner.query('SELECT voice_room_analytics.purge()');
+          await retention.query(readFileSync(retentionSql, 'utf8'));
           await owner.query('DELETE FROM website_event WHERE website_id = $1', [website]);
           await owner.query('DELETE FROM session WHERE website_id = $1', [website]);
           await owner.query('DELETE FROM voice_room_analytics.site WHERE website_id = $1', [website]);
@@ -41,10 +45,10 @@ test(
           ]);
         }
       } finally {
-        await Promise.all([reader.end(), owner.end()]);
+        await Promise.all([reader.end(), retention.end(), owner.end()]);
       }
     });
-    await owner.query(readFileSync(new URL('../../../../../config/umami/acquisition.sql', import.meta.url), 'utf8'));
+    await owner.query(readFileSync(acquisitionSql, 'utf8'));
     assert.equal(
       (await owner.query('SELECT 1 FROM voice_room_analytics.site')).rowCount,
       0,
@@ -135,19 +139,22 @@ test(
       { table_name: 'session', fields: ['created_at', 'session_id', 'website_id'] }
     ]);
     await assert.rejects(reader.query('SELECT * FROM public.website_event'), /permission denied/);
-    await assert.rejects(reader.query('SELECT voice_room_analytics.purge()'), /permission denied/);
-    const report = async () => {
-      const from = calendarDate(moscowDay(old.getTime()));
+    await assert.rejects(reader.query(readFileSync(retentionSql, 'utf8')), /permission denied/);
+    await assert.rejects(retention.query('SELECT * FROM public.website_event'), /permission denied/);
+    const from = calendarDate(moscowDay(old.getTime()));
+    const report = async (range = `from=${from}`) => {
       const result = await request(
         socketPath,
-        { pathname: `/api/admin/metrics/acquisition?from=${from}`, cookie },
+        { pathname: `/api/admin/metrics/acquisition?${range}`, cookie },
         AcquisitionReport
       );
       assert.equal(result.headers['cache-control'], 'no-store');
-      assert.ok(result.body.available);
       return result.body;
     };
     const first = await report();
+    assert.ok(first.available);
+    assert.equal(first.coveredDays, 1);
+    assert.equal(first.partial, true);
     assert.equal(first.pageviews, 2);
     assert.equal(first.visits, 2);
     assert.deepEqual(first.download, { clicks: 2, visits: 1, rate: 0.5 });
@@ -165,6 +172,16 @@ test(
       website,
       'search'
     ]);
+    const gap = calendarDate(moscowDay(old.getTime()) + 1);
+    assert.deepEqual(await report(`from=${gap}&to=${gap}`), { ok: true, available: false });
+    const observed = await report(`from=${from}&to=${from}`);
+    assert.ok(observed.available);
+    assert.equal(observed.partial, false);
+    assert.equal(observed.visits, 1);
+    const mixed = await report();
+    assert.ok(mixed.available);
+    assert.equal(mixed.coveredDays, 2);
+    assert.equal(mixed.partial, true);
     await owner.query(
       `UPDATE session SET created_at = $1 WHERE session_id IN (SELECT session_id FROM website_event WHERE website_id = $2 AND tag = $3)`,
       [old, website, 'search']
@@ -182,17 +199,15 @@ test(
       owner.query('DELETE FROM website_event WHERE website_id = $1 AND tag = $2', [website, 'search']),
       /Freeze Umami acquisition/
     );
-    await owner.query('SET ROLE umami_retention');
-    await owner.query('SELECT voice_room_analytics.purge()');
-    await owner.query('SELECT voice_room_analytics.purge()');
-    await owner.query('RESET ROLE');
+    await retention.query(readFileSync(retentionSql, 'utf8'));
+    await retention.query(readFileSync(retentionSql, 'utf8'));
     assert.deepEqual(
       (await owner.query<{ tag: string }>('SELECT tag FROM website_event WHERE website_id = $1', [website])).rows,
       [{ tag: 'direct' }]
     );
     assert.equal((await owner.query('SELECT 1 FROM session WHERE session_id = $1', [orphan])).rowCount, 0);
     assert.equal((await owner.query('SELECT 1 FROM session WHERE session_id = $1', [withinWindow])).rowCount, 1);
-    assert.deepEqual(await report(), first);
+    assert.deepEqual(await report(), mixed);
     await owner.query('REVOKE SELECT ON voice_room_analytics.acquisition FROM umami_reader');
     const unavailable = await request(
       socketPath,
@@ -201,5 +216,172 @@ test(
     );
     assert.deepEqual(unavailable.body, { ok: true, available: false });
     await owner.query('GRANT SELECT ON voice_room_analytics.acquisition TO umami_reader');
+  }
+);
+
+test(
+  'PostgreSQL alone resumes bounded retention after a failed batch without blocking new events',
+  {
+    skip: !ownerUrl || !retentionUrl
+  },
+  async () => {
+    const owner = new Pool({ connectionString: ownerUrl });
+    const retention = new Pool({ connectionString: retentionUrl });
+    const website = randomUUID();
+    const session = randomUUID();
+    const old = new Date(Date.now() - 93 * DAY_MS);
+    const next = new Date(old.getTime() + DAY_MS);
+    const days = [old, next].map((at) => calendarDate(moscowDay(at.getTime())));
+    const purge = readFileSync(retentionSql, 'utf8');
+    const blocker = await owner.connect();
+    const runner = await retention.connect();
+    try {
+      await owner.query(readFileSync(acquisitionSql, 'utf8'));
+      await owner.query('INSERT INTO website (website_id, name) VALUES ($1, $2)', [website, 'Synthetic backlog']);
+      await owner.query('INSERT INTO voice_room_analytics.site (website_id, tracking_since) VALUES ($1, $2)', [
+        website,
+        days[0]
+      ]);
+      await owner.query('INSERT INTO session (session_id, website_id, created_at) VALUES ($1, $2, $3)', [
+        session,
+        website,
+        old
+      ]);
+      await owner.query(
+        `INSERT INTO website_event (event_id, website_id, session_id, visit_id, url_path, created_at)
+       SELECT gen_random_uuid(), $1, $2, gen_random_uuid(), '/',
+         CASE WHEN n <= 3000 THEN $3::timestamptz ELSE $4::timestamptz END
+       FROM generate_series(1, 6000) n`,
+        [website, session, old, next]
+      );
+      await owner.query(
+        `INSERT INTO event_data (event_data_id, website_id, website_event_id, data_key, data_type)
+       SELECT gen_random_uuid(), $1, event_id, 'synthetic', 1 FROM website_event WHERE website_id = $1 LIMIT 1`,
+        [website]
+      );
+      await owner.query(
+        `INSERT INTO session_data (session_data_id, website_id, session_id, data_key, data_type)
+       VALUES (gen_random_uuid(), $1, $2, 'synthetic', 1)`,
+        [website, session]
+      );
+      await owner.query("INSERT INTO session_link (website_id, session_id, distinct_id) VALUES ($1, $2, 'synthetic')", [
+        website,
+        session
+      ]);
+      await owner.query('ANALYZE website_event');
+      await owner.query(`
+      CREATE TABLE voice_room_analytics.test_freezes (day date, xid xid8);
+      CREATE TABLE voice_room_analytics.test_deletes (rows integer);
+      CREATE FUNCTION voice_room_analytics.test_freeze() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        INSERT INTO voice_room_analytics.test_freezes VALUES (NEW.day, pg_current_xact_id());
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER test_acquisition_freeze AFTER INSERT ON voice_room_analytics.frozen_day
+      FOR EACH ROW EXECUTE FUNCTION voice_room_analytics.test_freeze();
+      CREATE FUNCTION voice_room_analytics.test_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+      DECLARE
+        deleted_rows integer := (SELECT count(*) FROM removed);
+      BEGIN
+        IF deleted_rows = 0 THEN RETURN NULL; END IF;
+        IF EXISTS (SELECT 1 FROM voice_room_analytics.test_deletes) THEN
+          RAISE EXCEPTION 'synthetic retention interruption';
+        END IF;
+        PERFORM pg_advisory_xact_lock(827534);
+        INSERT INTO voice_room_analytics.test_deletes VALUES (deleted_rows);
+        RETURN NULL;
+      END $$;
+      CREATE TRIGGER test_acquisition_delete AFTER DELETE ON website_event
+      REFERENCING OLD TABLE AS removed FOR EACH STATEMENT
+      EXECUTE FUNCTION voice_room_analytics.test_delete();
+    `);
+      await blocker.query('SELECT pg_advisory_lock(827534)');
+      const pid = (await runner.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]?.pid;
+      const interrupted = assert.rejects(runner.query(purge), /synthetic retention interruption/);
+      try {
+        let waiting = false;
+        for (let attempt = 0; attempt < 200; attempt += 1) {
+          const locks = await owner.query<{ waiting: number }>(
+            "SELECT 1 AS waiting FROM pg_locks WHERE locktype = 'advisory' AND pid = $1 AND NOT granted",
+            [pid]
+          );
+          if (locks.rowCount) {
+            waiting = true;
+            break;
+          }
+          await delay(50);
+        }
+        assert.ok(waiting, 'the purge must reach the paused delete batch');
+        const freezeCount = await owner.query<{ days: number; transactions: number }>(
+          'SELECT count(*)::int AS days, count(DISTINCT xid)::int AS transactions FROM voice_room_analytics.test_freezes'
+        );
+        assert.deepEqual(freezeCount.rows, [{ days: 2, transactions: 2 }]);
+        await blocker.query("SET lock_timeout = '1s'");
+        await blocker.query(
+          `INSERT INTO website_event (event_id, website_id, session_id, visit_id, url_path)
+               VALUES (gen_random_uuid(), $1, gen_random_uuid(), gen_random_uuid(), '/')`,
+          [website]
+        );
+      } finally {
+        await blocker.query('SELECT pg_advisory_unlock(827534)');
+        await interrupted;
+      }
+
+      assert.deepEqual(
+        (await owner.query<{ rows: number }>('SELECT rows FROM voice_room_analytics.test_deletes')).rows,
+        [{ rows: 5000 }]
+      );
+      const remaining = () =>
+        owner.query('SELECT 1 FROM website_event WHERE website_id = $1 AND created_at <= $2', [website, next]);
+      assert.equal((await remaining()).rowCount, 1000);
+      await owner.query('DROP TRIGGER test_acquisition_delete ON website_event');
+      await runner.query(purge);
+      assert.equal((await remaining()).rowCount, 0);
+      assert.equal((await owner.query('SELECT 1 FROM website_event WHERE website_id = $1', [website])).rowCount, 1);
+      assert.equal((await owner.query('SELECT 1 FROM session WHERE session_id = $1', [session])).rowCount, 0);
+      assert.equal(
+        (
+          await owner.query(
+            `SELECT 1 FROM event_data WHERE website_id = $1
+         UNION ALL SELECT 1 FROM session_data WHERE website_id = $1
+         UNION ALL SELECT 1 FROM session_link WHERE website_id = $1`,
+            [website]
+          )
+        ).rowCount,
+        0
+      );
+      const frozen = await owner.query<{ pageviews: string; visits: string }>(
+        'SELECT pageviews, visits FROM voice_room_analytics.frozen_acquisition WHERE day = ANY($1::date[]) ORDER BY day',
+        [days]
+      );
+      assert.deepEqual(frozen.rows, [
+        { pageviews: '3000', visits: '3000' },
+        { pageviews: '3000', visits: '3000' }
+      ]);
+      await runner.query(purge);
+    } finally {
+      blocker.release();
+      runner.release();
+      try {
+        await owner.query(`
+        DROP TRIGGER IF EXISTS test_acquisition_delete ON website_event;
+        DROP TRIGGER IF EXISTS test_acquisition_freeze ON voice_room_analytics.frozen_day;
+        DROP FUNCTION IF EXISTS voice_room_analytics.test_delete();
+        DROP FUNCTION IF EXISTS voice_room_analytics.test_freeze();
+        DROP TABLE IF EXISTS voice_room_analytics.test_deletes, voice_room_analytics.test_freezes;
+      `);
+        if ((await owner.query('SELECT 1 FROM voice_room_analytics.site WHERE website_id = $1', [website])).rowCount) {
+          await owner.query(purge);
+        }
+        await owner.query('DELETE FROM website_event WHERE website_id = $1', [website]);
+        await owner.query('DELETE FROM session WHERE website_id = $1', [website]);
+        await owner.query('DELETE FROM voice_room_analytics.site WHERE website_id = $1', [website]);
+        await owner.query('DELETE FROM website WHERE website_id = $1', [website]);
+        await owner.query('DELETE FROM voice_room_analytics.frozen_acquisition WHERE day = ANY($1::date[])', [days]);
+        await owner.query('DELETE FROM voice_room_analytics.frozen_day WHERE day = ANY($1::date[])', [days]);
+      } finally {
+        await Promise.all([retention.end(), owner.end()]);
+      }
+    }
   }
 );

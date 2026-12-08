@@ -88,48 +88,104 @@ CREATE OR REPLACE TRIGGER voice_room_guard_umami_event_delete
 BEFORE DELETE ON public.website_event FOR EACH ROW
 EXECUTE FUNCTION voice_room_analytics.guard_event_delete();
 
-CREATE OR REPLACE FUNCTION voice_room_analytics.purge()
-RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+-- Retire the previous unbounded entry point. The host timer calls retain().
+DROP FUNCTION IF EXISTS voice_room_analytics.purge();
+
+CREATE OR REPLACE FUNCTION voice_room_analytics.retention_batch(run_cutoff timestamptz)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
 DECLARE
-  cutoff constant timestamptz := current_timestamp - interval '2160 hours';
-  freeze_through constant date := (cutoff AT TIME ZONE 'Europe/Moscow')::date;
+  cutoff constant timestamptz := least(run_cutoff, current_timestamp - interval '2160 hours');
+  batch_size constant integer := 5000;
+  freeze_day date;
 BEGIN
+  PERFORM pg_advisory_xact_lock(hashtext('voice-room:metrics-history'));
   IF NOT EXISTS (SELECT 1 FROM voice_room_analytics.site) THEN
     RAISE EXCEPTION 'Configure the Umami website before running retention';
   END IF;
-  -- The product-history lock pattern, in this separate database.
-  PERFORM pg_advisory_xact_lock(hashtext('voice-room:metrics-history'));
-  LOCK TABLE public.website_event IN SHARE ROW EXCLUSIVE MODE;
-  -- Freeze a whole Moscow day when its first event may expire. Reads see
-  -- exactly one copy of each day, even while part of its detail still exists.
-  WITH new_days AS (
-    INSERT INTO voice_room_analytics.frozen_day (day)
-    SELECT DISTINCT (created_at AT TIME ZONE 'Europe/Moscow')::date
-    FROM public.website_event WHERE created_at < cutoff
-    ON CONFLICT DO NOTHING
-    RETURNING day
-  )
-  INSERT INTO voice_room_analytics.frozen_acquisition
-  SELECT live.* FROM voice_room_analytics.live_acquisition live JOIN new_days USING (day)
-  WHERE live.day <= freeze_through;
 
-  DELETE FROM public.event_data data WHERE data.created_at < cutoff OR EXISTS (
-    SELECT 1 FROM public.website_event event
-    WHERE event.event_id = data.website_event_id AND event.created_at < cutoff
-  );
-  DELETE FROM public.website_event WHERE created_at < cutoff;
-  DELETE FROM public.session_data data WHERE data.created_at < cutoff OR EXISTS (
-    SELECT 1 FROM public.session session WHERE session.session_id = data.session_id AND session.created_at < cutoff
-  );
-  DELETE FROM public.session_link link WHERE link.created_at < cutoff OR EXISTS (
-    SELECT 1 FROM public.session session WHERE session.session_id = link.session_id AND session.created_at < cutoff
-  );
-  DELETE FROM public.session WHERE created_at < cutoff;
+  SELECT (event.created_at AT TIME ZONE 'Europe/Moscow')::date INTO freeze_day
+  FROM public.website_event event
+  WHERE event.created_at < cutoff
+    AND NOT EXISTS (
+      SELECT 1 FROM voice_room_analytics.frozen_day frozen
+      WHERE frozen.day = (event.created_at AT TIME ZONE 'Europe/Moscow')::date
+    )
+  ORDER BY event.created_at
+  LIMIT 1;
+  IF FOUND THEN
+    INSERT INTO voice_room_analytics.frozen_day (day)
+    VALUES (freeze_day);
+    INSERT INTO voice_room_analytics.frozen_acquisition
+    SELECT live.* FROM voice_room_analytics.live_acquisition live WHERE live.day = freeze_day;
+    RETURN true;
+  END IF;
+
+  -- Delete child detail before its parent. Each step commits at most one batch.
+  WITH batch AS MATERIALIZED (
+    SELECT data.event_data_id FROM public.event_data data
+    WHERE data.created_at < cutoff OR EXISTS (
+      SELECT 1 FROM public.website_event event
+      WHERE event.event_id = data.website_event_id AND event.created_at < cutoff
+    )
+    LIMIT batch_size FOR UPDATE
+  )
+  DELETE FROM public.event_data data USING batch WHERE data.event_data_id = batch.event_data_id;
+  IF FOUND THEN RETURN true; END IF;
+
+  WITH batch AS MATERIALIZED (
+    SELECT event_id FROM public.website_event WHERE created_at < cutoff
+    ORDER BY created_at LIMIT batch_size FOR UPDATE
+  )
+  DELETE FROM public.website_event event USING batch WHERE event.event_id = batch.event_id;
+  IF FOUND THEN RETURN true; END IF;
+
+  WITH batch AS MATERIALIZED (
+    SELECT data.session_data_id FROM public.session_data data
+    WHERE data.created_at < cutoff OR EXISTS (
+      SELECT 1 FROM public.session session WHERE session.session_id = data.session_id AND session.created_at < cutoff
+    )
+    LIMIT batch_size FOR UPDATE
+  )
+  DELETE FROM public.session_data data USING batch WHERE data.session_data_id = batch.session_data_id;
+  IF FOUND THEN RETURN true; END IF;
+
+  WITH batch AS MATERIALIZED (
+    SELECT link.website_id, link.distinct_id, link.session_id FROM public.session_link link
+    WHERE link.created_at < cutoff OR EXISTS (
+      SELECT 1 FROM public.session session WHERE session.session_id = link.session_id AND session.created_at < cutoff
+    )
+    LIMIT batch_size FOR UPDATE
+  )
+  DELETE FROM public.session_link link USING batch
+  WHERE (link.website_id, link.distinct_id, link.session_id) = (batch.website_id, batch.distinct_id, batch.session_id);
+  IF FOUND THEN RETURN true; END IF;
+
+  WITH batch AS MATERIALIZED (
+    SELECT session_id FROM public.session WHERE created_at < cutoff
+    ORDER BY created_at LIMIT batch_size FOR UPDATE
+  )
+  DELETE FROM public.session session USING batch WHERE session.session_id = batch.session_id;
+  RETURN FOUND;
 END;
 $$;
 
-REVOKE ALL ON FUNCTION voice_room_analytics.purge() FROM PUBLIC;
+-- Keep transaction control on the invoker side. Only a single bounded step
+-- needs the owner's privileges, and its advisory lock releases at every commit.
+CREATE OR REPLACE PROCEDURE voice_room_analytics.retain()
+LANGUAGE plpgsql AS $$
+DECLARE
+  cutoff constant timestamptz := current_timestamp - interval '2160 hours';
+BEGIN
+  WHILE voice_room_analytics.retention_batch(cutoff) LOOP
+    COMMIT;
+  END LOOP;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION voice_room_analytics.retention_batch(timestamptz) FROM PUBLIC;
+REVOKE ALL ON PROCEDURE voice_room_analytics.retain() FROM PUBLIC;
 GRANT USAGE ON SCHEMA voice_room_analytics TO umami_reader, umami_retention;
 GRANT SELECT ON voice_room_analytics.coverage, voice_room_analytics.acquisition TO umami_reader;
-GRANT EXECUTE ON FUNCTION voice_room_analytics.purge() TO umami_retention;
+GRANT EXECUTE ON FUNCTION voice_room_analytics.retention_batch(timestamptz) TO umami_retention;
+GRANT EXECUTE ON PROCEDURE voice_room_analytics.retain() TO umami_retention;
 COMMIT;

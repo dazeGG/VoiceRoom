@@ -325,24 +325,7 @@ services:
       SALT_ROTATION: day
       TZ: Europe/Moscow
     ports:
-      - "127.0.0.1:3033:3000"
-
-  umami-retention:
-    profiles: [site-analytics]
-    logging: *logging
-    image: ${POSTGRES_IMAGE:-postgres:16-alpine}
-    restart: unless-stopped
-    mem_limit: 32m
-    depends_on:
-      postgres:
-        condition: service_healthy
-    environment:
-      UMAMI_RETENTION_DATABASE_URL: ${UMAMI_RETENTION_DATABASE_URL:-}
-      PGCONNECT_TIMEOUT: "5"
-      PGOPTIONS: "-c statement_timeout=60000 -c lock_timeout=5000"
-    volumes:
-      - ./config/umami/retention.sh:/opt/retention.sh:ro
-    entrypoint: [sh, /opt/retention.sh]
+      - "127.0.0.1:${UMAMI_DASHBOARD_PORT:-3033}:3000"
 
   caddy:
     logging: *logging

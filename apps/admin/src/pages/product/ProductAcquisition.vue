@@ -29,6 +29,7 @@ const percent = new Intl.NumberFormat('ru', { style: 'percent', maximumFractionD
     <template v-else>
       <p class="admin-metric-note">
         {{ data.from > data.trackingSince ? data.from : data.trackingSince }} — {{ data.to }} · МСК
+        <template v-if="data.partial"> · Неполные данные (дней со статистикой: {{ data.coveredDays }})</template>
         <template v-if="data.provisional"> · Сегодня предварительно</template>
       </p>
       <Stats label="Посещения">

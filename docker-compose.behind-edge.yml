@@ -64,6 +64,12 @@ services:
     mem_limit: 256m
     cpus: 0.5
 
+  umami:
+    <<: *guest
+    profiles: [site-analytics]
+    mem_limit: 384m
+    cpus: 0.25
+
   caddy:
     <<: *guest
     mem_limit: 96m

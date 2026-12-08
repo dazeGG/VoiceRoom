@@ -22,7 +22,8 @@ export function readAcquisitionCoverage(db: Kysely<AcquisitionDatabase>) {
 export function readAcquisition(db: Kysely<AcquisitionDatabase>, from: string, to: string) {
   return db
     .selectFrom('voice_room_analytics.acquisition')
-    .selectAll()
+    .select((eb) => eb.cast<string>('day', 'text').as('moscow_day'))
+    .select(['source', 'pageviews', 'visits', 'download_clicks', 'download_visits', 'browser_clicks', 'browser_visits'])
     .where('day', '>=', from)
     .where('day', '<=', to)
     .execute();

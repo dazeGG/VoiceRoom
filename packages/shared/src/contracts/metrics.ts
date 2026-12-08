@@ -66,6 +66,8 @@ export const AcquisitionReport = Type.Union([
     from: DateKey,
     to: DateKey,
     trackingSince: DateKey,
+    coveredDays: Type.Optional(Count),
+    partial: Type.Optional(Type.Boolean()),
     provisional: Type.Boolean(),
     pageviews: Count,
     visits: Count,

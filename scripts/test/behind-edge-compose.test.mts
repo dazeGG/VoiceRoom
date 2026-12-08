@@ -9,6 +9,7 @@ import { Value } from 'typebox/value';
 
 const root = path.resolve(import.meta.dirname, '../..');
 const compose = spawnSync('docker', ['compose', 'version'], { encoding: 'utf8' }).status === 0;
+const python = spawnSync('python3', ['--version'], { timeout: 3000 }).status === 0;
 
 const ServiceSchema = Type.Object({
   image: Type.Optional(Type.String()),
@@ -30,6 +31,7 @@ const ServiceSchema = Type.Object({
   oom_score_adj: Type.Optional(Type.Number()),
   cpu_shares: Type.Optional(Type.Number()),
   cgroup_parent: Type.Optional(Type.String()),
+  logging: Type.Optional(Type.Object({ driver: Type.String(), options: Type.Record(Type.String(), Type.String()) })),
   healthcheck: Type.Optional(Type.Object({ test: Type.Optional(Type.Array(Type.String())) }))
 });
 const ConfigSchema = Type.Object({
@@ -101,35 +103,45 @@ test('production keeps its LiveKit ports when none are set', { skip: !compose },
   assert.deepEqual(Object.values(advertised(livekit)), [7881, 7882, 3478, 30000, 30099]);
 });
 
+test('the Umami profile keeps the dashboard private and retention outside Compose', { skip: !compose }, () => {
+  const files = ['docker-compose.yml'];
+  assert.equal(resolve(files).services.umami, undefined);
+  const services = resolve(files, {
+    COMPOSE_PROFILES: 'site-analytics',
+    UMAMI_READER_DATABASE_URL: 'postgresql://umami_reader:test@postgres/umami'
+  }).services;
+  const { api, caddy, umami } = services;
+  assert.ok(umami);
+  assert.equal(api?.environment?.SITE_ANALYTICS_ENABLED, 'false');
+  assert.equal(caddy?.environment?.SITE_ANALYTICS_ENABLED, 'false');
+  assert.equal(umami?.environment?.DISABLE_TELEMETRY, '1');
+  assert.match(umami?.image ?? '', /:3\.5\.1@sha256:[0-9a-f]{64}$/);
+  assert.deepEqual(
+    umami?.ports?.map(({ host_ip }) => host_ip),
+    ['127.0.0.1']
+  );
+  assert.deepEqual(published(umami), ['3033->3000/tcp']);
+  assert.equal(Number(umami.mem_limit), 384 * 1024 * 1024);
+  assert.equal(services['umami-retention'], undefined);
+});
+
 test(
-  'the Umami profile keeps the dashboard on loopback and retention on with collection off',
-  { skip: !compose },
+  'the production logging preflight accepts the installed override with Umami active',
+  {
+    skip: !compose || !python
+  },
   () => {
-    const files = ['docker-compose.yml'];
+    const files = ['docker-compose.yml', 'config/logging/compose.override.yml'];
     assert.equal(resolve(files).services.umami, undefined);
-    const {
-      api,
-      caddy,
-      umami,
-      'umami-retention': retention
-    } = resolve(files, {
-      COMPOSE_PROFILES: 'site-analytics',
-      UMAMI_READER_DATABASE_URL: 'postgresql://umami_reader:test@postgres/umami',
-      UMAMI_RETENTION_DATABASE_URL: 'postgresql://umami_retention:test@postgres/umami'
-    }).services;
-    assert.equal(api?.environment?.SITE_ANALYTICS_ENABLED, 'false');
-    assert.equal(caddy?.environment?.SITE_ANALYTICS_ENABLED, 'false');
-    assert.equal(umami?.environment?.DISABLE_TELEMETRY, '1');
-    assert.match(umami?.image ?? '', /:3\.5\.1@sha256:[0-9a-f]{64}$/);
-    assert.deepEqual(
-      umami?.ports?.map(({ host_ip }) => host_ip),
-      ['127.0.0.1']
-    );
-    assert.equal(Number(umami?.mem_limit), 384 * 1024 * 1024);
-    assert.equal(Number(retention?.mem_limit), 32 * 1024 * 1024);
-    assert.deepEqual(retention?.ports ?? [], []);
-    assert.ok(retention?.environment?.UMAMI_RETENTION_DATABASE_URL);
-    assert.equal(retention?.environment?.SITE_ANALYTICS_ENABLED, undefined);
+    const config = resolve(files, { COMPOSE_PROFILES: 'site-analytics' });
+    assert.ok(config.services.umami);
+    const result = spawnSync('python3', ['scripts/logging/validate-compose.py'], {
+      input: JSON.stringify(config),
+      cwd: root,
+      encoding: 'utf8'
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /persistent logging configured/);
   }
 );
 
@@ -140,10 +152,21 @@ test('a stack behind the edge publishes no web ports, joins the edge network and
     LIVEKIT_TURN_UDP_PORT: '3488',
     LIVEKIT_RELAY_PORT_FIRST: '30100',
     LIVEKIT_RELAY_PORT_LAST: '30101',
-    LIVEKIT_METRICS_PORT: '6790'
+    LIVEKIT_METRICS_PORT: '6790',
+    COMPOSE_PROFILES: 'site-analytics',
+    UMAMI_DASHBOARD_PORT: '4033',
+    SITE_ANALYTICS_ENABLED: 'true'
   });
-  const { caddy, livekit, api } = config.services;
-  assert.ok(caddy?.environment && livekit && api?.environment);
+  const { caddy, livekit, api, umami } = config.services;
+  assert.ok(caddy?.environment && livekit && api?.environment && umami);
+  assert.deepEqual(published(umami), ['4033->3000/tcp']);
+  assert.equal(umami.ports?.[0]?.host_ip, '127.0.0.1');
+  assert.ok(caddy.volumes?.some(({ target }) => target === '/etc/caddy/proxy.d/behind-edge.caddy'));
+  const caddyfile = fs.readFileSync(path.join(root, 'Caddyfile'), 'utf8');
+  assert.match(
+    caddyfile,
+    /handle @site_analytics_collect\s*\{\s*reverse_proxy api:3000\s*\{\s*import \/etc\/caddy\/proxy\.d\/\*\.caddy/
+  );
   assert.deepEqual(caddy.ports ?? [], []);
   assert.deepEqual(Object.keys(caddy.networks ?? {}).sort(), ['default', 'edge']);
   assert.deepEqual(config.networks.edge, { name: 'voiceroom-edge', external: true, ipam: {} });

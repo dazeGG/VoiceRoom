@@ -199,10 +199,13 @@ For deliberate uninstall, also remove the `metrics_guard_quality_*` and
 
 `GET /api/admin/metrics/acquisition` requires `stats.view` and returns only
 aggregates. It supports the same inclusive Moscow date range as the product
-report, up to 366 dates with a 30-day default. An unknown coverage start or an
-unreachable analytics database produces an unavailable section. Today is
-provisional. A covered range with zero events reports zero counts and no CTA
-rates.
+report, up to 366 dates with a 30-day default. An accepted visit or CTA is
+evidence of collection on its Moscow date. An empty date can mean an outage,
+disabled collection, or no traffic, and is unavailable. A range with a mix of
+observed and unavailable dates reports totals from the observed dates and marks
+them partial. The response includes the number of observed dates. An unreachable
+database or a range without any observed dates produces an unavailable section.
+Today is provisional. Frozen daily totals retain their collection evidence.
 
 The tracker counts platform download-button clicks on `/download` as
 «Скачать», and its browser CTA as «Открыть в браузере». These measure clicks.
@@ -278,7 +281,10 @@ REVOKE ALL ON DATABASE umami FROM PUBLIC;
 GRANT CONNECT ON DATABASE umami TO umami_reader, umami_retention;
 ```
 
-In the stack's protected `.env`, add `site-analytics` to `COMPOSE_PROFILES`
+Deploy this release with collection and the profile off on the first setup.
+Refresh the installed managed logging override before enabling the profile, using the installer in
+[Logging](./LOGGING.md#install-and-activate). In the stack's protected `.env`,
+add `site-analytics` to `COMPOSE_PROFILES`
 so subsequent rollouts keep the services in the project. Set these values
 with URL-encoded role passwords and a separate random secret (`openssl rand -hex 32`):
 
@@ -286,44 +292,78 @@ with URL-encoded role passwords and a separate random secret (`openssl rand -hex
 SITE_ANALYTICS_ENABLED=false
 UMAMI_DATABASE_URL=postgresql://umami_owner:<password>@postgres:5432/umami
 UMAMI_READER_DATABASE_URL=postgresql://umami_reader:<password>@postgres:5432/umami
-UMAMI_RETENTION_DATABASE_URL=postgresql://umami_retention:<password>@postgres:5432/umami
 UMAMI_APP_SECRET=<random-secret>
 UMAMI_WEBSITE_ID=<uuid-from-private-dashboard>
+UMAMI_DASHBOARD_PORT=3033
 ```
 
-1. Run `docker compose up -d umami` and check `docker compose logs --tail 50 umami` for successful migrations and server readiness. Umami is limited to 384 MiB and the retention job to 32 MiB.
-2. From the operator workstation run `ssh -N -L 3033:127.0.0.1:3033 <approved-host>` and open `http://127.0.0.1:3033`. Change the initial Umami administrator password immediately, then create one website for the canonical public host. Keep website sharing and all additional capture features disabled. Copy the website UUID into `UMAMI_WEBSITE_ID`.
-3. Run `docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U umami_owner -d umami < config/umami/acquisition.sql`. As `umami_owner`, insert the site row with the selected UUID and the actual Moscow activation date before opening intake:
+1. Run `docker compose up -d umami`. In the `voiceroom` journal namespace, check the Umami container's syslog tag for completed migrations and server readiness. Umami is limited to 384 MiB.
+2. From the operator workstation run `ssh -N -L 3033:127.0.0.1:3033 <approved-host>` and open `http://127.0.0.1:3033`. For a second stack on the same host, set a distinct `UMAMI_DASHBOARD_PORT` and use it as the remote tunnel port. Change the initial Umami administrator password immediately, then create one website for the canonical public host. Keep website sharing and all additional capture features disabled. Copy the website UUID into `UMAMI_WEBSITE_ID`.
+3. Run `docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U umami_owner -d umami < config/umami/acquisition.sql`. As `umami_owner`, insert the site row with the selected UUID and the actual Moscow activation date before opening intake. For an existing site, reapply the SQL and keep its existing row.
 
    ```sql
    INSERT INTO voice_room_analytics.site (website_id, tracking_since)
    VALUES ('<website-uuid>', '<YYYY-MM-DD>');
    ```
 
-4. Run `docker compose up -d umami-retention` and check `docker compose logs --tail 30 umami-retention` for a successful initial purge. Publish the site bundle with its tracker using the normal release procedure. Set `SITE_ANALYTICS_ENABLED=true` and apply the configuration to the API and Caddy for the approved acceptance soak.
+4. Install the retention timer below. Publish the site bundle with its tracker
+   using the normal release procedure. Set `SITE_ANALYTICS_ENABLED=true` and
+   apply the configuration to the API and Caddy for the approved acceptance soak.
 
-The job purges at startup and once an hour, with a one-minute retry on failure.
-It runs with the collector off. In one transaction it takes the database-local
-history advisory lock, freezes every Moscow day touched by the 90-day cutoff,
-then removes expired events, sessions and auxiliary or orphaned identifiers.
-The detail cutoff is exactly 2,160 hours before the transaction. The first
-purge on a cutoff day freezes the whole day's completed totals before touching
-detail. The guard blocks deleting expired event rows without a frozen day.
-The reader role can select the aggregate and coverage views. The retention
-role can execute the purge. Neither role can read raw event and session tables.
+### Host retention timer
+
+From the deployed project directory, create a root-only file with the raw
+`umami_retention` role password on one line. Use a distinct instance name
+for each stack on the host. This example uses `production`:
+
+```sh
+sudo install -m 0600 /dev/null /root/voiceroom-umami-production-password
+sudoedit /root/voiceroom-umami-production-password
+sudo bash scripts/umami/install.sh production "$PWD" /root/voiceroom-umami-production-password
+sudo rm /root/voiceroom-umami-production-password
+systemctl status voiceroom-umami-retention@production.timer
+sudo journalctl --namespace=voiceroom -u voiceroom-umami-retention@production.service -n 30
+```
+
+The installer runs an initial purge and enables hourly catch-up with systemd.
+It installs the SQL, launcher and role credential outside the checkout. The
+launcher uses `docker compose exec -T postgres psql` against the existing
+database, including after an application rollback that removes Umami. The
+database operation takes the local history advisory lock for one transaction
+at a time. It freezes each eligible Moscow day in its own transaction before
+deleting expired events, sessions and auxiliary or orphaned identifiers in
+committed batches of at most 5,000 rows. The cutoff is 2,160 hours before the
+run started. A retry resumes from already committed days and batches. The
+guard blocks deleting expired event rows without a frozen day. The reader
+role can select the aggregate and coverage views. The retention role can
+execute retention routines. Both roles lack access to raw event and session
+tables.
 
 To disable collection, set `SITE_ANALYTICS_ENABLED=false` and apply it to the
-API and Caddy. Keep the profile and retention job running. The roll-back path
-uses the same switch and preserves the Umami database, frozen totals and
-guards. The default deploy backup covers the main database. If you back up
+API and Caddy. The timer keeps running with collection off and through
+application rollback. The Umami database, frozen totals and guards survive
+rollback. The default deploy backup covers the main database. If you back up
 `umami`, use the same local access and backup retention controls. After
 restoring `umami`, keep collection off, verify roles and the site row, reapply
 `acquisition.sql` as `umami_owner`, then run:
 
 ```sh
-docker compose run --rm umami-retention --once
-docker compose up -d umami-retention
+sudo systemctl start voiceroom-umami-retention@production.service
 ```
+
+For deliberate uninstall after decommissioning the analytics database, stop
+and disable the instance and remove its credential and project path:
+
+```sh
+sudo systemctl disable --now voiceroom-umami-retention@production.timer
+sudo systemctl stop voiceroom-umami-retention@production.service
+sudo rm /etc/voiceroom/umami/production/pg-password /etc/voiceroom/umami/production/deploy-path
+sudo rmdir /etc/voiceroom/umami/production
+```
+
+After uninstalling the last instance, remove the shared unit templates,
+`/etc/voiceroom/umami/retain.sh` and `/etc/voiceroom/umami/retain.sql`, then
+run `sudo systemctl daemon-reload`.
 
 For erasure, handle requests through the published privacy contact. A current
 visit can be located with the random `id` in the requester tab's
@@ -372,30 +412,37 @@ voice, screen-share, messaging and landing-page traffic. Run the baseline
 with collection off, then repeat with the tracker working and a successful
 retention run during the window. Start the enabled window after Compose has
 settled. In a separate shell during that window, run
-`docker compose run --rm umami-retention --once`, exercise the two public
+`sudo systemctl start voiceroom-umami-retention@production.service`, exercise the two public
 CTAs, and check that «Продукт» receives the counts. Use the same probe below
 for both windows, with `label=baseline` or `label=enabled`. Leave API request
-logging at info for both runs.
+logging at info for both runs. Run the probe in Bash as a journal reader.
 
 ```sh
+set -euo pipefail
+api_container=$(docker compose ps -q api)
+api_metadata=$(docker inspect --format '{{.Name}} {{.Id}}' "$api_container")
+read -r api_name api_id <<< "$api_metadata"
+api_tag="voiceroom/${api_name#/}/${api_id:0:12}"
 start=$(date -u +%s)
-docker compose ps -q | xargs -r docker inspect --format '{{.Name}} {{.RestartCount}} {{.State.OOMKilled}}' | sort > "$label.containers.before"
+docker compose ps -q | xargs -r docker inspect --format '{{.Name}} {{.Id}} {{.RestartCount}} {{.State.OOMKilled}}' | sort > "$label.containers.before"
 for i in $(seq 1 120); do
   awk '/^SwapTotal:/ { total=$2 } /^SwapFree:/ { print total-$2 }' /proc/meminfo
   sleep 5
 done > "$label.swap-kib"
 end=$(date -u +%s)
-docker compose ps -q | xargs -r docker inspect --format '{{.Name}} {{.RestartCount}} {{.State.OOMKilled}}' | sort > "$label.containers.after"
+docker compose ps -q | xargs -r docker inspect --format '{{.Name}} {{.Id}} {{.RestartCount}} {{.State.OOMKilled}}' | sort > "$label.containers.after"
 journalctl -k --since "@$start" --until "@$end" > "$label.kernel"
 grep -Ei 'out of memory|oom-kill|killed process' "$label.kernel" > "$label.oom" || true
-docker compose logs --no-log-prefix --since "$(date -u -d "@$start" +%FT%TZ)" --until "$(date -u -d "@$end" +%FT%TZ)" api |
-  jq -Rr 'fromjson? | select(.evt == "http.request" and ((.route // "") | startswith("/api/"))) | .durationMs' |
-  sort -n > "$label.api-ms"
+journalctl --namespace=voiceroom --since "@$start" --until "@$end" \
+  --output=json --all --no-pager "SYSLOG_IDENTIFIER=$api_tag" |
+  python3 scripts/api-journal-p95.py | tee "$label.api-p95"
 awk 'NR==1 { start=$1; max=$1 } $1>max { max=$1 } END { print "swap growth KiB", max-start }' "$label.swap-kib"
-awk '{ x[NR]=$1 } END { if (!NR) exit 1; print "requests", NR, "API p95 ms", x[int((95*NR+99)/100)] }' "$label.api-ms"
 diff -u "$label.containers.before" "$label.containers.after"
 test ! -s "$label.oom"
-! grep -q ' true$' "$label.containers.after"
+if grep -q ' true$' "$label.containers.after"; then
+  echo 'A container was OOM-killed' >&2
+  exit 1
+fi
 ```
 
 Pass when enabled swap growth is zero, the kernel and containers record no

@@ -15,6 +15,8 @@ test('acquisition shows the click count and the distinct-visit rate in the selec
         from: '2026-07-01',
         to: '2026-07-10',
         trackingSince: '2026-07-04',
+        partial: true,
+        coveredDays: 4,
         provisional: false,
         pageviews: 11,
         visits: 4,
@@ -27,7 +29,9 @@ test('acquisition shows the click count and the distinct-visit rate in the selec
   renderAsStaff(ProductAcquisition, {
     props: { range: { kind: 'preset', id: '30d' } }
   });
-  expect(await screen.findByText('2026-07-04 — 2026-07-10 · МСК')).toBeTruthy();
+  expect(
+    await screen.findByText('2026-07-04 — 2026-07-10 · МСК · Неполные данные (дней со статистикой: 4)')
+  ).toBeTruthy();
   expect(screen.getByText('Поиск')).toBeTruthy();
   expect(screen.getByText('Скачать')).toBeTruthy();
   expect(screen.getByText('7')).toBeTruthy();
