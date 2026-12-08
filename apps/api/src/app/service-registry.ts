@@ -10,7 +10,7 @@ import { roomAllowsSurface } from '../domains/rooms/room-surface.policy.ts';
 import { type ServerEnvelope } from '@voiceroom/shared/realtime';
 import pg from 'pg';
 import { createDbPool } from '../platform/db/pool.ts';
-import { kyselyOn } from '../platform/db/kysely.ts';
+import { createKysely, kyselyOn } from '../platform/db/kysely.ts';
 import { revokePrincipalInTransaction } from '../domains/admission/gate-credential.repository.ts';
 import type { LiveKitTarget } from '../domains/admission/livekit-config.ts';
 import { createNativeVoiceRepository } from '../domains/admission/native-voice.repository.ts';
@@ -52,6 +52,7 @@ import {
   readRuStorePushConfig,
   resolveCursorHmacKeys,
   resolveIpKeySecret,
+  type ApiConfig,
   type PushConfig,
   type RuStorePushConfig
 } from './config.ts';
@@ -72,6 +73,7 @@ import { createProductSnapshotRepository } from '../domains/ops/product-snapshot
 import { createSystemSnapshotRepository } from '../domains/ops/system-snapshot.repository.ts';
 import { createAdminStatsRepository } from '../domains/admin/admin-stats.repository.ts';
 import { createMetricsHistoryService } from '../domains/admin/metrics-history.service.ts';
+import type { AcquisitionDatabase } from '../domains/admin/site-acquisition.repository.ts';
 import { createAdminAccountsRepository } from '../domains/admin/admin-accounts.repository.ts';
 import { createAdminRoomsRepository } from '../domains/admin/admin-rooms.repository.ts';
 import { createAdminActionRepository } from '../domains/admin/admin-action.repository.ts';
@@ -93,6 +95,7 @@ export type ServiceRegistryConfig = {
   ROOM_IDLE_TTL_MS: number;
   SESSION_TTL_MS: number;
   GEOIP_DB_PATH: string;
+  SITE_ANALYTICS?: ApiConfig['SITE_ANALYTICS'];
   LIVEKIT_GATE_SECRET: string;
   LIVEKIT_ROOM_PREFIX?: string;
   LIVEKIT_GATE_CREDENTIAL_TTL_SECONDS: number;
@@ -176,6 +179,7 @@ export function createServiceRegistry(config: ServiceRegistryConfig, deps: Servi
     deps.roomRuntime().broadcastRoomDetail(roomId, envelope);
 
   let pool: pg.Pool | null = null;
+  let acquisitionDb: ReturnType<typeof createKysely<AcquisitionDatabase>> | null = null;
   // The logger connect() was given: the push service built on its pool reports through it.
   let poolLogger: Logger | undefined;
   // Whether pending room invitations expire: a friends fake decides by having
@@ -471,6 +475,18 @@ export function createServiceRegistry(config: ServiceRegistryConfig, deps: Servi
    */
   function connect({ databaseUrl, logger }: { databaseUrl: string; logger?: Logger }): pg.Pool {
     pool = createDbPool({ databaseUrl, logger });
+    const acquisitionUrl = config.SITE_ANALYTICS?.databaseUrl;
+    acquisitionDb = acquisitionUrl
+      ? createKysely<AcquisitionDatabase>(
+          createDbPool({
+            databaseUrl: acquisitionUrl,
+            logger,
+            max: 1,
+            connectionWaitMs: 1500,
+            statementTimeoutMs: 1500
+          })
+        )
+      : null;
     poolLogger = logger;
     dropBuilt();
     return pool;
@@ -479,10 +495,12 @@ export function createServiceRegistry(config: ServiceRegistryConfig, deps: Servi
   /** Ends the installed pool and drops every store and service built on it. */
   async function close(logger: Pick<Logger, 'error'>): Promise<void> {
     const installed = pool;
+    const installedAcquisition = acquisitionDb;
     pool = null;
+    acquisitionDb = null;
     dropBuilt();
     try {
-      await installed?.end();
+      await Promise.all([installed?.end(), installedAcquisition?.destroy()]);
     } catch (error) {
       logger.error({ evt: LOG_EVENTS.STORE_CLOSE_FAILED, err: error }, 'failed to close the database pool');
     }
@@ -534,6 +552,7 @@ export function createServiceRegistry(config: ServiceRegistryConfig, deps: Servi
     getSystemSnapshotRepository: () => systemSnapshots.get(),
     getAdminStatsRepository: () => adminStats.get(),
     getMetricsHistoryService: () => metricsHistory.get(),
+    getSiteAcquisitionDatabase: () => acquisitionDb,
     peopleReferenceSecret: () => resolveCursorHmacKeys({ context: 'people', fallbackGateSecret: LIVEKIT_GATE_SECRET }),
     getAdminAccountsRepository: () => adminAccounts.get(),
     getAdminRoomsRepository: () => adminRooms.get(),

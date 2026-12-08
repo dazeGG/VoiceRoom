@@ -16,6 +16,8 @@ import { createAdminAccountsService } from '../domains/admin/admin-accounts.serv
 import { callSince, createAdminRoomsService, isAdminPresenceRoom } from '../domains/admin/admin-rooms.service.ts';
 import { createAdminWidgetsService } from '../domains/admin/admin-widgets.service.ts';
 import { createMetricsReportService } from '../domains/admin/metrics-report.service.ts';
+import { createSiteAcquisitionService } from '../domains/admin/site-acquisition.service.ts';
+import { createSiteCollection } from '../domains/admin/site-collection.service.ts';
 import { createPeopleService } from '../domains/admin/people.service.ts';
 import { createSessionCookies } from '../domains/account/session-cookie.ts';
 import type { AdmissionService } from '../domains/admission/admission.service.ts';
@@ -364,6 +366,8 @@ export function createDomainServices(deps: DomainServiceDeps) {
 
   const metricsDatabase = () => kyselyOn(required(services.getPool()));
   const metricsReport = createMetricsReportService({ staff, database: metricsDatabase });
+  const siteAcquisition = createSiteAcquisitionService(staff, services.getSiteAcquisitionDatabase);
+  const siteCollection = createSiteCollection(config.SITE_ANALYTICS);
   const people = createPeopleService({ staff, database: metricsDatabase, secret: services.peopleReferenceSecret });
 
   const adminAccounts = createAdminAccountsService({
@@ -441,6 +445,8 @@ export function createDomainServices(deps: DomainServiceDeps) {
     callFeedback,
     admin,
     metricsReport,
+    siteAcquisition,
+    siteCollection,
     people,
     adminAccounts,
     adminRooms,

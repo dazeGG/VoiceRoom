@@ -30,6 +30,52 @@ export const MAX_PEOPLE_DAYS = 90;
 export const MetricsRange = Type.Object(DateRange);
 export type MetricsRange = Static<typeof MetricsRange>;
 
+export const SITE_ANALYTICS_PAGES = [
+  '/',
+  '/discord-alternative',
+  '/screen-sharing',
+  '/voice-chat-for-games',
+  '/widgets',
+  '/download'
+] as const;
+export const SITE_ANALYTICS_SOURCES = ['direct', 'internal', 'search', 'social', 'other'] as const;
+export const SiteAnalyticsSource = Type.Enum(SITE_ANALYTICS_SOURCES);
+export type SiteAnalyticsSource = Static<typeof SiteAnalyticsSource>;
+export const SiteAnalyticsEvent = Type.Enum(['pageview', 'download', 'open_in_browser']);
+export const SiteAnalyticsIntake = Type.Object(
+  {
+    page: Type.Enum(SITE_ANALYTICS_PAGES),
+    source: SiteAnalyticsSource,
+    event: SiteAnalyticsEvent,
+    visit: Type.String({ pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' })
+  },
+  { additionalProperties: false }
+);
+export type SiteAnalyticsIntake = Static<typeof SiteAnalyticsIntake>;
+
+const AcquisitionClick = Type.Object({
+  clicks: Count,
+  visits: Count,
+  rate: Nullable(Type.Number({ minimum: 0, maximum: 1 }))
+});
+export const AcquisitionReport = Type.Union([
+  Type.Object({ ok: Type.Literal(true), available: Type.Literal(false) }),
+  Type.Object({
+    ok: Type.Literal(true),
+    available: Type.Literal(true),
+    from: DateKey,
+    to: DateKey,
+    trackingSince: DateKey,
+    provisional: Type.Boolean(),
+    pageviews: Count,
+    visits: Count,
+    sources: Type.Array(Type.Object({ source: SiteAnalyticsSource, visits: Count })),
+    download: AcquisitionClick,
+    openInBrowser: AcquisitionClick
+  })
+]);
+export type AcquisitionReport = Static<typeof AcquisitionReport>;
+
 export const MEANINGFUL_ACTIONS = [
   'voice',
   'message',

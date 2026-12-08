@@ -102,7 +102,8 @@ report every five minutes and when the window gains focus.
 | «Продукт» | Daily, seven-day and 30-day meaningful people, the signed-in overlay and action breakdown, with the connected-account baseline. Weekly room kinds and overlap separate shared time from the legacy voice person-hours series. |
 | «Продукт» | First-observed account and guest cohorts with W1, W2 and W4 counts and denominators. An eligible return week with no return shows zero. An untracked or future week is unavailable, an incomplete one is provisional, and cohorts below five have counts without rates. |
 | «Продукт» | The 30-day voice and registration funnels, source counts and known/unknown creator summaries. The creator breakdown contains anonymous weekly rows sorted by the four counts. Creator numbers have no continuity across weeks. Older frozen rows may only have known/unknown totals. |
-| «Продукт» | Daily voice quality for all closed stays or one client, media region and room category combination, with links to call history and feedback. Acquisition and desktop installation measures are reserved for later phases. |
+| «Продукт» | Daily voice quality for all closed stays or one client, media region and room category combination, with links to call history and feedback. |
+| «Продукт» | Site pageviews, visits by source, CTA clicks and distinct-visit CTA rates for the selected period. |
 | «Люди» | Account and guest lists paginated by last observation, with up to 90 selected Moscow dates and filters for voice or a linked account. A row contains an opaque reference, kind, account display name or guest pseudonym, the Moscow week of first observation, the date of last observation and a recency bucket. Detail shows milestones, coverage, recent qualifying actions and up to eight short room references. Detail also shows the most recent in-window voice name for unlinked guests or an opaque reference to the current account card for linked guests. |
 
 Voice steps count distinct people and must occur in order within one room:
@@ -185,3 +186,211 @@ in the durable quality table.
 For deliberate uninstall, also remove the `metrics_guard_quality_*` and
 `metrics_mark_late_quality_stay` triggers and their functions before dropping
 `metrics_voice_quality_days` or the sample and event tables.
+
+## Public-site acquisition
+
+`GET /api/admin/metrics/acquisition` requires `stats.view` and returns only
+aggregates. It supports the same inclusive Moscow date range as the product
+report, up to 366 dates with a 30-day default. An unknown coverage start or an
+unreachable analytics database produces an unavailable section. Today is
+provisional. A covered range with zero events reports zero counts and no CTA
+rates.
+
+The tracker counts platform download-button clicks on `/download` as
+«Скачать», and its browser CTA as «Открыть в браузере». These measure clicks.
+The download click is distinct from the transfer of an installer or the first
+launch. Each rate uses the number of tracked visits with that CTA divided by
+all tracked visits in the same scope. The source of a visit is the first
+recorded pageview's category, or the first recorded click's category if no
+pageview arrived. Visits use the stock Umami visit ID. The collector discards
+Umami's cache token, so a change of Moscow clock hour starts a new visit.
+A tab key also rotates after 30 minutes idle. A tracked visit may contain only
+a click, for example when the pageview failed. Daily counts are additive:
+the version's hour boundary aligns with Moscow midnight.
+
+### Collector and persisted fields
+
+The pinned image is `ghcr.io/umami-software/umami:3.5.1@sha256:3a7d6bc4a873db874c0674fd38cddb2507d416dc7beccacd19e2d196d02222a0`.
+The pinned [collection route](https://github.com/umami-software/umami/blob/v3.5.1/src/app/api/send/route.ts)
+and [client detection](https://github.com/umami-software/umami/blob/v3.5.1/src/lib/detect.ts)
+derive identifiers and device and location dimensions even for some omitted
+input fields. A narrow API adapter accepts only an allowlisted public path,
+source bucket, event name and random tab key. It sends a fixed loopback IP,
+fixed user-agent value and empty browser, OS and device fields to Umami.
+Loopback bypasses location lookup. The server mixes the tab key into a daily
+salt and discards the raw key. The browser does not receive Umami identifiers
+or tokens. The adapter's rate limit uses an in-memory key derived from the
+client address, and its request log omits the intake path.
+
+The pinned PostgreSQL [writer and schema](https://github.com/umami-software/umami/tree/v3.5.1/prisma)
+store the following populated analytics fields:
+
+| Table | Fields populated |
+| --- | --- |
+| `website_event` | Internal event, website, session and visit IDs, server timestamp, fixed site hostname, allowlisted path, event type, CTA name for clicks and source bucket in `tag`. |
+| `session` | Internal session and website IDs and server timestamp. |
+| `voice_room_analytics.frozen_acquisition` | Moscow date, coarse source, pageview and visit counts, CTA click counts and clicked-visit counts. |
+| `voice_room_analytics.frozen_day` | Moscow date and calculation time. |
+
+Query and fragment values, raw referrers, titles, location, screen, language,
+device, browser, OS, event properties, session properties, attribution IDs and
+real IP and user agent are omitted or blank. The tracker sends no cookies.
+Umami's own telemetry is off. Its device-based bot filter is off because the
+adapter supplies a constant user agent.
+
+Caddy allows `GET` and `HEAD /site-analytics/tracker.js` and
+`POST /site-analytics/collect` on the canonical origin while collection is
+enabled. The static loader at `/site-analytics-loader.js` checks privacy
+signals and loads the tracker asynchronously. The collector also enforces
+origin, DNT/GPC, a bounded body and a per-address rate limit. Caddy strips
+cookie, authorization and referrer headers before proxying. No Umami
+dashboard or raw Umami API route is published.
+
+### Operator setup and restore
+
+Run these steps only after approval. Publish and verify the updated policy
+first on both the public and app origins. The main stack has no extra database
+initialization hook and the PostgreSQL data directory already exists. In the
+existing project directory, create the additional database with the local
+PostgreSQL operator account:
+
+```sh
+docker compose exec postgres sh -c 'exec psql -U "$POSTGRES_USER" -d postgres'
+```
+
+```sql
+CREATE ROLE umami_owner LOGIN;
+CREATE ROLE umami_reader LOGIN;
+CREATE ROLE umami_retention LOGIN;
+\password umami_owner
+\password umami_reader
+\password umami_retention
+CREATE DATABASE umami OWNER umami_owner;
+REVOKE ALL ON DATABASE umami FROM PUBLIC;
+GRANT CONNECT ON DATABASE umami TO umami_reader, umami_retention;
+```
+
+In the stack's protected `.env`, add `site-analytics` to `COMPOSE_PROFILES`
+so subsequent rollouts keep the services in the project. Set these values
+with URL-encoded role passwords and a separate random secret (`openssl rand -hex 32`):
+
+```dotenv
+SITE_ANALYTICS_ENABLED=false
+UMAMI_DATABASE_URL=postgresql://umami_owner:<password>@postgres:5432/umami
+UMAMI_READER_DATABASE_URL=postgresql://umami_reader:<password>@postgres:5432/umami
+UMAMI_RETENTION_DATABASE_URL=postgresql://umami_retention:<password>@postgres:5432/umami
+UMAMI_APP_SECRET=<random-secret>
+UMAMI_WEBSITE_ID=<uuid-from-private-dashboard>
+```
+
+1. Run `docker compose up -d umami` and check `docker compose logs --tail 50 umami` for successful migrations and server readiness. Umami is limited to 384 MiB and the retention job to 32 MiB.
+2. From the operator workstation run `ssh -N -L 3033:127.0.0.1:3033 <approved-host>` and open `http://127.0.0.1:3033`. Change the initial Umami administrator password immediately, then create one website for the canonical public host. Keep website sharing and all additional capture features disabled. Copy the website UUID into `UMAMI_WEBSITE_ID`.
+3. Run `docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U umami_owner -d umami < config/umami/acquisition.sql`. As `umami_owner`, insert the site row with the selected UUID and the actual Moscow activation date before opening intake:
+
+   ```sql
+   INSERT INTO voice_room_analytics.site (website_id, tracking_since)
+   VALUES ('<website-uuid>', '<YYYY-MM-DD>');
+   ```
+
+4. Run `docker compose up -d umami-retention` and check `docker compose logs --tail 30 umami-retention` for a successful initial purge. Publish the site bundle with its tracker using the normal release procedure. Set `SITE_ANALYTICS_ENABLED=true` and apply the configuration to the API and Caddy for the approved acceptance soak.
+
+The job purges at startup and once an hour, with a one-minute retry on failure.
+It runs with the collector off. In one transaction it takes the database-local
+history advisory lock, freezes every Moscow day touched by the 90-day cutoff,
+then removes expired events, sessions and auxiliary or orphaned identifiers.
+The detail cutoff is exactly 2,160 hours before the transaction. The first
+purge on a cutoff day freezes the whole day's completed totals before touching
+detail. The guard blocks deleting expired event rows without a frozen day.
+The reader role can select the aggregate and coverage views. The retention
+role can execute the purge. Neither role can read raw event and session tables.
+
+To disable collection, set `SITE_ANALYTICS_ENABLED=false` and apply it to the
+API and Caddy. Keep the profile and retention job running. The roll-back path
+uses the same switch and preserves the Umami database, frozen totals and
+guards. The default deploy backup covers the main database. If you back up
+`umami`, use the same local access and backup retention controls. After
+restoring `umami`, keep collection off, verify roles and the site row, reapply
+`acquisition.sql` as `umami_owner`, then run:
+
+```sh
+docker compose run --rm umami-retention --once
+docker compose up -d umami-retention
+```
+
+For erasure, handle requests through the published privacy contact. A current
+visit can be located with the random `id` in the requester tab's
+`sessionStorage['vr-site-analytics-visit']` and the Moscow date(s) it was
+active. Accept the key privately as proof of the visit, with no account or IP
+lookup. For the pinned release, derive the session ID using its [UUID and salt
+algorithm](https://github.com/umami-software/umami/blob/v3.5.1/src/lib/crypto.ts).
+In the following command set the visit key, date, and configured website UUID
+in the operator shell:
+
+```sh
+docker compose exec -T umami node - "$visit_key" "$moscow_date" "$website_id" <<'NODE'
+const {createHash} = require('node:crypto');
+const [key, day, website] = process.argv.slice(2);
+const hash = value => createHash('sha512').update(value).digest('hex');
+const daySalt = hash(new Date(`${day}T00:00:00+03:00`).toUTCString());
+const name = hash(website + '127.0.0.1' + 'VoiceRoom Analytics' + hash(daySalt + key) + hash(process.env.APP_SECRET));
+const dns = Buffer.from('6ba7b8109dad11d180b400c04fd430c8', 'hex');
+const id = createHash('sha1').update(dns).update(name).digest().subarray(0, 16);
+id[6] = (id[6] & 15) | 80;
+id[8] = (id[8] & 63) | 128;
+console.log(id.toString('hex').replace(/^(........)(....)(....)(....)(............)$/, '$1-$2-$3-$4-$5'));
+NODE
+```
+
+Run a purge first. Then connect as `umami_owner` and set the variables in
+`psql` with the website UUID and the derived session ID:
+
+```sql
+\set website_id '<website-uuid>'
+\set session_id '<derived-session-uuid>'
+BEGIN;
+DELETE FROM public.website_event WHERE website_id = :'website_id' AND session_id = :'session_id';
+DELETE FROM public.session WHERE website_id = :'website_id' AND session_id = :'session_id';
+COMMIT;
+```
+
+If the tab key is gone, there is no stored account, IP or other lookup that
+can recover the visit. Frozen daily totals contain no visit identifiers and
+survive erasure.
+
+### Host acceptance
+
+On the approved 4 GiB host, run two equal 10-minute windows during comparable
+voice, screen-share, messaging and landing-page traffic. Run the baseline
+with collection off, then repeat with the tracker working and a successful
+retention run during the window. Start the enabled window after Compose has
+settled. In a separate shell during that window, run
+`docker compose run --rm umami-retention --once`, exercise the two public
+CTAs, and check that «Продукт» receives the counts. Use the same probe below
+for both windows, with `label=baseline` or `label=enabled`. Leave API request
+logging at info for both runs.
+
+```sh
+start=$(date -u +%s)
+docker compose ps -q | xargs -r docker inspect --format '{{.Name}} {{.RestartCount}} {{.State.OOMKilled}}' | sort > "$label.containers.before"
+for i in $(seq 1 120); do
+  awk '/^SwapTotal:/ { total=$2 } /^SwapFree:/ { print total-$2 }' /proc/meminfo
+  sleep 5
+done > "$label.swap-kib"
+end=$(date -u +%s)
+docker compose ps -q | xargs -r docker inspect --format '{{.Name}} {{.RestartCount}} {{.State.OOMKilled}}' | sort > "$label.containers.after"
+journalctl -k --since "@$start" --until "@$end" > "$label.kernel"
+grep -Ei 'out of memory|oom-kill|killed process' "$label.kernel" > "$label.oom" || true
+docker compose logs --no-log-prefix --since "$(date -u -d "@$start" +%FT%TZ)" --until "$(date -u -d "@$end" +%FT%TZ)" api |
+  jq -Rr 'fromjson? | select(.evt == "http.request" and ((.route // "") | startswith("/api/"))) | .durationMs' |
+  sort -n > "$label.api-ms"
+awk 'NR==1 { start=$1; max=$1 } $1>max { max=$1 } END { print "swap growth KiB", max-start }' "$label.swap-kib"
+awk '{ x[NR]=$1 } END { if (!NR) exit 1; print "requests", NR, "API p95 ms", x[int((95*NR+99)/100)] }' "$label.api-ms"
+diff -u "$label.containers.before" "$label.containers.after"
+test ! -s "$label.oom"
+! grep -q ' true$' "$label.containers.after"
+```
+
+Pass when enabled swap growth is zero, the kernel and containers record no
+OOM, and enabled API p95 is at or below baseline for comparable request counts
+and mix. Repeat an unrepresentative window. The host acceptance result is
+pending an operator run.

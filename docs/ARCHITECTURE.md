@@ -155,8 +155,9 @@ Rules:
   a domain's repositories into one object for the registry and test overrides.
   Domain and realtime code depend on the repository (or a `Pick` of it) they
   use, never on these composites.
-- The process has one pg pool, created by the registry (`connect`) or the
-  worker entry, and handed to every repository. Queries are Kysely over the
+- The process has one application pg pool, created by the registry (`connect`)
+  or the worker entry, and handed to its repositories. The registry also owns
+  the optional one-connection Umami pool for aggregate reads. Queries are Kysely over the
   generated `platform/db/schema.ts`. A repository-only transaction is
   `db.transaction()`; a service that passes one connection between
   repositories opens it with `transaction(pool, …)` from `platform/db/pool.ts`,

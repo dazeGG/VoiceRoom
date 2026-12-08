@@ -57,7 +57,8 @@ const current = Astro.url.pathname.replace(/\.html$/, '');
     <meta name="twitter:card" content="summary_large_image" />
     {jsonLd && <script is:inline type="application/ld+json" set:html={jsonLd} />}
   </head>
-  <body class="site">
+  <body class="site" data-analytics-page={!noindex ? page.path : undefined}>
+    {!noindex && <script is:inline type="module" src="/site-analytics-loader.js" referrerpolicy="no-referrer" fetchpriority="low"></script>}
     <header class="site-header">
       <div class="site-header__inner">
         <a class="site-header__brand" href={PAGES.home.path} aria-label="VoiceRoom — на главную">

@@ -10,6 +10,7 @@ is an engineering summary, not legal advice.
 | Requirement | Where |
 | --- | --- |
 | Published personal data policy (152-FZ art. 18.1 part 2) | `/privacy` — `apps/web/src/features/legal/PrivacyPolicy.vue` |
+| Public-site analytics disclosure | The public site footer and app privacy links open the same `/privacy` policy |
 | Terms of use: minimum age 14, forbidden content, reports, intermediary liability | `/terms` — `TermsOfService.vue` |
 | Attribution required by CC BY 4.0 (Twemoji, DB-IP, Font Awesome) and other licences | `/licenses` — `Licenses.vue` |
 | Acceptance at sign-up | the notice above «Создать аккаунт» (Create an account) in `AuthDialog.vue` |
@@ -129,3 +130,24 @@ values from the account milestones while retaining the account's own observation
 Weekly anonymous totals survive detail removal.
 The operator reviews the Russian privacy text and publishes it before
 enabling conversion collection in production.
+
+## Public-site analytics privacy
+
+The public site's analytics uses self-hosted Umami on the VoiceRoom server in
+Russia. It counts views of approved public pages, coarse referral categories
+and clicks on «Скачать» and «Открыть в браузере». The browser buckets the
+referrer locally. It checks Do Not Track (DNT) and Global Privacy Control (GPC)
+before loading the tracker and before sending each event. No analytics cookies
+are set. A random key kept in the tab groups events from a visit. The edge and
+intake process an IP address transiently for the connection and rate limiting.
+The tracker omits browser cookies and HTTP referrers. The collector stores no
+raw IP addresses, full URLs, queries, fragments, raw referrers, device data or
+account identifiers in analytics.
+
+Authorized staff can see counts. The operator can access recent detail through
+the private dashboard and handle erasure requests by email when the visit can
+be identified. Scheduled cleanup deletes event and visit detail after 90 days
+and retains only non-identifying daily totals by source. Restore the retention
+schedule after any restore. Review and publish the Russian `/privacy` text on
+the public site and the app before enabling collection. The operator sets the
+policy effective date to the publication date.

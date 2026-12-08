@@ -2,6 +2,7 @@ import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { Failure } from '@voiceroom/shared/contracts/http';
 import {
+  AcquisitionReport,
   MetricsRange,
   MetricsReport,
   PeoplePage,
@@ -13,9 +14,11 @@ import type { ApiContext } from '../../app/context.ts';
 import { DomainError } from '../../platform/http/domain-error.ts';
 import type { createMetricsReportService } from './metrics-report.service.ts';
 import type { createPeopleService } from './people.service.ts';
+import type { createSiteAcquisitionService } from './site-acquisition.service.ts';
 
 type Deps = {
   metrics: ReturnType<typeof createMetricsReportService>;
+  acquisition: ReturnType<typeof createSiteAcquisitionService>;
   people: ReturnType<typeof createPeopleService>;
   staffUserId(request: FastifyRequest, reply: FastifyReply): Promise<string | null>;
 };
@@ -41,6 +44,19 @@ export function registerMetricsReportRoutes(root: FastifyInstance, _ctx: ApiCont
       const actor = await deps.staffUserId(request, reply);
       if (!actor) return reply;
       return (await deps.metrics.report(actor, request.query)) ?? deny();
+    }
+  );
+
+  app.get(
+    '/api/admin/metrics/acquisition',
+    {
+      onRequest: noStore,
+      schema: { querystring: MetricsRange, response: { 200: AcquisitionReport, ...errors } }
+    },
+    async (request, reply) => {
+      const actor = await deps.staffUserId(request, reply);
+      if (!actor) return reply;
+      return (await deps.acquisition(actor, request.query)) ?? deny();
     }
   );
 

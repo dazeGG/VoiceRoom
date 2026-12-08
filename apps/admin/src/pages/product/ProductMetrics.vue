@@ -35,8 +35,8 @@ const {
     <ProductRetention :weeks="report.retention" />
     <ProductConversion :weeks="report.conversion" />
     <ProductQuality :days="report.quality ?? []" />
-    <Panel title="Привлечение и приложение">
-      <p class="admin-metric-note">Данные о посещениях сайта и установках приложения пока недоступны.</p>
+    <Panel title="Первые запуски приложения">
+      <p class="admin-metric-note">Статистика установок пока недоступна.</p>
     </Panel>
   </template>
 </template>

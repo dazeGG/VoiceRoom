@@ -132,3 +132,16 @@ test('the privacy policy explains conversion data, both account links and their 
   expect(text).toContain('отметки о входе с того же браузера хранятся 90 дней.');
   expect(text).toContain('до удаления аккаунта или удаления данных гостя по запросу.');
 });
+
+test('the published policy describes the site tracker, privacy controls and erasure', async () => {
+  const { container } = await renderWithApp(PrivacyPolicy);
+  expect(screen.getByRole('heading', { name: 'Статистика публичного сайта' })).toBeTruthy();
+  const text = container.textContent ?? '';
+  expect(text).toContain('нажатия «Скачать» и «Открыть в браузере»');
+  expect(text).toContain('Umami работает на нашем сервере в России');
+  expect(text).toContain('Для статистики мы не ставим cookies');
+  expect(text).toContain('Do Not Track (DNT) или Global Privacy Control (GPC)');
+  expect(text).toContain('Доступ к статистике есть у уполномоченных сотрудников');
+  expect(text).toContain('Записи событий и визитов удаляются через 90 дней');
+  expect(text).toContain('Мы удалим записи, которые сможем связать с вашим визитом');
+});

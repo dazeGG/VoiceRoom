@@ -38,6 +38,7 @@ import { registerCallFeedbackRoutes } from '../domains/feedback/call-feedback.ro
 import { registerReportRoutes } from '../domains/reports/reports.routes.ts';
 import { registerMetricsConversionRoutes } from '../domains/admin/metrics-conversion.routes.ts';
 import { registerMetricsReportRoutes } from '../domains/admin/metrics-report.routes.ts';
+import { registerSiteCollectionRoutes } from '../domains/admin/site-collection.routes.ts';
 import { recordRoomCreator } from '../domains/admin/metrics-conversion.repository.ts';
 import { kyselyOn } from '../platform/db/kysely.ts';
 import { registerAdminRoutes } from '../domains/admin/admin.routes.ts';
@@ -65,6 +66,7 @@ export interface ApiRouteDeps {
     | 'ROOM_CREATE_POW_TTL_MS'
     | 'CLIENT_LOG_INTAKE_ENABLED'
     | 'SITE_ORIGIN'
+    | 'SITE_ANALYTICS'
     | 'ADMIN_ORIGIN'
     | 'SESSION_COOKIE_SECURE'
     | 'ANDROID_MIN_VERSION'
@@ -91,6 +93,8 @@ export interface ApiRouteDeps {
     callFeedback: Parameters<typeof registerCallFeedbackRoutes>[2]['feedback'];
     admin: Parameters<typeof registerAdminRoutes>[2]['admin'];
     metricsReport: Parameters<typeof registerMetricsReportRoutes>[2]['metrics'];
+    siteAcquisition: Parameters<typeof registerMetricsReportRoutes>[2]['acquisition'];
+    siteCollection: Parameters<typeof registerSiteCollectionRoutes>[2]['collect'];
     people: Parameters<typeof registerMetricsReportRoutes>[2]['people'];
     adminAccounts: Parameters<typeof registerAdminRoutes>[2]['accounts'];
     adminRooms: Parameters<typeof registerAdminRoutes>[2]['rooms'];
@@ -274,8 +278,14 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
   });
   registerMetricsReportRoutes(app, ctx, {
     metrics: deps.domain.metricsReport,
+    acquisition: deps.domain.siteAcquisition,
     people: deps.domain.people,
     staffUserId
+  });
+  registerSiteCollectionRoutes(app, ctx, {
+    origin: deps.config.SITE_ANALYTICS.origin,
+    collect: deps.domain.siteCollection,
+    limiter: deps.limits.siteAnalytics
   });
   registerSupportRoutes(app, ctx, { support: deps.domain.support, staffUserId });
   registerMediaRoutes(app, ctx, {

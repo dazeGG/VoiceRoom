@@ -15,7 +15,14 @@ const ServiceSchema = Type.Object({
   command: Type.Optional(Type.Union([Type.Array(Type.String()), Type.Null()])),
   volumes: Type.Optional(Type.Array(Type.Object({ target: Type.String() }))),
   ports: Type.Optional(
-    Type.Array(Type.Object({ published: Type.String(), target: Type.Number(), protocol: Type.String() }))
+    Type.Array(
+      Type.Object({
+        published: Type.String(),
+        target: Type.Number(),
+        protocol: Type.String(),
+        host_ip: Type.Optional(Type.String())
+      })
+    )
   ),
   networks: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
   environment: Type.Optional(Type.Record(Type.String(), Type.String())),
@@ -46,7 +53,10 @@ const required = {
 // What Docker itself needs from the environment, without the values asserted here.
 const hostEnv = Object.fromEntries(
   Object.entries(process.env).filter(
-    ([key]) => !/^(COMPOSE_|LIVEKIT_|TURN_|POSTGRES_|VOICEROOM_|DOMAIN$|ADMIN_DOMAIN$|EDGE_NETWORK$)/.test(key)
+    ([key]) =>
+      !/^(COMPOSE_|LIVEKIT_|TURN_|POSTGRES_|VOICEROOM_|SITE_ANALYTICS_|UMAMI_|DOMAIN$|ADMIN_DOMAIN$|EDGE_NETWORK$)/.test(
+        key
+      )
   )
 );
 
@@ -90,6 +100,38 @@ test('production keeps its LiveKit ports when none are set', { skip: !compose },
   assert.equal(ports.length, 1 + 3 + 100);
   assert.deepEqual(Object.values(advertised(livekit)), [7881, 7882, 3478, 30000, 30099]);
 });
+
+test(
+  'the Umami profile keeps the dashboard on loopback and retention on with collection off',
+  { skip: !compose },
+  () => {
+    const files = ['docker-compose.yml'];
+    assert.equal(resolve(files).services.umami, undefined);
+    const {
+      api,
+      caddy,
+      umami,
+      'umami-retention': retention
+    } = resolve(files, {
+      COMPOSE_PROFILES: 'site-analytics',
+      UMAMI_READER_DATABASE_URL: 'postgresql://umami_reader:test@postgres/umami',
+      UMAMI_RETENTION_DATABASE_URL: 'postgresql://umami_retention:test@postgres/umami'
+    }).services;
+    assert.equal(api?.environment?.SITE_ANALYTICS_ENABLED, 'false');
+    assert.equal(caddy?.environment?.SITE_ANALYTICS_ENABLED, 'false');
+    assert.equal(umami?.environment?.DISABLE_TELEMETRY, '1');
+    assert.match(umami?.image ?? '', /:3\.5\.1@sha256:[0-9a-f]{64}$/);
+    assert.deepEqual(
+      umami?.ports?.map(({ host_ip }) => host_ip),
+      ['127.0.0.1']
+    );
+    assert.equal(Number(umami?.mem_limit), 384 * 1024 * 1024);
+    assert.equal(Number(retention?.mem_limit), 32 * 1024 * 1024);
+    assert.deepEqual(retention?.ports ?? [], []);
+    assert.ok(retention?.environment?.UMAMI_RETENTION_DATABASE_URL);
+    assert.equal(retention?.environment?.SITE_ANALYTICS_ENABLED, undefined);
+  }
+);
 
 test('a stack behind the edge publishes no web ports, joins the edge network and is capped', { skip: !compose }, () => {
   const config = resolve(['docker-compose.yml', 'docker-compose.behind-edge.yml'], {

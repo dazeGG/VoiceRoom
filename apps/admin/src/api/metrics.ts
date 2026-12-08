@@ -1,4 +1,5 @@
 import {
+  AcquisitionReport,
   MetricsReport,
   PeoplePage,
   PersonDetail,
@@ -9,6 +10,8 @@ import { api, search } from './client.ts';
 
 export const fetchMetrics = (query: MetricsRange) =>
   api.get(`/api/admin/metrics${search(query)}`, MetricsReport, 'Не удалось загрузить продуктовые метрики');
+export const fetchAcquisition = (query: MetricsRange) =>
+  api.get(`/api/admin/metrics/acquisition${search(query)}`, AcquisitionReport, 'Статистика сайта недоступна');
 
 export const fetchPeople = (query: PeopleQuery) =>
   api.get(`/api/admin/people${search(query)}`, PeoplePage, 'Не удалось загрузить список людей');

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { Pool } from 'pg';
 import { AccountDetail } from '@voiceroom/shared/contracts/admin';
-import { MetricsReport, PeoplePage, PersonDetail } from '@voiceroom/shared/contracts/metrics';
+import { AcquisitionReport, MetricsReport, PeoplePage, PersonDetail } from '@voiceroom/shared/contracts/metrics';
 import { calendarDate, DAY_MS, moscowDay, moscowWeek } from '../../../src/domains/admin/metrics-calendar.policy.ts';
 import { recordConversionIntake } from '../../../src/domains/admin/metrics-conversion.repository.ts';
 import { kyselyOn } from '../../../src/platform/db/kysely.ts';
@@ -87,7 +87,12 @@ test(
     const options = (pathname: string) => ({ pathname, cookie: adminCookie });
     const guestsPath = '/api/admin/people?kind=guest';
 
-    for (const pathname of [guestsPath, `/api/admin/people/person-${'0'.repeat(64)}`, '/api/admin/metrics']) {
+    for (const pathname of [
+      guestsPath,
+      `/api/admin/people/person-${'0'.repeat(64)}`,
+      '/api/admin/metrics',
+      '/api/admin/metrics/acquisition'
+    ]) {
       const denied = await request(socketPath, { pathname, cookie: moderator });
       assert.equal(denied.status, 403, pathname);
       if (pathname !== '/api/admin/metrics') assert.equal(denied.headers['cache-control'], 'no-store');
@@ -96,6 +101,8 @@ test(
     assert.equal(aggregate.status, 200);
     assert.equal(aggregate.body.timezone, 'Europe/Moscow');
     assert.equal(aggregate.body.quality?.length, 30);
+    const acquisition = await request(socketPath, options('/api/admin/metrics/acquisition'), AcquisitionReport);
+    assert.deepEqual(acquisition.body, { ok: true, available: false });
     assert.equal((await request(socketPath, options('/api/admin/product'))).status, 200);
     const first = await request(socketPath, options(`${guestsPath}&limit=1`), PeoplePage);
     assert.equal(first.status, 200, logs.stdout + logs.stderr);
