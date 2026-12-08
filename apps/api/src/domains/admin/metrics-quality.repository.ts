@@ -32,9 +32,10 @@ function qualityStays(db: Database) {
   return db.selectFrom('voice_sessions as s').leftJoin('rooms as r', 'r.id', 's.room_id');
 }
 
-export const qualityPresenceStart = sql<Date | null>`CASE WHEN s.metrics_admission_tracked
+const qualityPresenceStart = sql<Date | null>`CASE WHEN s.metrics_admission_tracked
   THEN s.metrics_admitted_at ELSE coalesce(s.metrics_admitted_at, s.joined_at) END`;
-export const qualityPresenceEnd = sql<Date>`coalesce(s.metrics_left_at, s.left_at)`;
+const qualityPresenceEnd = sql<Date>`metrics_clipped_stay_end(${qualityPresenceStart}, coalesce(s.metrics_left_at, s.left_at))`;
+const sampleInPresence = sql<boolean>`m.at >= ${qualityPresenceStart} AND m.at < ${qualityPresenceEnd}`;
 
 const dimensionColumns = [
   's.client',
@@ -110,7 +111,8 @@ async function fillDays(
   first: number,
   last: number,
   asOf: Date,
-  guard: ScrubMarkers
+  guard: ScrubMarkers,
+  includeSnapshotClosures: boolean
 ) {
   const from = new Date(moscowMidnight(first));
   const through = new Date(moscowMidnight(last + 1));
@@ -124,7 +126,7 @@ async function fillDays(
     ])
     .where('s.joined_at', '<', through)
     .where('s.left_at', '>=', from)
-    .where('s.left_at', '<=', asOf)
+    .$if(!includeSnapshotClosures, (query) => query.where('s.left_at', '<=', asOf))
     .where(qualityPresenceStart, '<', through)
     .where(qualityPresenceEnd, '>=', from)
     .execute();
@@ -158,7 +160,8 @@ async function fillDays(
     .where('m.at', '>=', from)
     .where('m.at', '<', through)
     .where('m.at', '<=', asOf)
-    .where('s.left_at', '<=', asOf)
+    .$if(!includeSnapshotClosures, (query) => query.where('s.left_at', '<=', asOf))
+    .where(sampleInPresence)
     .execute();
   for (const row of samples) {
     const current = days.get(moscowDay(+row.at));
@@ -177,7 +180,14 @@ async function fillDays(
   }
 }
 
-export async function readQualityDays(db: Database, first: number, last: number, asOf: Date, guard: ScrubMarkers) {
+export async function readQualityDays(
+  db: Database,
+  first: number,
+  last: number,
+  asOf: Date,
+  guard: ScrubMarkers,
+  includeSnapshotClosures = false
+) {
   const snapshots = await db
     .selectFrom('metrics_voice_quality_days')
     .selectAll()
@@ -215,7 +225,7 @@ export async function readQualityDays(db: Database, first: number, last: number,
       end += 1;
       index += 1;
     }
-    await fillDays(db, days, start, end, asOf, guard);
+    await fillDays(db, days, start, end, asOf, guard, includeSnapshotClosures);
     index += 1;
   }
   const report: MetricsQualityDay[] = [...frozen.values(), ...[...days.values()].map((day) => day.report())];
@@ -231,22 +241,7 @@ async function planQualityFreeze(db: Database, before: Date, { asOf, voiceBefore
   addRange(FIRST_DAY, moscowDay(+before - 1));
   const affected = await db
     .selectFrom('voice_sessions as s')
-    .select([
-      qualityPresenceStart.as('joined'),
-      qualityPresenceEnd.as('ended'),
-      (eb) =>
-        eb
-          .selectFrom('voice_session_samples')
-          .select((sub) => sub.fn.min('at').as('at'))
-          .whereRef('stay_id', '=', 's.id')
-          .as('first_sample'),
-      (eb) =>
-        eb
-          .selectFrom('voice_session_samples')
-          .select((sub) => sub.fn.max('at').as('at'))
-          .whereRef('stay_id', '=', 's.id')
-          .as('last_sample')
-    ])
+    .select([qualityPresenceStart.as('joined'), qualityPresenceEnd.as('ended')])
     .where((eb) =>
       eb.or([
         ...(voiceBefore ? [eb.and([eb('s.room_id', 'is not', null), eb('s.joined_at', '<', voiceBefore)])] : []),
@@ -260,11 +255,9 @@ async function planQualityFreeze(db: Database, before: Date, { asOf, voiceBefore
           : [])
       ])
     )
-    .where(sql<boolean>`metrics_voice_scrub_completed(to_jsonb(s), ${asOf})`)
     .execute();
-  for (const { joined, ended, first_sample, last_sample } of affected) {
+  for (const { joined, ended } of affected) {
     if (joined) addRange(moscowDay(+joined), moscowDay(Math.max(+joined, +ended - 1)));
-    if (first_sample && last_sample) addRange(moscowDay(+first_sample), moscowDay(+last_sample));
   }
   return [...days].sort((a, b) => a - b);
 }
@@ -276,7 +269,8 @@ export async function materializeQuality(db: Database, before: Date, cutoffs: Hi
   await sql`
     UPDATE metrics_voice_quality_days AS frozen
     SET coverage = coverage || jsonb_build_object(
-      'partial', true, 'late_records', coalesce((coverage->>'late_records')::integer, 0) + late.count
+      'partial', true, 'late_records', coalesce((coverage->>'late_records')::integer, 0) + late.count,
+      'sources', coalesce(coverage->'sources', '{}'::jsonb) || '{"voice":"partial"}'::jsonb
     )
     FROM (
       SELECT day, count(*)::integer AS count
@@ -284,7 +278,7 @@ export async function materializeQuality(db: Database, before: Date, cutoffs: Hi
       JOIN voice_sessions s ON day BETWEEN
         (${qualityPresenceStart} AT TIME ZONE 'Europe/Moscow')::date AND
         (greatest(${qualityPresenceStart}, ${qualityPresenceEnd} - INTERVAL '1 microsecond') AT TIME ZONE 'Europe/Moscow')::date
-      WHERE definition_version = ${QUALITY_VERSION} AND s.metrics_quality_late AND s.left_at <= ${asOf}
+      WHERE definition_version = ${QUALITY_VERSION} AND s.metrics_quality_late
       GROUP BY day
     ) AS late
     WHERE frozen.definition_version = ${QUALITY_VERSION} AND frozen.day = late.day
@@ -299,7 +293,7 @@ export async function materializeQuality(db: Database, before: Date, cutoffs: Hi
       index++;
       last++;
     }
-    live.push(...(await readQualityDays(db, first, last, asOf, guard)).filter((day) => !day.frozen));
+    live.push(...(await readQualityDays(db, first, last, asOf, guard, true)).filter((day) => !day.frozen));
     index++;
   }
   for (let index = 0; index < live.length; index += 500) {

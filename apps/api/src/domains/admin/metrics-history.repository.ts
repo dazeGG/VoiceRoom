@@ -100,11 +100,13 @@ export async function readHistory(
   {
     detailFrom,
     report,
-    person
+    person,
+    includeSnapshotClosures = false
   }: {
     detailFrom?: Date;
     report?: ReportInputs;
     person?: { namespace: PersonNamespace; id: string };
+    includeSnapshotClosures?: boolean;
   } = {}
 ) {
   const actionFrom = detailFrom ?? report?.activity?.from;
@@ -149,12 +151,14 @@ export async function readHistory(
               'stay.metrics_admitted_at',
               'stay.metrics_left_at',
               'stay.left_at',
+              sql<Date>`metrics_clipped_stay_end(coalesce(stay.metrics_admitted_at, stay.joined_at),
+                coalesce(stay.metrics_left_at, stay.left_at))`.as('clipped_end'),
               'stay.metrics_room_kind',
               'stay.room_kind',
               'room.kind',
               'room.is_static'
             ])
-            .where('stay.left_at', '<=', asOf)
+            .$if(!includeSnapshotClosures, (query) => query.where('stay.left_at', '<=', asOf))
             .$if(detailFrom !== undefined, (query) => query.where('stay.joined_at', '>=', recentFrom))
             .$call((query) =>
               voice ? query.where('stay.left_at', '>=', voice.from).where('stay.joined_at', '<', voice.through) : query
@@ -364,7 +368,8 @@ export async function readHistory(
           : null,
     joined: (row.metrics_admitted_at ?? row.joined_at).getTime(),
     scrubJoined: row.joined_at.getTime(),
-    left: (row.metrics_left_at ?? row.left_at).getTime(),
+    left: row.clipped_end.getTime(),
+    lastSeen: (row.metrics_left_at ?? row.left_at).getTime(),
     closed: row.left_at.getTime(),
     hadRoom: row.room_id !== null,
     hadAccount: row.user_id !== null,
@@ -581,7 +586,7 @@ export function retentionRow(history: History, week: number, asOf: Date) {
 async function planHistory(db: Database, cutoffs: HistoryCutoffs, preview: boolean) {
   const { asOf, voiceBefore, activityBefore } = cutoffs;
   const [history, weekly, meaningful, connected, retention, eligible] = await Promise.all([
-    readHistory(db, asOf),
+    readHistory(db, asOf, { includeSnapshotClosures: !preview }),
     db
       .selectFrom('metrics_live_group_weeks')
       .selectAll()
@@ -604,9 +609,7 @@ async function planHistory(db: Database, cutoffs: HistoryCutoffs, preview: boole
       .select(sql<string>`to_char(week, 'YYYY-MM-DD')`.as('date'))
       .where('definition_version', '=', METRICS_DEFINITION)
       .execute(),
-    voiceScrubCandidates(db, cutoffs)
-      .where(sql<boolean>`metrics_voice_scrub_completed(to_jsonb(voice_sessions), ${asOf})`)
-      .execute()
+    voiceScrubCandidates(db, cutoffs).execute()
   ]);
 
   const now = asOf.getTime();
@@ -689,11 +692,8 @@ async function planHistory(db: Database, cutoffs: HistoryCutoffs, preview: boole
 
 export async function previewHistory(db: Database, cutoffs: HistoryCutoffs) {
   const { milestones, groups, days, connectedDays, cohorts, weeklyTotals } = await planHistory(db, cutoffs, true);
-  const deferredStays = await voiceScrubCandidates(db, cutoffs)
-    .where((eb) => eb.not(sql<boolean>`metrics_voice_scrub_completed(to_jsonb(voice_sessions), ${cutoffs.asOf})`))
-    .execute();
   return {
-    scrub: { canProceed: true, reason: null, ...(deferredStays.length ? { deferredStays: deferredStays.length } : {}) },
+    scrub: { canProceed: true, reason: null },
     groups,
     days,
     connectedDays,
@@ -728,36 +728,19 @@ function voiceScrubCandidates(db: Database, { voiceBefore, activityBefore }: His
     );
 }
 
-export async function historyInputsChanged(db: Database, cutoffs: HistoryCutoffs, previous: Date) {
+export async function historyInputsChanged(db: Database, cutoffs: HistoryCutoffs) {
   const day = calendarDate(moscowDay(+cutoffs.asOf));
   const changed = await db
     .selectNoFrom((eb) =>
       eb
         .or([
-          eb.exists(
-            db
-              .selectFrom('voice_sessions')
-              .select('id')
-              .where('metrics_late', '=', true)
-              .where('left_at', '<=', cutoffs.asOf)
-          ),
+          eb.exists(db.selectFrom('voice_sessions').select('id').where('metrics_late', '=', true)),
           eb.exists(
             db
               .selectFrom('user_activity_days')
               .select('day')
               .where('metrics_late', '=', true)
               .where('day', '<=', sql<Date>`${day}::date`)
-          ),
-          eb.exists(
-            voiceScrubCandidates(db, cutoffs)
-              .where(sql<boolean>`metrics_voice_scrub_completed(to_jsonb(voice_sessions), ${cutoffs.asOf})
-          AND NOT metrics_voice_scrub_completed(to_jsonb(voice_sessions), ${previous})`)
-          ),
-          eb.exists(
-            db.selectFrom('user_activity_days').select('day')
-              .where(sql<boolean>`day < ${cutoffs.activityBefore ?? null}::date
-          AND day + 30 > ((${previous}::timestamptz - INTERVAL '168 hours') AT TIME ZONE 'Europe/Moscow')::date
-          AND day + 30 <= ((${cutoffs.asOf}::timestamptz - INTERVAL '168 hours') AT TIME ZONE 'Europe/Moscow')::date`)
           )
         ])
         .as('pending')
@@ -771,11 +754,7 @@ export async function voiceCutoffHasNewInputs(db: Database, voiceBefore: Date, p
     .selectNoFrom((eb) =>
       eb
         .or([
-          eb.exists(
-            voiceScrubCandidates(db, { voiceBefore, asOf })
-              .where('joined_at', '>=', previous)
-              .where(sql<boolean>`metrics_voice_scrub_completed(to_jsonb(voice_sessions), ${asOf})`)
-          ),
+          eb.exists(voiceScrubCandidates(db, { voiceBefore, asOf }).where('joined_at', '>=', previous)),
           eb.exists(
             db
               .selectFrom('metrics_guest_messages')
@@ -831,7 +810,7 @@ export async function materializeHistory(db: DatabaseTransaction, cutoffs: Histo
   await recordLateCounts(db, 'metrics_meaningful_days', 'day', plan.late.days);
   await recordLateCounts(db, 'metrics_connected_days', 'day', plan.late.connected);
   await recordLateCounts(db, 'metrics_retention_weeks', 'week', plan.late.cohorts);
-  if (qualityBefore) await clearLateVoiceSessions(db, cutoffs.asOf);
+  if (qualityBefore) await clearLateVoiceSessions(db);
   await clearLateActivityDays(db, calendarDate(moscowDay(+cutoffs.asOf)));
   for (let index = 0; index < plan.milestones.length; index += 1000) {
     await db
@@ -941,20 +920,12 @@ export async function materializeHistory(db: DatabaseTransaction, cutoffs: Histo
     .values({
       as_of: cutoffs.asOf,
       voice_before: cutoffs.voiceBefore ?? null,
-      voice_as_of: cutoffs.voiceBefore ? cutoffs.asOf : null,
       activity_before: cutoffs.activityBefore ?? null,
-      activity_as_of: cutoffs.activityBefore ? cutoffs.asOf : null,
       quality_before: qualityBefore
     })
     .onConflict((oc) =>
       oc.column('singleton').doUpdateSet({
         as_of: sql`greatest(metrics_history_guard.as_of, excluded.as_of)`,
-        voice_as_of: sql`CASE WHEN excluded.voice_before >= coalesce(metrics_history_guard.voice_before, '-infinity')
-            THEN greatest(metrics_history_guard.voice_as_of, excluded.voice_as_of)
-            ELSE metrics_history_guard.voice_as_of END`,
-        activity_as_of: sql`CASE WHEN excluded.activity_before >= coalesce(metrics_history_guard.activity_before, '-infinity')
-            THEN greatest(metrics_history_guard.activity_as_of, excluded.activity_as_of)
-            ELSE metrics_history_guard.activity_as_of END`,
         voice_before: sql`greatest(metrics_history_guard.voice_before, excluded.voice_before)`,
         activity_before: sql`greatest(metrics_history_guard.activity_before, excluded.activity_before)`,
         quality_before: sql`greatest(metrics_history_guard.quality_before, excluded.quality_before)`,
@@ -965,13 +936,11 @@ export async function materializeHistory(db: DatabaseTransaction, cutoffs: Histo
       }).where(sql<boolean>`excluded.as_of > metrics_history_guard.as_of OR (excluded.voice_before IS NOT NULL AND
       (metrics_history_guard.voice_before IS NULL OR excluded.voice_before > metrics_history_guard.voice_before
           OR (excluded.voice_before = metrics_history_guard.voice_before AND
-            (metrics_history_guard.voice_dirty OR metrics_history_guard.voice_as_of IS NULL
-              OR excluded.voice_as_of > metrics_history_guard.voice_as_of))))
+            metrics_history_guard.voice_dirty)))
     OR (excluded.activity_before IS NOT NULL AND
       (metrics_history_guard.activity_before IS NULL OR excluded.activity_before > metrics_history_guard.activity_before
           OR (excluded.activity_before = metrics_history_guard.activity_before AND
-            (metrics_history_guard.activity_dirty OR metrics_history_guard.activity_as_of IS NULL
-              OR excluded.activity_as_of > metrics_history_guard.activity_as_of))))
+            metrics_history_guard.activity_dirty)))
     OR (excluded.quality_before IS NOT NULL AND
       (metrics_history_guard.quality_before IS NULL OR excluded.quality_before > metrics_history_guard.quality_before))`)
     )

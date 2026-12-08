@@ -389,6 +389,8 @@ export interface MetricsHistoryGuard {
 export interface MetricsLinkOpens {
   at: Timestamp;
   attempt_from: Timestamp | null;
+  creator_namespace: string | null;
+  creator_ref: string | null;
   namespace: string;
   person_id: string;
   room_id: string;
@@ -1065,6 +1067,7 @@ export interface VoiceSessions {
   media_switched: boolean | null;
   metrics_admission_tracked: Generated<boolean>;
   metrics_admitted_at: Timestamp | null;
+  metrics_conversion_late: Generated<boolean>;
   metrics_late: Generated<boolean>;
   metrics_left_at: Timestamp | null;
   metrics_quality_late: Generated<boolean>;

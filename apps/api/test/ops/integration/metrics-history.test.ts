@@ -402,57 +402,56 @@ test('a late duplicate tab wholly within a known stay changes no normalized inpu
   assert.equal(touched.rowCount, 0);
 });
 
-test('a closure newer than the scrub snapshot is preserved for the next run', { skip }, async (t) => {
+test('both scrubs clip long stays to seven confirmed days and keep the actual last sighting', { skip }, async (t) => {
   const { pool } = await setup(t);
-  const closure = stay('late', 'long-stay', '2026-10-28T15:00:00Z', 900);
-  await createVoiceSessionRepository({ pool }).recordSessions([closure]);
-  const cutoff = new Date(closure.joinedAt + 1);
-  const snapshot = new Date(closure.leftAt - 1);
-  const service = createMetricsHistoryService({ pool, now: () => snapshot.getTime() });
-  const report = await service.dryRun(cutoff);
-  assert.deepEqual(report.scrub, { canProceed: true, reason: null, deferredStays: 1 });
-  assert.equal(report.weeklyTotals.at(-1)?.week, '2026-10-26');
-  assert.equal(await service.scrubVoice(cutoff, snapshot), 0);
-  assert.equal((await pool.query('SELECT room_id FROM voice_sessions WHERE room_id=$1', ['late'])).rowCount, 1);
-  assert.equal(await service.scrubVoice(cutoff, AS_OF), 1);
-});
-
-test('both scrubs clear unrelated detail and keep the long stay until its windows freeze', { skip }, async (t) => {
-  const { pool } = await setup(t);
-  await seedIdentifiableDetail(pool);
-  const closure = stay('long', 'long-stay', '2026-10-28T15:00:00Z', 65 * 86_400);
+  await pool.query(`INSERT INTO users (id, login, password_hash, created_at)
+    VALUES ('member','member','x','2026-10-12')`);
+  const closure = {
+    ...stay('long', 'long-stay', '2026-10-28T20:55:00Z', 65 * 86_400),
+    admissionTracked: true,
+    admittedAt: Date.parse('2026-10-28T21:00:00Z'),
+    metricsLeftAt: Date.parse('2027-01-01T20:50:00Z')
+  };
   const member = { ...closure, guestId: null, userId: 'member' };
   await createVoiceSessionRepository({ pool }).recordSessions([closure, member]);
   const service = createMetricsHistoryService({ pool });
   const cutoff = new Date('2026-11-01T21:00:00Z');
   const asOf = new Date('2027-02-02T21:00:00Z');
-  assert.equal(await service.scrubVoice(cutoff, asOf), 2);
   await service.scrubActivity('2026-11-02', asOf);
+  assert.equal(
+    (
+      await pool.query<{ hours: number }>(`
+    SELECT voice_account_hours::float8 AS hours FROM product_days WHERE day = '2026-10-28'
+  `)
+    ).rows[0]?.hours,
+    65 * 24
+  );
+  assert.equal(await service.scrubVoice(cutoff, asOf), 2);
   const rows = await pool.query<{ room_id: string | null; user_id: string | null; guest_id: string | null }>(
-    'SELECT room_id, user_id, guest_id FROM voice_sessions WHERE joined_at < $1 ORDER BY joined_at, guest_id NULLS LAST',
-    [cutoff]
+    'SELECT room_id, user_id, guest_id FROM voice_sessions'
   );
   assert.deepEqual(rows.rows, [
     { room_id: null, user_id: null, guest_id: null },
-    { room_id: null, user_id: null, guest_id: null },
-    { room_id: 'long', user_id: null, guest_id: closure.guestId },
-    { room_id: 'long', user_id: 'member', guest_id: null }
+    { room_id: null, user_id: null, guest_id: null }
   ]);
-  assert.equal((await pool.query("SELECT 1 FROM user_activity_days WHERE day = '2026-10-19'")).rowCount, 0);
-  await assert.rejects(pool.query(roomSql, [cutoff]), /not been materialized/);
-  await assert.rejects(pool.query(accountSql, ['2026-11-02']), /not been materialized/);
-  await service.scrubActivity('2026-11-02', AS_OF);
-  await assert.rejects(pool.query(roomSql, [cutoff]), /not been materialized/);
-  assert.equal(await service.scrubVoice(cutoff, AS_OF), 2);
-  assert.equal(
-    (
-      await pool.query(
-        'SELECT 1 FROM voice_sessions WHERE joined_at < $1 AND (room_id IS NOT NULL OR user_id IS NOT NULL)',
-        [cutoff]
-      )
-    ).rowCount,
-    0
+  assert.deepEqual(
+    (await pool.query<{ total: number }>('SELECT sum(overlap_seconds)::integer AS total FROM metrics_live_group_weeks'))
+      .rows,
+    [{ total: 604_800 }]
   );
+  assert.deepEqual(
+    (
+      await pool.query<{ dau: number }>(`
+    SELECT dau FROM metrics_meaningful_days WHERE day BETWEEN '2026-11-04' AND '2026-11-05' ORDER BY day
+  `)
+    ).rows,
+    [{ dau: 2 }, { dau: 0 }]
+  );
+  const { rows: milestones } = await pool.query<{ last_seen_at: Date }>(
+    'SELECT last_seen_at FROM metrics_person_milestones WHERE person_id = $1',
+    [closure.guestId]
+  );
+  assert.equal(milestones[0]?.last_seen_at.getTime(), closure.metricsLeftAt);
 });
 
 test(

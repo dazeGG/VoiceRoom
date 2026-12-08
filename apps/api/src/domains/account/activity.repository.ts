@@ -47,13 +47,10 @@ export function createActivityRepository({ pool }: { pool: pg.Pool }) {
 export type ActivityRepository = ReturnType<typeof createActivityRepository>;
 
 /** Forgets the marks before a materialized Moscow day. */
-export async function forgetActivityBefore(db: Database, cutoffDay: string, completeThrough?: string): Promise<number> {
+export async function forgetActivityBefore(db: Database, cutoffDay: string): Promise<number> {
   const result = await db
     .deleteFrom('user_activity_days')
     .where('day', '<', sql<Date>`${cutoffDay}::date`)
-    .$if(completeThrough !== undefined, (query) =>
-      query.where('metrics_late', '=', false).where(sql<boolean>`day + 30 <= ${completeThrough}::date`)
-    )
     .executeTakeFirst();
   return Number(result.numDeletedRows);
 }

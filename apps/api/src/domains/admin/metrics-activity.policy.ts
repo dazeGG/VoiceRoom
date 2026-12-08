@@ -33,7 +33,7 @@ export function voiceActivityDays({
 export function collectHistory(
   registrations: Registration[],
   connected: ConnectedDay[],
-  stays: HistoricalStay[],
+  stays: (HistoricalStay & { lastSeen?: number })[],
   actions: ActivityEvent[]
 ) {
   const milestones = new Map<string, Milestone>();
@@ -78,9 +78,9 @@ export function collectHistory(
     people.add(person);
   }
 
-  for (const { person, joined, left, kind } of stays) {
+  for (const { person, joined, left, lastSeen, kind } of stays) {
     if (person === null || kind === 'meet') continue;
-    const milestone = observe(person, joined, left);
+    const milestone = observe(person, joined, lastSeen ?? left);
     milestone.voice = Math.min(milestone.voice ?? joined, joined);
     const dates = voiceActivityDays({ joined, left });
     if (dates) {

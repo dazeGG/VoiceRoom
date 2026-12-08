@@ -224,17 +224,12 @@ export function createVoiceSessionRepository({
 }
 
 /** Clears a stay's room and guest detail after the history has been materialized. */
-export async function forgetRoomsBefore(trx: Database, cutoff: Date, asOf?: Date): Promise<number> {
+export async function forgetRoomsBefore(trx: Database, cutoff: Date): Promise<number> {
   const eligible = trx
     .selectFrom('voice_sessions')
     .select('id')
     .where('room_id', 'is not', null)
-    .where('joined_at', '<', cutoff)
-    .$if(asOf !== undefined, (query) =>
-      query
-        .where('metrics_late', '=', false)
-        .where(sql<boolean>`metrics_voice_scrub_completed(to_jsonb(voice_sessions), ${asOf})`)
-    );
+    .where('joined_at', '<', cutoff);
   await trx.deleteFrom('voice_call_events').where('stay_id', 'in', eligible).execute();
   await trx.deleteFrom('voice_session_samples').where('stay_id', 'in', eligible).execute();
   const result = await trx
@@ -259,16 +254,11 @@ export async function forgetRoomsBefore(trx: Database, cutoff: Date, asOf?: Date
  * stop saying whose they were and from what device: only the time is left.
  * Counted first by admin-stats rollUp; answers how many changed.
  */
-export async function forgetAccountsBefore(db: Database, cutoffDay: string, asOf?: Date): Promise<number> {
+export async function forgetAccountsBefore(db: Database, cutoffDay: string): Promise<number> {
   const result = await db
     .updateTable('voice_sessions')
     .set({ user_id: null, client: null, os: null, browser: null, desktop_version: null })
     .where('joined_at', '<', sql<Date>`(${cutoffDay}::date)::timestamp AT TIME ZONE 'Europe/Moscow'`)
-    .$if(asOf !== undefined, (query) =>
-      query
-        .where('metrics_late', '=', false)
-        .where(sql<boolean>`metrics_voice_scrub_completed(to_jsonb(voice_sessions), ${asOf})`)
-    )
     .where((eb) =>
       eb.or([
         eb('user_id', 'is not', null),
@@ -291,12 +281,19 @@ export async function eraseGuestVoiceSessions(db: Database, guestId: string): Pr
   return Number(result.numDeletedRows);
 }
 
-export async function clearLateVoiceSessions(db: Database, asOf: Date): Promise<void> {
+export async function clearLateVoiceSessions(db: Database): Promise<void> {
   await db
     .updateTable('voice_sessions')
     .set({ metrics_late: false, metrics_quality_late: false })
     .where('metrics_late', '=', true)
-    .where('left_at', '<=', asOf)
+    .execute();
+}
+
+export async function clearLateConversionStays(db: Database): Promise<void> {
+  await db
+    .updateTable('voice_sessions')
+    .set({ metrics_conversion_late: false })
+    .where('metrics_conversion_late', '=', true)
     .execute();
 }
 

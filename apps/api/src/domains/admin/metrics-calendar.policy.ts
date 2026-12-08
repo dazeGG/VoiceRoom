@@ -4,6 +4,7 @@ export const VOICE_COVERAGE_START = Date.parse('2026-10-15T17:17:58Z');
 
 export const DAY_MS = 86_400_000;
 export const FREEZE_GRACE_DAYS = 7;
+export const METRICS_MAX_STAY_DAYS = 7;
 const MOSCOW_OFFSET_MS = 10_800_000;
 
 export const moscowDay = (at: number): number => Math.floor((at + MOSCOW_OFFSET_MS) / DAY_MS);

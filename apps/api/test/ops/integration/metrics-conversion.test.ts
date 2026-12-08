@@ -282,6 +282,67 @@ test('sign-in, registration, room capture and a closing stay complete during mat
   assert.equal(frozen?.quality?.[0]?.coverage.late_records, 1);
 });
 
+test('a closure during the product roll-up only adds late coverage to the new aggregates', { skip }, async (t) => {
+  const { pool, cleanup } = await createTestDatabase(t);
+  t.after(cleanup);
+  const db = kyselyOn(pool);
+  const day = '2026-10-28';
+  const cutoff = '2026-10-29';
+  const asOf = new Date('2027-01-27T21:00:00Z');
+  const account = 'rollup-race';
+  await db
+    .insertInto('users')
+    .values({
+      id: account,
+      login: account,
+      password_hash: 'unused',
+      created_at: new Date('2026-10-12')
+    })
+    .execute();
+  await db.insertInto('user_activity_days').values({ user_id: account, day }).execute();
+  const service = createMetricsHistoryService({ pool });
+  const gate = await pool.connect();
+  let sweep: Promise<void> | undefined;
+  try {
+    await gate.query('BEGIN');
+    await gate.query('LOCK TABLE product_days IN SHARE MODE');
+    sweep = service.scrubActivity(cutoff, asOf);
+    await waitForBlockedWrite(pool, 'product_days');
+    await db
+      .insertInto('voice_sessions')
+      .values({
+        room_id: 'rollup-room',
+        user_id: account,
+        client: 'browser',
+        joined_at: new Date('2026-10-28T15:00:00Z'),
+        left_at: new Date(+asOf + 1)
+      })
+      .execute();
+  } finally {
+    await gate.query('COMMIT');
+    gate.release();
+    await sweep;
+  }
+  const product = () => db.selectFrom('product_days').selectAll().executeTakeFirstOrThrow();
+  const before = await product();
+  assert.equal(before.voice_joins, 0);
+  assert.equal(before.active_accounts, 1);
+  await service.scrubActivity(cutoff, asOf);
+  await service.scrubActivity(cutoff, asOf);
+  assert.deepEqual(await product(), before);
+  const replayed = await db.selectFrom('voice_sessions').select('user_id').executeTakeFirstOrThrow();
+  assert.equal(replayed.user_id, null);
+  const report = createMetricsReportService({ database: () => db, staff: { can: async () => true }, now: () => +asOf });
+  const row = (await report.report('operator', { from: day, to: day }))?.activity[0];
+  assert.equal(row?.windows.dau.coverage.sources?.voice, 'partial');
+  const stored = await db
+    .selectFrom('metrics_meaningful_days')
+    .select(sql<number>`(coverage->>'late_records')::integer`.as('late'))
+    .where('day', '=', sql<Date>`${day}::date`)
+    .executeTakeFirstOrThrow();
+  assert.equal(stored.late, 1);
+});
+
 test('maintenance and a saturated intake do not delay or skip registration', { skip }, async (t) => {
   const { socketPath, databaseUrl, beforeCleanup } = await startApiServer(t, { prefix: 'metrics-intake-' });
   const pool = new Pool({ connectionString: databaseUrl });
@@ -419,7 +480,7 @@ test('a session that closes on day 66 updates its mature conversion week', { ski
 });
 
 test(
-  'the January 4 cutoff and a stay ending February 18 leave another room’s February 15 funnel live',
+  'the January 4 cutoff and a stay ending February 18 leave the same room’s February 15 funnel live',
   { skip },
   async (t) => {
     const { pool, cleanup } = await createTestDatabase(t);
@@ -441,7 +502,7 @@ test(
         'test-address'
       );
     await open(old, 'long-room', new Date(+cutoff - 600_000));
-    await open(other, 'other-room', entered);
+    await open(other, 'long-room', entered);
     await db
       .insertInto('voice_sessions')
       .values({
@@ -453,36 +514,133 @@ test(
         left_at: new Date('2027-02-18T10:00:00Z')
       })
       .execute();
-    assert.equal(await history.scrubVoice(cutoff, asOf), 1);
     const report = createMetricsReportService({
       database: () => db,
       staff: { can: async () => true },
       now: () => +asOf
     });
-    assert.equal(
-      (await report.report('operator', { from: '2027-01-04', to: '2027-01-04' }))?.conversion[0]?.frozen,
-      true
-    );
     const readFebruary = async () =>
       (await report.report('operator', { from: '2027-02-15', to: '2027-02-15' }))?.conversion[0];
-    assert.equal((await readFebruary())?.frozen, false);
-    await recordVoiceAttempt(db, { namespace: 'guest', person_id: other }, 'other-room', new Date(+entered + 1));
-    await db
-      .insertInto('voice_sessions')
-      .values(
-        [other, randomUUID()].map((guest_id) => ({
-          room_id: 'other-room',
+    await recordVoiceAttempt(db, { namespace: 'guest', person_id: other }, 'long-room', new Date(+entered + 1));
+    const joinFebruary = (guest_id: string) =>
+      db
+        .insertInto('voice_sessions')
+        .values({
+          room_id: 'long-room',
           guest_id,
           joined_at: new Date(+entered + 2),
           metrics_admission_tracked: true,
           metrics_admitted_at: new Date(+entered + 2),
           left_at: new Date(+entered + 310_000)
-        }))
-      )
-      .execute();
+        })
+        .execute();
+    await joinFebruary(other);
+    assert.deepEqual((await readFebruary())?.funnel, { entries: 1, attempts: 1, admissions: 1, activations: 0 });
+    assert.equal(await history.scrubVoice(cutoff, asOf), 1);
+    assert.equal(
+      (await report.report('operator', { from: '2027-01-04', to: '2027-01-04' }))?.conversion[0]?.frozen,
+      true
+    );
+    assert.equal((await readFebruary())?.frozen, false);
+    await joinFebruary(randomUUID());
     assert.deepEqual((await readFebruary())?.funnel, { entries: 1, attempts: 1, admissions: 1, activations: 1 });
   }
 );
+
+test('a creator expiry leaves same-day conversion live with the creator captured on the open', { skip }, async (t) => {
+  const { pool, cleanup } = await createTestDatabase(t);
+  t.after(cleanup);
+  const db = kyselyOn(pool);
+  const creator = { namespace: 'guest' as const, person_id: randomUUID() };
+  const entrant = { namespace: 'guest' as const, person_id: randomUUID() };
+  const roomId = 'creator-expiring';
+  const created = new Date('2026-10-26T09:00:00Z');
+  const morning = +created + 90 * DAY_MS + 1;
+  const opened = new Date(morning - 60_000);
+  await recordRoomCreator(db, roomId, creator, created);
+  await recordConversionIntake(db, entrant, { kind: 'link_open', roomId }, roomId, opened, 'creator-expiry');
+  await createMetricsHistoryService({ pool }).scrubVoice(new Date(+created + 1), new Date(morning));
+  assert.equal(await db.selectFrom('metrics_room_creators').select('room_id').executeTakeFirst(), undefined);
+
+  const afternoon = morning + 3_600_000;
+  await recordVoiceAttempt(db, entrant, roomId, new Date(afternoon));
+  await db
+    .insertInto('voice_sessions')
+    .values(
+      [entrant.person_id, randomUUID()].map((guest_id) => ({
+        room_id: roomId,
+        guest_id,
+        joined_at: new Date(afternoon + 1),
+        metrics_admission_tracked: true,
+        metrics_admitted_at: new Date(afternoon + 1),
+        left_at: new Date(afternoon + 310_000)
+      }))
+    )
+    .execute();
+  const report = createMetricsReportService({
+    database: () => db,
+    staff: { can: async () => true },
+    now: () => afternoon + 320_000
+  });
+  const row = (await report.report('operator', { from: '2027-01-24', to: '2027-01-24' }))?.conversion[0];
+  assert.equal(row?.frozen, false);
+  assert.deepEqual(row?.funnel, { entries: 1, attempts: 1, admissions: 1, activations: 1 });
+  assert.equal(row?.virality.knownCreators.guestArrivals, 1);
+  assert.equal(row?.virality.knownCreators.guestJoins, 1);
+  assert.equal(row?.virality.unknownCreators.guestArrivals, 0);
+
+  await eraseGuestMetrics(db, creator.person_id);
+  const erased = (await report.report('operator', { from: '2027-01-24', to: '2027-01-24' }))?.conversion[0];
+  assert.equal(erased?.virality.knownCreators.guestArrivals, 0);
+  assert.equal(erased?.virality.unknownCreators.guestArrivals, 1);
+});
+
+test('a confirmed stay after a funnel freeze is counted once even with two matching opens', { skip }, async (t) => {
+  const { pool, cleanup } = await createTestDatabase(t);
+  t.after(cleanup);
+  const db = kyselyOn(pool);
+  const cutoff = new Date('2027-01-04T10:00:00Z');
+  const asOf = new Date(+cutoff + 90 * DAY_MS);
+  const entered = new Date('2027-01-04T12:00:00Z');
+  const keepRoom = 'replay-late';
+  const people = [randomUUID(), randomUUID()];
+  async function open(id: string, roomId: string, at: Date) {
+    const person = { namespace: 'guest' as const, person_id: id };
+    await recordConversionIntake(db, person, { kind: 'link_open', roomId }, roomId, at, 'late-funnel');
+    await recordVoiceAttempt(db, person, roomId, new Date(+at + 1));
+  }
+  await open(randomUUID(), 'expiring-open', new Date(+cutoff - 600_000));
+  for (const id of people) await open(id, keepRoom, entered);
+  const service = createMetricsHistoryService({ pool });
+  await service.scrubVoice(cutoff, asOf);
+  let now = +asOf;
+  const report = createMetricsReportService({ database: () => db, staff: { can: async () => true }, now: () => now });
+  const read = async () => (await report.report('operator', { from: '2027-01-04', to: '2027-01-04' }))?.conversion[0];
+  const before = await read();
+  assert.equal(before?.frozen, true);
+  assert.equal(before?.funnel.admissions, 0);
+  await db
+    .insertInto('voice_sessions')
+    .values(
+      [keepRoom, 'unrelated-room'].map((room_id) => ({
+        room_id,
+        guest_id: people[0],
+        joined_at: new Date(+entered + 2),
+        metrics_admission_tracked: true,
+        metrics_admitted_at: new Date(+entered + 2),
+        left_at: new Date(+entered + 310_000)
+      }))
+    )
+    .execute();
+  now += DAY_MS;
+  const later = new Date(+cutoff + DAY_MS);
+  assert.equal(await service.scrubVoice(later, new Date(now)), 2);
+  assert.equal(await service.scrubVoice(later, new Date(now)), 0);
+  const after = await read();
+  assert.deepEqual(after?.funnel, before?.funnel);
+  assert.equal(after?.coverage.late_records, 1);
+  assert.equal(after?.coverage.sources?.voice, 'partial');
+});
 
 test('foreground links, account resolution and successful room creation use the normal API', { skip }, async (t) => {
   const { socketPath, databaseUrl, beforeCleanup } = await startApiServer(t, { prefix: 'metrics-conversion-' });

@@ -146,7 +146,7 @@ test(
 
     await rollBackThrough(databaseUrl, '20261208140000_add_metrics_reporting');
     assert.deepEqual((await read())?.groups, mixed.groups);
-    assert.equal((await runMigrations({ databaseUrl, logger: silent })).length, 5);
+    assert.equal((await runMigrations({ databaseUrl, logger: silent })).length, 6);
     await assert.rejects(report.report('operator', { from: '2026-02-30', to: '2027-02-20' }), { statusCode: 400 });
     await assert.rejects(report.report('operator', { from: '2025-01-01', to: '2027-02-20' }), { statusCode: 400 });
   }
@@ -402,7 +402,7 @@ test('entry windows written or backfilled for days 0, 29 and 36 survive a scrub 
       { namespace: 'guest', person_id: legacyGuest, room_id: roomId, at: at(36) }
     ])
     .execute();
-  assert.equal((await runMigrations({ databaseUrl, logger: silent })).length, 3);
+  assert.equal((await runMigrations({ databaseUrl, logger: silent })).length, 4);
   const open = (namespace: 'guest' | 'account', person_id: string, day: number) =>
     recordConversionIntake(db, { namespace, person_id }, { kind: 'link_open', roomId }, roomId, at(day), 'synthetic');
   await open('guest', guest, 0);

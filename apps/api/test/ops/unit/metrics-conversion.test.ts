@@ -34,9 +34,9 @@ test('strict funnel requires ordered attempts, confirmed continuous overlap and 
   const strong = (guest: string, offset: number) => ({ guest, account: guest, at: start + offset });
   const input: ConversionInput = {
     opens: [
-      event('guest:a', 'self', 0),
+      { ...event('guest:a', 'self', 0), creator: 'account:a' },
       event('guest:a', 'first', 1),
-      event('guest:a', 'second', 2),
+      { ...event('guest:a', 'second', 2), creator: 'account:someone' },
       event('guest:b', 'gaps', 0),
       event('guest:c', 'alone', 0),
       event('guest:d', 'late', 0)

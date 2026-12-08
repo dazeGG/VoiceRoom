@@ -1,6 +1,7 @@
 import { sql } from 'kysely';
-import { ENTRY_SOURCES, type EntrySource } from '@voiceroom/shared/contracts/metrics';
+import { ENTRY_SOURCES, type EntrySource, type MetricsConversion } from '@voiceroom/shared/contracts/metrics';
 import type { Database, DatabaseTransaction } from '../../platform/db/kysely.ts';
+import { clearLateConversionStays } from '../rooms/voice-session.repository.ts';
 import type { HistoryCutoffs } from './metrics-history.repository.ts';
 import { personKey } from './metrics-activity.policy.ts';
 import {
@@ -16,6 +17,8 @@ import {
   VOICE_COVERAGE_START
 } from './metrics-calendar.policy.ts';
 import { conversionTotals, conversionWeeks, ENTRY_WINDOW_MS, LINK_DELAY_MS } from './metrics-conversion.policy.ts';
+
+const admissionEnd = sql<Date>`metrics_clipped_stay_end(metrics_admitted_at, coalesce(metrics_left_at, left_at))`;
 
 export function readConversionCoverage(db: Database, asOf: Date, weeks?: { start: number; end: number }) {
   return db
@@ -70,12 +73,17 @@ export async function readConversion(
         'metrics_admitted_at',
         'joined_at',
         'left_at',
-        'metrics_left_at'
+        admissionEnd.as('clipped_end')
       ])
       .where('metrics_admitted_at', 'is not', null)
       .where('room_id', 'is not', null)
-      .where('left_at', '<=', asOf)
-      .$if(weeks !== undefined, (query) => query.where('left_at', '>', from).where('joined_at', '<', through))
+      .$if(weeks !== undefined, (query) =>
+        query
+          .where('left_at', '<=', asOf)
+          .where('left_at', '>', from)
+          .where(admissionEnd, '>', from)
+          .where('joined_at', '<', through)
+      )
       .orderBy('metrics_admitted_at')
       .execute(),
     db
@@ -95,24 +103,17 @@ export async function readConversion(
         .limit(1)
         .executeTakeFirst()
   ]);
-  const roomIds = [...new Set(opens.map((row) => row.room_id))];
   const creators = await db
     .selectFrom('metrics_room_creators')
     .selectAll()
     .where('at', '<=', asOf)
-    .$if(weeks !== undefined, (query) =>
-      query
-        .where('at', '>=', new Date(+asOf - CONVERSION_KEEP_MS))
-        .where('at', '<', new Date(end))
-        .where((eb) =>
-          eb.or([eb('at', '>=', new Date(start)), ...(roomIds.length ? [eb('room_id', 'in', roomIds)] : [])])
-        )
-    )
+    .$if(weeks !== undefined, (query) => query.where('at', '>=', new Date(start)).where('at', '<', new Date(end)))
     .execute();
   const guests = new Set([
     ...[...opens, ...attempts, ...creators].flatMap((row) =>
       row.namespace === 'guest' && row.person_id ? [row.person_id] : []
     ),
+    ...opens.flatMap((row) => (row.creator_namespace === 'guest' && row.creator_ref ? [row.creator_ref] : [])),
     ...stays.flatMap((row) => (row.guest_id ? [row.guest_id] : []))
   ]);
   const links = await db
@@ -146,7 +147,10 @@ export async function readConversion(
     {
       opens: opens.map((row) => ({
         ...mapEvent(row),
-        attemptFrom: row.attempt_from?.getTime() ?? row.at.getTime() - LINK_DELAY_MS
+        attemptFrom: row.attempt_from?.getTime() ?? row.at.getTime() - LINK_DELAY_MS,
+        creator: row.creator_ref
+          ? personKey(row.creator_namespace === 'guest' ? 'guest' : 'account', row.creator_ref)
+          : null
       })),
       attempts: attempts.map(mapEvent),
       stays: stays.flatMap((row) => {
@@ -161,7 +165,7 @@ export async function readConversion(
                 person,
                 room: row.room_id,
                 at: row.metrics_admitted_at.getTime(),
-                left: (row.metrics_left_at ?? row.left_at).getTime()
+                left: row.clipped_end.getTime()
               }
             ]
           : [];
@@ -193,7 +197,7 @@ export async function readConversion(
     ...creators.map((row) => row.at.getTime()),
     ...registrations.map((row) => row.at.getTime())
   );
-  return { weeks: totals, rowsByWeek, observedFrom, stays, opens, attempts, creators, registrations };
+  return { weeks: totals, rowsByWeek, observedFrom, stays, opens, attempts };
 }
 
 type Conversion = Awaited<ReturnType<typeof readConversion>>;
@@ -228,21 +232,45 @@ export function conversionRow(conversion: Conversion | null, week: number, asOf:
   };
 }
 
-export function withLateConversionCoverage<
-  T extends {
-    sightings: number;
-    linkOpens: number;
-    attempts: number;
-    auxiliaryCaptures?: number;
-  }
->(frozen: T, current: CaptureCoverage | undefined) {
+export function withLateConversionCoverage(
+  frozen: MetricsConversion['coverage'],
+  current: CaptureCoverage | undefined
+) {
   if (!current) return frozen;
   const late =
+    (frozen.late_records ?? 0) +
     Math.max(0, current.sightings - frozen.sightings) +
     Math.max(0, current.link_opens - frozen.linkOpens) +
     Math.max(0, current.attempts - frozen.attempts) +
     Math.max(0, current.auxiliary_captures - (frozen.auxiliaryCaptures ?? 0));
   return late ? { ...frozen, late_records: late, partial: true } : frozen;
+}
+
+async function recordLateAdmissions(trx: DatabaseTransaction) {
+  // Match a stay once per frozen entry week, including peer presence that
+  // could complete an activation. Multiple opens in the room count once.
+  await sql`
+    WITH late AS (
+      SELECT frozen.week, count(DISTINCT stay.id)::integer AS count
+      FROM voice_sessions stay
+      JOIN metrics_link_opens opened ON opened.room_id = stay.room_id AND opened.starts_window
+        AND stay.metrics_admitted_at < opened.at + ${ENTRY_WINDOW_MS / 1000} * INTERVAL '1 second'
+        AND (stay.metrics_admitted_at >= opened.at - ${LINK_DELAY_MS / 1000} * INTERVAL '1 second'
+          OR metrics_clipped_stay_end(stay.metrics_admitted_at, coalesce(stay.metrics_left_at, stay.left_at)) > opened.at)
+      JOIN metrics_conversion_weeks frozen ON
+        frozen.week = date_trunc('week', opened.at AT TIME ZONE ${METRICS_TIMEZONE})::date
+        AND frozen.definition_version = ${METRICS_DEFINITION} AND frozen.frozen_at IS NOT NULL
+      WHERE stay.metrics_conversion_late
+      GROUP BY frozen.week
+    )
+    UPDATE metrics_conversion_weeks AS frozen
+    SET coverage = coverage || jsonb_build_object(
+      'partial', true, 'late_records', coalesce((coverage->>'late_records')::integer, 0) + late.count,
+      'sources', coalesce(coverage->'sources', '{}'::jsonb) || '{"voice":"partial"}'::jsonb
+    )
+    FROM late WHERE frozen.week = late.week AND frozen.definition_version = ${METRICS_DEFINITION}
+  `.execute(trx);
+  await clearLateConversionStays(trx);
 }
 
 /** Runs under the history advisory lock before either scrub can remove inputs. */
@@ -252,12 +280,12 @@ export async function materializeConversion(
   { asOf, voiceBefore, activityBefore }: HistoryCutoffs,
   newDay: boolean
 ) {
+  await recordLateAdmissions(trx);
   const eligible = await trx
     .selectFrom('voice_sessions')
     .select('id')
     .where('metrics_admitted_at', 'is not', null)
     .where('room_id', 'is not', null)
-    .where('metrics_late', '=', false)
     .where((eb) =>
       eb.or([
         ...(voiceBefore ? [eb('joined_at', '<', voiceBefore)] : []),
@@ -271,7 +299,6 @@ export async function materializeConversion(
           : [])
       ])
     )
-    .where(sql<boolean>`metrics_voice_scrub_completed(to_jsonb(voice_sessions), ${asOf})`)
     .execute();
   if (!newDay && !eligible.length) {
     const { expiring } = await trx
@@ -312,17 +339,15 @@ export async function materializeConversion(
   }
   for (const stay of conversion.stays) {
     if (removedStays.has(stay.id) && stay.room_id && stay.metrics_admitted_at) {
-      loseRoomInput(stay.room_id, +stay.metrics_admitted_at, +(stay.metrics_left_at ?? stay.left_at));
+      loseRoomInput(stay.room_id, +stay.metrics_admitted_at, +stay.clipped_end);
     }
   }
   for (const attempt of conversion.attempts) {
     if (attempt.at < detailCutoff) loseRoomInput(attempt.room_id, +attempt.at, +attempt.at);
   }
-  const lostCreators = new Set(conversion.creators.filter((row) => row.at < detailCutoff).map((row) => row.room_id));
   for (const { room_id: room, at } of conversion.opens) {
     if (
       at < detailCutoff ||
-      lostCreators.has(room) ||
       losingRooms.get(room)?.some(({ first, last }) => first < +at + ENTRY_WINDOW_MS && last >= +at - LINK_DELAY_MS)
     ) {
       losing.add(moscowWeek(moscowDay(+at)));

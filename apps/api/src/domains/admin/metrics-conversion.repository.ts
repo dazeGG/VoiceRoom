@@ -412,6 +412,12 @@ export async function eraseGuestConversion(db: Database, guestId: string) {
     .where('namespace', '=', 'guest')
     .where('person_id', '=', guestId)
     .execute();
+  await db
+    .updateTable('metrics_link_opens')
+    .set({ creator_namespace: null, creator_ref: null })
+    .where('creator_namespace', '=', 'guest')
+    .where('creator_ref', '=', guestId)
+    .execute();
   await db.deleteFrom('metrics_weak_links').where('guest_id', '=', guestId).execute();
   const link = await db
     .deleteFrom('metrics_strong_links')

@@ -9,13 +9,15 @@ Definition 1 uses Europe/Moscow calendar dates and weeks that start Monday at 00
 
 The 90-day scrubs remove identifying voice and socket detail. A scrubbed stay keeps its join and leave times, recorded room category, media region and region-switch flag. Person milestones keep the first and last known sightings, first known voice connection and registration where available. They carry the source window and a partial-coverage flag and remain until erasure. Aggregate history is indefinite and carries coverage, its definition version, timezone and calculation time.
 
-Each scrub transaction takes the same PostgreSQL advisory lock and uses a repeatable-read snapshot. The guard tracks the exact voice and activity cutoffs independently and can be reused while no new rows need materialization. Inserts take a shared advisory lock without waiting. An insert that races a sweep marks its row pending, so the next sweep can save its milestones and account for its effect on frozen rows before scrubbing it. Frozen totals stay fixed and affected rows record `coverage.late_records` and partial coverage. A stay whose closure or dependent periods are still incomplete keeps its detail while the sweep scrubs other eligible rows. Periods must have ended at least seven days before the sweep's as-of time.
+The stay interval used by product metrics is `[start, min(end, start + 7 days))`, with the existing confirmed-presence bounds and the legacy fallback where appropriate. `METRICS_MAX_STAY_DAYS` defines the limit for live groups, meaningful activity, retention, funnel overlap and voice quality. Last-seen milestones use the actual presence end. The legacy `product_days` roll-up continues to use operational join and leave times.
 
-Database protection, guard horizons, aggregates, milestones and source columns survive a rollback to the previous API. The migration down step removes its catalog entry, and reapplying it preserves the retained data. Legacy scrub statements are refused if they include pending detail or a stay with an incomplete period. Restore a metrics-capable API to advance a cutoff or process late input. Account purge works on either release. A pending account deletion stays restorable during the grace period. In production the guard cannot be removed by an app rollback because down migrations are disabled there.
+Each scrub transaction takes the same PostgreSQL advisory lock and uses a repeatable-read snapshot. The guard tracks the exact voice and activity cutoffs independently and can be reused while no new rows need materialization. Inserts take a shared advisory lock without waiting. An insert that races a sweep marks its row pending, so the next sweep can save its milestones and account for its effect on frozen rows before scrubbing it. A closure racing the `product_days` snapshot adds late coverage to the new aggregates when applicable. Frozen totals stay fixed, and each affected row counts a late stay once in `coverage.late_records` and marks voice coverage partial. History periods must have ended at least seven days before the sweep's as-of time. The stay clip bounds the affected periods, and each scrub removes all detail in its snapshot past the exact cutoff.
+
+Database protection, guard horizons, aggregates, milestones and source columns survive a rollback to the previous API. The migration down step removes its catalog entry, and reapplying it preserves the retained data. Legacy scrub statements work for materialized ranges and refuse pending detail. Restore a metrics-capable API to advance a cutoff or process late input. Account purge works on either release. A pending account deletion stays restorable during the grace period. In production the guard cannot be removed by an app rollback because down migrations are disabled there.
 
 Deliberate uninstall requires stopping API maintenance and taking a backup. If conversion capture has been installed, remove its triggers, functions, columns and tables first. With the API switched to a version that tolerates removal and the migration catalog rolled back, drop the `metrics_guard_*`, `metrics_invalidate_*`, `metrics_erase_*` and `metrics_discard_erased_guest_stay` triggers from `voice_sessions`, `user_activity_days` and `users` before dropping their functions. Then drop the seven `metrics_*` tables and the `metrics_room_kind` and `metrics_late` columns from the source tables. This discards the frozen history and removes database enforcement of scrub cutoffs and guest erasure.
 
-Run `npm --workspace @voiceroom/api run metrics:history:dry-run` against a migrated database. The report uses the detail available now and defaults to the current 90-day cutoff. To preview a different cutoff, pass `-- --cutoff <ISO 8601 timestamp with timezone>`. The socket cutoff uses the Moscow date of that timestamp. The read-only report shows totals for every covered week, labels stored totals as frozen, and lists the proposed aggregate and milestone counts and any deferred stays. Overlap hours are `overlap_seconds / 3600`.
+Run `npm --workspace @voiceroom/api run metrics:history:dry-run` against a migrated database. The report uses the detail available now and defaults to the current 90-day cutoff. To preview a different cutoff, pass `-- --cutoff <ISO 8601 timestamp with timezone>`. The socket cutoff uses the Moscow date of that timestamp. The read-only report shows totals for every covered week, labels stored totals as frozen, and lists the proposed aggregate and milestone counts. Overlap hours are `overlap_seconds / 3600`.
 
 Account deletion and guest erasure are separate operations. For guest erasure, run `npm --workspace @voiceroom/api run metrics:erase-guest -- <guestId>` with the guest browser UUID. The command returns counts of deleted guest milestones and closed stays. The stays' quality samples are deleted with them. A SHA-256 hash of the UUID and the erasure time prevent stays that began before erasure from returning when they close. Stays that begin after erasure can create new observations. Call-feedback authorship follows its own retention. Frozen aggregate totals stay available.
 
@@ -75,13 +77,17 @@ by the entry week, room creations by creation week, and source counts and
 registrations without activation by registration week. Activation uses five
 continuous minutes of confirmed overlap with another person in the same room.
 Each linked registration can be credited to one earliest eligible room, and
-creator self-traffic is excluded when the creator is known. A deleted,
-untracked or expired creator is reported in the unknown bucket. Periods
+creator self-traffic is excluded when the creator is known. Each link open
+captures the creator reference available at that time, or unknown. The
+reference expires with the open. Creator erasure clears the reference.
+Periods
 record collection coverage and mature 30 days after the end of the entry week.
 Open weeks keep reflecting late session closures after maturity. Each week
 freezes when its own input reaches the cleanup cutoff. A stay can affect a
-later funnel if it overlaps that funnel's entry window in the same room.
-Captures beyond a frozen week's snapshot appear in its late-record coverage.
+later funnel if its clipped presence overlaps that funnel's entry window in
+the same room. The sweep counts late confirmed stays once per matching frozen
+entry week while the open is still retained. Captures beyond a frozen week's
+snapshot appear in its late-record coverage.
 
 The same scrub transaction freezes conversion totals before advancing the
 conversion horizon and removing 90-day detail. Frozen weekly rows and
@@ -162,8 +168,8 @@ Small breakdowns keep their actual counts.
 
 A closed stay contributes once to each date it overlaps and contributes its
 confirmed voice time within that day. Older stays use operational join and
-leave times where confirmation was unavailable. Samples belong to the day of their recorded
-minute. Coverage includes the count of sampled minutes and a separate
+leave times where confirmation was unavailable. Samples in the clipped
+presence interval belong to the day of their recorded minute. Coverage includes the count of sampled minutes and a separate
 observation count for each signal. Loss is the client's uplink packet loss,
 jitter is the average time spent in the jitter buffer, and RTT is the
 average round trip. Concealment and gaps use the listener side, with the
@@ -182,8 +188,7 @@ increments its late-record coverage count and leaves its stored totals fixed.
 
 The history transaction freezes the dates that are about to lose stay
 dimensions or samples. Each date must meet the seven-day completion rule.
-A long stay remains available until its affected dates can freeze. Database triggers require a
-quality snapshot before deleting minute samples or call events and before
+Database triggers require a quality snapshot for the clipped interval before deleting its samples or call events and before
 clearing the stay dimensions that those snapshots use. Person erasure can
 still delete a stay and its dependent detail. The 90-day detail retention
 and scrub cutoffs are unchanged. Frozen rows and their protection survive

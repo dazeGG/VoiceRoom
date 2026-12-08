@@ -36,7 +36,7 @@ type Stay = RoomEvent & { left: number };
 type Registration = { account: string; source: EntrySource; at: number };
 
 export type ConversionInput = {
-  opens: (RoomEvent & { attemptFrom?: number })[];
+  opens: (RoomEvent & { attemptFrom?: number; creator?: string | null })[];
   attempts: RoomEvent[];
   stays: Stay[];
   creators: Creator[];
@@ -102,7 +102,6 @@ export function conversionWeeks(input: ConversionInput, asOf: number) {
   const resolve = identityResolver(input.strong, [], asOf);
   const attempts = byRoom(input.attempts.map((event) => ({ ...event, person: resolve(event.person) })));
   const stays = byRoom(input.stays.map((stay) => ({ ...stay, person: resolve(stay.person) })));
-  const creators = new Map(input.creators.map((creator) => [creator.room, creator.person]));
   const weeks = new Map<number, ReturnType<typeof totals>>();
   const weekOf = (at: number) => {
     const week = moscowWeek(moscowDay(at));
@@ -168,7 +167,7 @@ export function conversionWeeks(input: ConversionInput, asOf: number) {
       week.funnelCredits.add(link.guest);
     }
 
-    const creator = creators.get(open.room);
+    const creator = open.creator;
     if (creator && resolve(creator) === person) continue;
     const buckets = creator ? [week.known, forCreator(week, creator)] : [week.unknown];
     const converted = link && link.at >= open.at && link.at < closes && !credited.has(link.account);

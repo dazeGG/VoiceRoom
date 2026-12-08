@@ -12,14 +12,7 @@ import {
   scrubConversionDetails
 } from './metrics-conversion-history.repository.ts';
 import { createAdminStatsRepository } from './admin-stats.repository.ts';
-import {
-  calendarDate,
-  calendarDay,
-  DAY_MS,
-  FREEZE_GRACE_DAYS,
-  moscowDay,
-  moscowMidnight
-} from './metrics-calendar.policy.ts';
+import { calendarDate, calendarDay, DAY_MS, moscowDay, moscowMidnight } from './metrics-calendar.policy.ts';
 import { scrubGuestMessages } from './metrics-guest-message.repository.ts';
 import {
   materializeHistory,
@@ -66,13 +59,7 @@ export function createMetricsHistoryService({ pool, now = Date.now }: { pool: pg
       )
         return cutoffs;
     }
-    const lastSweep = new Date(
-      Math.min(
-        cutoffs.voiceBefore ? +(guard.voice_as_of ?? guard.as_of) : Infinity,
-        cutoffs.activityBefore ? +(guard.activity_as_of ?? guard.as_of) : Infinity
-      )
-    );
-    return (await historyInputsChanged(trx, cutoffs, lastSweep)) ? cutoffs : null;
+    return (await historyInputsChanged(trx, cutoffs)) ? cutoffs : null;
   }
 
   async function prepareConversion(trx: DatabaseTransaction, cutoffs: HistoryCutoffs) {
@@ -112,7 +99,7 @@ export function createMetricsHistoryService({ pool, now = Date.now }: { pool: pg
       await scrubCallAcceptances(trx, before);
       await scrubGuestMessages(trx, new Date(before));
       await prepareConversion(trx, cutoffs);
-      return forgetRoomsBefore(trx, voiceBefore, asOf);
+      return forgetRoomsBefore(trx, voiceBefore);
     });
   }
 
@@ -127,8 +114,8 @@ export function createMetricsHistoryService({ pool, now = Date.now }: { pool: pg
       await scrubCallAcceptances(trx, before);
       await scrubGuestMessages(trx, new Date(before));
       await prepareConversion(trx, cutoffs);
-      await forgetActivityBefore(trx, activityBefore, calendarDate(moscowDay(+asOf - FREEZE_GRACE_DAYS * DAY_MS)));
-      await forgetAccountsBefore(trx, activityBefore, asOf);
+      await forgetActivityBefore(trx, activityBefore);
+      await forgetAccountsBefore(trx, activityBefore);
     });
   }
 
