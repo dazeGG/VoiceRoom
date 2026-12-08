@@ -4,7 +4,7 @@ import type { LocalTrackPublication } from 'livekit-client';
 import { DEFAULT_SCREEN_STREAM_MODE, SCREEN_STATS_INTERVAL_MS } from '../core/config';
 import { state } from '../core/room-runtime.store';
 import { showToast } from '../ui/toast';
-import { errorMessage, isCaptureCancelled, isSafariBrowser, stopStream } from '../core/utils';
+import { errorMessage, isCaptureCancelled, isSafariBrowser, stopStream, UserFacingError } from '../core/utils';
 import {
   createSourceScreenProfile,
   getPreferredScreenVideoCodec,
@@ -32,7 +32,7 @@ import { hideScreenStage, openLocalStreamPreview, refreshScreenMeta, refreshScre
 import { useScreenUiStore } from '../core/screen-ui.store';
 import type { ParsedScreenStats, ScreenProfile, ScreenStatsPrevious, ScreenStreamMode } from '../core/types';
 
-import { createLogger, errorContext } from '../diagnostics';
+import { createLogger, errorContext, reportClientLogs } from '../diagnostics';
 
 const log = createLogger('room:screen-share');
 let stopStartupDiagnostics: (() => void) | undefined;
@@ -90,6 +90,8 @@ async function startScreenShare(profileId: string = getSelectedScreenProfileId()
   }
   if (state.localScreenStream) return;
 
+  const surface = state.callId ? 'call' : 'room';
+  let stage: 'capture' | 'media-grant' | 'publish' | 'presence' = 'capture';
   let profile = getScreenProfile(profileId);
   state.screenStarting = true;
   try {
@@ -100,13 +102,13 @@ async function startScreenShare(profileId: string = getSelectedScreenProfileId()
     if (!videoTrack) {
       stopLocalScreenAudioCapture();
       stopStream(stream);
-      showToast(t('Браузер не отдал видео экрана'));
-      return;
+      throw new UserFacingError(t('Браузер не отдал видео экрана'));
     }
 
     const mode = capture.mode || getScreenModeForProfile(profile.id);
     // Asked once the picker settled the profile: a busy server may offer a
     // lower one, or refuse. The person's chosen mode stays as it was.
+    stage = 'media-grant';
     const grant = await askForMedia('screen', profile.id);
     // While the server answered, the person may have left the room or ended
     // the capture from the browser's sharing bar.
@@ -116,6 +118,7 @@ async function startScreenShare(profileId: string = getSelectedScreenProfileId()
       if (grant && !grant.granted) showToast(describeMediaRefusal(grant), { duration: 12000, variant: 'error' });
       return;
     }
+    stage = 'publish';
     const requestedLabel = profile.label;
     const grantedProfileId = grant?.profileId || profile.id;
     const lowered = screenProfileBitrate(grantedProfileId) < screenProfileBitrate(profile.id);
@@ -137,9 +140,12 @@ async function startScreenShare(profileId: string = getSelectedScreenProfileId()
       );
     });
     await publishLocalScreenTracks();
+    if (state.localScreenStream !== stream) return;
+    if (!findLocalScreenVideoPublication()?.track) throw new UserFacingError(t('Не удалось показать экран'));
     await applyLocalScreenEncodingProfile(profile);
     startLocalScreenStatsMonitor();
 
+    stage = 'presence';
     updateParticipant({
       id: state.peerId,
       muted: isMicrophoneShownMuted(),
@@ -161,8 +167,11 @@ async function startScreenShare(profileId: string = getSelectedScreenProfileId()
       showScreenShareStartedToast(profile);
     }
   } catch (error) {
-    const cancelled = isCaptureCancelled(error);
-    if (!cancelled) log.error('screen share failed', errorContext(error));
+    const cancelled = stage === 'capture' && isCaptureCancelled(error);
+    // Display capture can use the same error for picker dismissal and denied access.
+    const reason = cancelled ? 'screen capture interrupted' : 'screen share failed';
+    log[cancelled ? 'info' : 'error'](reason, errorContext(error, { stage, surface }));
+    void reportClientLogs(reason, cancelled ? 'info' : 'error').catch(() => {});
     if (state.localScreenStream) {
       await stopScreenShare({ notify: false, quiet: true }).catch((cleanupError: unknown) =>
         log.error('screen share failed', errorContext(cleanupError))
