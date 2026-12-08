@@ -5,6 +5,7 @@ import { reportConversion } from '@/api/metrics-conversion';
 import { APP_HOME, LEGACY_APP_HOME } from '@/shared/app-home';
 import { isShallowNavigation } from '@/shared/utils/shallow-routing';
 import { isAppVisible, onAppVisibilityChange } from './app-visibility';
+import { isDesktopBoundaryAllowed } from './desktop-boundary';
 import { initialRoomEntryReason } from './open-in-app';
 
 const RETURN_AFTER_MS = 30 * 60_000;
@@ -31,15 +32,11 @@ export function startConversionCapture(router: Router): () => void {
   const initialUrl = new URL(window.location.href);
   const referrer = document.referrer;
   // Legal pages and 404s do not load the product, even at the same origin.
+  // A phone on a desktop-only screen makes no API call at all.
   const allowed = () => {
     const route = router.currentRoute.value.meta.routeId;
-    return (
-      route === LEGACY_APP_HOME ||
-      route === '/r/[roomId]' ||
-      route === '/register' ||
-      route === '/login' ||
-      route === '/widgets'
-    );
+    if (route === LEGACY_APP_HOME || route === '/r/[roomId]') return true;
+    return (route === '/register' || route === '/login' || route === '/widgets') && isDesktopBoundaryAllowed();
   };
   let first = true;
   let hiddenAt = isAppVisible()

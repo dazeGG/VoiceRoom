@@ -157,3 +157,31 @@ test('a browser reload on a room path has no link open', async () => {
     navigationType.mockRestore();
   }
 });
+
+test('a phone on a desktop-only screen sends nothing, but a room link still counts', async () => {
+  vi.resetModules();
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
+    'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36'
+  );
+  Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 5 });
+  const { startConversionCapture: start } = await import('@/platform/conversion-capture');
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/login', component: {}, meta: { routeId: '/login' } },
+      { path: '/r/:roomId', component: {}, meta: { routeId: '/r/[roomId]' } }
+    ]
+  });
+  await router.push('/login');
+  const { calls } = stubFetch({ 'POST /api/metrics/conversion': { body: { ok: true } } });
+  const stop = start(router);
+  try {
+    expect(calls).toHaveLength(0);
+    await router.push('/r/room');
+    expect(calls.map(({ body }) => body)).toMatchObject([{ kind: 'sighting' }]);
+  } finally {
+    stop();
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(navigator, 'maxTouchPoints');
+  }
+});
