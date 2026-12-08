@@ -5,8 +5,12 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Pool } from 'pg';
 import { AcquisitionReport } from '@voiceroom/shared/contracts/metrics';
-import { calendarDate, DAY_MS, moscowDay } from '../../../src/domains/admin/metrics-calendar.policy.ts';
+import { createApiRuntime } from '../../../src/app/api-runtime.ts';
+import { calendarDate, DAY_MS, moscowDay, moscowMidnight } from '../../../src/domains/admin/metrics-calendar.policy.ts';
+import { runMigrations } from '../../../src/lib/migrate.ts';
+import { createTestDatabase } from '../../db-harness.ts';
 import { registerAccount, request, startApiServer } from '../../fakes/server-process.ts';
+import { rollBackThrough } from '../../migration-steps.ts';
 import { staffCookie } from '../../staff-session.ts';
 
 const endpoint = process.env.TEST_UMAMI_ORIGIN;
@@ -18,11 +22,48 @@ const acquisitionSql = new URL('../../../../../config/umami/acquisition.sql', im
 const retentionSql = new URL('../../../../../config/umami/retain.sql', import.meta.url);
 
 test(
+  'API startup and shutdown persist site collection transitions through rollback',
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const { databaseUrl, pool, cleanup } = await createTestDatabase(t);
+    t.after(cleanup);
+    const transitions = async () =>
+      (
+        await pool.query<{ enabled: boolean }>('SELECT enabled FROM metrics_site_collection_transitions ORDER BY at')
+      ).rows.map(({ enabled }) => enabled);
+    const config = {
+      NODE_ENV: 'test',
+      SITE_ANALYTICS_ORIGIN: 'https://site.test',
+      UMAMI_WEBSITE_ID: randomUUID(),
+      UMAMI_INTERNAL_ORIGIN: 'http://127.0.0.1:3033'
+    };
+    for (const expected of [[false], [false, true], [false, true, false]]) {
+      const enabled = expected.at(-1);
+      const runtime = createApiRuntime({ env: { ...config, SITE_ANALYTICS_ENABLED: String(enabled) } });
+      runtime.services.connect({ databaseUrl });
+      const app = runtime.createApp();
+      try {
+        await app.ready();
+        assert.deepEqual(await transitions(), expected);
+      } finally {
+        await app.close();
+        await runtime.closeStores();
+      }
+    }
+    assert.deepEqual(await transitions(), [false, true, false]);
+    await rollBackThrough(databaseUrl, '20261208220000_record_site_collection_status');
+    assert.deepEqual(await transitions(), [false, true, false]);
+    await runMigrations({ databaseUrl, logger: { log() {}, info() {}, warn() {}, error() {} } });
+    assert.deepEqual(await transitions(), [false, true, false]);
+  }
+);
+
+test(
   'pinned Umami stores only approved acquisition fields and the purge preserves staff totals',
   { skip },
   async (t) => {
     const website = randomUUID();
-    const old = new Date(Date.now() - 91 * DAY_MS);
+    const old = new Date(moscowMidnight(moscowDay(Date.now() - 91 * DAY_MS)) + 3 * 60_000);
     const boundary = new Date(Date.now() - 90 * DAY_MS + 2 * 60_000);
     const owner = new Pool({ connectionString: ownerUrl });
     const reader = new Pool({ connectionString: readerUrl });
@@ -174,6 +215,25 @@ test(
     ]);
     const gap = calendarDate(moscowDay(old.getTime()) + 1);
     assert.deepEqual(await report(`from=${gap}&to=${gap}`), { ok: true, available: false });
+    const midnight = moscowMidnight(moscowDay(+old));
+    const enabledAt = new Date(midnight + 60_000);
+    await appDb.query('INSERT INTO metrics_site_collection_transitions (at, enabled) VALUES ($1, true), ($2, false)', [
+      enabledAt,
+      new Date(+enabledAt + 5 * 60_000)
+    ]);
+    const short = await report(`from=${from}&to=${from}`);
+    assert.ok(short.available);
+    assert.equal(short.coveredDays, 1);
+    assert.equal(short.partial, true);
+    assert.equal(short.visits, 1);
+    await appDb.query('UPDATE metrics_site_collection_transitions SET at = $1 WHERE at = $2', [
+      new Date(midnight),
+      enabledAt
+    ]);
+    await appDb.query('UPDATE metrics_site_collection_transitions SET at = $1 WHERE at = $2', [
+      new Date(midnight + DAY_MS),
+      new Date(+enabledAt + 5 * 60_000)
+    ]);
     const observed = await report(`from=${from}&to=${from}`);
     assert.ok(observed.available);
     assert.equal(observed.partial, false);

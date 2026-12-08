@@ -454,6 +454,31 @@ test('both scrubs clip long stays to seven confirmed days and keep the actual la
   assert.equal(milestones[0]?.last_seen_at.getTime(), closure.metricsLeftAt);
 });
 
+test('a later cohort keeps W1 from a clipped stay scrubbed with the preceding Sunday', { skip }, async (t) => {
+  const { pool } = await setup(t);
+  const guest = 'sunday-join';
+  const closed = stay('long', guest, '2026-11-01T23:59:00+03:00', 8 * 86_400);
+  await createVoiceSessionRepository({ pool }).recordSessions([
+    {
+      ...closed,
+      admissionTracked: true,
+      admittedAt: Date.parse('2026-11-02T00:01:00+03:00'),
+      metricsLeftAt: closed.leftAt
+    }
+  ]);
+  const history = createMetricsHistoryService({ pool });
+  assert.equal(await history.scrubVoice(new Date('2026-11-02T00:00:00+03:00'), AS_OF), 1);
+  assert.deepEqual(
+    (
+      await pool.query<{ cohort_size: number; w1: number | null }>(
+        "SELECT cohort_size, w1 FROM metrics_retention_weeks WHERE week = '2026-11-02'"
+      )
+    ).rows,
+    [{ cohort_size: 1, w1: 1 }]
+  );
+  assert.equal((await pool.query('SELECT 1 FROM voice_sessions WHERE guest_id = $1', [guestId(guest)])).rowCount, 0);
+});
+
 test(
   'the two cleanup transactions wait for the same advisory lock and retain the other cutoff',
   { skip },

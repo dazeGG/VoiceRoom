@@ -463,6 +463,8 @@ export function createApiRuntime({
     callRings = calls;
     app.addHook('onReady', hub.deliveryRelay.start);
     app.addHook('onClose', hub.deliveryRelay.stop);
+    app.addHook('onReady', () => domain.recordSiteCollectionStatus(domain.siteCollection !== null));
+    if (domain.siteCollection) app.addHook('onClose', () => domain.recordSiteCollectionStatus(false));
     app.addHook('onReady', async () => nativeVoice.start());
     app.addHook('onClose', nativeVoice.stop);
     const ringDelivery = createRingDeliveryRuntime({

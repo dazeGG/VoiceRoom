@@ -21,6 +21,11 @@ Run `npm --workspace @voiceroom/api run metrics:history:dry-run` against a migra
 
 Account deletion and guest erasure are separate operations. For guest erasure, run `npm --workspace @voiceroom/api run metrics:erase-guest -- <guestId>` with the guest browser UUID. The command returns counts of deleted guest milestones and closed stays. The stays' quality samples are deleted with them. A SHA-256 hash of the UUID and the erasure time prevent stays that began before erasure from returning when they close. Stays that begin after erasure can create new observations. Call-feedback authorship follows its own retention. Frozen aggregate totals stay available.
 
+## Known limitations
+
+- Application rollback supports the last released API, version 1.7.0 before metrics. Intermediate commits of the metrics branch are never deployed.
+- When a stay beyond the seven-day clip closes after its link open was scrubbed, the funnel cannot attribute it to an entry week or count it in `late_records`.
+
 ## Conversion capture
 
 The web app records a foreground visit when the app first becomes visible and
@@ -208,7 +213,11 @@ report, up to 366 dates with a 30-day default. An accepted visit or CTA is
 evidence of collection on its Moscow date. An empty date can mean an outage,
 disabled collection, or no traffic, and is unavailable. A range with a mix of
 observed and unavailable dates reports totals from the observed dates and marks
-them partial. The response includes the number of observed dates. An unreachable
+them partial. A date with events is also partial unless the API recorded collection
+as enabled for the full Moscow day. The API stores enable and disable transitions
+in the main database at startup and records a disable on graceful shutdown.
+Configuration changes take effect when the API restarts. An abrupt shutdown
+does not record a disable. The response includes the number of observed dates. An unreachable
 database or a range without any observed dates produces an unavailable section.
 Today is provisional. Frozen daily totals retain their collection evidence.
 
@@ -330,7 +339,8 @@ systemctl status voiceroom-umami-retention@production.timer
 sudo journalctl --namespace=voiceroom -u voiceroom-umami-retention@production.service -n 30
 ```
 
-The installer runs an initial purge and enables hourly catch-up with systemd.
+The installer enables hourly catch-up with systemd before the initial purge.
+If the initial purge fails, the installer reports the failure and the timer stays enabled.
 It installs the SQL, launcher and role credential outside the checkout. The
 launcher uses `docker compose exec -T postgres psql` against the existing
 database, including after an application rollback that removes Umami. The

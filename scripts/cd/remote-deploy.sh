@@ -31,6 +31,29 @@ main() {
   keep=${KEEP_DEPLOY_BACKUPS:-5}
 
   cd "$deploy_path"
+  local requested_profiles=${COMPOSE_PROFILES-}
+  if [ -z "${COMPOSE_PROFILES+x}" ] && [ -f .env ]; then
+    requested_profiles=$(docker compose -f docker-compose.yml config --environment | sed -n 's/^COMPOSE_PROFILES=//p')
+  fi
+  resolve_compose_profiles() {
+    if [ -z "$requested_profiles" ]; then return; fi
+    local available profile selected=
+    local requested=()
+    # Read the checkout without the host override. An override may still
+    # mention a profiled service that did not exist in the target release.
+    available=$(docker compose -f docker-compose.yml config --profiles) || return 1
+    if [ "$requested_profiles" = '*' ]; then
+      selected=${available//$'\n'/,}
+    else
+      IFS=, read -ra requested <<< "$requested_profiles"
+      for profile in "${requested[@]}"; do
+        if [ -n "$profile" ] && grep -Fxq -- "$profile" <<< "$available"; then
+          selected+="${selected:+,}$profile"
+        fi
+      done
+    fi
+    export COMPOSE_PROFILES="$selected"
+  }
   # This override is installed on the host, not checked out with a release:
   # rolling back must not roll diagnostic storage back into disposable containers.
   local persistent_logs=false
@@ -46,6 +69,7 @@ main() {
   if [ -f docker-compose.override.yml ] && grep -qx '# VoiceRoom managed persistent logging v1' docker-compose.override.yml; then
     persistent_logs=true
     # Fail before the rollback trap or any container changes if storage is down.
+    resolve_compose_profiles
     bash /etc/voiceroom/logging/preflight.sh "$PWD"
   fi
   if [ "${REQUIRE_PERSISTENT_LOGS:-0}" = 1 ] && [ "$persistent_logs" != true ]; then
@@ -255,7 +279,7 @@ if not re.fullmatch(r"[1-9][0-9]*", available) or int(available) < int(required)
       git checkout --quiet --detach "$previous_commit"
     fi
     if [ "$rollout_started" = true ]; then
-      if ! select_rollout_services || ! docker compose up -d "${rollout_args[@]}"; then
+      if ! resolve_compose_profiles || ! select_rollout_services || ! docker compose up -d "${rollout_args[@]}"; then
         echo 'rollback stack restoration failed; operator repair required' >&2
       fi
     fi
@@ -274,6 +298,7 @@ if not re.fullmatch(r"[1-9][0-9]*", available) or int(available) < int(required)
   if [ "$component" != web ]; then
     echo "== checking out $commit"
     git checkout --quiet --detach "$commit"
+    resolve_compose_profiles
   fi
 
   # Preserve the existing marketing site on the first rollout that separates

@@ -1,6 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+activate_retention() {
+  local instance=$1
+  systemctl daemon-reload
+  systemctl enable --now "voiceroom-umami-retention@$instance.timer"
+  systemctl start "voiceroom-umami-retention@$instance.service" || {
+    echo "initial Umami retention purge failed; the hourly timer remains enabled" >&2
+    return 1
+  }
+}
+
+[[ "${BASH_SOURCE[0]}" == "$0" ]] || return 0
+
 if [[ $# != 3 && ! ( $# == 5 && "$4" == --stage ) ]]; then
   echo 'usage: install.sh INSTANCE DEPLOY_PATH PASSWORD_FILE [--stage DIRECTORY]' >&2
   exit 2
@@ -33,7 +45,5 @@ for unit in voiceroom-umami-retention@.service voiceroom-umami-retention@.timer;
 done
 
 if [[ -z "$stage" ]]; then
-  systemctl daemon-reload
-  systemctl start "voiceroom-umami-retention@$instance.service"
-  systemctl enable --now "voiceroom-umami-retention@$instance.timer"
+  activate_retention "$instance"
 fi

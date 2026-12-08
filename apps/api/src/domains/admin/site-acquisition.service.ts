@@ -6,13 +6,20 @@ import {
   type MetricsRange
 } from '@voiceroom/shared/contracts/metrics';
 import type { StaffCheck } from '../staff/staff-check.ts';
-import { moscowDay } from './metrics-calendar.policy.ts';
+import type { Database } from '../../platform/db/kysely.ts';
+import { calendarDay, moscowDay, moscowMidnight } from './metrics-calendar.policy.ts';
 import { reportDays } from './metrics-range.policy.ts';
-import { readAcquisition, readAcquisitionCoverage, type AcquisitionDatabase } from './site-acquisition.repository.ts';
+import {
+  readAcquisition,
+  readAcquisitionCoverage,
+  readCollectionTransitions,
+  type AcquisitionDatabase
+} from './site-acquisition.repository.ts';
 
 export function createSiteAcquisitionService(
   staff: StaffCheck,
   database: () => Kysely<AcquisitionDatabase> | null,
+  metricsDatabase: () => Database,
   now = Date.now
 ) {
   return async (actor: string, query: MetricsRange): Promise<AcquisitionReport | null> => {
@@ -27,9 +34,17 @@ export function createSiteAcquisitionService(
       if (!coverage || to < coverage.tracking_since) return unavailable;
       const rows = await readAcquisition(db, from < coverage.tracking_since ? coverage.tracking_since : from, to);
       if (!rows.length) return unavailable;
-      // An accepted event is evidence of collection on that Moscow date.
-      // Frozen aggregates retain the same evidence after raw detail expires.
-      const coveredDays = new Set(rows.map(({ moscow_day }) => moscow_day)).size;
+      const observedDays = new Set(rows.map(({ moscow_day }) => calendarDay(moscow_day)));
+      const through = new Date(Math.min(moscowMidnight(end + 1), +asOf));
+      const transitions = await readCollectionTransitions(metricsDatabase(), new Date(moscowMidnight(start)), through);
+      const fullDays = [...observedDays].filter((day) => {
+        const midnight = moscowMidnight(day);
+        const nextMidnight = moscowMidnight(day + 1);
+        return transitions.some(
+          ({ at, enabled }, index) =>
+            enabled && +at <= midnight && +(transitions[index + 1]?.at ?? through) >= nextMidnight
+        );
+      }).length;
       const count = (
         key: 'pageviews' | 'visits' | 'download_clicks' | 'download_visits' | 'browser_clicks' | 'browser_visits'
       ) => rows.reduce((total, row) => total + Number(row[key]), 0);
@@ -45,8 +60,8 @@ export function createSiteAcquisitionService(
         from,
         to,
         trackingSince: coverage.tracking_since,
-        coveredDays,
-        partial: coveredDays < end - start + 1,
+        coveredDays: observedDays.size,
+        partial: fullDays < end - start + 1,
         provisional: end === moscowDay(asOf.getTime()),
         pageviews: count('pageviews'),
         visits,

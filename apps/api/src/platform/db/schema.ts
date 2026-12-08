@@ -520,6 +520,11 @@ export interface MetricsRoomCreators {
   room_id: string;
 }
 
+export interface MetricsSiteCollectionTransitions {
+  at: Generated<Timestamp>;
+  enabled: boolean;
+}
+
 export interface MetricsStrongLinks {
   account_id: string;
   at: Timestamp;
@@ -1242,6 +1247,7 @@ export interface DB {
   metrics_registration_sources: MetricsRegistrationSources;
   metrics_retention_weeks: MetricsRetentionWeeks;
   metrics_room_creators: MetricsRoomCreators;
+  metrics_site_collection_transitions: MetricsSiteCollectionTransitions;
   metrics_strong_links: MetricsStrongLinks;
   metrics_voice_attempts: MetricsVoiceAttempts;
   metrics_voice_quality_days: MetricsVoiceQualityDays;

@@ -9,6 +9,33 @@ const root = path.resolve(import.meta.dirname, '../..');
 const bash = spawnSync('bash', ['-c', 'true'], { timeout: 3000 }).status === 0;
 const python = spawnSync('python3', ['--version'], { timeout: 3000 }).status === 0;
 
+test('a failed initial purge is reported and leaves the hourly retention timer enabled', { skip: !bash }, () => {
+  const result = spawnSync(
+    'bash',
+    [
+      '-c',
+      `
+      systemctl() {
+        printf '%s\\n' "$*"
+        case "$1" in
+          start) return 1 ;;
+        esac
+      }
+      source scripts/umami/install.sh
+      activate_retention synthetic
+      `
+    ],
+    { cwd: root, encoding: 'utf8' }
+  );
+  assert.equal(result.status, 1, result.stderr);
+  assert.deepEqual(result.stdout.trim().split('\n'), [
+    'daemon-reload',
+    'enable --now voiceroom-umami-retention@synthetic.timer',
+    'start voiceroom-umami-retention@synthetic.service'
+  ]);
+  assert.match(result.stderr, /initial Umami retention purge failed/);
+});
+
 test(
   'the staged retention timer runs installed SQL through the rollback stack’s PostgreSQL service',
   {

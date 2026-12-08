@@ -1,5 +1,6 @@
 import type { Kysely } from 'kysely';
 import type { SiteAnalyticsSource } from '@voiceroom/shared/contracts/metrics';
+import type { Database } from '../../platform/db/kysely.ts';
 
 export interface AcquisitionDatabase {
   'voice_room_analytics.coverage': { tracking_since: string };
@@ -26,5 +27,48 @@ export function readAcquisition(db: Kysely<AcquisitionDatabase>, from: string, t
     .select(['source', 'pageviews', 'visits', 'download_clicks', 'download_visits', 'browser_clicks', 'browser_visits'])
     .where('day', '>=', from)
     .where('day', '<=', to)
+    .execute();
+}
+
+export async function recordCollectionTransition(db: Database, enabled: boolean) {
+  // The single API replica records a new boundary only when the state changes.
+  await db
+    .insertInto('metrics_site_collection_transitions')
+    .columns(['enabled'])
+    .expression(
+      db
+        .selectNoFrom((eb) => eb.cast<boolean>(eb.val(enabled), 'boolean').as('enabled'))
+        .where((eb) =>
+          eb(
+            eb.selectFrom('metrics_site_collection_transitions').select('enabled').orderBy('at', 'desc').limit(1),
+            'is distinct from',
+            enabled
+          )
+        )
+    )
+    .execute();
+}
+
+export function readCollectionTransitions(db: Database, start: Date, asOf: Date) {
+  return db
+    .selectFrom('metrics_site_collection_transitions')
+    .select(['at', 'enabled'])
+    .where((eb) =>
+      eb(
+        'at',
+        '>=',
+        eb.fn.coalesce(
+          eb
+            .selectFrom('metrics_site_collection_transitions')
+            .select('at')
+            .where('at', '<', start)
+            .orderBy('at', 'desc')
+            .limit(1),
+          eb.val(start)
+        )
+      )
+    )
+    .where('at', '<=', asOf)
+    .orderBy('at')
     .execute();
 }

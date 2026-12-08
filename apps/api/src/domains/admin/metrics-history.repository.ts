@@ -621,6 +621,7 @@ async function planHistory(db: Database, cutoffs: HistoryCutoffs, preview: boole
   const scrubDay = moscowDay(scrubThrough - 1);
   const groupWeeks = new Set(range(FIRST_WEEK, Math.min(scrubDay, closedThrough - 7), 7));
   const activityDays = new Set(range(FIRST_DAY, Math.min(closedThrough - 1, scrubDay + 29)));
+  let cohortThrough = scrubDay;
   const scrubbedStays = new Set(eligible.map((row) => row.id));
   for (const stay of history.stays) {
     if (!scrubbedStays.has(stay.id) || stay.kind === 'meet') continue;
@@ -634,6 +635,7 @@ async function planHistory(db: Database, cutoffs: HistoryCutoffs, preview: boole
     const dates = voiceActivityDays(stay);
     if ((accountIsScrubbed || (roomIsScrubbed && stay.hadGuest)) && dates) {
       for (const day of range(dates.first, Math.min(dates.last + 29, closedThrough - 1))) activityDays.add(day);
+      cohortThrough = Math.max(cohortThrough, dates.last);
     }
   }
 
@@ -655,7 +657,7 @@ async function planHistory(db: Database, cutoffs: HistoryCutoffs, preview: boole
     .map((day) => connectedRow(history, day, asOf));
 
   const frozenCohorts = new Set(retention.map((row) => row.date));
-  const cohorts = range(FIRST_WEEK, Math.min(scrubDay, closedThrough - 35), 7)
+  const cohorts = range(FIRST_WEEK, Math.min(cohortThrough, closedThrough - 35), 7)
     .filter((week) => !frozenCohorts.has(calendarDate(week)))
     .map((week) => retentionRow(history, week, asOf));
 
