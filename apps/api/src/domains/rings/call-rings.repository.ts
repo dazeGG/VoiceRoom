@@ -34,6 +34,8 @@ export const ALONE_WINDOW_MS = 300_000;
 export const CALL_RETENTION_MS = 86_400_000;
 const MESSAGE_BODY = 'Voice call';
 
+export type CallAcceptance = { at: number; side: 'caller' | 'recipient' };
+
 export type VoiceCall = Pick<
   CallSnapshot,
   | 'id'
@@ -58,6 +60,7 @@ export type VoiceCall = Pick<
   privateRecipientPeer?: string;
   mutualMs: number;
   mutualSince: number | null;
+  firstAcceptance?: CallAcceptance;
 };
 
 export function callDuration(call: VoiceCall, now: number): number {
@@ -106,6 +109,10 @@ function toCall(row: Selectable<RoomRings>): VoiceCall | null {
     ringingExpiresAt: row.ringing_expires_at.getTime(),
     aloneDeadline: row.alone_deadline?.getTime() ?? null,
     firstConnectedAt: row.first_connected_at?.getTime() ?? null,
+    ...(row.first_accepted_at &&
+      (row.first_accepted_side === 'caller' || row.first_accepted_side === 'recipient') && {
+        firstAcceptance: { at: row.first_accepted_at.getTime(), side: row.first_accepted_side }
+      }),
     mutualMs: Number(row.mutual_ms),
     mutualSince: row.mutual_since?.getTime() ?? null,
     endedAt: row.closed_at?.getTime() ?? null,
@@ -157,6 +164,8 @@ function stateColumns(call: VoiceCall) {
     ringing_expires_at: new Date(call.ringingExpiresAt),
     alone_deadline: date(call.aloneDeadline),
     first_connected_at: date(call.firstConnectedAt),
+    first_accepted_at: date(call.firstAcceptance?.at ?? null),
+    first_accepted_side: call.firstAcceptance?.side ?? null,
     closed_at: date(call.endedAt),
     end_reason: call.endReason,
     ended_by_user_id: call.endedByUserId,
@@ -254,7 +263,8 @@ export function createCallRingRepository(pool: pg.Pool, clock?: () => number, da
         watermark = { order: await nextMissedRevision(trx), missedAt: projection.missedAt };
       }
     }
-    const edited = await updateCallMessage(trx, call.messageId, projection, watermark);
+    const acceptance = prior.firstAcceptance ? undefined : call.firstAcceptance;
+    const edited = await updateCallMessage(trx, call.messageId, projection, watermark, acceptance);
     if (!edited) return {};
     if (watermark) {
       await enqueueCallPush(trx, 'call-missed', call, call.recipientId, stamp, stamp + CALL_MISSED_TTL_MS);
@@ -366,7 +376,7 @@ export function createCallRingRepository(pool: pg.Pool, clock?: () => number, da
       },
       prepareMessage: async () => {
         if (!provisioned) throw new Error('Call room was not reserved');
-        return { body: MESSAGE_BODY, metadata: callMetadata(provisioned) };
+        return { body: MESSAGE_BODY, metadata: { ...callMetadata(provisioned), callAcceptance: null } };
       },
       unitOfWork: async (client, message) => {
         if (!provisioned) throw new Error('Call room was not reserved');

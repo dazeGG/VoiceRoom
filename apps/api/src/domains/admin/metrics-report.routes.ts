@@ -1,0 +1,76 @@
+import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { Failure } from '@voiceroom/shared/contracts/http';
+import {
+  MetricsRange,
+  MetricsReport,
+  PeoplePage,
+  PeopleQuery,
+  PersonDetail,
+  PersonParams
+} from '@voiceroom/shared/contracts/metrics';
+import type { ApiContext } from '../../app/context.ts';
+import { DomainError } from '../../platform/http/domain-error.ts';
+import type { createMetricsReportService } from './metrics-report.service.ts';
+import type { createPeopleService } from './people.service.ts';
+
+type Deps = {
+  metrics: ReturnType<typeof createMetricsReportService>;
+  people: ReturnType<typeof createPeopleService>;
+  staffUserId(request: FastifyRequest, reply: FastifyReply): Promise<string | null>;
+};
+
+const noStore = async (_request: FastifyRequest, reply: FastifyReply) => {
+  reply.header('Cache-Control', 'no-store');
+};
+
+function deny(): never {
+  throw new DomainError('platform_admin_required', 403, 'Platform administrator access required');
+}
+
+export function registerMetricsReportRoutes(root: FastifyInstance, _ctx: ApiContext, deps: Deps): void {
+  const app = root.withTypeProvider<TypeBoxTypeProvider>();
+  const errors = { '4xx': Failure, '5xx': Failure };
+
+  app.get(
+    '/api/admin/metrics',
+    {
+      schema: { querystring: MetricsRange, response: { 200: MetricsReport, ...errors } }
+    },
+    async (request, reply) => {
+      const actor = await deps.staffUserId(request, reply);
+      if (!actor) return reply;
+      return (await deps.metrics.report(actor, request.query)) ?? deny();
+    }
+  );
+
+  app.get(
+    '/api/admin/people',
+    {
+      onRequest: noStore,
+      schema: { querystring: PeopleQuery, response: { 200: PeoplePage, ...errors } }
+    },
+    async (request, reply) => {
+      const actor = await deps.staffUserId(request, reply);
+      if (!actor) return reply;
+      const page = (await deps.people.list(actor, request.query)) ?? deny();
+      return { ok: true as const, ...page };
+    }
+  );
+
+  app.get(
+    '/api/admin/people/:ref',
+    {
+      onRequest: noStore,
+      schema: { params: PersonParams, response: { 200: PersonDetail, ...errors } }
+    },
+    async (request, reply) => {
+      const actor = await deps.staffUserId(request, reply);
+      if (!actor) return reply;
+      const detail = await deps.people.detail(actor, request.params.ref);
+      if (detail === null) return deny();
+      if (!detail) throw new DomainError('not_found', 404, 'Person not found');
+      return { ok: true as const, ...detail };
+    }
+  );
+}

@@ -11,6 +11,7 @@ import CallsPage from './pages/CallsPage.vue';
 import FeedbackPage from './pages/FeedbackPage.vue';
 import OverviewPage from './pages/OverviewPage.vue';
 import ProductPage from './pages/ProductPage.vue';
+import PeoplePage from './pages/PeoplePage.vue';
 import ReportsPage from './pages/ReportsPage.vue';
 import RoomsPage from './pages/RoomsPage.vue';
 import StaffPage from './pages/StaffPage.vue';
@@ -202,6 +203,7 @@ watch([tab, () => location.value.accountId, call], () => main.value?.scrollTo?.(
           />
           <RoomsPage v-else-if="tab === 'rooms'" @open-room-history="openRoomHistory" />
           <ProductPage v-else-if="tab === 'product'" />
+          <PeoplePage v-else-if="tab === 'people'" @open-account="openAccount" />
           <SystemPage v-else-if="tab === 'system'" />
           <WidgetsPage v-else-if="tab === 'widgets'" @open-account="openAccount" @open-call="openCall" />
           <ReportsPage v-else-if="tab === 'reports'" @resolved="setOpenReports" @open-account="openAccount" />

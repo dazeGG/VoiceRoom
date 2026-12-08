@@ -5,7 +5,7 @@ Definition 1 uses Europe/Moscow calendar dates and weeks that start Monday at 00
 - A live group is a room with at least 900 seconds of overlap between two or more known people during one week. Clip closed stays to the week and count overlapping tabs of one person once. Sum overlap once per room and deduplicate people who were present during overlap. Report static main, temporary main, widget and unknown rooms. Call and Meet rooms are excluded. Stays without known people contribute to coverage.
 - Meaningful DAU, WAU and MAU count distinct people over 1, 7 and 30 dates, including the report date. Qualifying actions are voice stays of at least 60 seconds, messages, reactions, placed or answered calls, and intentional room creation. Voice starts counting on the date of the first qualifying minute. Each window has an account-only count and distinct counts per action. Connected WAU and MAU use account socket activity.
 - Retention stores the size of each first-observed cohort and distinct returning members in weeks 1, 2 and 4. A future return week has no count.
-- Direct call messages give the caller and start time. The first joint connection is an approximation for when the recipient answered, so call coverage is marked approximate. Room invites are separate, and ownership alone does not establish who created a room.
+- Direct call records give the caller and start time. New calls record the first confirmed acceptance and which participant accepted, even when neither participant ends up connecting. The call's history preserves that fact after the ringing record is pruned. Older calls use first joint connection as an approximation for the recipient's acceptance. Room invites are separate, and ownership alone does not establish who created a room.
 
 The 90-day scrubs remove identifying voice and socket detail. A scrubbed stay keeps its join and leave times, recorded room category, media region and region-switch flag. Person milestones keep the first and last known sightings, first known voice connection and registration where available. They carry the source window and a partial-coverage flag and remain until erasure. Aggregate history is indefinite and carries coverage, its definition version, timezone and calculation time.
 
@@ -61,3 +61,54 @@ anonymous event coverage counters contain no person or room identifiers.
 The minimal registration link stays with the milestones until erasure.
 Account deletion and guest erasure remove their respective conversion
 detail and any links attached to that person.
+
+## Staff reporting
+
+The staff endpoint `GET /api/admin/metrics` requires `stats.view`. It accepts
+up to 366 inclusive Moscow dates and defaults to the latest 30. Weekly rows
+cover the calendar weeks intersecting those dates. A repeatable-read snapshot
+combines the current definitions for open periods with the stored totals,
+coverage and calculation time for frozen periods.
+
+| Screen | Measures |
+|---|---|
+| «Обзор» | Live groups for the current Moscow week, with overlap hours, unique people, room kinds and unknown-person coverage. Where detail covers it, the previous week is clipped to the same elapsed time and uses stays closed by that point. The page also shows meaningful people and connected accounts. |
+| «Продукт» | Daily, seven-day and 30-day meaningful people, the signed-in overlay and action breakdown, with the connected-account baseline. Weekly room kinds and overlap separate shared time from the legacy voice person-hours series. |
+| «Продукт» | First-observed account and guest cohorts with W1, W2 and W4 counts and denominators. An eligible return week with no return shows zero. An untracked or future week is unavailable, an incomplete one is provisional, and cohorts below five have counts without rates. |
+| «Продукт» | The 30-day voice and registration funnels, source counts and known/unknown creator summaries. The creator breakdown contains anonymous weekly rows sorted by the four counts. Creator numbers have no continuity across weeks. Older frozen rows may only have known/unknown totals. |
+| «Продукт» | Links to call history and feedback for loss, jitter and latency. Acquisition and desktop installation measures are reserved for later phases. |
+| «Люди» | Account and guest lists paginated by last observation, with up to 90 selected Moscow dates and filters for voice or a linked account. Detail shows milestones, coverage, recent qualifying actions and up to eight short room references. A named guest is shown under a pseudonym with the most recent in-window voice name if unlinked. Linked guests open the current account card through an opaque reference. |
+
+Voice steps count distinct people and must occur in order within one room:
+valid link open, explicit attempt, confirmed admission, then five continuous
+minutes of confirmed overlap. The other person can change if there is no gap.
+Strict registrations must follow activation within the entry window.
+Registrations without activation use the registration week. Virality counts
+an eligible guest arrival once per creator in the entry week, with joined
+guests based on confirmed presence. A linked registration is credited to at
+most one eligible room. The strong link keeps completion flags once the
+corresponding weeks freeze so evidence removed by a later scrub cannot move
+credit to a second room. Weak links only deduplicate the headline distinct
+people counts at report time. They never assign an activity, cohort or credit
+to a different account.
+
+People routes require `people.view`, granted to admins and superadmins.
+They send `Cache-Control: no-store`. Raw account, guest and room IDs, address
+keys, IPs, tokens and message content are omitted. Each successfully served
+detail requires a committed `person_detail_read` audit entry in `admin_actions`
+with the staff actor and an opaque account or guest reference. An audit failure
+fails the detail request. Recent actions, rooms and guest names have a strict
+90-day cutoff even before cleanup. Expired detail shows the retained milestones.
+Voice action counts on a card count qualifying closed stays in that window.
+
+The exact acceptance timestamp in the call's history is removed under the
+history lock after the relevant cutoff is materialized. The remaining capture
+marker keeps precise-era calls from being counted again by the legacy
+approximation. The reporting migration keeps acceptance fields, archived
+attribution and audit records through rollback.
+
+For a guest message, the chat repository uses the authenticated voice seat
+and captures the guest attribution after the message commits. The capture
+stores the action key and time without message content or a room identifier.
+It survives temporary room deletion, expires under the same materialize-before-
+scrub lock and is removed by guest erasure.

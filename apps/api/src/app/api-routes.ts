@@ -37,6 +37,7 @@ import { registerPeerModerationRoutes } from '../domains/rooms/peer-moderation.r
 import { registerCallFeedbackRoutes } from '../domains/feedback/call-feedback.routes.ts';
 import { registerReportRoutes } from '../domains/reports/reports.routes.ts';
 import { registerMetricsConversionRoutes } from '../domains/admin/metrics-conversion.routes.ts';
+import { registerMetricsReportRoutes } from '../domains/admin/metrics-report.routes.ts';
 import { recordRoomCreator } from '../domains/admin/metrics-conversion.repository.ts';
 import { kyselyOn } from '../platform/db/kysely.ts';
 import { registerAdminRoutes } from '../domains/admin/admin.routes.ts';
@@ -89,6 +90,8 @@ export interface ApiRouteDeps {
     reports: Parameters<typeof registerReportRoutes>[2]['reports'];
     callFeedback: Parameters<typeof registerCallFeedbackRoutes>[2]['feedback'];
     admin: Parameters<typeof registerAdminRoutes>[2]['admin'];
+    metricsReport: Parameters<typeof registerMetricsReportRoutes>[2]['metrics'];
+    people: Parameters<typeof registerMetricsReportRoutes>[2]['people'];
     adminAccounts: Parameters<typeof registerAdminRoutes>[2]['accounts'];
     adminRooms: Parameters<typeof registerAdminRoutes>[2]['rooms'];
     adminWidgets: Parameters<typeof registerAdminRoutes>[2]['widgets'];
@@ -265,6 +268,12 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
     accounts: deps.domain.adminAccounts,
     rooms: deps.domain.adminRooms,
     widgets: deps.domain.adminWidgets,
+    resolvePeopleAccount: deps.domain.people.accountId,
+    staffUserId
+  });
+  registerMetricsReportRoutes(app, ctx, {
+    metrics: deps.domain.metricsReport,
+    people: deps.domain.people,
     staffUserId
   });
   registerSupportRoutes(app, ctx, { support: deps.domain.support, staffUserId });

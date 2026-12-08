@@ -1,0 +1,218 @@
+import { cleanup, screen, within } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, test, vi } from 'vitest';
+import type {
+  MetricsCoverage,
+  MetricsReport,
+  PeoplePage as PeoplePageData,
+  PersonDetail
+} from '@voiceroom/shared/contracts/metrics';
+import PeoplePage from '../src/pages/PeoplePage.vue';
+import ProductMetrics from '../src/pages/product/ProductMetrics.vue';
+import OverviewMetrics from '../src/pages/overview/OverviewMetrics.vue';
+import { allowedTabs } from '../src/tabs.ts';
+import { staffOf, stubApi, type Reply } from './helpers/api.ts';
+import { renderAsStaff } from './helpers/render.ts';
+import { stubChartBox } from './helpers/chart-box.ts';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const start = '2026-12-07T00:00:00+03:00';
+const end = '2026-12-14T00:00:00+03:00';
+const coverage: MetricsCoverage = {
+  from: start,
+  through: end,
+  observedFrom: start,
+  observedThrough: '2026-12-08T12:00:00+03:00',
+  partial: false,
+  provisional: true
+};
+const missing = { ...coverage, observedFrom: null, observedThrough: null };
+const totals = { rooms: 1, people: 2, overlapSeconds: 1800 };
+const action = { people: 1, accounts: 0 };
+const day = { date: '2026-12-08', asOf: coverage.observedThrough ?? start, frozen: false };
+const activity = {
+  ...action,
+  coverage,
+  actions: {
+    voice: action,
+    message: action,
+    reaction: action,
+    call_placed: action,
+    call_answered: action,
+    room_created: action
+  }
+};
+const week = { ...day, date: '2026-12-07' };
+const groups = {
+  ...week,
+  ...totals,
+  coverage,
+  unknownPersonStays: 1,
+  unknownPersonSeconds: 60,
+  roomKinds: { static_main: totals, temporary_main: totals, widget: totals, unknown: totals }
+};
+const creator = { roomsCreated: 1, guestArrivals: 2, guestJoins: 1, linkedRegistrations: 1 };
+const report: MetricsReport = {
+  ok: true,
+  from: '2026-12-07',
+  to: '2026-12-08',
+  timezone: 'Europe/Moscow',
+  definitionVersion: 1,
+  groups: [groups],
+  previousComparable: { ...groups, date: '2026-11-30', rooms: 0 },
+  activity: [{ ...day, windows: { dau: activity, wau: activity, mau: activity } }],
+  connected: [{ ...day, wau: 3, mau: 4, coverage: { wau: coverage, mau: coverage } }],
+  retention: [
+    {
+      ...week,
+      cohortSize: 4,
+      coverage,
+      windows: {
+        w1: { retained: 2, rate: null, coverage },
+        w2: { retained: 0, rate: null, coverage },
+        w4: { retained: null, rate: null, coverage: missing }
+      }
+    }
+  ],
+  conversion: [
+    {
+      ...week,
+      matureAt: '2027-01-12T21:00:00Z',
+      coverage: {
+        ...coverage,
+        legacyClientsUntracked: true,
+        sightings: 2,
+        identifiedSightings: 2,
+        linkOpens: 2,
+        identifiedLinkOpens: 2,
+        attempts: 1,
+        identifiedAttempts: 1
+      },
+      funnel: { entries: 2, attempts: 1, admissions: 1, activations: 1 },
+      registration: { afterActivation: 1, withoutActivation: 0 },
+      sources: { invite: 1, public_site_cta: 0, desktop: 0, direct: 0, campaign: 0, unknown: 0 },
+      virality: { knownCreators: creator, unknownCreators: creator, creators: [creator] }
+    }
+  ]
+};
+
+test('Overview distinguishes loading, provisional results, comparable weeks and unavailable coverage', async () => {
+  const view = renderAsStaff(OverviewMetrics, { props: { report: null, failed: false } });
+  expect(screen.getByText('Загружаем метрики…').getAttribute('aria-busy')).toBe('true');
+  await view.rerender({ report, failed: false });
+  const live = screen.getByRole('region', { name: 'Живые группы на этой неделе по Москве' });
+  expect(within(live).getAllByText('Предварительно').length).toBeGreaterThan(0);
+  expect(within(live).getByText(/Подключений без известного участника/)).toBeTruthy();
+  expect(within(live).getByText('+1 к тому же времени прошлой недели')).toBeTruthy();
+  expect(within(live).getByText('Подключавшиеся аккаунты за 7 дней')).toBeTruthy();
+  await view.rerender({ report: { ...report, groups: [{ ...groups, coverage: missing }] }, failed: false });
+  expect(screen.getByText('Нет данных за эту неделю')).toBeTruthy();
+});
+
+test('Product shows funnel denominators, cohort zeroes, missing data and small cohort privacy', async () => {
+  const restore = stubChartBox();
+  try {
+    stubApi({ 'GET /api/admin/metrics': { body: report } });
+    renderAsStaff(ProductMetrics, { props: { range: { kind: 'preset', id: '30d' } } });
+    expect(await screen.findByRole('img', { name: 'Значимая активность · DAU' })).toBeTruthy();
+    const cohorts = screen.getByRole('region', { name: 'Возвращаемость людей' });
+    expect(within(cohorts).getByText('2 из 4')).toBeTruthy();
+    expect(within(cohorts).getByText('0 из 4')).toBeTruthy();
+    expect(within(cohorts).getByText('Нет данных')).toBeTruthy();
+    expect(within(cohorts).queryByText(/50%/)).toBeNull();
+    expect(screen.getByText(/Последнее окно закроется/)).toBeTruthy();
+    expect(screen.getByText('Создатель 1')).toBeTruthy();
+    const funnel = screen.getByRole('list', { name: 'Вход в войс' });
+    expect(within(funnel).getAllByText('1 из 2')).toHaveLength(3);
+    expect(screen.getByRole('link', { name: 'Потери, джиттер и задержка в звонках' }).getAttribute('href')).toBe(
+      '/calls'
+    );
+  } finally {
+    restore();
+  }
+});
+
+const guest: PeoplePageData['items'][number] = {
+  ref: `person-${'a'.repeat(64)}`,
+  kind: 'guest',
+  label: 'aaaa',
+  firstSeenAt: start,
+  lastSeenAt: end,
+  firstVoiceAt: start,
+  registeredAt: null,
+  sourceFrom: start,
+  sourceThrough: end,
+  partial: true,
+  voiceName: null,
+  accountRef: `person-${'b'.repeat(64)}`,
+  expired: true
+};
+const detail: PersonDetail = {
+  ok: true,
+  person: guest,
+  detailFrom: end,
+  rooms: [],
+  actions: {
+    voice: 0,
+    message: 0,
+    reaction: 0,
+    call_placed: 0,
+    call_answered: 0,
+    room_created: 0
+  }
+};
+
+test('People is available from the menu only to admins and does not fetch with a moderator session', () => {
+  expect(allowedTabs(staffOf('moderator').permissions)).not.toContain('people');
+  expect(allowedTabs(staffOf('admin').permissions)).toContain('people');
+  expect(allowedTabs(staffOf('superadmin').permissions)).toContain('people');
+  const calls = stubApi({});
+  renderAsStaff(PeoplePage, {}, 'moderator');
+  expect(screen.getByText('Этот раздел недоступен вашей роли.')).toBeTruthy();
+  expect(calls).toHaveLength(0);
+});
+
+test('People navigates account and guest lists, paginates, and shows expired detail with an account link', async () => {
+  let resolveList: (reply: Reply) => void = () => {
+    throw new Error('Pending People list was not initialized');
+  };
+  const pending = new Promise<Reply>((resolve) => {
+    resolveList = resolve;
+  });
+  const calls = stubApi({
+    'GET /api/admin/people': (url) => {
+      if (url.searchParams.get('kind') === 'account') return pending;
+      const later = url.searchParams.get('offset') === '25';
+      return {
+        body: {
+          ok: true,
+          from: '2026-12-07',
+          to: '2026-12-08',
+          nextOffset: later ? null : 25,
+          items: later ? [guest] : []
+        }
+      };
+    },
+    [`GET /api/admin/people/${guest.ref}`]: { body: detail }
+  });
+  const openAccount = vi.fn();
+  renderAsStaff(PeoplePage, { props: { onOpenAccount: openAccount } });
+  expect(screen.getByText('Загружаем список людей…').getAttribute('aria-busy')).toBe('true');
+  resolveList({ body: { ok: true, from: '2026-12-07', to: '2026-12-08', nextOffset: null, items: [] } });
+  expect(await screen.findByText('За этот период никого не нашли')).toBeTruthy();
+  await userEvent.click(screen.getByRole('radio', { name: 'Гости' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Дальше' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Гость aaaa' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Сведения о человеке' });
+  expect(within(dialog).getByText('Срок хранения подробностей истёк')).toBeTruthy();
+  expect(within(dialog).queryByText('Недавние комнаты')).toBeNull();
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Открыть карточку аккаунта' }));
+  expect(openAccount).toHaveBeenCalledWith(guest.accountRef);
+  expect(
+    calls.some(({ url }) => url.searchParams.get('kind') === 'guest' && url.searchParams.get('offset') === '25')
+  ).toBeTruthy();
+});

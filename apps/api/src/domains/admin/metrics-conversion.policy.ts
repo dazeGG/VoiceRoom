@@ -6,7 +6,13 @@ export const ENTRY_WINDOW_MS = 30 * DAY_MS;
 export const WEAK_LINK_WINDOW_MS = 90 * DAY_MS;
 const ACTIVATION_MS = 5 * 60_000;
 
-export type IdentityLink = { guest: string; account: string; at: number };
+export type IdentityLink = {
+  guest: string;
+  account: string;
+  at: number;
+  funnelCreditFrozen?: boolean;
+  roomCreditFrozen?: boolean;
+};
 
 export function identityResolver(strong: IdentityLink[], weak: IdentityLink[], reference: number) {
   const claimed = new Map(strong.filter(({ at }) => at <= reference).map(({ guest, account }) => [guest, account]));
@@ -70,6 +76,10 @@ function activation(person: string, stays: Stay[], from: number, through: number
   return null;
 }
 
+function creatorTotals() {
+  return { roomsCreated: 0, arrived: new Set<string>(), joined: new Set<string>(), converted: new Set<string>() };
+}
+
 function totals() {
   return {
     entry: new Set<string>(),
@@ -79,10 +89,11 @@ function totals() {
     strictRegistration: new Set<string>(),
     withoutActivation: 0,
     sources: Object.fromEntries(ENTRY_SOURCES.map((source) => [source, 0])),
-    knownRoomsCreated: 0,
-    unknownRoomsCreated: 0,
-    known: { arrived: new Set<string>(), joined: new Set<string>(), converted: new Set<string>() },
-    unknown: { arrived: new Set<string>(), joined: new Set<string>(), converted: new Set<string>() }
+    known: creatorTotals(),
+    unknown: creatorTotals(),
+    creators: new Map<string, ReturnType<typeof creatorTotals>>(),
+    funnelCredits: new Set<string>(),
+    roomCredits: new Set<string>()
   };
 }
 
@@ -100,15 +111,27 @@ export function conversionWeeks(input: ConversionInput, asOf: number) {
     weeks.set(week, created);
     return created;
   };
-  const links = new Map(input.strong.map((link) => [link.guest, link]));
-  const strict = new Set<string>();
-  const credited = new Set<string>();
+  const strong = input.strong.filter((link) => link.at <= asOf);
+  const links = new Map(strong.map((link) => [link.guest, link]));
+  const strict = new Set(strong.filter((link) => link.funnelCreditFrozen).map((link) => link.account));
+  const credited = new Set(strong.filter((link) => link.roomCreditFrozen).map((link) => link.account));
   const lastEntry = new Map<string, Map<string, number>>();
+
+  function forCreator(week: ReturnType<typeof totals>, person: string) {
+    const key = resolve(person);
+    const existing = week.creators.get(key);
+    if (existing) return existing;
+    const created = creatorTotals();
+    week.creators.set(key, created);
+    return created;
+  }
 
   for (const { person, at } of input.creators) {
     const week = weekOf(at);
-    if (person) week.knownRoomsCreated++;
-    else week.unknownRoomsCreated++;
+    if (person) {
+      week.known.roomsCreated++;
+      forCreator(week, person).roomsCreated++;
+    } else week.unknown.roomsCreated++;
   }
 
   for (const open of [...input.opens].sort((a, b) => a.at - b.at || a.room.localeCompare(b.room))) {
@@ -128,8 +151,10 @@ export function conversionWeeks(input: ConversionInput, asOf: number) {
     const roomStays = stays.get(open.room) ?? [];
     const attempt = attempts
       .get(open.room)
-      ?.find((event) => event.person === person && event.at >= open.at && event.at < closes);
-    const joined = roomStays.find((stay) => stay.person === person && stay.at >= open.at && stay.at < closes);
+      ?.find((event) => event.person === person && event.at >= open.at && event.at <= through && event.at < closes);
+    const joined = roomStays.find(
+      (stay) => stay.person === person && stay.at >= open.at && stay.at <= through && stay.at < closes
+    );
     const admitted =
       attempt && roomStays.find((stay) => stay.person === person && stay.at >= attempt.at && stay.at < closes);
     const activated = admitted ? activation(person, roomStays, admitted.at, through) : null;
@@ -143,16 +168,21 @@ export function conversionWeeks(input: ConversionInput, asOf: number) {
     if (link && activated !== null && link.at >= activated && link.at < closes && !strict.has(link.account)) {
       week.strictRegistration.add(person);
       strict.add(link.account);
+      week.funnelCredits.add(link.guest);
     }
 
     const creator = creators.get(open.room);
     if (creator && resolve(creator) === person) continue;
-    const bucket = creator ? week.known : week.unknown;
-    bucket.arrived.add(person);
-    if (joined) bucket.joined.add(person);
-    if (link && link.at >= open.at && link.at < closes && !credited.has(link.account)) {
-      bucket.converted.add(person);
+    const buckets = creator ? [week.known, forCreator(week, creator)] : [week.unknown];
+    const converted = link && link.at >= open.at && link.at < closes && !credited.has(link.account);
+    for (const bucket of buckets) {
+      bucket.arrived.add(person);
+      if (joined) bucket.joined.add(person);
+      if (converted) bucket.converted.add(person);
+    }
+    if (converted) {
       credited.add(link.account);
+      week.roomCredits.add(link.guest);
     }
   }
 
@@ -167,6 +197,7 @@ export function conversionWeeks(input: ConversionInput, asOf: number) {
 
 export function conversionTotals(week = totals()) {
   const counts = (bucket: typeof week.known) => ({
+    roomsCreated: bucket.roomsCreated,
     guestArrivals: bucket.arrived.size,
     guestJoins: bucket.joined.size,
     linkedRegistrations: bucket.converted.size
@@ -184,8 +215,17 @@ export function conversionTotals(week = totals()) {
     },
     sources: week.sources,
     virality: {
-      knownCreators: { roomsCreated: week.knownRoomsCreated, ...counts(week.known) },
-      unknownCreators: { roomsCreated: week.unknownRoomsCreated, ...counts(week.unknown) }
+      knownCreators: counts(week.known),
+      unknownCreators: counts(week.unknown),
+      creators: [...week.creators.values()]
+        .map(counts)
+        .sort(
+          (a, b) =>
+            b.roomsCreated - a.roomsCreated ||
+            b.guestArrivals - a.guestArrivals ||
+            b.guestJoins - a.guestJoins ||
+            b.linkedRegistrations - a.linkedRegistrations
+        )
     }
   };
 }

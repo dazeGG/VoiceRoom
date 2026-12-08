@@ -26,6 +26,8 @@ export const STAFF_PERMISSIONS = [
   'accounts.manage',
   /** The overview, product and server numbers, and call feedback. */
   'stats.view',
+  /** Read account and guest product activity, with individual reads audited. */
+  'people.view',
   /** Give and take staff roles. */
   'staff.manage',
   /** The support inbox: read conversations with VoiceRoom, answer as VoiceRoom, notes and status. */
@@ -35,7 +37,7 @@ export type StaffPermission = (typeof STAFF_PERMISSIONS)[number];
 export const StaffPermissionSchema = Type.Enum(STAFF_PERMISSIONS);
 
 const MODERATOR: readonly StaffPermission[] = ['reports.review', 'rooms.view', 'accounts.view', 'accounts.moderate'];
-const ADMIN: readonly StaffPermission[] = [...MODERATOR, 'origin.view', 'accounts.manage', 'stats.view'];
+const ADMIN: readonly StaffPermission[] = [...MODERATOR, 'origin.view', 'accounts.manage', 'stats.view', 'people.view'];
 
 export const ROLE_PERMISSIONS: Readonly<Record<StaffRole, readonly StaffPermission[]>> = Object.freeze({
   moderator: MODERATOR,

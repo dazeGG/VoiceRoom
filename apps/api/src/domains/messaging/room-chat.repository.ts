@@ -9,6 +9,7 @@ import { normalizeLinkPreview } from '@voiceroom/shared/link-preview';
 import { contentFromPlainText, type RoomMessageContentV1 } from '@voiceroom/shared/room-message-content';
 import { MessageContent } from '@voiceroom/shared/contracts/messages';
 import { isRecord } from '@voiceroom/shared/guards';
+import { normalizeGuestId } from '@voiceroom/shared/validation';
 import { Value } from 'typebox/value';
 import { transaction } from '../../platform/db/pool.ts';
 import { kyselyOn, type Database } from '../../platform/db/kysely.ts';
@@ -16,6 +17,7 @@ import type { RoomMessages } from '../../platform/db/schema.ts';
 import { avatarColorForPeerId } from '../rooms/avatar-color.ts';
 import { toDate, toMillis } from '../../platform/epoch-millis.ts';
 import { normalizePositiveInt } from '../rooms/room.repository.ts';
+import { recordGuestMessage } from '../admin/metrics-guest-message.repository.ts';
 
 type MessageRow = Selectable<RoomMessages> & {
   avatar_color_key?: string | null;
@@ -37,6 +39,7 @@ export type AppendRoomMessageInput<Replayed = StoredRoomMessage> = UnitOfWorkHoo
   name?: unknown;
   text?: unknown;
   authorUserId?: unknown;
+  metricsGuestId?: string;
   replyToMessageId?: unknown;
   content?: unknown;
 };
@@ -95,7 +98,7 @@ export function createRoomChatRepository({ db, pool }: { db: Database; pool: pg.
     const createdAt = normalizePositiveInt(message?.createdAt, now);
 
     // A raw pg transaction: the hooks run their own SQL on the same client.
-    return transaction(pool, async (client) => {
+    const result = await transaction(pool, async (client) => {
       const trx = kyselyOn(client);
       const room = await trx
         .selectFrom('rooms')
@@ -139,6 +142,12 @@ export function createRoomChatRepository({ db, pool }: { db: Database; pool: pg.
 
       return mapMessage(inserted);
     });
+    const guest = !message?.authorUserId && normalizeGuestId(message?.metricsGuestId);
+    if (guest && result && !('idempotencyReplay' in result)) {
+      // Capture after the send commits. Metrics cannot fail or delay a send.
+      void recordGuestMessage(db, id, guest, toDate(createdAt)).catch(() => undefined);
+    }
+    return result;
   }
 
   async function listMessages(

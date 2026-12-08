@@ -3,10 +3,12 @@ import { OFFICIAL_ACCOUNT_ID } from '@voiceroom/shared/official-account';
 import type { Database, DatabaseTransaction } from '../../platform/db/kysely.ts';
 import { lockKeys, lockXact } from '../../platform/db/locks.ts';
 import { clearLateActivityDays } from '../account/activity.repository.ts';
+import { confirmedAcceptance } from '../messaging/call-history.repository.ts';
 import { classifyHistoryRoom } from '../rooms/room-classification.policy.ts';
 import { clearLateVoiceSessions, eraseGuestVoiceSessions } from '../rooms/voice-session.repository.ts';
 import { inviteKind } from '../social/social-records.ts';
 import { eraseGuestConversion } from './metrics-conversion.repository.ts';
+import { eraseGuestMessages } from './metrics-guest-message.repository.ts';
 import { identityResolver, WEAK_LINK_WINDOW_MS } from './metrics-conversion.policy.ts';
 import { liveGroups } from './live-groups.policy.ts';
 import { lateHistoryEffects, type LateCounts } from './metrics-late.policy.ts';
@@ -63,6 +65,7 @@ export function eraseGuestMetrics(db: Database, guestId: string) {
       .onConflict((conflict) => conflict.column('guest_hash').doUpdateSet({ erased_at: sql`excluded.erased_at` }))
       .execute();
     await eraseGuestConversion(trx, id);
+    await eraseGuestMessages(trx, id);
     const stays = await eraseGuestVoiceSessions(trx, id);
     const milestone = await trx
       .deleteFrom('metrics_person_milestones')
@@ -73,13 +76,24 @@ export function eraseGuestMetrics(db: Database, guestId: string) {
   });
 }
 
-async function readHistory(db: Database, asOf: Date) {
+export async function readHistory(
+  db: Database,
+  asOf: Date,
+  { detailFrom, activityFrom }: { detailFrom?: Date; activityFrom?: Date } = {}
+) {
+  const actionFrom = detailFrom ?? activityFrom;
+  const recentFrom = actionFrom ?? new Date(VOICE_COVERAGE_START);
+  const connectedFrom =
+    moscowDay(recentFrom.getTime()) + Number(moscowMidnight(moscowDay(recentFrom.getTime())) < recentFrom.getTime());
+  const callConnected = sql<number | null>`CASE WHEN jsonb_typeof(metadata#>'{call,firstConnectedAt}') = 'number'
+                            THEN (metadata#>>'{call,firstConnectedAt}')::double precision END`;
   const [
     accounts,
     marks,
     sessions,
     direct,
     messages,
+    guestMessages,
     roomReactions,
     directReactions,
     rooms,
@@ -99,6 +113,9 @@ async function readHistory(db: Database, asOf: Date) {
       .selectFrom('user_activity_days')
       .select(['user_id', 'metrics_late', sql<string>`to_char(day, 'YYYY-MM-DD')`.as('day')])
       .where('day', '<=', sql<Date>`${calendarDate(moscowDay(asOf.getTime()))}::date`)
+      .$if(detailFrom !== undefined, (query) =>
+        query.where('day', '>=', sql<Date>`${calendarDate(connectedFrom)}::date`)
+      )
       .execute(),
     db
       .selectFrom('voice_sessions as stay')
@@ -117,6 +134,7 @@ async function readHistory(db: Database, asOf: Date) {
         'room.is_static'
       ])
       .where('stay.left_at', '<=', asOf)
+      .$if(detailFrom !== undefined, (query) => query.where('stay.joined_at', '>=', recentFrom))
       .where((eb) =>
         eb.or([eb('stay.metrics_admission_tracked', '=', false), eb('stay.metrics_admitted_at', 'is not', null)])
       )
@@ -128,22 +146,46 @@ async function readHistory(db: Database, asOf: Date) {
         'recipient_id',
         'created_at',
         inviteKind.as('kind'),
-        sql<number | null>`CASE WHEN jsonb_typeof(metadata#>'{call,firstConnectedAt}') = 'number'
-                            THEN (metadata#>>'{call,firstConnectedAt}')::double precision END`.as('connected_at')
+        sql<boolean>`metadata ? 'callAcceptance'`.as('acceptance_tracked'),
+        sql<string | null>`metadata#>>'{callAcceptance,side}'`.as('accepted_side'),
+        confirmedAcceptance.as('accepted_at'),
+        callConnected.as('connected_at')
       ])
       .where('direct_messages.created_at', '<=', asOf)
+      .$if(actionFrom !== undefined, (query) =>
+        query.where((eb) =>
+          eb.or([
+            eb('created_at', '>=', recentFrom),
+            eb(confirmedAcceptance, '>=', recentFrom.getTime()),
+            eb(callConnected, '>=', recentFrom.getTime())
+          ])
+        )
+      )
       .execute(),
     db
       .selectFrom('room_messages')
       .select(['author_user_id', 'created_at'])
       .where('author_user_id', 'is not', null)
       .where('created_at', '<=', asOf)
+      .$if(actionFrom !== undefined, (query) => query.where('created_at', '>=', recentFrom))
       .execute(),
-    db.selectFrom('room_message_reactions').select(['user_id', 'created_at']).where('created_at', '<=', asOf).execute(),
+    db
+      .selectFrom('metrics_guest_messages')
+      .select(['guest_id', 'at'])
+      .where('at', '<=', asOf)
+      .$if(detailFrom !== undefined, (query) => query.where('at', '>=', recentFrom))
+      .execute(),
+    db
+      .selectFrom('room_message_reactions')
+      .select(['user_id', 'created_at'])
+      .where('created_at', '<=', asOf)
+      .$if(actionFrom !== undefined, (query) => query.where('created_at', '>=', recentFrom))
+      .execute(),
     db
       .selectFrom('direct_message_reactions')
       .select(['user_id', 'created_at'])
       .where('created_at', '<=', asOf)
+      .$if(actionFrom !== undefined, (query) => query.where('created_at', '>=', recentFrom))
       .execute(),
     db
       .selectFrom('rooms')
@@ -158,16 +200,22 @@ async function readHistory(db: Database, asOf: Date) {
       .where('rooms.is_static', '=', true)
       .where('rooms.kind', 'in', ['main', 'widget'])
       .where('rooms.created_at', '<=', asOf)
+      .$if(actionFrom !== undefined, (query) => query.where('rooms.created_at', '>=', recentFrom))
       .execute(),
     db.selectFrom('metrics_person_milestones').select(['namespace', 'person_id', 'first_seen_at']).execute(),
-    db.selectFrom('metrics_strong_links').selectAll().where('at', '<=', asOf).execute(),
+    db.selectFrom('metrics_strong_links').select(['guest_id', 'account_id', 'at']).where('at', '<=', asOf).execute(),
     db
       .selectFrom('metrics_weak_links')
       .selectAll()
       .where('at', '<=', asOf)
       .where('at', '>', new Date(asOf.getTime() - WEAK_LINK_WINDOW_MS))
       .execute(),
-    db.selectFrom('metrics_room_creators').selectAll().where('at', '<=', asOf).execute()
+    db
+      .selectFrom('metrics_room_creators')
+      .selectAll()
+      .where('at', '<=', asOf)
+      .$if(detailFrom !== undefined, (query) => query.where('at', '>=', recentFrom))
+      .execute()
   ]);
 
   const mapLinks = (rows: typeof strong) =>
@@ -202,20 +250,37 @@ async function readHistory(db: Database, asOf: Date) {
     hadGuest: row.guest_id !== null
   }));
   const actions: ActivityEvent[] = [];
+  const legacyCallDays = new Set<number>();
+  const preciseCallDays = new Set<number>();
   function addAction(user: string | null, at: number, action: ActivityEvent['action']) {
-    if (user !== null && registered.has(user) && at <= asOf.getTime()) {
+    if (user !== null && registered.has(user) && at <= asOf.getTime() && (!actionFrom || at >= actionFrom.getTime())) {
       actions.push({ person: personKey('account', user), at, action });
     }
   }
   for (const row of direct) {
     if (row.kind === 'voice-call') {
-      addAction(row.sender_id, row.created_at.getTime(), 'call_placed');
-      if (row.connected_at !== null && row.connected_at >= row.created_at.getTime()) {
-        addAction(row.recipient_id, row.connected_at, 'call_answered');
+      const placed = row.created_at.getTime();
+      addAction(row.sender_id, placed, 'call_placed');
+      if (row.acceptance_tracked) {
+        preciseCallDays.add(moscowDay(placed));
+        if (row.accepted_at !== null && row.accepted_at >= placed) {
+          preciseCallDays.add(moscowDay(row.accepted_at));
+          const answeredBy = row.accepted_side === 'caller' ? row.sender_id : row.recipient_id;
+          addAction(answeredBy, row.accepted_at, 'call_answered');
+        }
+      } else {
+        legacyCallDays.add(moscowDay(placed));
+        if (row.connected_at !== null && row.connected_at >= placed) {
+          legacyCallDays.add(moscowDay(row.connected_at));
+          addAction(row.recipient_id, row.connected_at, 'call_answered');
+        }
       }
     } else if (row.kind !== 'room-invite') addAction(row.sender_id, row.created_at.getTime(), 'message');
   }
   for (const row of messages) addAction(row.author_user_id, row.created_at.getTime(), 'message');
+  for (const row of guestMessages) {
+    actions.push({ person: personKey('guest', row.guest_id), at: row.at.getTime(), action: 'message' });
+  }
   for (const row of [...roomReactions, ...directReactions])
     addAction(row.user_id, row.created_at.getTime(), 'reaction');
   const capturedCreations = new Set<string>();
@@ -268,17 +333,21 @@ async function readHistory(db: Database, asOf: Date) {
     connected,
     actions,
     previousFirstSeen,
+    legacyCallDays,
+    preciseCallDays,
     cohorts: retentionCohorts(cohortFirstSeen)
   };
 }
 
-function range(from: number, through: number, step = 1): number[] {
+export function range(from: number, through: number, step = 1): number[] {
   return Array.from({ length: Math.floor((through - from) / step) + 1 }, (_, index) => from + index * step);
 }
 
-function weeklyRow(history: Awaited<ReturnType<typeof readHistory>>, week: number, asOf: Date) {
+type History = Awaited<ReturnType<typeof readHistory>>;
+
+export function weeklyRow(history: History, week: number, asOf: Date, until = moscowMidnight(week + 7)) {
   const from = moscowMidnight(week);
-  const through = moscowMidnight(week + 7);
+  const through = until;
   const totals = liveGroups(
     history.stays.map((stay) => ({ ...stay, person: stay.person && history.resolveStrong(stay.person) })),
     Math.max(from, VOICE_COVERAGE_START),
@@ -296,6 +365,86 @@ function weeklyRow(history: Awaited<ReturnType<typeof readHistory>>, week: numbe
     room_kinds: totals.roomKinds,
     unknown_person_stays: totals.unknownPersonStays,
     unknown_person_seconds: totals.unknownPersonSeconds
+  };
+}
+
+function meaningfulCoverage(history: History, from: number, through: number, now: number) {
+  const start = moscowMidnight(from);
+  const coverage = metricsCoverage(start, moscowMidnight(through), VOICE_COVERAGE_START, now);
+  const days = range(from, through - 1);
+  const callCoverage = days.some((day) => history.legacyCallDays.has(day))
+    ? 'approximate'
+    : days.some((day) => history.preciseCallDays.has(day))
+      ? 'precise'
+      : 'surviving_records';
+  return {
+    ...coverage,
+    partial: true,
+    sources: {
+      voice: coverage.partial ? 'partial' : 'full',
+      messages: 'surviving_records',
+      reactions: 'surviving_records',
+      calls: callCoverage,
+      room_creations: 'surviving_records'
+    }
+  };
+}
+
+export function meaningfulRow(history: History, day: number, asOf: Date) {
+  const coverage = (from: number) => meaningfulCoverage(history, from, day + 1, asOf.getTime());
+  const daily = meaningfulWindow(history.activity, day, 1, history.resolveDistinct);
+  const weekly = meaningfulWindow(history.activity, day, 7, history.resolveDistinct);
+  const monthly = meaningfulWindow(history.activity, day, 30, history.resolveDistinct);
+  return {
+    ...META,
+    day: calendarDate(day),
+    as_of: asOf,
+    coverage: { partial: true, dau: coverage(day), wau: coverage(day - 6), mau: coverage(day - 29) },
+    dau: daily.people,
+    wau: weekly.people,
+    mau: monthly.people,
+    account_dau: daily.accounts,
+    account_wau: weekly.accounts,
+    account_mau: monthly.accounts,
+    actions: { dau: daily.actions, wau: weekly.actions, mau: monthly.actions }
+  };
+}
+
+export function connectedRow(history: History, day: number, asOf: Date) {
+  const coverage = (from: number) =>
+    metricsCoverage(moscowMidnight(from), moscowMidnight(day + 1), moscowMidnight(FIRST_DAY), asOf.getTime());
+  return {
+    ...META,
+    day: calendarDate(day),
+    as_of: asOf,
+    coverage: { wau: coverage(day - 6), mau: coverage(day - 29) },
+    wau: connectedWindow(history.connectedByDay, day, 7),
+    mau: connectedWindow(history.connectedByDay, day, 30)
+  };
+}
+
+export function retentionRow(history: History, week: number, asOf: Date) {
+  const people = history.cohorts.get(week) ?? new Set<string>();
+  const coverage = (from: number, through: number) => meaningfulCoverage(history, from, through, asOf.getTime());
+  const cohortCoverage = coverage(week, week + 7);
+  const returning = (from: number) =>
+    cohortCoverage.observedFrom === null || coverage(from, from + 7).observedFrom === null
+      ? null
+      : retained(people, history.cohortActivity, from, moscowDay(asOf.getTime()));
+  return {
+    ...META,
+    week: calendarDate(week),
+    as_of: asOf,
+    coverage: {
+      ...cohortCoverage,
+      w1: coverage(week + 7, week + 14),
+      w2: coverage(week + 14, week + 21),
+      w4: coverage(week + 28, week + 35)
+    },
+    cohort_size: people.size,
+    w1: returning(week + 7),
+    w2: returning(week + 14),
+    w4: returning(week + 28)
   };
 }
 
@@ -369,84 +518,20 @@ async function planHistory(db: Database, { asOf, voiceBefore, activityBefore }: 
     .filter((week) => !frozenWeeks.has(calendarDate(week)))
     .map((week) => weeklyRow(history, week, asOf));
 
-  function meaningfulCoverage(from: number, through: number) {
-    const coverage = metricsCoverage(moscowMidnight(from), moscowMidnight(through), VOICE_COVERAGE_START, now);
-    return {
-      ...coverage,
-      partial: true,
-      sources: {
-        voice: coverage.partial ? 'partial' : 'full',
-        messages: 'surviving_records',
-        reactions: 'surviving_records',
-        calls: 'approximate',
-        room_creations: 'surviving_records'
-      }
-    };
-  }
-
   const frozenDays = new Set(meaningful.map((row) => row.date));
   const days = range(FIRST_DAY, Math.min(closedThrough - 1, meaningfulDay + 29))
     .filter((day) => !frozenDays.has(calendarDate(day)))
-    .map((day) => {
-      const daily = meaningfulWindow(history.activity, day, 1, history.resolveDistinct);
-      const weekly = meaningfulWindow(history.activity, day, 7, history.resolveDistinct);
-      const monthly = meaningfulWindow(history.activity, day, 30, history.resolveDistinct);
-      return {
-        ...META,
-        day: calendarDate(day),
-        as_of: asOf,
-        coverage: {
-          partial: true,
-          dau: meaningfulCoverage(day, day + 1),
-          wau: meaningfulCoverage(day - 6, day + 1),
-          mau: meaningfulCoverage(day - 29, day + 1)
-        },
-        dau: daily.people,
-        wau: weekly.people,
-        mau: monthly.people,
-        account_dau: daily.accounts,
-        account_wau: weekly.accounts,
-        account_mau: monthly.accounts,
-        actions: { dau: daily.actions, wau: weekly.actions, mau: monthly.actions }
-      };
-    });
+    .map((day) => meaningfulRow(history, day, asOf));
 
   const frozenConnected = new Set(connected.map((row) => row.date));
   const connectedDays = range(FIRST_DAY, Math.min(closedThrough - 1, moscowDay(socket - 1) + 29))
     .filter((day) => !frozenConnected.has(calendarDate(day)))
-    .map((day) => ({
-      ...META,
-      day: calendarDate(day),
-      as_of: asOf,
-      coverage: {
-        wau: metricsCoverage(moscowMidnight(day - 6), moscowMidnight(day + 1), moscowMidnight(FIRST_DAY), now),
-        mau: metricsCoverage(moscowMidnight(day - 29), moscowMidnight(day + 1), moscowMidnight(FIRST_DAY), now)
-      },
-      wau: connectedWindow(history.connectedByDay, day, 7),
-      mau: connectedWindow(history.connectedByDay, day, 30)
-    }));
+    .map((day) => connectedRow(history, day, asOf));
 
   const frozenCohorts = new Set(retention.map((row) => row.date));
   const cohorts = range(FIRST_WEEK, Math.min(scrubDay, closedThrough - 35), 7)
     .filter((week) => !frozenCohorts.has(calendarDate(week)))
-    .map((week) => {
-      const people = history.cohorts.get(week) ?? new Set<string>();
-      return {
-        ...META,
-        week: calendarDate(week),
-        as_of: asOf,
-        coverage: {
-          ...meaningfulCoverage(week, week + 35),
-          w1: meaningfulCoverage(week + 7, week + 14),
-          w2: meaningfulCoverage(week + 14, week + 21),
-          w4: meaningfulCoverage(week + 28, week + 35)
-        },
-        cohort_size: people.size,
-        w1: retained(people, history.cohortActivity, week + 7, today),
-        w2: retained(people, history.cohortActivity, week + 14, today),
-        w4: retained(people, history.cohortActivity, week + 28, today)
-      };
-    });
+    .map((week) => retentionRow(history, week, asOf));
 
   const weeklyTotals = preview
     ? [

@@ -534,6 +534,7 @@ export function createServiceRegistry(config: ServiceRegistryConfig, deps: Servi
     getSystemSnapshotRepository: () => systemSnapshots.get(),
     getAdminStatsRepository: () => adminStats.get(),
     getMetricsHistoryService: () => metricsHistory.get(),
+    peopleReferenceSecret: () => resolveCursorHmacKeys({ context: 'people', fallbackGateSecret: LIVEKIT_GATE_SECRET }),
     getAdminAccountsRepository: () => adminAccounts.get(),
     getAdminRoomsRepository: () => adminRooms.get(),
     getAdminActionRepository: () => adminActions.get(),

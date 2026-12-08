@@ -8,7 +8,7 @@
 import type { MentionNormalization, MentionRefusal } from '@voiceroom/shared/mentions';
 import crypto from 'node:crypto';
 import type { Logger } from 'pino';
-import { isReservedPeerId } from '@voiceroom/shared/validation';
+import { isReservedPeerId, normalizeGuestId } from '@voiceroom/shared/validation';
 import type { ServerEnvelope } from '@voiceroom/shared/realtime';
 import type { buildServerEnvelope } from '@voiceroom/shared/realtime';
 import { LOG_EVENTS } from '../../lib/log-events.ts';
@@ -50,6 +50,7 @@ interface AppendInput {
   text: string;
   content: unknown;
   authorUserId: string | null;
+  metricsGuestId?: string;
   replyToMessageId: string | null;
   beforeUnitOfWork: ((client: DbClient) => Promise<{ replay: true; message: RoomChatMessage } | null>) | null;
   unitOfWork: ((client: DbClient, inserted: RoomChatMessage) => Promise<void>) | null;
@@ -319,6 +320,7 @@ export function createRoomChatService(deps: RoomChatDeps) {
       text,
       content,
       authorUserId,
+      ...(!authorUserId && { metricsGuestId: normalizeGuestId(activePeer?.guestId) }),
       replyToMessageId: replyToMessageId || null,
       beforeUnitOfWork: send.beforeUnitOfWork,
       unitOfWork: send.unitOfWork

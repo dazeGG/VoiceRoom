@@ -56,7 +56,8 @@ export interface AdminActions {
   details: Generated<Json>;
   id: Generated<string>;
   reason: Generated<string>;
-  target_user_id: string;
+  target_person_ref: string | null;
+  target_user_id: string | null;
 }
 
 export interface CallFeedback {
@@ -350,6 +351,12 @@ export interface MetricsGuestErasures {
   guest_hash: Buffer;
 }
 
+export interface MetricsGuestMessages {
+  at: Timestamp;
+  guest_id: string;
+  message_id: string;
+}
+
 export interface MetricsHistoryGuard {
   accounts_scrubbed_through: Timestamp | null;
   activity_before: Timestamp | null;
@@ -440,7 +447,9 @@ export interface MetricsRoomCreators {
 export interface MetricsStrongLinks {
   account_id: string;
   at: Timestamp;
+  funnel_credit_frozen: Generated<boolean>;
   guest_id: string;
+  room_credit_frozen: Generated<boolean>;
 }
 
 export interface MetricsVoiceAttempts {
@@ -795,6 +804,8 @@ export interface RoomRings {
   ended_at: Timestamp | null;
   ended_by_user_id: string | null;
   expires_at: Timestamp | null;
+  first_accepted_at: Timestamp | null;
+  first_accepted_side: string | null;
   first_connected_at: Timestamp | null;
   id: string;
   invite_message_id: string | null;
@@ -1125,6 +1136,7 @@ export interface DB {
   metrics_conversion_weeks: MetricsConversionWeeks;
   metrics_entry_sources: MetricsEntrySources;
   metrics_guest_erasures: MetricsGuestErasures;
+  metrics_guest_messages: MetricsGuestMessages;
   metrics_history_guard: MetricsHistoryGuard;
   metrics_link_opens: MetricsLinkOpens;
   metrics_live_group_weeks: MetricsLiveGroupWeeks;

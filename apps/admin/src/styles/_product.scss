@@ -1,6 +1,7 @@
 .admin-product {
   &__scroll {
     max-inline-size: 100%;
+    max-block-size: min(calc(var(--space-64) * 8), 70vh);
     overflow: auto;
     border-radius: inherit;
     background: var(--vr-surface);
@@ -26,6 +27,13 @@
       white-space: nowrap;
     }
 
+    thead {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 1;
+      background: var(--vr-surface);
+    }
+
     thead th {
       border-block-end: calc(var(--space-2) / 2) solid var(--vr-line);
       color: var(--vr-text-muted);
@@ -46,6 +54,12 @@
       inset-inline-start: 0;
       background: var(--vr-surface);
       font-weight: 400;
+    }
+
+    .admin-product__coverage {
+      min-inline-size: calc(var(--space-64) * 2);
+      max-inline-size: calc(var(--space-64) * 4);
+      white-space: normal;
     }
   }
 

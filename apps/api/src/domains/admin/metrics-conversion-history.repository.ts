@@ -1,6 +1,6 @@
 import { sql } from 'kysely';
 import { ENTRY_SOURCES, type EntrySource } from '@voiceroom/shared/contracts/metrics';
-import type { DatabaseTransaction } from '../../platform/db/kysely.ts';
+import type { Database, DatabaseTransaction } from '../../platform/db/kysely.ts';
 import { personKey } from './metrics-activity.policy.ts';
 import {
   calendarDate,
@@ -10,30 +10,22 @@ import {
   METRICS_TIMEZONE,
   moscowDay,
   moscowMidnight,
-  moscowWeek
+  moscowWeek,
+  METRICS_DEFINITION
 } from './metrics-calendar.policy.ts';
 import { conversionTotals, conversionWeeks, ENTRY_WINDOW_MS } from './metrics-conversion.policy.ts';
 
-const DEFINITION_VERSION = 1;
-
-/** Runs under the history advisory lock before either scrub can remove inputs. */
-export async function materializeConversion(trx: DatabaseTransaction, cutoff: Date, asOf: Date) {
-  const [coverage, frozen, opens, attempts, stays, creators, links, registrations] = await Promise.all([
-    trx
+export async function readConversion(db: Database, asOf: Date) {
+  const [coverage, opens, attempts, stays, creators, links, registrations] = await Promise.all([
+    db
       .selectFrom('metrics_conversion_coverage')
       .selectAll()
       .select(sql<string>`to_char(week, 'YYYY-MM-DD')`.as('date'))
       .where('first_at', '<=', asOf)
       .execute(),
-    trx
-      .selectFrom('metrics_conversion_weeks')
-      .select(sql<string>`to_char(week, 'YYYY-MM-DD')`.as('date'))
-      .where('definition_version', '=', DEFINITION_VERSION)
-      .where('frozen_at', 'is not', null)
-      .execute(),
-    trx.selectFrom('metrics_link_opens').selectAll().where('at', '<=', asOf).execute(),
-    trx.selectFrom('metrics_voice_attempts').selectAll().where('at', '<=', asOf).orderBy('at').execute(),
-    trx
+    db.selectFrom('metrics_link_opens').selectAll().where('at', '<=', asOf).execute(),
+    db.selectFrom('metrics_voice_attempts').selectAll().where('at', '<=', asOf).orderBy('at').execute(),
+    db
       .selectFrom('voice_sessions')
       .select(['room_id', 'guest_id', 'user_id', 'metrics_admitted_at', 'joined_at', 'left_at'])
       .where('metrics_admitted_at', 'is not', null)
@@ -41,11 +33,10 @@ export async function materializeConversion(trx: DatabaseTransaction, cutoff: Da
       .where('left_at', '<=', asOf)
       .orderBy('metrics_admitted_at')
       .execute(),
-    trx.selectFrom('metrics_room_creators').selectAll().where('at', '<=', asOf).execute(),
-    trx.selectFrom('metrics_strong_links').selectAll().where('at', '<=', asOf).execute(),
-    trx.selectFrom('metrics_registration_sources').selectAll().where('at', '<=', asOf).execute()
+    db.selectFrom('metrics_room_creators').selectAll().where('at', '<=', asOf).execute(),
+    db.selectFrom('metrics_strong_links').selectAll().where('at', '<=', asOf).execute(),
+    db.selectFrom('metrics_registration_sources').selectAll().where('at', '<=', asOf).execute()
   ]);
-  const alreadyFrozen = new Set(frozen.map((row) => row.date));
   const rowsByWeek = new Map(coverage.map((row) => [calendarDay(row.date), row]));
   const mapEvent = (row: (typeof opens)[number]) => ({
     person: personKey(row.namespace === 'guest' ? 'guest' : 'account', row.person_id),
@@ -78,7 +69,13 @@ export async function materializeConversion(trx: DatabaseTransaction, cutoff: Da
         room: row.room_id,
         at: row.at.getTime()
       })),
-      strong: links.map((row) => ({ guest: row.guest_id, account: row.account_id, at: row.at.getTime() })),
+      strong: links.map((row) => ({
+        guest: row.guest_id,
+        account: row.account_id,
+        at: row.at.getTime(),
+        funnelCreditFrozen: row.funnel_credit_frozen,
+        roomCreditFrozen: row.room_credit_frozen
+      })),
       registrations: registrations.map((row) => ({
         account: row.account_id,
         at: row.at.getTime(),
@@ -88,52 +85,90 @@ export async function materializeConversion(trx: DatabaseTransaction, cutoff: Da
     asOf.getTime()
   );
 
-  const now = asOf.getTime();
-  const through = Math.max(
-    cutoff.getTime() + ENTRY_WINDOW_MS,
-    ...stays.filter((row) => row.joined_at < cutoff).map((row) => row.left_at.getTime())
-  );
   const observedFrom = Math.min(
     ...coverage.map((row) => row.first_at.getTime()),
     ...creators.map((row) => row.at.getTime()),
     ...registrations.map((row) => row.at.getTime())
   );
-  const first = moscowWeek(moscowDay(observedFrom));
-  const current = moscowWeek(moscowDay(now));
+  return { weeks, rowsByWeek, observedFrom, stays };
+}
+
+type Conversion = Awaited<ReturnType<typeof readConversion>>;
+
+export function conversionRow(conversion: Conversion, week: number, asOf: Date, freeze = false) {
+  const start = moscowMidnight(week);
+  const end = moscowMidnight(week + 7);
+  const matureAt = end + ENTRY_WINDOW_MS;
+  const now = asOf.getTime();
+  const captured = conversion.rowsByWeek.get(week);
+  return {
+    week: calendarDate(week),
+    definition_version: METRICS_DEFINITION,
+    timezone: METRICS_TIMEZONE,
+    as_of: asOf,
+    mature_at: new Date(matureAt),
+    frozen_at: freeze && matureAt <= now ? asOf : null,
+    coverage: {
+      ...metricsCoverage(start, end, conversion.observedFrom, now),
+      partial: true,
+      provisional: matureAt > now,
+      legacyClientsUntracked: true,
+      sightings: captured?.sightings ?? 0,
+      identifiedSightings: captured?.identified_sightings ?? 0,
+      linkOpens: captured?.link_opens ?? 0,
+      identifiedLinkOpens: captured?.identified_link_opens ?? 0,
+      attempts: captured?.attempts ?? 0,
+      identifiedAttempts: captured?.identified_attempts ?? 0
+    },
+    ...conversionTotals(conversion.weeks.get(week))
+  };
+}
+
+/** Runs under the history advisory lock before either scrub can remove inputs. */
+export async function materializeConversion(trx: DatabaseTransaction, cutoff: Date, asOf: Date) {
+  const [conversion, frozen] = await Promise.all([
+    readConversion(trx, asOf),
+    trx
+      .selectFrom('metrics_conversion_weeks')
+      .select(sql<string>`to_char(week, 'YYYY-MM-DD')`.as('date'))
+      .where('definition_version', '=', METRICS_DEFINITION)
+      .where('frozen_at', 'is not', null)
+      .execute()
+  ]);
+  const alreadyFrozen = new Set(frozen.map((row) => row.date));
+  const through = conversion.stays.reduce(
+    (latest, stay) => (stay.joined_at < cutoff ? Math.max(latest, stay.left_at.getTime()) : latest),
+    cutoff.getTime() + ENTRY_WINDOW_MS
+  );
+  const current = moscowWeek(moscowDay(asOf.getTime()));
+  const first = moscowWeek(moscowDay(conversion.observedFrom));
   for (let week = first; week <= current; week += 7) {
-    const date = calendarDate(week);
-    if (alreadyFrozen.has(date)) continue;
-    const start = moscowMidnight(week);
-    const end = moscowMidnight(week + 7);
-    const matureAt = end + ENTRY_WINDOW_MS;
-    const frozenAt = start < through && matureAt <= now ? asOf : null;
-    const captured = rowsByWeek.get(week);
-    const row = {
-      week: date,
-      definition_version: DEFINITION_VERSION,
-      timezone: METRICS_TIMEZONE,
-      as_of: asOf,
-      mature_at: new Date(matureAt),
-      frozen_at: frozenAt,
-      coverage: {
-        ...metricsCoverage(start, end, observedFrom, now),
-        partial: true,
-        provisional: matureAt > now,
-        legacyClientsUntracked: true,
-        sightings: captured?.sightings ?? 0,
-        identifiedSightings: captured?.identified_sightings ?? 0,
-        linkOpens: captured?.link_opens ?? 0,
-        identifiedLinkOpens: captured?.identified_link_opens ?? 0,
-        attempts: captured?.attempts ?? 0,
-        identifiedAttempts: captured?.identified_attempts ?? 0
-      },
-      ...conversionTotals(weeks.get(week))
-    };
+    if (alreadyFrozen.has(calendarDate(week))) continue;
+    const row = conversionRow(conversion, week, asOf, moscowMidnight(week) < through);
     await trx
       .insertInto('metrics_conversion_weeks')
-      .values(row)
-      .onConflict((conflict) => conflict.columns(['week', 'definition_version']).doUpdateSet(row))
+      .values({ ...row, virality: JSON.stringify(row.virality) })
+      .onConflict((conflict) =>
+        conflict.columns(['week', 'definition_version']).doUpdateSet({
+          ...row,
+          virality: JSON.stringify(row.virality)
+        })
+      )
       .execute();
+    const totals = conversion.weeks.get(week);
+    if (row.frozen_at && totals) {
+      for (const [field, ids] of [
+        ['funnel_credit_frozen', totals.funnelCredits],
+        ['room_credit_frozen', totals.roomCredits]
+      ] as const) {
+        if (ids.size)
+          await trx
+            .updateTable('metrics_strong_links')
+            .set({ [field]: true })
+            .where('guest_id', 'in', [...ids])
+            .execute();
+      }
+    }
   }
 }
 

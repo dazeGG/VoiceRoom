@@ -87,13 +87,14 @@ const clients = computed(() =>
 );
 
 const confirmBlock = (input: { duration: BlockDuration; reason: string }) =>
-  run(() => blockAccount(props.userId, input), 'Не удалось заблокировать');
+  run(() => blockAccount(actionUserId.value, input), 'Не удалось заблокировать');
 const confirmDelete = (input: { login: string; reason: string }) =>
-  run(() => deleteAccount(props.userId, input), 'Не удалось удалить аккаунт');
+  run(() => deleteAccount(actionUserId.value, input), 'Не удалось удалить аккаунт');
+const actionUserId = computed(() => account.value?.id ?? props.userId);
 
 function toggleOfficial(checked: boolean): void {
   void runInline(async () => {
-    const changed = await setAccountBadge(props.userId, checked ? 'official' : null);
+    const changed = await setAccountBadge(actionUserId.value, checked ? 'official' : null);
     forgetBadges();
     return changed;
   }, 'Не удалось изменить отметку');
@@ -156,7 +157,7 @@ function deviceIcon(client: string) {
               <Button
                 size="sm"
                 :disabled="busy"
-                @click="runInline(() => cancelAccountDeletion(userId), 'Не удалось отменить удаление')"
+                @click="runInline(() => cancelAccountDeletion(actionUserId), 'Не удалось отменить удаление')"
                 >Отменить удаление</Button
               >
             </template>
@@ -171,7 +172,7 @@ function deviceIcon(client: string) {
               <Button
                 size="sm"
                 :disabled="busy"
-                @click="runInline(() => unblockAccount(userId), 'Не удалось разблокировать')"
+                @click="runInline(() => unblockAccount(actionUserId), 'Не удалось разблокировать')"
                 >Разблокировать</Button
               >
             </template>
@@ -306,7 +307,7 @@ function deviceIcon(client: string) {
       :busy="busy"
       :error="actionError"
       @close="closeDialog"
-      @confirm="runInline(() => signOutAccount(userId), 'Не удалось завершить сеансы')"
+      @confirm="runInline(() => signOutAccount(actionUserId), 'Не удалось завершить сеансы')"
     />
   </template>
 </template>

@@ -1,15 +1,7 @@
+import { MEANINGFUL_ACTIONS, type MeaningfulAction } from '@voiceroom/shared/contracts/metrics';
 import { FIRST_DAY, VOICE_COVERAGE_START, moscowDay, moscowMidnight, moscowWeek } from './metrics-calendar.policy.ts';
 import type { HistoricalStay } from './live-groups.policy.ts';
 
-export const meaningfulActions = [
-  'voice',
-  'message',
-  'reaction',
-  'call_placed',
-  'call_answered',
-  'room_created'
-] as const;
-export type MeaningfulAction = (typeof meaningfulActions)[number];
 export type PersonNamespace = 'account' | 'guest';
 export type ActivityEvent = { person: string; at: number; action: MeaningfulAction };
 export type ConnectedDay = { person: string; day: number };
@@ -132,7 +124,7 @@ export function meaningfulWindow(
   resolve = (person: string) => person
 ) {
   const total = distinctPeople();
-  const breakdown = new Map(meaningfulActions.map((action) => [action, distinctPeople()]));
+  const breakdown = new Map(MEANINGFUL_ACTIONS.map((action) => [action, distinctPeople()]));
   for (let day = last - days + 1; day <= last; day++) {
     for (const [person, actions] of activity.get(day) ?? []) {
       const account = identity(person).namespace === 'account';

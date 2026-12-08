@@ -28,7 +28,11 @@ test('the product section loads the last 30 days, a ready-made span reloads it, 
   const cohort = screen.getByRole('row', { name: /с 12\.10/ });
   expect(within(cohort).getByText('67%')).toBeTruthy();
   expect(screen.getAllByText(/Учёт идёт с 15\.10\.2026\./).length).toBeGreaterThan(0);
-  const last = () => must(calls.at(-1), 'a request').url.searchParams;
+  const last = () =>
+    must(
+      calls.findLast(({ url }) => url.pathname === '/api/admin/product'),
+      'a request'
+    ).url.searchParams;
 
   const spans = screen.getByRole('radiogroup', { name: 'Период' });
   expect(within(spans).getByRole('radio', { name: '30 дней', checked: true })).toBeTruthy();

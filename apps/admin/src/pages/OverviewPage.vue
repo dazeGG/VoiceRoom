@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { fetchLiveRooms, fetchOverview, fetchProductStats, fetchRoomCalls, fetchSystemStats } from '../api/admin.ts';
+import { fetchMetrics } from '../api/metrics.ts';
 import { formatCount, formatHours, formatPeople, plural } from '../format.ts';
 import { useRefreshStatus } from '../frame.ts';
 import Notice from '../Notice.vue';
@@ -12,6 +13,7 @@ import { SERVER_REGIONS } from '../ui/server-region.ts';
 import { useAdminResource } from '../use-admin-resource.ts';
 import OverviewAttention from './overview/OverviewAttention.vue';
 import OverviewDelta from './overview/OverviewDelta.vue';
+import OverviewMetrics from './overview/OverviewMetrics.vue';
 import OverviewServer from './overview/OverviewServer.vue';
 
 const REFRESH_MS = 30_000;
@@ -36,6 +38,11 @@ const product = useAdminResource(
   [],
   { failureText: 'Не удалось загрузить статистику', refreshMs: REFRESH_MS }
 );
+const metrics = useAdminResource(
+  () => fetchMetrics(productQuery({ kind: 'preset', id: '14d' }, PRODUCT_PRESETS, Date.now())),
+  [],
+  { failureText: 'Не удалось загрузить продуктовые метрики', refreshMs: REFRESH_MS }
+);
 const system = useAdminResource(
   () => {
     const to = Date.now();
@@ -56,6 +63,7 @@ const recent = useAdminResource(() => (canRooms.value ? fetchRoomCalls({}) : Pro
 function reload(): void {
   dashboard.reload();
   product.reload();
+  metrics.reload();
   system.reload();
   live.reload();
   recent.reload();
@@ -107,6 +115,7 @@ const count = (value: number | undefined) => (value === undefined ? '—' : form
 </script>
 
 <template>
+  <OverviewMetrics :report="metrics.data.value" :failed="Boolean(metrics.failure.value)" @retry="metrics.reload" />
   <Notice v-if="dashboard.failure.value && !overview" :failure="dashboard.failure.value" @retry="dashboard.reload" />
   <p v-else-if="!overview" class="admin-metric-note" aria-busy="true">Загружаем…</p>
   <template v-else>

@@ -1,15 +1,9 @@
 import { Type, type Static } from 'typebox';
+import { Nullable, Ok } from './http.ts';
 
-export const EntrySource = Type.Union([
-  Type.Literal('invite'),
-  Type.Literal('public_site_cta'),
-  Type.Literal('desktop'),
-  Type.Literal('direct'),
-  Type.Literal('campaign'),
-  Type.Literal('unknown')
-]);
+export const ENTRY_SOURCES = ['invite', 'public_site_cta', 'desktop', 'direct', 'campaign', 'unknown'] as const;
+export const EntrySource = Type.Enum(ENTRY_SOURCES);
 export type EntrySource = Static<typeof EntrySource>;
-export const ENTRY_SOURCES = EntrySource.anyOf.map(({ const: source }) => source);
 
 export const SITE_CTA_QUERY = { key: 'entry', value: 'site' } as const;
 
@@ -25,3 +19,172 @@ export const MetricsIntake = Type.Union([
   Type.Object({ kind: Type.Literal('voice_attempt'), guestId, roomId }, { additionalProperties: false })
 ]);
 export type MetricsIntake = Static<typeof MetricsIntake>;
+
+const Count = Type.Integer({ minimum: 0 });
+const Seconds = Type.Number({ minimum: 0 });
+const DateKey = Type.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' });
+const Instant = Type.String();
+const DateRange = { from: Type.Optional(DateKey), to: Type.Optional(DateKey) };
+export const MAX_METRICS_DAYS = 366;
+export const MAX_PEOPLE_DAYS = 90;
+
+export const MetricsRange = Type.Object(DateRange);
+export type MetricsRange = Static<typeof MetricsRange>;
+
+export const MEANINGFUL_ACTIONS = [
+  'voice',
+  'message',
+  'reaction',
+  'call_placed',
+  'call_answered',
+  'room_created'
+] as const;
+export type MeaningfulAction = (typeof MEANINGFUL_ACTIONS)[number];
+const Action = Type.Enum(MEANINGFUL_ACTIONS);
+export const ACTIVITY_WINDOWS = ['dau', 'wau', 'mau'] as const;
+const ActivityWindow = Type.Enum(ACTIVITY_WINDOWS);
+export const RETENTION_WINDOWS = ['w1', 'w2', 'w4'] as const;
+const RetentionWindow = Type.Enum(RETENTION_WINDOWS);
+export const LIVE_GROUP_KINDS = ['static_main', 'temporary_main', 'widget', 'unknown'] as const;
+const LiveGroupKind = Type.Enum(LIVE_GROUP_KINDS);
+
+const CoverageFields = {
+  from: Instant,
+  through: Instant,
+  observedFrom: Nullable(Instant),
+  observedThrough: Nullable(Instant),
+  partial: Type.Boolean(),
+  provisional: Type.Boolean(),
+  late_records: Type.Optional(Count),
+  sources: Type.Optional(Type.Record(Type.String(), Type.String()))
+};
+export const MetricsCoverage = Type.Object(CoverageFields);
+export type MetricsCoverage = Static<typeof MetricsCoverage>;
+const Bucket = { date: DateKey, asOf: Instant, frozen: Type.Boolean() };
+const GroupTotals = Type.Object({ rooms: Count, people: Count, overlapSeconds: Seconds });
+export const MetricsGroups = Type.Object({
+  ...Bucket,
+  ...GroupTotals.properties,
+  roomKinds: Type.Record(LiveGroupKind, GroupTotals),
+  unknownPersonStays: Count,
+  unknownPersonSeconds: Seconds,
+  coverage: MetricsCoverage
+});
+export type MetricsGroups = Static<typeof MetricsGroups>;
+
+const PeopleCount = Type.Object({ people: Count, accounts: Count });
+const ActionBreakdown = Type.Record(Action, PeopleCount);
+export const MetricsActivity = Type.Object({
+  ...Bucket,
+  windows: Type.Record(
+    ActivityWindow,
+    Type.Object({ ...PeopleCount.properties, actions: ActionBreakdown, coverage: MetricsCoverage })
+  )
+});
+export type MetricsActivity = Static<typeof MetricsActivity>;
+
+export const MetricsConnected = Type.Object({
+  ...Bucket,
+  wau: Count,
+  mau: Count,
+  coverage: Type.Object({ wau: MetricsCoverage, mau: MetricsCoverage })
+});
+export type MetricsConnected = Static<typeof MetricsConnected>;
+
+const RetentionCell = Type.Object({
+  retained: Nullable(Count),
+  rate: Nullable(Type.Number({ minimum: 0, maximum: 1 })),
+  coverage: MetricsCoverage
+});
+export const MetricsRetention = Type.Object({
+  ...Bucket,
+  cohortSize: Count,
+  coverage: MetricsCoverage,
+  windows: Type.Record(RetentionWindow, RetentionCell)
+});
+export type MetricsRetention = Static<typeof MetricsRetention>;
+
+const CreatorTotals = Type.Object({
+  roomsCreated: Count,
+  guestArrivals: Count,
+  guestJoins: Count,
+  linkedRegistrations: Count
+});
+export const MetricsConversion = Type.Object({
+  ...Bucket,
+  matureAt: Instant,
+  coverage: Type.Object({
+    ...CoverageFields,
+    legacyClientsUntracked: Type.Boolean(),
+    sightings: Count,
+    identifiedSightings: Count,
+    linkOpens: Count,
+    identifiedLinkOpens: Count,
+    attempts: Count,
+    identifiedAttempts: Count
+  }),
+  funnel: Type.Object({ entries: Count, attempts: Count, admissions: Count, activations: Count }),
+  registration: Type.Object({ afterActivation: Count, withoutActivation: Count }),
+  sources: Type.Record(EntrySource, Count),
+  virality: Type.Object({
+    knownCreators: CreatorTotals,
+    unknownCreators: CreatorTotals,
+    creators: Nullable(Type.Array(CreatorTotals))
+  })
+});
+export type MetricsConversion = Static<typeof MetricsConversion>;
+
+export const MetricsReport = Ok({
+  from: DateKey,
+  to: DateKey,
+  timezone: Type.Literal('Europe/Moscow'),
+  definitionVersion: Count,
+  groups: Type.Array(MetricsGroups),
+  previousComparable: Nullable(MetricsGroups),
+  activity: Type.Array(MetricsActivity),
+  connected: Type.Array(MetricsConnected),
+  retention: Type.Array(MetricsRetention),
+  conversion: Type.Array(MetricsConversion)
+});
+export type MetricsReport = Static<typeof MetricsReport>;
+
+const PeopleKind = Type.Enum(['account', 'guest']);
+const PersonRef = Type.String({ pattern: '^person-[a-f0-9]{64}$' });
+export const PeopleQuery = Type.Object({
+  ...DateRange,
+  kind: PeopleKind,
+  filter: Type.Optional(Type.Enum(['all', 'voice', 'linked'])),
+  offset: Type.Optional(Type.String({ pattern: '^([0-9]{1,4}|10000)$' })),
+  limit: Type.Optional(Type.String({ pattern: '^([1-9]|[1-4][0-9]|50)$' }))
+});
+export type PeopleQuery = Static<typeof PeopleQuery>;
+export const PersonParams = Type.Object({ ref: PersonRef });
+const PersonSummary = Type.Object({
+  ref: PersonRef,
+  kind: PeopleKind,
+  label: Type.String(),
+  voiceName: Nullable(Type.String()),
+  accountRef: Nullable(PersonRef),
+  firstSeenAt: Instant,
+  lastSeenAt: Instant,
+  firstVoiceAt: Nullable(Instant),
+  registeredAt: Nullable(Instant),
+  sourceFrom: Instant,
+  sourceThrough: Instant,
+  partial: Type.Boolean(),
+  expired: Type.Boolean()
+});
+export const PeoplePage = Ok({
+  from: DateKey,
+  to: DateKey,
+  items: Type.Array(PersonSummary),
+  nextOffset: Nullable(Count)
+});
+export type PeoplePage = Static<typeof PeoplePage>;
+export const PersonDetail = Ok({
+  person: PersonSummary,
+  detailFrom: Instant,
+  actions: Type.Record(Action, Count),
+  rooms: Type.Array(Type.Object({ ref: Type.String(), lastAt: Instant }))
+});
+export type PersonDetail = Static<typeof PersonDetail>;

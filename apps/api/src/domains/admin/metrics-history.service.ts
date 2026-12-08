@@ -4,6 +4,7 @@ import { VOICE_HISTORY_KEEP_DAYS } from '@voiceroom/shared/contracts/admin';
 import { kyselyOn, type DatabaseTransaction } from '../../platform/db/kysely.ts';
 import { lockKeys, lockXact } from '../../platform/db/locks.ts';
 import { forgetActivityBefore } from '../account/activity.repository.ts';
+import { scrubCallAcceptances } from '../messaging/call-history.repository.ts';
 import { forgetAccountsBefore, forgetRoomsBefore } from '../rooms/voice-session.repository.ts';
 import {
   CONVERSION_KEEP_MS,
@@ -12,6 +13,7 @@ import {
 } from './metrics-conversion-history.repository.ts';
 import { createAdminStatsRepository } from './admin-stats.repository.ts';
 import { calendarDate, calendarDay, DAY_MS, moscowDay, moscowMidnight } from './metrics-calendar.policy.ts';
+import { scrubGuestMessages } from './metrics-guest-message.repository.ts';
 import {
   materializeHistory,
   previewHistory,
@@ -78,6 +80,9 @@ export function createMetricsHistoryService({ pool, now = Date.now }: { pool: pg
     return db.transaction().execute(async (trx) => {
       const target = await prepareScrub(trx, { voiceBefore, asOf });
       if (target) await materializeHistory(trx, target);
+      const before = Math.min(voiceBefore.getTime(), asOf.getTime() - CONVERSION_KEEP_MS);
+      await scrubCallAcceptances(trx, before);
+      await scrubGuestMessages(trx, new Date(before));
       await prepareConversion(trx, voiceBefore, asOf, target !== null);
       return forgetRoomsBefore(trx, voiceBefore);
     });
@@ -88,7 +93,11 @@ export function createMetricsHistoryService({ pool, now = Date.now }: { pool: pg
       const target = await prepareScrub(trx, { activityBefore, asOf });
       await stats.rollUp(activityBefore, calendarDate(moscowDay(asOf.getTime())), trx);
       if (target) await materializeHistory(trx, target);
-      await prepareConversion(trx, new Date(moscowMidnight(calendarDay(activityBefore))), asOf, target !== null);
+      const cutoff = new Date(moscowMidnight(calendarDay(activityBefore)));
+      const before = Math.min(cutoff.getTime(), asOf.getTime() - CONVERSION_KEEP_MS);
+      await scrubCallAcceptances(trx, before);
+      await scrubGuestMessages(trx, new Date(before));
+      await prepareConversion(trx, cutoff, asOf, target !== null);
       await forgetActivityBefore(trx, activityBefore);
       await forgetAccountsBefore(trx, activityBefore);
     });

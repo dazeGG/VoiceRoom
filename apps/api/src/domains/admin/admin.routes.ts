@@ -67,6 +67,7 @@ export interface AdminRoutesDeps {
   >;
   rooms: Pick<AdminRoomsService, 'live' | 'history' | 'calls' | 'staticRooms' | 'call' | 'liveCall'>;
   widgets: Pick<AdminWidgetsService, 'widgets'>;
+  resolvePeopleAccount(actor: string, ref: string): Promise<string | null>;
   /** The staff member behind the admin-app session, or null with the 401 sent. */
   staffUserId(request: FastifyRequest, reply: FastifyReply): Promise<string | null>;
 }
@@ -240,7 +241,9 @@ export function registerAdminRoutes(root: FastifyInstance, ctx: ApiContext, deps
   app.get('/api/admin/accounts/:userId', { schema: accountSchema }, async (request, reply) => {
     const adminId = await actor(request, reply);
     if (!adminId) return reply;
-    return answer(reply, await deps.accounts.detail(adminId, request.params.userId));
+    const requested = request.params.userId;
+    const userId = requested.startsWith('person-') ? await deps.resolvePeopleAccount(adminId, requested) : requested;
+    return userId ? answer(reply, await deps.accounts.detail(adminId, userId)) : answer(reply, { status: 'not_found' });
   });
 
   app.post(

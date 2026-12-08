@@ -10,6 +10,7 @@ import type { ChartSeries } from '../charts/chart-series.ts';
 import Notice from '../Notice.vue';
 import TimeRangePicker from '../TimeRangePicker.vue';
 import { useAdminResource } from '../use-admin-resource.ts';
+import ProductMetrics from './product/ProductMetrics.vue';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -137,6 +138,7 @@ const charts = computed<
     />
     <span v-if="loading && stats" class="admin-metric-note">Обновляем…</span>
   </div>
+  <ProductMetrics :range="range" />
   <Notice v-if="failure && !stats" :failure="failure" @retry="retry" />
   <p v-else-if="!stats" class="admin-metric-note" aria-busy="true">Загружаем…</p>
   <template v-else>
