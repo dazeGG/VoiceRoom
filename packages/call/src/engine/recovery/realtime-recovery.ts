@@ -309,6 +309,16 @@ export class RealtimeRecoveryController {
     else this.fail('terminal', classified);
   }
 
+  refreshAppSnapshot(): void {
+    if (!this.active || !this.appConnected || this.phase === 'failed') return;
+    this.clearRetryTimer();
+    this.inFlight = false;
+    this.beginRecovery('app_snapshot_refresh', true);
+    this.snapshotReady = false;
+    this.setPhase('waiting-app-snapshot', 'app_snapshot_refresh');
+    this.requestSnapshot();
+  }
+
   livekitReconnecting(): void {
     if (!this.active) return;
     this.livekitReady = false;
@@ -425,8 +435,8 @@ export class RealtimeRecoveryController {
     });
   }
 
-  beginRecovery(trigger: string): void {
-    if (this.phase === 'healthy') {
+  beginRecovery(trigger: string, newEpoch = false): void {
+    if (newEpoch || this.phase === 'healthy') {
       this.epoch += 1;
       this.startedAt = this.now();
       this.attempts = 0;

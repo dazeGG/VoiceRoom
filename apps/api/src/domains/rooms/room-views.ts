@@ -36,6 +36,8 @@ export interface PresencePeer {
   ip?: string | undefined;
   joinedAt?: number;
   /** Granted media that has not shown up in presence yet; see realtime/media-budget.ts. */
+  /** A server media grant consumed by an active publication on this seat. */
+  grantedMedia?: Partial<Record<'camera' | 'screen', boolean>>;
   mediaClaims?: { screen?: { profileId: string; expiresAt: number }; camera?: { expiresAt: number } } | undefined;
   muted?: boolean;
   name?: string;

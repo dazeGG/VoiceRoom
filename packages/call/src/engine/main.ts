@@ -1,4 +1,5 @@
 import { setCallPeerTakesRed } from './services/livekit/local-publications';
+import { resetMediaOwners } from './core/media-owners';
 import { getCallPorts } from './ports';
 import { t } from '@voiceroom/ui-kit/i18n';
 import { GATE_THRESHOLD_MIN_DB } from './core/config';
@@ -47,6 +48,7 @@ import {
 import { createLogger, errorContext, reportClientLogs } from './diagnostics';
 import { DISPLAY_NAME_STORAGE_KEY, readStorage } from './core/storage';
 import type { PeerSession } from './core/types';
+import type { PrivateSeat } from './native-private-api';
 
 const log = createLogger('room');
 
@@ -79,6 +81,7 @@ export function mountRoomClient(
       name: string;
       onMissingMicrophone: () => void;
       onJoinFailed: () => void;
+      onSeatRotated?: (seat: PrivateSeat) => void;
     };
   } = {}
 ): () => void {
@@ -106,8 +109,8 @@ export function mountRoomClient(
         (action, phase, options) => {
           if (!state.joined) return;
           if (action === 'push-to-talk') {
-            if (phase === 'pressed') beginPushToTalk();
-            else endPushToTalk({ immediate: options?.immediate });
+            if (phase === 'pressed') beginPushToTalk(options?.pressId);
+            else endPushToTalk({ immediate: options?.immediate, pressId: options?.pressId });
             return;
           }
           if (phase !== 'pressed') return;
@@ -227,6 +230,7 @@ export function mountRoomClient(
     state.voiceRealtimeTeardown = null;
     state.peers.clear();
     state.serverPeerIds.clear();
+    resetMediaOwners();
     state.serverPeerSyncReady = false;
     state.self = null;
     state.roomName = friendCall?.name ?? '';
@@ -286,7 +290,7 @@ export function mountRoomClient(
   } else if (state.roomId) {
     if (friendCall) {
       // The signed-in action admitted this seat. It has no public room status or preview.
-      void joinRoom(undefined, friendCall.onMissingMicrophone).then(() => {
+      void joinRoom(undefined, friendCall.onMissingMicrophone, friendCall.onSeatRotated).then(() => {
         if (!listenerSignal.aborted && !state.joined) friendCall.onJoinFailed();
       });
     } else if (options.guestEntry) {

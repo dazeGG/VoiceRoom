@@ -39,6 +39,10 @@ function cleanOrigin(value: string | undefined): string {
 
 export const DEFAULT_REALTIME_RECONNECT_LEASE_MS = 30000;
 
+export function readNativeRawVideoEnabled(env: Env): boolean {
+  return env.NATIVE_VOICE_EXPERIMENTAL_RAW_VIDEO === '1' && env.NATIVE_VOICE_MIXED_V1 === '1';
+}
+
 export function readNativeVoicePolicy(env: Env, maxRoomPeers: number) {
   const configured = env.NATIVE_VOICE_STAGE;
   const stage: NativeVoiceStage = configured === 'internal-join' || configured === 'receive' ? configured : 'off';

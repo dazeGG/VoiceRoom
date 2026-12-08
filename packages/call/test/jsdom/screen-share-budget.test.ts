@@ -18,7 +18,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function fakeStream() {
+function fakeStream(withAudio = false) {
   const track = {
     kind: 'video',
     readyState: 'live',
@@ -29,12 +29,19 @@ function fakeStream() {
     addEventListener() {},
     getSettings: () => ({ width: 1920, height: 1080, frameRate: 60 })
   };
+  const audio = {
+    kind: 'audio',
+    readyState: 'live',
+    stop() {
+      this.readyState = 'ended';
+    }
+  };
   return {
     id: 'screen-stream',
     track,
-    getTracks: () => [track],
+    getTracks: () => (withAudio ? [track, audio] : [track]),
     getVideoTracks: () => [track],
-    getAudioTracks: () => []
+    getAudioTracks: () => (withAudio ? [audio] : [])
   };
 }
 
@@ -46,7 +53,8 @@ async function loadScreenShare(
   grant: MediaGrant | null,
   whileAsking: (state: { joined: boolean }) => void = () => {},
   statsEntries: unknown[] = [],
-  statsGate: Promise<void> = Promise.resolve()
+  statsGate: Promise<void> = Promise.resolve(),
+  withAudio = false
 ) {
   vi.resetModules();
   const state = {
@@ -64,7 +72,7 @@ async function loadScreenShare(
     screenStarting: false,
     screenStopping: false
   };
-  const stream = fakeStream();
+  const stream = fakeStream(withAudio);
   const showToast = vi.fn();
   const stopDiagnostics = vi.fn();
   const startDiagnostics = vi.fn((_options: Parameters<typeof startScreenStartupDiagnostics>[0]) => stopDiagnostics);
@@ -151,6 +159,31 @@ async function loadScreenShare(
     stopDiagnostics
   };
 }
+
+test.each([true, false])(
+  'the picker selects only its actual screen sources for the browser media route (audio: %s)',
+  async (withAudio) => {
+    const { service, state, stream, publishLocalScreenTracks } = await loadScreenShare(
+      null,
+      undefined,
+      [],
+      undefined,
+      withAudio
+    );
+    const owner = await import('@voiceroom/call/engine/services/native-voice-owner');
+    const route = vi.spyOn(owner, 'prepareBrowserVideo').mockResolvedValue(false);
+    try {
+      await service.handleScreenButtonClick();
+      expect(route).toHaveBeenCalledWith(withAudio ? ['screen_share', 'screen_share_audio'] : ['screen_share']);
+      expect(stream.track.stopped).toBe(true);
+      expect(stream.getAudioTracks().every((track) => track.readyState === 'ended')).toBe(true);
+      expect(state.localScreenStream).toBeNull();
+      expect(publishLocalScreenTracks).not.toHaveBeenCalled();
+    } finally {
+      route.mockRestore();
+    }
+  }
+);
 
 test('a display capture denial is reported even though it can be a picker dismissal', async () => {
   const { service, openScreenShare, publishLocalScreenTracks, report, state } = await loadScreenShare(null);

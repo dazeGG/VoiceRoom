@@ -31,6 +31,7 @@ export interface Participant {
   isLocal: boolean;
   joinedAt: number;
   livekitParticipant: RemoteParticipant | null;
+  livekitMediaParticipant?: RemoteParticipant | null;
   connectionQuality: string;
   /** The speaking detector (or analyser) on this participant's voice, see media/meters. */
   meter: VoiceMeter | null;

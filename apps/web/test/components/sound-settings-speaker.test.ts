@@ -4,6 +4,8 @@
 import { screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import * as callEngine from '@voiceroom/call/engine';
+import { state } from '@voiceroom/call/engine/core/room-runtime.store';
 import { restoreOutputDevice, setOutputDevice } from '@voiceroom/call/engine';
 import {
   beginDesktopNativeVoiceConnection,
@@ -12,6 +14,7 @@ import {
 } from '@/platform/desktop-native-voice';
 import SoundSettings from '@/features/home/components/settings/SoundSettings.vue';
 import { stubOverlayDom } from '../helpers/overlay-dom';
+import { installWebCallPortsForTest } from '../helpers/call-ports';
 import { renderWithApp } from '../helpers/render';
 
 vi.mock('@voiceroom/call/engine', async (importOriginal) => ({
@@ -19,6 +22,8 @@ vi.mock('@voiceroom/call/engine', async (importOriginal) => ({
   restoreOutputDevice: vi.fn(async () => true),
   setOutputDevice: vi.fn(async () => true)
 }));
+
+const flushPromises = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 function speaker(deviceId: string) {
   return { kind: 'audiooutput', deviceId, groupId: deviceId, label: deviceId };
@@ -48,6 +53,7 @@ afterEach(() => {
   endDesktopNativeVoiceConnection();
   Reflect.deleteProperty(navigator, 'mediaDevices');
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 test('noise suppression offers the four modes in order, with Auto selected by default', async () => {
@@ -155,4 +161,60 @@ test('native audio persists explicit choices and turns off the active connection
   second.unmount();
   await renderWithApp(SoundSettings, { props: { desktopApp: true, nativeVoiceDefaultEnabled: false } });
   expect(nativeVoiceSwitch().getAttribute('aria-checked')).toBe('true');
+});
+
+async function renderWithMeter(getUserMedia: () => unknown) {
+  await installWebCallPortsForTest();
+  localStorage.setItem('voice-room:gate-threshold-db', '-50');
+  Object.defineProperty(navigator, 'mediaDevices', {
+    configurable: true,
+    value: { getUserMedia, enumerateDevices: async () => [] }
+  });
+  return renderWithApp(SoundSettings, { props: { desktopApp: false } });
+}
+
+test.each(['handoff', 'cutoff'] as const)(
+  'closing sound settings while waiting for %s never opens the microphone',
+  async (step) => {
+    const pending = Promise.withResolvers<boolean>();
+    const check = vi.fn(() => pending.promise);
+    if (step === 'handoff') vi.spyOn(callEngine, 'requireBrowserMedia').mockImplementationOnce(check);
+    else vi.stubGlobal('voiceRoomDesktopNativeVoice', { awaitCaptureCutoff: check });
+    const getUserMedia = vi.fn();
+    const settings = await renderWithMeter(getUserMedia);
+    expect(check).toHaveBeenCalledOnce();
+    settings.unmount();
+    pending.resolve(true);
+    await flushPromises();
+    expect(getUserMedia).not.toHaveBeenCalled();
+  }
+);
+
+test('changing rooms while recorder handoff is pending cancels the lobby meter intent', async () => {
+  const pending = Promise.withResolvers<boolean>();
+  const handoff = vi.spyOn(callEngine, 'requireBrowserMedia').mockReturnValueOnce(pending.promise);
+  const getUserMedia = vi.fn();
+  const settings = await renderWithMeter(getUserMedia);
+  expect(handoff).toHaveBeenCalledOnce();
+  state.roomId = 'new-room';
+  pending.resolve(true);
+  await flushPromises();
+  expect(getUserMedia).not.toHaveBeenCalled();
+  settings.unmount();
+});
+
+test('a permission grant after closing settings stops the acquired track before creating a meter', async () => {
+  const stop = vi.fn();
+  const stream = { getTracks: () => [{ stop }], getAudioTracks: () => [{ stop }] };
+  const pending = Promise.withResolvers<typeof stream>();
+  const getUserMedia = vi.fn(() => pending.promise);
+  const context = vi.fn();
+  vi.stubGlobal('AudioContext', context);
+  const settings = await renderWithMeter(getUserMedia);
+  expect(getUserMedia).toHaveBeenCalledOnce();
+  settings.unmount();
+  pending.resolve(stream);
+  await flushPromises();
+  expect(stop).toHaveBeenCalledOnce();
+  expect(context).not.toHaveBeenCalled();
 });

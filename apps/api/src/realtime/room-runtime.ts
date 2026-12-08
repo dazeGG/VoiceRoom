@@ -52,7 +52,14 @@ export type RoomRuntimeDeps = {
   publicPeer: (peer: Peer, roomId: string) => PublicPeer;
   publicLobbyRoom: (room: StoredRoom) => LobbyRoom;
   readHistory?: ((room: StoredRoom) => Promise<RoomSnapshot['recentMessages']>) | undefined;
-  nativeVoice?: Pick<NativeVoiceService, 'capability' | 'mapping'>;
+  nativeVoice?: Pick<NativeVoiceService, 'capability' | 'mapping'> & {
+    requireLegacyRoom?(this: void, roomId: string): Promise<void>;
+    ownerMapping?(roomId: string): Promise<RoomSnapshot['nativeVoiceOwners']>;
+    mixedEligible?(this: void, roomId: string, peerId: string): Promise<boolean>;
+    requireMixedCompatibility?(this: void, roomId: string): Promise<void>;
+    requireRawVideoCompatibility?(this: void, roomId: string): Promise<void>;
+    ownerEligible?(this: void, roomId: string, peerId: string): Promise<boolean>;
+  };
   summaries?: Pick<ReturnType<typeof createRoomSummaries>, 'invalidateRecipients' | 'schedule'> | undefined;
   mediaMinute?: Pick<ReturnType<typeof createMediaMinute>, 'note' | 'noteDecision'> | undefined;
   stayEvent?: typeof noteStayEvent | undefined;
@@ -172,6 +179,11 @@ function createRoomRealtimeRuntime(
     leases,
     summaries,
     nativeVoiceCapability: nativeVoice?.capability,
+    nativeVoiceOwnerEligible: nativeVoice?.ownerEligible,
+    nativeVoiceMixedEligible: nativeVoice?.mixedEligible,
+    requireMixedCompatibility: nativeVoice?.requireMixedCompatibility,
+    requireRawVideoCompatibility: nativeVoice?.requireRawVideoCompatibility,
+    requireLegacyRoom: nativeVoice?.requireLegacyRoom,
     buildRoomSnapshot,
     leaveVoiceRoom: (connection, payload, options) => leaveVoiceRoom(connection, payload, options)
   });
@@ -226,6 +238,8 @@ function createRoomRealtimeRuntime(
     const dbRoom = await getRoomStore().getRoom(roomId);
     if (!dbRoom || (dbRoom.kind === 'call') !== (scope === 'call' && mode === 'active')) return null;
     const recentMessages = readHistory && roomAllowsChat(dbRoom, 'main') ? await readHistory(dbRoom) : [];
+    const nativeVoiceOwners =
+      mode === 'active' && roomAllowsSurface(dbRoom, 'main') ? await nativeVoice?.ownerMapping?.(roomId) : undefined;
     // Presence is the last synchronous read: no awaited work may let this
     // snapshot overwrite a newer peer update that was already broadcast.
     const presence = presenceRooms.get(roomId);
@@ -237,6 +251,7 @@ function createRoomRealtimeRuntime(
       peers,
       recentMessages,
       ...(nativeVoiceCompanions?.companions.length && { nativeVoiceCompanions }),
+      ...(nativeVoiceOwners && { nativeVoiceOwners }),
       voiceActiveSince: presence?.voiceActiveSince || null,
       mode
     };
@@ -444,6 +459,13 @@ function createRoomRealtimeRuntime(
     // A claim holds the budget until the stream is in presence, and ends with
     // it. A patch that only repeats "no screen" between the grant and the
     // publish keeps it.
+    for (const kind of ['camera', 'screen'] as const) {
+      if (patch[kind] === true && (peer.mediaClaims?.[kind]?.expiresAt ?? 0) > Date.now()) {
+        (peer.grantedMedia ??= {})[kind] = true;
+      } else if (patch[kind] === false && peer.grantedMedia) {
+        peer.grantedMedia[kind] = false;
+      }
+    }
     if (patch.screen === true || stoppedScreen) delete peer.mediaClaims?.screen;
     if (patch.camera === true || (Object.hasOwn(patch, 'camera') && peer.camera && !patch.camera)) {
       delete peer.mediaClaims?.camera;
@@ -623,8 +645,14 @@ function createRoomRealtimeRuntime(
     },
     async revokeCallSeat(roomId: string, userId: string, peerId: string) {
       const result = credentialBoundary
-        ? await credentialBoundary.revokePeer({ roomId, accountUserId: userId })
-        : await getRoomStore().revokeLiveKitGatePeer({ roomId, peerId, accountUserId: userId, now: now() });
+        ? await credentialBoundary.revokePeer({ roomId, accountUserId: userId, retiringCallPeerId: peerId })
+        : await getRoomStore().revokeLiveKitGatePeer({
+            roomId,
+            peerId,
+            accountUserId: userId,
+            retiringCallPeerId: peerId,
+            now: now()
+          });
       if (result.status !== 'revoked') throw new Error('Previous call credential revocation failed');
     },
     leaveVoiceRoom,

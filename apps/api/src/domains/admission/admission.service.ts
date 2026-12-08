@@ -23,6 +23,8 @@ type CredentialRevocation = Awaited<ReturnType<GateCredentialRepository['revokeL
 
 export interface CredentialProvider {
   issueAdmission(input: {
+    ownerCompatible?: true;
+    mixedCompatible?: true;
     canPublishMicrophone: boolean;
     canPublishScreen?: boolean;
     livekitRoom: string;
@@ -78,6 +80,8 @@ export interface AdmissionPeer {
   readonly authSessionHash?: string;
   readonly desktop?: boolean;
   readonly nativeVoiceReceive?: true;
+  readonly nativeVoiceOwnerV2?: true;
+  readonly nativeVoiceMixedV1?: true;
   readonly nativeVoicePreference?: NativeVoicePreference;
 }
 
@@ -89,6 +93,9 @@ export interface AdmissionDeps {
   store(): AdmissionStore;
   roomExists(roomId: string): Promise<boolean>;
   roomAllowed?(roomId: string, surface: RoomSurface): Promise<boolean>;
+  ownerRoomCompatible?(roomId: string): boolean;
+  mixedRoomCompatible?(roomId: string): boolean;
+  allowCanonical?(roomId: string, peerId: string, accountId: string | null, current: () => boolean): Promise<void>;
   findRoomBan(roomId: string, userId: string | undefined, ip: string): Promise<unknown>;
   waitForRosterPeer(roomId: string, peerId: string): Promise<AdmissionPeer | null>;
   currentRosterPeer(roomId: string, peerId: string): AdmissionPeer | null;
@@ -291,8 +298,18 @@ export function createAdmissionService(deps: AdmissionDeps) {
       return refuse('livekit_gate_unavailable');
     }
 
+    if (surface === 'main' && deps.allowCanonical) {
+      await deps.allowCanonical(roomId, peerId, accountUserId, current);
+      if (!current()) return refuse('invalid_session');
+    }
     const issue = () =>
       provider.issueAdmission({
+        ...(surface === 'main' && captured.nativeVoiceOwnerV2 && deps.ownerRoomCompatible?.(roomId)
+          ? { ownerCompatible: true as const }
+          : {}),
+        ...(surface === 'main' && captured.nativeVoiceMixedV1 && deps.mixedRoomCompatible?.(roomId)
+          ? { mixedCompatible: true as const }
+          : {}),
         canPublishMicrophone: !serverMuted,
         canPublishScreen: ceiling.screenShare,
         livekitRoom: deps.roomName(roomId),

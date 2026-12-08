@@ -19,7 +19,14 @@ import type {
 import type { GateClaims } from '../../../src/domains/admission/gate-credential-signer.ts';
 import { createLiveKitAuthGateService } from '../../../src/domains/admission/livekit-auth-gate.service.ts';
 import { NATIVE_VOICE_LEASE_ATTRIBUTE } from '../../../src/domains/admission/livekit-token-binding.mts';
+import { createPrivateCallOwnerRepository } from '../../../src/domains/admission/private-call-owner.repository.ts';
+import { seedVoiceCall } from '../../fixtures/voice-call.ts';
+import { createNativeVoiceMediaRepository } from '../../../src/domains/admission/native-voice-media.repository.ts';
 import { createNativeVoiceRepository } from '../../../src/domains/admission/native-voice.repository.ts';
+import { createVoiceOwnerRepository } from '../../../src/domains/admission/native-voice-owner.repository.ts';
+import { createLiveKitCredentialProvider } from '../../../src/domains/admission/livekit-credential-provider.ts';
+import { createCredentialBoundaryService } from '../../../src/domains/admission/credential-boundary.service.ts';
+import { createGateCredentialRepository } from '../../../src/domains/admission/gate-credential.repository.ts';
 import { kyselyOn } from '../../../src/platform/db/kysely.ts';
 import { fake } from '../../fakes/index.ts';
 
@@ -109,6 +116,259 @@ const upgradeRequest = (url = `/rtc?access_token=${accessToken()}&vr_gate_creden
   headers: {}
 });
 
+test(
+  'owner and mixed child each forward once on the assigned room revision, and child permission expires with the parent',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 45_000 },
+  async (t) => {
+    const { createTestDatabase } = await import('../../db-harness.ts');
+    const database = await createTestDatabase(t);
+    const db = kyselyOn(database.pool);
+    const roomId = 'owner-room',
+      peerId = 'peer-123',
+      accountId = 'account-1';
+    const media = { region: 'spb' as const, revision: 3 };
+    await db
+      .insertInto('rooms')
+      .values({ id: roomId, media_region: media.region, media_revision: media.revision })
+      .execute();
+    const owners = createVoiceOwnerRepository(db);
+    const owner = await owners.begin(
+      {
+        version: 2,
+        roomId,
+        peerId,
+        generation: 'a'.repeat(32),
+        sessionToken: 's'.repeat(32),
+        operationId: randomUUID(),
+        previousLeaseId: null,
+        target: 'native'
+      },
+      accountId,
+      2
+    );
+    assert.ok(owner);
+    const secret = 'test-gate-secret-'.repeat(3);
+    const boundary = createCredentialBoundaryService({ secret, roomStore: createGateCredentialRepository({ db }) });
+    const provider = createLiveKitCredentialProvider({
+      boundary,
+      resolveTarget: async () => ({
+        ...media,
+        enabled: true,
+        apiKey: 'key',
+        apiSecret: 'secret',
+        roomName: 'voice-room-owner-room~3',
+        url: 'ws://sfu',
+        adminUrl: 'http://sfu',
+        gateUrl: 'wss://gate',
+        gateSecret: secret
+      })
+    });
+    const bootstrap = await provider.ownerBootstrap({
+      roomId,
+      peerId,
+      accountId,
+      leaseId: owner.id,
+      issuedAt: owner.issued_at,
+      expiresAt: owner.bootstrap_expires_at,
+      media,
+      epoch: owner.principal_epoch
+    });
+    assert.ok(await owners.prepare(owner, bootstrap.gateCredentialHash, true));
+    const parentCredential = await db
+      .selectFrom('livekit_gate_credentials')
+      .select('metadata')
+      .where('id', '=', owner.id)
+      .executeTakeFirstOrThrow();
+    assert.deepEqual(parentCredential.metadata, { mixedCompatible: true });
+    const validUntil = new Date(Date.now() + 60_000);
+    assert.ok(await createNativeVoiceRepository(db).renew(owner.id, validUntil, validUntil));
+    const query = new URL(bootstrap.url).searchParams;
+    query.set('access_token', bootstrap.token);
+    const request = upgradeRequest('/rtc?' + query.toString());
+    const gate = createLiveKitAuthGateService({
+      pool: database.pool,
+      boundary,
+      apiKey: 'key',
+      apiSecret: 'secret',
+      upstreamUrl: 'ws://127.0.0.1:7880',
+      superviseWidgets: false
+    });
+    t.after(async () => {
+      await gate.stop();
+      await database.cleanup();
+    });
+    const server = gate.createServer();
+    for (let i = 0; i < 2; i++) assert.ok((await gate.authorize('/rtc/validate?' + query.toString(), {})).ok);
+    assert.equal((await owners.byId(owner.id))?.forwarded_at, null);
+    await assertSingleForward(server, request);
+    assert.ok((await owners.byId(owner.id))?.forwarded_at);
+    assert.ok(await owners.claimGrant(owner, 'PA_parent'));
+    assert.ok(await owners.finishGrant(owner, 'PA_parent'));
+    const children = createNativeVoiceMediaRepository(db);
+    const child = await children.begin(
+      {
+        roomId,
+        peerId,
+        generation: owner.generation,
+        sessionToken: 's'.repeat(32),
+        leaseId: owner.id,
+        operationId: randomUUID(),
+        sources: ['camera']
+      },
+      accountId
+    );
+    assert.ok(child);
+    const childAdmission = await provider.mixedBootstrap({
+      roomId,
+      peerId,
+      accountId,
+      leaseId: child.id,
+      ownerId: owner.id,
+      issuedAt: child.issued_at,
+      expiresAt: child.bootstrap_expires_at,
+      media,
+      epoch: owner.principal_epoch,
+      sources: ['camera']
+    });
+    assert.ok(await children.prepare(child, childAdmission.gateCredentialHash));
+    const childQuery = new URL(childAdmission.url).searchParams;
+    childQuery.set('access_token', childAdmission.token);
+    const childUrl = '/rtc?' + childQuery.toString();
+    const childDecision = await gate.authorize(childUrl, {});
+    assert.ok(childDecision.ok);
+    assert.ok((await gate.authorize(childUrl, {})).ok);
+    await assertSingleForward(server, upgradeRequest(childUrl));
+    assert.equal((await gate.authorize(childUrl, {})).ok, false);
+    assert.ok(await children.window(childDecision.claims, media));
+    assert.equal(await children.window(childDecision.claims, { ...media, revision: 0 }), null);
+    await owners.retireOwner(owner);
+    assert.equal(await children.window(childDecision.claims, media), null);
+  }
+);
+
+async function assertSingleForward(server: http.Server, request: ReturnType<typeof upgradeRequest>) {
+  const dials: FakeSocket[] = [];
+  const bothDialed = Promise.withResolvers<void>();
+  await withConnect(
+    () => {
+      const socket = new FakeSocket();
+      dials.push(socket);
+      if (dials.length === 2) bothDialed.resolve();
+      return socket;
+    },
+    async () => {
+      const clients = [new FakeSocket(), new FakeSocket()];
+      for (const client of clients) server.emit('upgrade', request, client, Buffer.alloc(0));
+      await bothDialed.promise;
+      for (const socket of dials) socket.emit('connect');
+      const deadline = Date.now() + 3500;
+      while (
+        (dials.filter((s) => s.writes.length > 0).length !== 1 || clients.filter((s) => s.destroyed).length !== 1) &&
+        Date.now() < deadline
+      )
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      assert.equal(dials.filter((s) => s.writes.length > 0).length, 1);
+      assert.equal(clients.filter((s) => s.destroyed).length, 1);
+    }
+  );
+}
+
+test(
+  'private call validates twice, consumes one concurrent forward and refuses reuse after upgrade',
+  { skip: !process.env.TEST_DATABASE_URL, timeout: 15000 },
+  async (t) => {
+    const { createTestDatabase } = await import('../../db-harness.ts');
+    const { pool, cleanup } = await createTestDatabase(t);
+    t.after(cleanup);
+    await pool.query(
+      "INSERT INTO users (id,login,display_name,password_hash,calls_from) VALUES ('alice','alice','Alice','x','everyone'),('bob','bob','Bob','x','everyone')"
+    );
+    const { room, callId } = await seedVoiceCall(pool, 'alice', 'bob');
+    const db = kyselyOn(pool);
+    const owners = createPrivateCallOwnerRepository(db);
+    const seat = {
+      callId,
+      roomId: room.id,
+      peerId: 'c-' + 'a'.repeat(32),
+      remotePeerId: 'c-' + 'b'.repeat(32),
+      accountId: 'alice',
+      sessionHash: 'd'.repeat(64),
+      transportId: randomUUID(),
+      seatProofHash: 'a'.repeat(64)
+    };
+    const row = await owners.begin(seat, randomUUID());
+    assert.ok(row);
+    const boundary = createCredentialBoundaryService({
+      secret: 'private-call-test-'.repeat(3),
+      roomStore: createGateCredentialRepository({ db })
+    });
+    const sfuPort = process.env.TEST_PRIVATE_CALL_LIVEKIT_PORT;
+    const apiKey = sfuPort ? 'devkey' : 'key';
+    const apiSecret = 'secret';
+    const upstreamUrl = sfuPort ? 'ws://127.0.0.1:' + String(Number(sfuPort)) : 'ws://127.0.0.1:7880';
+    const bootstrap = await createLiveKitCredentialProvider({
+      boundary,
+      apiKey,
+      apiSecret,
+      gateUrl: 'wss://gate'
+    }).privateCallBootstrap({
+      ...seat,
+      leaseId: row.id,
+      epoch: row.principal_epoch,
+      issuedAt: row.issued_at,
+      expiresAt: row.expires_at
+    });
+    assert.ok(await owners.prepare(row, bootstrap.gateCredentialHash));
+    const query = new URL(bootstrap.url).searchParams;
+    query.set('access_token', bootstrap.token);
+    const gate = createLiveKitAuthGateService({
+      pool,
+      boundary,
+      apiKey,
+      apiSecret,
+      upstreamUrl,
+      superviseWidgets: false
+    });
+    t.after(() => gate.stop());
+    for (let i = 0; i < 2; i++) assert.ok((await gate.authorize('/rtc/validate?' + query.toString(), {})).ok);
+    assert.equal((await owners.owner(callId, seat.accountId))?.forwarded_at, null);
+    const server = gate.createServer();
+    if (sfuPort) {
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      t.after(() => server.close());
+      const addr = server.address();
+      assert.ok(addr && typeof addr === 'object');
+      const host = '127.0.0.1:' + String(addr.port);
+      query.set('protocol', '15');
+      for (let i = 0; i < 2; i++) {
+        const response = await fetch('http://' + host + '/rtc/validate?' + query.toString());
+        assert.equal(response.status, 200);
+        await response.text();
+      }
+      const connect = () =>
+        new Promise<boolean>((resolve) => {
+          const socket = new WebSocket('ws://' + host + '/rtc?' + query.toString());
+          socket.addEventListener(
+            'message',
+            () => {
+              resolve(true);
+              socket.close();
+            },
+            { once: true }
+          );
+          socket.addEventListener('error', () => resolve(false), { once: true });
+          socket.addEventListener('close', () => resolve(false), { once: true });
+        });
+      const connected = await Promise.all([connect(), connect()]);
+      assert.equal(connected.filter(Boolean).length, 1);
+    } else {
+      await assertSingleForward(server, upgradeRequest('/rtc?' + query.toString()));
+    }
+    assert.ok((await owners.owner(callId, seat.accountId))?.forwarded_at);
+    assert.equal((await gate.authorize('/rtc/validate?' + query.toString(), {})).ok, false);
+  }
+);
+
 test('a moved room uses the trusted upstream and rejects an older admission after switching back', async () => {
   let assignment: { region: 'spb' | 'moscow'; revision: number } = { region: 'moscow', revision: 1 };
   const server = createGate({
@@ -142,6 +402,36 @@ test('a moved room uses the trusted upstream and rejects an older admission afte
       await flush();
       assert.equal(connections.length, 1);
       assert.match(outdated.writes[0] ?? '', /^HTTP\/1\.1 403 Forbidden/);
+    }
+  );
+});
+
+test('a single-node main upgrade checks admission on both sides of the upstream dial', async () => {
+  const steps: string[] = [];
+  const server = createGate({
+    boundary: {
+      authorizeCredential: async () => {
+        steps.push('authorized');
+        return { ok: true, claims: CLAIMS };
+      },
+      assertReady: async () => true
+    }
+  });
+  const upstream = new FakeSocket();
+  await withConnect(
+    () => {
+      steps.push('dial');
+      return upstream;
+    },
+    async () => {
+      server.emit('upgrade', upgradeRequest(), new FakeSocket(), Buffer.alloc(0));
+      await flush();
+      assert.deepEqual(steps, ['authorized', 'dial']);
+      assert.equal(upstream.writes.length, 0);
+      upstream.emit('connect');
+      await flush();
+      assert.deepEqual(steps, ['authorized', 'dial', 'authorized']);
+      assert.match(upstream.writes[0] ?? '', /^GET \/rtc/);
     }
   );
 });
@@ -623,7 +913,9 @@ test(
         while (upstreams.length < 2 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
         assert.equal(upstreams.length, 2);
         upstreams[1]?.emit('connect');
-        await flush();
+        // The gate rechecks membership against PostgreSQL after the upstream dial.
+        while (!upstreams[1]?.writes.length && Date.now() < deadline)
+          await new Promise((resolve) => setTimeout(resolve, 10));
         assert.match(upstreams[1]?.writes[0] ?? '', /^GET /);
         const receipt = await runWidgetRecovery({
           pool: db.pool,

@@ -540,8 +540,12 @@ test('a native voice companion removal is confirmed, bounded in time and fails c
   removeError = new Error('connection refused');
   await assert.rejects(admin.removeNativeVoiceParticipant('room-1', 'peer-1#voice.lease'), /connection refused/);
   removeError = null;
+  stillThere = true;
+  await assert.rejects(admin.removeNativeVoiceParticipant('room-1', 'peer-1#voice.lease'), /still present/);
+  stillThere = false;
   await admin.removeNativeVoiceParticipant('room-1', 'peer-1#voice.lease');
   assert.deepEqual(timeouts, [
+    NATIVE_VOICE_ADMIN_TIMEOUT_SECONDS,
     NATIVE_VOICE_ADMIN_TIMEOUT_SECONDS,
     NATIVE_VOICE_ADMIN_TIMEOUT_SECONDS,
     NATIVE_VOICE_ADMIN_TIMEOUT_SECONDS
@@ -556,6 +560,16 @@ test('a native voice companion removal is confirmed, bounded in time and fails c
     }
   });
   await assert.rejects(disabled.removeNativeVoiceParticipant('room-1', 'peer-1#voice.lease'), /unavailable/);
+});
+
+test('an empty participant lookup cannot confirm native voice retirement', async () => {
+  const client = {
+    async removeParticipant() {},
+    async getParticipant() {
+      return undefined;
+    }
+  };
+  await assert.rejects(removeNativeVoiceParticipant(client, 'vr-room-1', 'peer-1#voice.lease'), /unconfirmed/);
 });
 
 test('the default LiveKit admin client gives companion removal a short timeout', async () => {
@@ -590,12 +604,19 @@ test('companion removal uses the admitted SFU and revision after the room assign
     clientFactory: ({ adminUrl }) =>
       fake<LiveKitAdminClient>({
         async removeParticipant(room, identity) {
-          calls.push([adminUrl, room, identity]);
+          calls.push(['remove', adminUrl, room, identity]);
+        },
+        async getParticipant(room, identity) {
+          calls.push(['confirm', adminUrl, room, identity]);
+          throw new ServerError('twirp', 'participant does not exist', 404, 'not_found');
         }
       })
   });
   await admin.removeNativeVoiceParticipant('room-1', 'peer-1#voice.lease', { region: 'moscow', revision: 4 });
-  assert.deepEqual(calls, [['http://moscow:7880', 'vr-room-1~4', 'peer-1#voice.lease']]);
+  assert.deepEqual(calls, [
+    ['remove', 'http://moscow:7880', 'vr-room-1~4', 'peer-1#voice.lease'],
+    ['confirm', 'http://moscow:7880', 'vr-room-1~4', 'peer-1#voice.lease']
+  ]);
 });
 
 test('LiveKit admin server mute narrows the grant, mutes the mic and falls back to a disconnect', async () => {

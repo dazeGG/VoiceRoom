@@ -3,9 +3,10 @@
 import crypto from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import gateConfig from '../../config/livekit/external-auth-gate.v1.json' with { type: 'json' };
 
-export const LIVEKIT_REPLAY_VERSION = 'v1.13.11';
-export const LIVEKIT_REPLAY_IMAGE = `livekit/livekit-server:${LIVEKIT_REPLAY_VERSION}`;
+export const LIVEKIT_REPLAY_VERSION = 'v1.13.11-vr.1';
+export const LIVEKIT_REPLAY_IMAGE = gateConfig.internalLiveKit.image;
 
 const BASELINE_CASES = Object.freeze([
   {

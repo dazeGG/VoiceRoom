@@ -57,6 +57,11 @@ export interface VoiceJoinDeps {
   summaries?: Pick<ReturnType<typeof createRoomSummaries>, 'invalidateRecipients' | 'schedule'> | undefined;
   buildRoomSnapshot: (roomId: string, mode: RoomSnapshot['mode'], scope?: 'call') => Promise<RoomSnapshot | null>;
   nativeVoiceCapability?: ((roomId: string, peerId: string) => RoomSnapshot['nativeVoice']) | undefined;
+  nativeVoiceOwnerEligible?: ((roomId: string, peerId: string) => Promise<boolean>) | undefined;
+  nativeVoiceMixedEligible?: ((roomId: string, peerId: string) => Promise<boolean>) | undefined;
+  requireMixedCompatibility?: ((roomId: string) => Promise<void>) | undefined;
+  requireRawVideoCompatibility?: ((roomId: string) => Promise<void>) | undefined;
+  requireLegacyRoom?: ((roomId: string) => Promise<void>) | undefined;
   leaveVoiceRoom: (
     connection: WsConnection,
     payload: LeavePayload,
@@ -196,7 +201,8 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
     sessionUser: JoinUser,
     clientIp = '',
     requestId = '',
-    scope: 'room' | 'call' = 'room'
+    scope: 'room' | 'call' = 'room',
+    nativePrivateVoice = false
   ): Promise<JoinResult> {
     if (connection.roomSurface === 'widget' && connection.widgetQuiesced) return { ok: false, code: 'room_not_found' };
     const joinRequestSequence = ++joinRequestSequenceCounter;
@@ -386,6 +392,14 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
       }
 
       const transport = attachVoiceTransport(connection, roomId, peerId, sessionToken);
+      const mediaBarrier = !payload.nativeVoiceOwnerV2
+        ? deps.requireLegacyRoom
+        : !payload.nativeVoiceMixedV1
+          ? deps.requireMixedCompatibility
+          : !payload.nativeVoiceH264Receive
+            ? deps.requireRawVideoCompatibility
+            : undefined;
+      const waitForLegacyMedia = scope === 'room' && roomAllowsSurface(room, 'main') && mediaBarrier;
       const guestAvatar =
         !sessionUser && roomAllowsSurface(room, 'main')
           ? resolveGuestAvatar(payload.guestAvatar ?? null, payload.guestAvatarAccent, previous?.guestAvatar)
@@ -405,6 +419,14 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
         desktopVersion:
           connection.client === 'desktop_app' ? (payload.desktopVersion ?? previous?.desktopVersion ?? null) : null,
         ...(payload.nativeVoiceReceive && { nativeVoiceReceive: payload.nativeVoiceReceive }),
+        ...(payload.nativeVoiceOwnerV2 && { nativeVoiceOwnerV2: payload.nativeVoiceOwnerV2 }),
+        ...(payload.nativeVoiceMixedV1 && { nativeVoiceMixedV1: true as const }),
+        ...(payload.nativeVoiceH264Receive && { nativeVoiceH264Receive: true as const }),
+        mediaAdmissionPending: waitForLegacyMedia
+          ? payload.nativeVoiceOwnerV2 && payload.nativeVoiceMixedV1
+            ? ('raw-video' as const)
+            : true
+          : false,
         ...(payload.nativeVoicePolicyUpdates && { nativeVoicePolicyUpdates: payload.nativeVoicePolicyUpdates }),
         ...(previous?.nativeVoiceAttempt &&
           previous.accountUserId === sessionUser?.id && {
@@ -472,6 +494,22 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
         summaries?.schedule(roomId);
       }
 
+      if (waitForLegacyMedia) {
+        try {
+          await waitForLegacyMedia(roomId);
+        } catch {
+          releaseSeat(connection, roomId, peerId, transport.id, 'lost');
+          return { ok: false, code: 'room_media_unavailable', message: CLEANUP_INCOMPLETE };
+        }
+        if (
+          !isCurrentConnectionVoiceJoin(connection, connectionJoinIntent) ||
+          room.peers.get(peerId)?.transport?.id !== transport.id
+        ) {
+          return supersededVoiceJoin(connection, roomId, transport.id);
+        }
+        peer.mediaAdmissionPending = false;
+      }
+
       try {
         if (scope !== 'call') await queueRoomOccupancyTransition(roomId);
       } catch (error) {
@@ -510,6 +548,17 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
         return { ok: false, code: 'room_banned', message: 'Вы заблокированы в этой комнате' };
       }
 
+      const ownerEligible =
+        scope === 'room' &&
+        payload.nativeVoiceOwnerV2 &&
+        payload.nativeVoiceReceive &&
+        payload.nativeVoicePreference === 'on' &&
+        (room.kind ?? 'main') === 'main' &&
+        (await deps.nativeVoiceOwnerEligible?.(roomId, peerId).catch(() => false));
+      const mixedEligible =
+        ownerEligible &&
+        payload.nativeVoiceMixedV1 &&
+        (await deps.nativeVoiceMixedEligible?.(roomId, peerId).catch(() => false));
       const snapshot = await buildRoomSnapshot(roomId, 'active', scope === 'call' ? 'call' : undefined);
       if (
         !isCurrentConnectionVoiceJoin(connection, connectionJoinIntent) ||
@@ -522,10 +571,16 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
         const nativeVoice =
           capability?.stage === 'receive' && !payload.nativeVoiceReceive
             ? { ...capability, stage: 'internal-join' as const }
-            : capability;
+            : capability?.stage === 'receive' && ownerEligible
+              ? { ...capability, ownerV2: true as const, ...(mixedEligible && { mixedV1: true as const }) }
+              : capability;
         wsRegistry.sendToConnection(
           connection,
-          buildServerEnvelope('room.snapshot', { ...snapshot, ...(nativeVoice && { nativeVoice }) }, requestId)
+          buildServerEnvelope(
+            'room.snapshot',
+            { ...snapshot, ...(nativeVoice && { nativeVoice }), ...(nativePrivateVoice && { nativePrivateVoice }) },
+            requestId
+          )
         );
       }
 
@@ -552,7 +607,7 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
     ) => joinVoiceRoom(connection, payload, user, ip, requestId),
     joinCallVoice: (
       connection: WsConnection,
-      target: { roomId: string; peerId: string; seatToken: string },
+      target: { roomId: string; peerId: string; seatToken: string; nativePrivateVoice?: true },
       user: NonNullable<JoinUser>,
       ip: string,
       requestId?: string
@@ -563,7 +618,8 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
         user,
         ip,
         requestId,
-        'call'
+        'call',
+        connection.client === 'desktop_app' && target.nativePrivateVoice === true
       ),
     cancelConnectionVoiceJoin
   };

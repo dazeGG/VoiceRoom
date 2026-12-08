@@ -8,7 +8,9 @@ import type {
   CallMissedSeenBody,
   CallMissedUpdated,
   CallSnapshot,
-  CallVoiceTokenBody
+  CallVoiceTokenBody,
+  PrivateCallMediaLeaseRequest,
+  PrivateCallMediaRequest
 } from '@voiceroom/shared/contracts/rings';
 import type { ResolvedSession, SessionUser } from '../../app/context.ts';
 import { BoundedMap } from '../../lib/bounded-map.ts';
@@ -17,6 +19,7 @@ import { DomainError } from '../../platform/http/domain-error.ts';
 import type { AccountMessage } from '../../realtime/account-events.ts';
 import type { WsConnection } from '../../realtime/registry.ts';
 import type { JoinResult } from '../../realtime/voice-join.ts';
+import type { createPrivateCallVoice } from '../admission/private-call-voice.service.ts';
 import type { LiveKitAdmission } from '../admission/livekit-credential-provider.ts';
 import { directMessageFence } from '../messaging/dm-message-fence.repository.ts';
 import type { DirectMessage } from '../social/social-records.ts';
@@ -58,6 +61,7 @@ type Answer = CallAnswer | { retryAfterSeconds: number };
 type ActionResult =
   'stale' | 'accept' | 'open' | 'resume' | 'leave' | 'ring' | 'transfer' | { retryAfterSeconds: number };
 type VoicePort = {
+  privateCall?: ReturnType<typeof createPrivateCallVoice>;
   seat(roomId: string, peerId: string): { reconnectUntil: number | null; connection: WsConnection | null } | null;
   join(
     connection: WsConnection,
@@ -76,7 +80,9 @@ type VoicePort = {
   token(roomId: string, peerId: string, user: SessionUser): Promise<LiveKitAdmission>;
 };
 
-function seatId(userId: string): string {
+function seatId(call: VoiceCall, userId: string): string {
+  const rotated = call.callerId === userId ? call.privateCallerPeer : call.privateRecipientPeer;
+  if (rotated) return rotated;
   return `c-${createHash('sha256').update(userId).digest('hex').slice(0, 32)}`;
 }
 
@@ -120,6 +126,7 @@ export function createCallRingService({
   // after-commit effects, without holding transactions across voice operations.
   let work = Promise.resolve();
   const intents = new Map<string, SeatIntent>();
+  const browserHandoffs = new Map<string, { peerId: string; reconnectUntil: number }>();
   // An existing call has one durable creation key. Keep coalesced starts
   // fenced against a later attempt while this roster process is alive.
   const coalescedStarts = new BoundedMap<
@@ -151,7 +158,12 @@ export function createCallRingService({
 
   function seats(call: VoiceCall): CallSeat[] {
     return users(call).map((userId) => {
-      const seat = call.phase === 'closed' ? null : voice.seat(call.roomId, seatId(userId));
+      const peerId = seatId(call, userId);
+      const seat = call.phase === 'closed' ? null : voice.seat(call.roomId, peerId);
+      const handoff = call.phase === 'closed' ? undefined : browserHandoffs.get(key(call, userId));
+      if (!seat && handoff?.peerId === peerId) {
+        return { userId, status: 'reconnecting', reconnectUntil: handoff.reconnectUntil };
+      }
       return {
         userId,
         status: !seat ? 'absent' : seat.connection ? 'present' : 'reconnecting',
@@ -210,7 +222,8 @@ export function createCallRingService({
 
   function fenceSeat(call: VoiceCall, userId: string) {
     intents.delete(key(call, userId));
-    voice.fence(call.roomId, userId, seatId(userId));
+    browserHandoffs.delete(key(call, userId));
+    voice.fence(call.roomId, userId, seatId(call, userId));
   }
 
   async function publish(repository: NonNullable<ReturnType<typeof repo>>, change: Transition, ring = false) {
@@ -218,7 +231,8 @@ export function createCallRingService({
     if (call.phase === 'closed' && !scheduledClosedEvictions.has(call.id)) {
       for (const userId of users(call)) {
         intents.delete(key(call, userId));
-        if (!change.changed || voice.seat(call.roomId, seatId(userId))) fenceSeat(call, userId);
+        browserHandoffs.delete(key(call, userId));
+        if (!change.changed || voice.seat(call.roomId, seatId(call, userId))) fenceSeat(call, userId);
       }
       scheduledClosedEvictions.add(call.id);
     }
@@ -247,9 +261,10 @@ export function createCallRingService({
     let intent = intents.get(id);
     if (
       intent &&
-      (intent.joined
-        ? !voice.seat(call.roomId, intent.peerId)
-        : intent.expiresAt <= now || intent.attempt !== call.attempt)
+      (intent.peerId !== seatId(call, viewer.userId) ||
+        (intent.joined
+          ? !voice.seat(call.roomId, intent.peerId)
+          : intent.expiresAt <= now || intent.attempt !== call.attempt))
     ) {
       intents.delete(id);
       intent = undefined;
@@ -257,7 +272,7 @@ export function createCallRingService({
     if (call.phase === 'ringing' && call.attemptInviterUserId !== viewer.userId) return undefined;
     if (!intent && create) {
       intent = {
-        peerId: seatId(viewer.userId),
+        peerId: seatId(call, viewer.userId),
         seatToken: randomUUID(),
         sessionHash: viewer.sessionHash,
         expiresAt: now + graceMs,
@@ -290,7 +305,7 @@ export function createCallRingService({
       };
     });
     if (!fresh) return notFound();
-    if (event?.departed && !voice.seat(fresh.call.roomId, seatId(event.userId))) {
+    if (event?.departed && !voice.seat(fresh.call.roomId, seatId(fresh.call, event.userId))) {
       intents.delete(key(fresh.call, event.userId));
     }
     for (const seat of fresh.result) fenceSeat(fresh.call, seat.userId);
@@ -550,7 +565,9 @@ export function createCallRingService({
         }
         const result = await voice.join(connection, handoff, user, ip, requestId);
         if (result.ok) {
-          const intent = intents.get(key(call, user.id));
+          const id = key(call, user.id);
+          browserHandoffs.delete(id);
+          const intent = intents.get(id);
           if (intent) intent.joined = true;
           const current = await settle(call.id, user.id, { userId: user.id, departed: false });
           if (intent && result.reconnecting) intent.leaveSinceRevision = current.call.revision;
@@ -568,6 +585,107 @@ export function createCallRingService({
     return { ok: false, code: 'reconnect_finalize_failed' };
   }
 
+  function privateSeat(call: VoiceCall, handoff: Admission, viewer: Viewer) {
+    const peer = voice.seat(call.roomId, handoff.peerId)?.connection;
+    if (!peer || peer.closed || !peer.activeVoice || peer.authSessionHash !== viewer.sessionHash) return notFound();
+    return {
+      callId: call.id,
+      roomId: call.roomId,
+      peerId: handoff.peerId,
+      remotePeerId: seatId(call, otherParticipant(call, viewer.userId)),
+      accountId: viewer.userId,
+      sessionHash: viewer.sessionHash,
+      transportId: peer.activeVoice.transportId,
+      seatProofHash: createHash('sha256').update(handoff.seatToken).digest('hex')
+    };
+  }
+  async function activePrivateSeat(viewer: Viewer, id: string, proof: string) {
+    return serialize(async () => {
+      const { call, handoff } = await authorizeVoice(viewer, id, proof);
+      return privateSeat(call, handoff, viewer);
+    });
+  }
+  async function privateBootstrap(
+    viewer: Viewer,
+    id: string,
+    body: { seatToken: string; operationId: string; mixed?: 1; optIn?: true }
+  ) {
+    if (!voice.privateCall) return notFound();
+    return voice.privateCall.bootstrap(await activePrivateSeat(viewer, id, body.seatToken), body.operationId, {
+      mixed: body.mixed === 1,
+      optIn: body.optIn === true
+    });
+  }
+  async function privateActivate(viewer: Viewer, id: string, body: { seatToken: string; generation: string }) {
+    if (!voice.privateCall) return notFound();
+    return voice.privateCall.activate(await activePrivateSeat(viewer, id, body.seatToken), body.generation);
+  }
+  async function privateMediaAdmit(viewer: Viewer, id: string, body: PrivateCallMediaRequest) {
+    const media = voice.privateCall?.media;
+    if (!media) return notFound();
+    return media.admit(await activePrivateSeat(viewer, id, body.seatToken), body);
+  }
+  async function privateMediaUse(
+    viewer: Viewer,
+    id: string,
+    action: 'activate' | 'renew' | 'retire',
+    body: PrivateCallMediaLeaseRequest
+  ) {
+    const media = voice.privateCall?.media;
+    if (!media) return notFound();
+    return media.use(action, await activePrivateSeat(viewer, id, body.seatToken), body);
+  }
+  async function privateMediaMapping(viewer: Viewer, id: string, body: { seatToken: string; generation: string }) {
+    const media = voice.privateCall?.media;
+    if (!media) return notFound();
+    return media.mapping(await activePrivateSeat(viewer, id, body.seatToken), body.generation);
+  }
+  async function browserHandoff(viewer: Viewer, id: string, room: string, oldPeer: string) {
+    // A slow SFU can hold only this old seat, never the global ring-command queue.
+    if (voice.seat(room, oldPeer)) voice.fence(room, viewer.userId, oldPeer);
+    const cleanup = voice.cleanup.wait(room, oldPeer);
+    if (cleanup && !(await cleanup))
+      throw new DomainError('livekit_gate_unavailable', 503, 'Previous call seat cleanup is pending');
+    return serialize(async () => {
+      const { call, now } = await settle(id, viewer.userId);
+      if (call.phase === 'closed' || seatId(call, viewer.userId) === oldPeer) return notFound();
+      const next = admission(call, viewer, now, true);
+      if (!next) return notFound();
+      return next;
+    });
+  }
+  async function privateBrowser(viewer: Viewer, id: string, body: { seatToken: string; generation: string }) {
+    const mode = voice.privateCall;
+    if (!mode) return notFound();
+    const row = await mode.lookup(id, viewer.userId);
+    if (!row || row.account_id !== viewer.userId || row.id.replaceAll('-', '') !== body.generation) return notFound();
+    if (row.phase !== 'rotated') {
+      const seat = await activePrivateSeat(viewer, id, body.seatToken);
+      const handoffKey = `${id}:${viewer.userId}`;
+      // The durable peer ID changes before the client can join with its new proof.
+      if (!browserHandoffs.has(handoffKey)) {
+        browserHandoffs.set(handoffKey, {
+          peerId: row.browser_peer_id,
+          reconnectUntil: (clock ?? Date.now)() + graceMs
+        });
+      }
+      await mode.rotate(seat, body.generation);
+    } else if (
+      !tokensMatch(row.seat_proof_hash, createHash('sha256').update(body.seatToken).digest('hex')) ||
+      !tokensMatch(row.session_hash, viewer.sessionHash)
+    )
+      return notFound();
+    return { ok: true as const, voiceAdmission: await browserHandoff(viewer, id, row.room_id, row.peer_id) };
+  }
+  async function recoverBrowserHandoff(viewer: Viewer, pending: Promise<Answer>): Promise<Answer> {
+    const answer = await pending,
+      mode = voice.privateCall;
+    if (!mode || !('voiceAdmission' in answer) || !answer.voiceAdmission) return answer;
+    const row = await mode.recoverSeat(answer.call.id, viewer.userId, answer.voiceAdmission.peerId);
+    return row
+      ? { ...answer, voiceAdmission: await browserHandoff(viewer, row.call_id, row.room_id, row.peer_id) }
+      : answer;
+  }
   function token(user: SessionUser, sessionHash: string, id: string, body: CallVoiceTokenBody) {
     return serialize(async () => {
       const { call, handoff } = await authorizeVoice({ userId: user.id, sessionHash }, id, body.seatToken);
@@ -608,9 +726,11 @@ export function createCallRingService({
       const repository = repo();
       if (!repository) return;
       voice.cleanup.retry();
+      void voice.privateCall?.reconcile().catch(report);
       const now = await repository.now();
       for (const [id, intent] of intents) if (!intent.joined && intent.expiresAt <= now) intents.delete(id);
       for (const call of await repository.list()) await settle(call.id, null);
+      for (const [id, handoff] of browserHandoffs) if (handoff.reconnectUntil <= now) browserHandoffs.delete(id);
       await repository.checkpointConnected(now);
       for (const call of await repository.listClosed(now - CALL_RETENTION_MS)) {
         if (!voice.cleanup.pendingInRoom(call.roomId) && (await repository.prune(call, now))) {
@@ -624,6 +744,7 @@ export function createCallRingService({
     return serialize(async () => {
       const repository = repo();
       if (!repository) return;
+      void voice.privateCall?.reconcile().catch(report);
       const startedAt = await repository.now();
       for (const call of await repository.listClosed()) {
         await publish(repository, { call, now: startedAt, changed: false });
@@ -656,14 +777,25 @@ export function createCallRingService({
     refreshMissed,
     notificationTarget,
     details,
-    start,
+    start: (viewer: Viewer, peerId: string, requestId: string) =>
+      recoverBrowserHandoff(viewer, start(viewer, peerId, requestId)),
     joinVoice,
+    privateBootstrap,
+    privateActivate,
+    privateBrowser,
+    privateMediaAdmit,
+    privateMediaUse,
+    privateMediaMapping,
     token,
     rosterChanged,
     invalidate,
     maintenance,
     recover,
-    action: (viewer: Viewer, id: string, body: CallActionBody) => serialize(() => performAction(viewer, id, body))
+    action: (viewer: Viewer, id: string, body: CallActionBody) =>
+      recoverBrowserHandoff(
+        viewer,
+        serialize(() => performAction(viewer, id, body))
+      )
   };
 }
 

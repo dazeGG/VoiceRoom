@@ -1,3 +1,4 @@
+import { hasNativeOwner, requireBrowserMedia, syncNativeOwner } from '../services/native-voice-owner';
 import { t } from '@voiceroom/ui-kit/i18n';
 import {
   DEFAULT_GATE_THRESHOLD_DB,
@@ -12,6 +13,7 @@ import type { NoiseMode, NoiseModePreference } from '../core/config';
 import type { SelectOption } from '@voiceroom/ui-kit/components';
 import { listPhysicalDevices, withSavedDeviceMissing } from '@voiceroom/ui/device-list';
 import { removeStorage, writeStorage } from '../core/storage';
+import { hasMicrophoneCaptureIntent } from '../core/microphone-mute';
 import { useRoomDeviceUiStore } from '../core/room-device-ui.store';
 import { state } from '../core/room-runtime.store';
 import { clampGateThresholdDb, getDbMeterPosition, getNoiseModeLabel } from '../core/settings';
@@ -109,7 +111,7 @@ export function startMicrophoneCall(): void {
   automaticAttempts = 0;
   processorFallbacks = 0;
   processorFallbackActive = false;
-  state.autoNoiseRelieved = false;
+  if (!hasNativeOwner()) state.autoNoiseRelieved = false;
   reconsiderFailedCurrentProcessor();
 }
 
@@ -515,6 +517,10 @@ interface SwitchMicrophoneOptions {
 export async function switchMicrophone(options: SwitchMicrophoneOptions = {}): Promise<boolean> {
   manualDeviceBaseline ??= state.microphoneDeviceId;
   persistMicrophoneDeviceId(useRoomDeviceUiStore().microphoneId);
+  if (hasNativeOwner()) {
+    manualDeviceBaseline = null;
+    return (await requireBrowserMedia()) ?? false;
+  }
   if (currentAction || captureSlot || mutationSlot) {
     return queueManualIntent(() => performMicrophoneSwitch(options));
   }
@@ -875,7 +881,11 @@ export function attachMicrophone(options: { automatic?: boolean } = {}): Promise
 
 const ATTACH_TIMED_OUT_MESSAGE = 'Микрофон не ответил вовремя: попробуйте ещё раз';
 
-export async function attachMicrophoneOutcome(options: { automatic?: boolean } = {}): Promise<MicrophoneActionOutcome> {
+export async function attachMicrophoneOutcome(
+  options: { automatic?: boolean; onDemand?: boolean } = {}
+): Promise<MicrophoneActionOutcome> {
+  if (hasNativeOwner() || state.self?.serverMuted || state.outputMuted) return 'stale';
+  if (state.microphoneDeferred && (!options.onDemand || !hasMicrophoneCaptureIntent())) return 'stale';
   if (!state.joined || state.localStream) return 'stale';
   if (currentAction) return 'coalesced';
   if (captureSlot || mutationSlot) {
@@ -885,7 +895,14 @@ export async function attachMicrophoneOutcome(options: { automatic?: boolean } =
   currentAction = true;
   const version = ++actionVersion;
   const room = state.livekitRoom;
-  const isCurrent = () => version === actionVersion && state.joined && state.livekitRoom === room && !state.localStream;
+  const isCurrent = () =>
+    version === actionVersion &&
+    state.joined &&
+    state.livekitRoom === room &&
+    !state.localStream &&
+    !state.self?.serverMuted &&
+    !state.outputMuted &&
+    (!options.onDemand || (state.microphoneDeferred && hasMicrophoneCaptureIntent()));
   const deadline = performance.now() + MIC_ACTION_TIMEOUT_MS;
   let capture: MicrophoneCapture | null = null;
   try {
@@ -897,7 +914,7 @@ export async function attachMicrophoneOutcome(options: { automatic?: boolean } =
     capture = acquired;
     if (!isCurrent()) return 'stale';
     if (!room) return 'stale';
-    state.muted = true;
+    if (!options.onDemand) state.muted = true;
     const result = await mutateCandidate(room, null, capture, isCurrent, deadline);
     if (result.outcome !== 'applied' || !result.publication) {
       if (!options.automatic && version === actionVersion) {
@@ -907,6 +924,7 @@ export async function attachMicrophoneOutcome(options: { automatic?: boolean } =
       return result.outcome;
     }
     state.microphoneMissing = false;
+    state.microphoneDeferred = false;
     state.localMicPublication = result.publication;
     setLocalMicrophoneCapture(capture);
     acceptCommittedPreferences();
@@ -1400,6 +1418,11 @@ export async function relieveNoiseSuppression(): Promise<boolean | null> {
 export async function switchNoiseMode(mode = useRoomDeviceUiStore().noiseMode): Promise<void> {
   manualNoiseBaseline ??= state.noiseMode;
   setNoiseMode(mode);
+  if (hasNativeOwner()) {
+    manualNoiseBaseline = null;
+    syncNativeOwner();
+    return;
+  }
   processorFallbackActive = false;
   if (currentAction || captureSlot || mutationSlot) {
     await queueManualIntent(performNoiseSwitch);

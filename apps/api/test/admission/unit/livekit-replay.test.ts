@@ -12,18 +12,21 @@ const ReplayReport = Type.Object({
 });
 
 const repositoryRoot = path.resolve(import.meta.dirname, '../../../../..');
+const patchedImage =
+  'ghcr.io/dazegg/livekit-server:v1.13.11-vr.1@sha256:637c3df899b897110a93be2fe0eb1efd6dce5c4057cb50ae30fd6613d6277091';
 
-test('G04-A01 replay harness pins LiveKit v1.13.11 and records same-token baseline reconnects', async () => {
+test('G04-A01 replay harness pins patched LiveKit and records same-token baseline reconnects', async () => {
   const compose = fs.readFileSync(path.join(repositoryRoot, 'docker-compose.lkv.yml'), 'utf8');
-  assert.match(compose, /livekit\/livekit-server:v1\.13\.11/);
+  assert.ok(compose.split(/\r?\n/).includes(`    image: ${patchedImage}`));
   assert.match(compose, /partition-proxy/);
 
   const { LIVEKIT_REPLAY_IMAGE, runReplayScenario } =
     await import('../../../../../scripts/lkv/run-replay-scenario.mts');
   const report = runReplayScenario();
 
-  assert.equal(LIVEKIT_REPLAY_IMAGE, 'livekit/livekit-server:v1.13.11');
-  assert.equal(report.livekit.version, 'v1.13.11');
+  assert.equal(LIVEKIT_REPLAY_IMAGE, patchedImage);
+  assert.equal(report.livekit.image, patchedImage);
+  assert.equal(report.livekit.version, 'v1.13.11-vr.1');
   assert.equal(report.token.claims.video.roomJoin, true);
   assert.equal(report.summary.sameTokenReconnectAccepted, true);
   assert.equal(report.summary.strictInvalidationProven, false);
@@ -45,7 +48,7 @@ test('G04-A02 replay harness covers restart, partition and clock skew fixtures',
 
   const command = buildReplayTopologyCommand({ detach: true });
   assert.deepEqual(command.args, ['compose', '-f', 'docker-compose.lkv.yml', 'up', '-d']);
-  assert.equal(command.env.LIVEKIT_REPLAY_IMAGE, 'livekit/livekit-server:v1.13.11');
+  assert.equal(command.env.LIVEKIT_REPLAY_IMAGE, patchedImage);
 
   const proxy = createPartitionProxy({ listenPort: 0, targetHost: '127.0.0.1', targetPort: 9 });
   proxy.setMode('partitioned');

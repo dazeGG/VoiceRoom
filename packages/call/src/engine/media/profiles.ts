@@ -1,6 +1,17 @@
 import { t } from '@voiceroom/ui-kit/i18n';
-import type { ScreenShareCaptureOptions, ScreenSharePresets, TrackPublishOptions, VideoPreset } from 'livekit-client';
+import type {
+  ScreenShareCaptureOptions,
+  ScreenSharePresets,
+  Track,
+  TrackPublishOptions,
+  VideoPreset
+} from 'livekit-client';
 import {
+  CAMERA_CAPTURE,
+  CAMERA_SIMULCAST_LAYERS,
+  CAMERA_VIDEO_BACKUP_CODEC,
+  CAMERA_VIDEO_BITRATE,
+  SCREEN_AUDIO_BITRATE,
   DEFAULT_SCREEN_FPS,
   DEFAULT_SCREEN_FPS_ID,
   DEFAULT_SCREEN_QUALITY,
@@ -108,8 +119,11 @@ export function createScreenProfileId(qualityId: string, fpsId: string): string 
  * and lower CPU. Either way the VP8 backup codec covers viewers that cannot
  * decode the primary one.
  */
-function supportsVideoCodec(pattern: RegExp): boolean {
-  const codecs = RTCRtpSender.getCapabilities?.('video')?.codecs || [];
+type SenderCapabilities = Pick<typeof RTCRtpSender, 'getCapabilities'>;
+type PublishingSdk = { Track: typeof Track; VideoPreset: typeof VideoPreset };
+
+function supportsVideoCodec(pattern: RegExp, sender: SenderCapabilities = globalThis.RTCRtpSender): boolean {
+  const codecs = sender?.getCapabilities?.('video')?.codecs || [];
   return codecs.some((codec) => pattern.test(codec.mimeType));
 }
 
@@ -118,15 +132,17 @@ function supportsVideoCodec(pattern: RegExp): boolean {
  * cards encode and nearly all decode it in hardware, where VP8 stays on the
  * CPU. VP8 is the fallback, and the backup codec for viewers without H.264.
  */
-export function getPreferredCameraVideoCodec(): 'h264' | 'vp8' {
-  return supportsVideoCodec(/video\/h264/i) ? 'h264' : 'vp8';
+export function getPreferredCameraVideoCodec(sender?: SenderCapabilities): 'h264' | 'vp8' {
+  return supportsVideoCodec(/video\/h264/i, sender) ? 'h264' : 'vp8';
 }
 
-export function getPreferredScreenVideoCodec(contentHint = 'motion'): 'h264' | 'vp9' | 'vp8' {
-  const supports = supportsVideoCodec;
+export function getPreferredScreenVideoCodec(
+  contentHint = 'motion',
+  sender?: SenderCapabilities
+): 'h264' | 'vp9' | 'vp8' {
   const order = contentHint === 'detail' ? (['vp9', 'h264'] as const) : (['h264', 'vp9'] as const);
   for (const codec of order) {
-    if (supports(codec === 'vp9' ? /video\/vp9/i : /video\/h264/i)) return codec;
+    if (supportsVideoCodec(codec === 'vp9' ? /video\/vp9/i : /video\/h264/i, sender)) return codec;
   }
   return 'vp8';
 }
@@ -139,8 +155,44 @@ export function getPreferredScreenVideoCodec(contentHint = 'motion'): 'h264' | '
 export const SCREEN_DEGRADATION_PREFERENCE: RTCDegradationPreference = 'maintain-resolution';
 
 export async function getScreenPublishVideoOptions(profile: ScreenProfile): Promise<TrackPublishOptions> {
-  const { Track, VideoPreset } = await loadLiveKitClient();
-  const videoCodec = getPreferredScreenVideoCodec(profile.contentHint);
+  return screenPublishOptions(await loadLiveKitClient(), profile);
+}
+
+export function cameraPublishOptions(
+  { Track, VideoPreset }: PublishingSdk,
+  videoCodec = getPreferredCameraVideoCodec()
+): TrackPublishOptions {
+  const encoding = { maxBitrate: CAMERA_VIDEO_BITRATE, maxFramerate: CAMERA_CAPTURE.frameRate };
+  return {
+    name: 'camera',
+    simulcast: true,
+    source: Track.Source.Camera,
+    videoCodec,
+    backupCodec: videoCodec === CAMERA_VIDEO_BACKUP_CODEC ? false : { codec: CAMERA_VIDEO_BACKUP_CODEC, encoding },
+    videoEncoding: encoding,
+    videoSimulcastLayers: CAMERA_SIMULCAST_LAYERS.map(
+      (layer) => new VideoPreset(layer.width, layer.height, layer.bitrate, CAMERA_CAPTURE.frameRate)
+    )
+  };
+}
+
+export function screenAudioPublishOptions({ Track }: Pick<PublishingSdk, 'Track'>): TrackPublishOptions {
+  return {
+    name: 'screen-audio',
+    source: Track.Source.ScreenShareAudio,
+    audioPreset: { maxBitrate: SCREEN_AUDIO_BITRATE, priority: 'low' },
+    dtx: false,
+    forceStereo: true,
+    red: false
+  };
+}
+
+export function screenPublishOptions(
+  { Track, VideoPreset }: PublishingSdk,
+  profile: ScreenProfile,
+  sender?: SenderCapabilities
+): TrackPublishOptions {
+  const videoCodec = getPreferredScreenVideoCodec(profile.contentHint, sender);
   const encoding = {
     maxBitrate: profile.videoBitrate,
     maxFramerate: profile.frameRate
@@ -163,6 +215,25 @@ export async function getScreenPublishVideoOptions(profile: ScreenProfile): Prom
     source: Track.Source.ScreenShare,
     videoCodec
   };
+}
+
+export function cameraVideoConstraints(): MediaTrackConstraints {
+  return {
+    width: { ideal: CAMERA_CAPTURE.width },
+    height: { ideal: CAMERA_CAPTURE.height },
+    frameRate: { ideal: CAMERA_CAPTURE.frameRate, max: CAMERA_CAPTURE.frameRate }
+  };
+}
+
+export function screenVideoConstraints(profile: ScreenProfile): MediaTrackConstraints {
+  const frameRate = { ideal: profile.frameRate, max: profile.frameRate };
+  return profile.qualityId === 'source'
+    ? { frameRate }
+    : {
+        frameRate,
+        width: { ideal: profile.width, max: profile.width },
+        height: { ideal: profile.height, max: profile.height }
+      };
 }
 
 function getScreenSimulcastLayers(profile: ScreenProfile, VideoPresetClass: typeof VideoPreset): VideoPreset[] {

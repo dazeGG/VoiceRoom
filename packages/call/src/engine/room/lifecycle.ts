@@ -1,4 +1,5 @@
 import { callPageState } from '../core/call-page.store';
+import { advanceMediaOwnersRoom } from '../core/media-owners';
 import type { RoomMediaRegion } from '@voiceroom/shared/contracts/rooms';
 // Shared room-updated/room-deleted dispatcher. Lifecycle frames arrive over the
 // app WebSocket (room.updated/room.deleted, handleServerMessage in room.ts), and
@@ -9,6 +10,7 @@ import type { RoomLifecycleSummary } from '../core/types';
 import { getCallPorts } from '../ports';
 import { state } from '../core/room-runtime.store';
 import { requestLiveKitReplacement } from '../recovery/room-recovery';
+import { requireBrowserMedia } from '../services/native-voice-owner';
 import { suspendNativeVoiceForMediaChange } from '../services/native-voice-receive';
 import { showToast } from '../ui/toast';
 
@@ -32,7 +34,9 @@ export function applyRoomMediaRegion(
 
   state.roomMediaRegion = input.region;
   state.roomMediaRevision = input.revision;
+  advanceMediaOwnersRoom(input.roomId, input.revision);
   if (state.joined && (previous !== null || (changed && input.revision > 0))) {
+    if (requireBrowserMedia()) return;
     suspendNativeVoiceForMediaChange();
     void requestLiveKitReplacement();
   }

@@ -14,6 +14,8 @@ import { kyselyOn } from '../platform/db/kysely.ts';
 import { revokePrincipalInTransaction } from '../domains/admission/gate-credential.repository.ts';
 import type { LiveKitTarget } from '../domains/admission/livekit-config.ts';
 import { createNativeVoiceRepository } from '../domains/admission/native-voice.repository.ts';
+import { createPrivateCallOwnerRepository } from '../domains/admission/private-call-owner.repository.ts';
+import { createPrivateCallMediaRepository } from '../domains/admission/private-call-media.repository.ts';
 import { LOG_EVENTS } from '../lib/log-events.ts';
 import { createRoomStore } from './room-store.ts';
 import { createUserStore } from './user-store.ts';
@@ -91,6 +93,7 @@ export type ServiceRegistryConfig = {
   SESSION_TTL_MS: number;
   GEOIP_DB_PATH: string;
   LIVEKIT_GATE_SECRET: string;
+  LIVEKIT_ROOM_PREFIX?: string;
   LIVEKIT_GATE_CREDENTIAL_TTL_SECONDS: number;
   LIVEKIT_TOKEN_TTL_SECONDS: number;
   MAX_ROOM_BANS: number;
@@ -329,6 +332,7 @@ export function createServiceRegistry(config: ServiceRegistryConfig, deps: Servi
     createLiveKitProvider({
       boundary: credentialBoundary.get(),
       livekit: deps.getLiveKitConfig(),
+      roomPrefix: config.LIVEKIT_ROOM_PREFIX,
       ...(deps.resolveLiveKitTarget && { resolveTarget: deps.resolveLiveKitTarget }),
       tokenTtlSeconds: LIVEKIT_TOKEN_TTL_SECONDS
     })
@@ -336,6 +340,8 @@ export function createServiceRegistry(config: ServiceRegistryConfig, deps: Servi
 
   const accountDeletions = pooled((pool) => createAccountDeletionRepository({ pool }));
   const nativeVoice = pooled((pool) => createNativeVoiceRepository(kyselyOn(pool)));
+  const privateCallOwner = pooled((pool) => createPrivateCallOwnerRepository(kyselyOn(pool)));
+  const privateCallMedia = pooled((pool) => createPrivateCallMediaRepository(kyselyOn(pool)));
   const reportRepository = pooled((pool) => createReportRepository({ pool }));
   const callFeedback = pooled((pool) => createCallFeedbackRepository({ pool }));
   const voiceSessions = pooled((pool) => createVoiceSessionRepository({ pool, describeAddress }));
@@ -539,6 +545,8 @@ export function createServiceRegistry(config: ServiceRegistryConfig, deps: Servi
     getMediaServices: () => media.get(),
     getCredentialBoundary: () => credentialBoundary.get(),
     getNativeVoiceRepository: () => nativeVoice.get(),
+    getPrivateCallOwnerRepository: () => privateCallOwner.get(),
+    getPrivateCallMediaRepository: () => privateCallMedia.get(),
     getLiveKitCredentialProvider: () => liveKitCredentials.get(),
     getMembershipServices: () => memberships.get(),
     getLinkPreviewService: () => (LINK_PREVIEWS_ENABLED ? linkPreviews.get() : null),

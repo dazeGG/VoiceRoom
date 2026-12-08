@@ -56,8 +56,9 @@ export function getStoredNoiseMode(): NoiseModePreference {
   return migrated;
 }
 
-export function resolveNoiseMode(mode: NoiseModePreference): NoiseMode {
-  return mode === 'auto' ? 'rnnoise' : mode;
+export function resolveNoiseMode(mode: NoiseModePreference, autoRelieved = false): NoiseMode {
+  if (mode === 'auto') return autoRelieved ? 'browser' : 'rnnoise';
+  return mode;
 }
 
 export function getStoredNotificationVolume(): number {

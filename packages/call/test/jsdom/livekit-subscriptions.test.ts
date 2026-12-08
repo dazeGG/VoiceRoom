@@ -34,6 +34,138 @@ test('a native voice companion does not become a duplicate participant before or
   expect(mic.calls.subscribed).toEqual([]);
 });
 
+test('only the authorized media generation plays audio under the logical roster identity', async () => {
+  const lk = await loadLiveKitHarness({ autoResolveClient: true });
+  const { applyMediaOwners, advanceMediaOwnersRoom } = await import('../../src/engine/core/media-owners');
+  const peerId = 'peer-canonical';
+  const oldId = peerId + '#owner.' + '1'.repeat(32);
+  const newId = peerId + '#owner.' + '2'.repeat(32);
+  const first = fakePublication('microphone');
+  const second = fakePublication('microphone');
+  lk.syncParticipant(fakeParticipant(oldId, [first.publication]));
+  lk.syncParticipant(fakeParticipant(newId, [second.publication]));
+  lk.state.serverPeerIds.add(peerId);
+  lk.state.serverPeerSyncReady = true;
+  expect(
+    applyMediaOwners('room', { version: 2, mediaRevision: 11, revision: 1, owners: [{ peerId, identity: oldId }] })
+  ).toBe(true);
+  expect(lk.service.syncLiveKitParticipantById(peerId)?.id).toBe(peerId);
+  expect(first.calls.subscribed).toEqual([true]);
+  expect(second.calls.subscribed).toEqual([]);
+  expect(
+    applyMediaOwners('room', { version: 2, mediaRevision: 11, revision: 2, owners: [{ peerId, identity: newId }] })
+  ).toBe(true);
+  lk.service.syncLiveKitParticipants();
+  expect(first.calls.subscribed).toEqual([true, false]);
+  expect(second.calls.subscribed).toEqual([true]);
+  expect([...lk.state.peers.keys()]).toEqual([peerId]);
+  expect(
+    applyMediaOwners('room', { version: 2, mediaRevision: 11, revision: 1, owners: [{ peerId, identity: oldId }] })
+  ).toBe(false);
+  expect(
+    applyMediaOwners('room', {
+      version: 2,
+      mediaRevision: 11,
+      revision: 3,
+      owners: [{ peerId: 'other-person', identity: newId }]
+    })
+  ).toBe(false);
+  expect(lk.service.syncLiveKitParticipantById(peerId)?.livekitParticipant?.identity).toBe(newId);
+  advanceMediaOwnersRoom('room', 12);
+  const canonical = fakePublication('microphone');
+  lk.syncParticipant(fakeParticipant(peerId, [canonical.publication]));
+  expect(
+    applyMediaOwners('room', { version: 2, mediaRevision: 11, revision: 99, owners: [{ peerId, identity: oldId }] })
+  ).toBe(false);
+  expect(lk.service.syncLiveKitParticipantById(peerId)?.livekitParticipant?.identity).toBe(peerId);
+  expect(canonical.calls.subscribed).toContain(true);
+});
+
+test('a mapped camera and a separate native microphone share one roster peer across camera retirement', async () => {
+  const lk = await loadLiveKitHarness({ autoResolveClient: true });
+  const { applyMediaOwners, mediaPeerId } = await import('../../src/engine/core/media-owners');
+  const peerId = 'mixed-peer-a';
+  const identity = peerId + '#owner.' + '1'.repeat(32);
+  const child = peerId + '#media.' + '2'.repeat(32);
+  const camera = fakePublication('camera');
+  const mic = fakePublication('microphone');
+  const wrongMic = fakePublication('microphone');
+  const wrongScreen = fakePublication('screen-video');
+  const media = fakeParticipant(child, [camera.publication, wrongMic.publication, wrongScreen.publication]);
+  const voice = fakeParticipant(identity, [mic.publication]);
+  lk.syncParticipant(media);
+  lk.syncParticipant(voice);
+  expect(
+    applyMediaOwners('room', {
+      version: 2,
+      mediaRevision: 17,
+      revision: 1,
+      owners: [{ peerId, identity, media: { identity: child, sources: ['camera'] } }]
+    })
+  ).toBe(true);
+  expect(lk.service.syncLiveKitParticipantById(peerId)).toBeNull();
+  lk.state.serverPeerIds.add(peerId);
+  lk.state.serverPeerSyncReady = true;
+  const peer = lk.service.syncLiveKitParticipantById(peerId);
+  expect([...lk.state.peers.keys()]).toEqual([peerId]);
+  expect(peer?.livekitParticipant?.identity).toBe(identity);
+  expect(peer?.livekitMediaParticipant?.identity).toBe(child);
+  expect(camera.calls.subscribed).toEqual([true]);
+  expect(mic.calls.subscribed).toEqual([true]);
+  lk.state.viewedScreenPeerId = peerId;
+  lk.service.syncLiveKitVoiceSubscriptions();
+  lk.service.syncLiveKitScreenSubscriptions(peer);
+  await flushMicrotasks();
+  expect(wrongMic.calls.subscribed).not.toContain(true);
+  expect(wrongScreen.calls.subscribed).not.toContain(true);
+  expect(wrongScreen.calls.quality).toEqual([]);
+  expect(mediaPeerId(child, 'screen_share_audio')).toBeUndefined();
+  expect(applyMediaOwners('room', { version: 2, mediaRevision: 17, revision: 2, owners: [{ peerId, identity }] })).toBe(
+    true
+  );
+  lk.service.syncLiveKitParticipants();
+  expect(camera.calls.subscribed).toEqual([true, false]);
+  expect(mic.calls.subscribed).toEqual([true]);
+  expect(peer?.livekitMediaParticipant).toBeNull();
+  expect(peer?.livekitParticipant?.identity).toBe(identity);
+});
+
+test('revoking native camera permission keeps the microphone subscribed on the same participant', async () => {
+  const lk = await loadLiveKitHarness({ autoResolveClient: true });
+  const { applyMediaOwners } = await import('../../src/engine/core/media-owners');
+  const peerId = 'raw-peer';
+  const identity = peerId + '#owner.' + '1'.repeat(32);
+  const microphone = fakePublication('microphone');
+  const camera = fakePublication('camera');
+  const audio = fakePublication('screen-audio');
+  const publisher = fakeParticipant(identity, [microphone.publication, camera.publication, audio.publication]);
+  lk.syncParticipant(publisher);
+  lk.state.serverPeerIds.add(peerId);
+  lk.state.serverPeerSyncReady = true;
+  expect(
+    applyMediaOwners('room', {
+      version: 2,
+      mediaRevision: 17,
+      revision: 1,
+      owners: [{ peerId, identity, rawVideo: ['camera'] }]
+    })
+  ).toBe(true);
+  const peer = lk.service.syncLiveKitParticipantById(peerId);
+  expect(peer?.livekitParticipant?.identity).toBe(identity);
+  expect(peer?.livekitMediaParticipant?.identity).toBe(identity);
+  expect(microphone.calls.subscribed).toEqual([true]);
+  expect(camera.calls.subscribed).toEqual([true]);
+  expect(audio.calls.subscribed).not.toContain(true);
+
+  expect(applyMediaOwners('room', { version: 2, mediaRevision: 17, revision: 2, owners: [{ peerId, identity }] })).toBe(
+    true
+  );
+  lk.service.syncLiveKitParticipants();
+  expect(peer?.livekitMediaParticipant).toBeNull();
+  expect(camera.calls.subscribed).toEqual([true, false]);
+  expect(microphone.calls.subscribed).toEqual([true]);
+});
+
 test('remote voices are subscribed while the output is on and unsubscribed while deafened', async () => {
   const lk = await loadLiveKitHarness({ autoResolveClient: true });
   const mic = fakePublication('microphone', { isSubscribed: true, track: liveAudioTrack() });

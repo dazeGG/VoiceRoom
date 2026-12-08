@@ -7,7 +7,7 @@ import { RoomServiceClient } from 'livekit-server-sdk';
 import type pg from 'pg';
 import { createDbPool } from '../../platform/db/pool.ts';
 import { readDatabaseConfig } from '../../lib/config.ts';
-import { createGateCredentialSigner } from './gate-credential-signer.ts';
+import { createGateCredentialSigner, type GateClaims } from './gate-credential-signer.ts';
 import {
   createCredentialBoundaryService,
   type CredentialBoundaryService,
@@ -15,6 +15,9 @@ import {
 } from './credential-boundary.service.ts';
 import { kyselyOn } from '../../platform/db/kysely.ts';
 import { createGateCredentialRepository } from './gate-credential.repository.ts';
+import { createNativeVoiceMediaRepository } from './native-voice-media.repository.ts';
+import { createPrivateCallOwnerRepository } from './private-call-owner.repository.ts';
+import { createPrivateCallMediaRepository } from './private-call-media.repository.ts';
 import { callGateAllows } from './call-gate.repository.ts';
 import { LOG_EVENTS } from '../../lib/log-events.ts';
 import { createLogger } from '../../lib/logger.ts';
@@ -23,7 +26,12 @@ import { readLiveKitGateConfig } from '../../app/config.ts';
 import { createPersonalLogger } from '../../platform/personal-logger.ts';
 import { createNativeVoiceRepository } from './native-voice.repository.ts';
 import { createNativeVoiceRecovery } from './native-voice-recovery.service.ts';
-import { isUuid, nativeVoiceIdentity } from '@voiceroom/shared/validation';
+import {
+  isUuid,
+  nativeVoiceIdentity,
+  nativeVoiceMediaIdentity,
+  nativeVoiceOwnerIdentity
+} from '@voiceroom/shared/validation';
 import { NATIVE_VOICE_ADMIN_TIMEOUT_SECONDS, removeNativeVoiceParticipant } from './livekit-admin.ts';
 import { liveKitHttpUrl, type RoomMediaAssignment } from './livekit-config.ts';
 import { createNativeVoiceWatchdog, type CompanionWindow } from './native-voice-watchdog.service.ts';
@@ -38,7 +46,7 @@ type GateMediaAssignment = RoomMediaAssignment & { roomId: string };
 type GateDecision =
   | {
       ok: true;
-      claims: unknown;
+      claims: GateClaims;
       strippedPath: string;
       widget?: boolean;
       call?: boolean;
@@ -169,8 +177,8 @@ function createLiveKitAuthGateService({
     throw new Error('The secondary LiveKit upstream must differ from the primary upstream');
   }
 
-  async function mediaForRoom(roomId: string): Promise<GateMediaAssignment | undefined> {
-    if (!secondaryUpstream) return undefined;
+  async function mediaForRoom(roomId: string, requireAssignment = false): Promise<GateMediaAssignment | undefined> {
+    if (!secondaryUpstream && !requireAssignment) return undefined;
     const assignment = lookupRoomMedia
       ? await lookupRoomMedia(roomId)
       : await db
@@ -200,6 +208,9 @@ function createLiveKitAuthGateService({
       roomStore: store,
       signer: createGateCredentialSigner({ secret })
     });
+  const mixedMedia = db ? createNativeVoiceMediaRepository(db) : null;
+  const privateCalls = pool ? createPrivateCallOwnerRepository(kyselyOn(pool)) : null;
+  const privateMedia = db ? createPrivateCallMediaRepository(db) : null;
   const nativeVoice = pool ? createNativeVoiceRepository(kyselyOn(pool)) : null;
   const primaryMedia: RoomMediaAssignment = { region: 'spb', revision: 0 };
   const createAdmin = (url: URL | null, key?: string, secret?: string) =>
@@ -237,6 +248,8 @@ function createLiveKitAuthGateService({
           admin,
           ...(secondaryAdmin && { secondaryAdmin }),
           repository: nativeVoice,
+          mediaRepository: mixedMedia,
+          privateMediaRepository: privateMedia,
           roomPrefix,
           watchdog,
           report: (err) =>
@@ -354,8 +367,16 @@ function createLiveKitAuthGateService({
     const { credential, strippedPath } = extractCredential(requestUrl);
     const result = await credentialBoundary.authorizeCredential(credential);
     if (!result.ok) return { ok: false, code: result.code, strippedPath };
-    const media = await mediaForRoom(result.claims.room);
-    if (headers !== undefined || result.claims.companion) {
+    const media = result.claims.privateCall
+      ? undefined
+      : await mediaForRoom(result.claims.room, result.claims.owner === true || !!result.claims.mediaOwner);
+    if (
+      headers !== undefined ||
+      result.claims.companion ||
+      result.claims.owner ||
+      result.claims.mediaOwner ||
+      result.claims.privateCall
+    ) {
       const binding = verifyAccessTokenBinding({
         claims: result.claims,
         requestUrl,
@@ -365,18 +386,50 @@ function createLiveKitAuthGateService({
       });
       if (!binding.ok) return { ok: false, code: binding.code, strippedPath };
     }
-    if (result.claims.companion) {
+    if (result.claims.companion || result.claims.owner || result.claims.mediaOwner) {
       const { cid, room, peer } = result.claims;
       const assignment = media ?? primaryMedia;
+      const ownerLease = result.claims.owner;
+      const mixedLease = result.claims.mediaOwner;
+      const privateMixed = result.claims.privateCall && mixedLease;
+      if (
+        mixedLease &&
+        !(privateMixed
+          ? await privateMedia?.allowsForward(result.claims)
+          : media && (await mixedMedia?.allowsForward(result.claims, media)))
+      )
+        return { ok: false, code: 'media_unavailable', strippedPath };
+      if (ownerLease && !media) return { ok: false, code: 'owner_unavailable', strippedPath };
       const window =
-        watchdog && adminFor(assignment) && isUuid(cid) ? await nativeVoice?.window(result.claims, assignment) : null;
+        watchdog && adminFor(assignment) && isUuid(cid)
+          ? await (mixedLease
+              ? privateMixed
+                ? privateMedia?.window(result.claims)
+                : mixedMedia?.window(result.claims, assignment)
+              : ownerLease
+                ? nativeVoice?.ownerWindow(result.claims, assignment)
+                : nativeVoice?.window(result.claims, assignment))
+          : null;
       if (window) {
-        const companion = { room, identity: nativeVoiceIdentity(peer, cid), media: assignment, ...window };
+        const companion = {
+          room,
+          identity: mixedLease
+            ? nativeVoiceMediaIdentity(peer, cid)
+            : ownerLease
+              ? nativeVoiceOwnerIdentity(peer, cid)
+              : nativeVoiceIdentity(peer, cid),
+          media: assignment,
+          ...window
+        };
         if (watchdog?.allows(companion)) {
           return { ok: true, claims: result.claims, strippedPath, companion, ...(media && { media }) };
         }
       }
-      return { ok: false, code: 'companion_unavailable', strippedPath };
+      return {
+        ok: false,
+        code: mixedLease ? 'media_unavailable' : ownerLease ? 'owner_unavailable' : 'companion_unavailable',
+        strippedPath
+      };
     }
     if (pool) {
       const room = await pool.query<{ kind: string }>('SELECT kind FROM rooms WHERE id=$1 AND deleted_at IS NULL', [
@@ -388,7 +441,8 @@ function createLiveKitAuthGateService({
           room.rows[0].kind !== 'call' ||
           !result.claims.call ||
           result.claims.pType !== 'account' ||
-          !(await callGateAllows(kyselyOn(pool), result.claims))
+          !(await callGateAllows(kyselyOn(pool), result.claims)) ||
+          (result.claims.privateCall && !(await privateCalls?.allowsForward(result.claims)))
         )
           return { ok: false, code: 'room_not_found', strippedPath };
         return { ok: true, claims: result.claims, strippedPath, call: true };
@@ -407,7 +461,12 @@ function createLiveKitAuthGateService({
   async function refreshCompanion(credential: string, media: RoomMediaAssignment) {
     const authorization = await credentialBoundary.authorizeCredential(credential);
     if (!authorization.ok || !nativeVoice) return null;
-    return nativeVoice.window(authorization.claims, media);
+    if (authorization.claims.mediaOwner && authorization.claims.privateCall)
+      return (await privateMedia?.window(authorization.claims)) ?? null;
+    if (authorization.claims.mediaOwner) return (await mixedMedia?.window(authorization.claims, media)) ?? null;
+    return authorization.claims.owner
+      ? nativeVoice.ownerWindow(authorization.claims, media)
+      : nativeVoice.window(authorization.claims, media);
   }
 
   function createServer(): http.Server {
@@ -496,10 +555,14 @@ function createLiveKitAuthGateService({
                 return;
               }
               try {
-                if (decision.media || decision.companion) {
+                // DNS and the TCP handshake can outlive a credential. Main-room
+                // upgrades need the final boundary read even on a single SFU.
+                if (!decision.widget && !decision.call) {
                   const fresh = await authorize(request.url, request.headers);
                   if (
                     !fresh.ok ||
+                    fresh.widget ||
+                    fresh.call ||
                     fresh.media?.revision !== decision.media?.revision ||
                     fresh.media?.region !== decision.media?.region ||
                     token.cancelled
@@ -510,6 +573,22 @@ function createLiveKitAuthGateService({
                   if (decision.companion) {
                     const companion = fresh.companion;
                     if (!companion || companion.identity !== decision.companion.identity) {
+                      cancel(token);
+                      return;
+                    }
+                    // This is the last asynchronous boundary before forwarding.
+                    // The single winner can only join read-only. A later upgrade,
+                    // including a reconnect with an SDK refresh, needs a new lease.
+                    if (
+                      (fresh.claims.owner || fresh.claims.mediaOwner) &&
+                      (!(fresh.claims.mediaOwner
+                        ? fresh.claims.privateCall
+                          ? await privateMedia?.consumeForward(fresh.claims)
+                          : await mixedMedia?.consumeForward(fresh.claims, companion.media)
+                        : await nativeVoice?.consumeOwnerForward(fresh.claims, companion.media)) ||
+                        token.cancelled ||
+                        !isSocketWritable(socket))
+                    ) {
                       cancel(token);
                       return;
                     }
@@ -551,7 +630,16 @@ function createLiveKitAuthGateService({
                 }
                 if (decision.call) {
                   const fresh = await authorize(request.url, request.headers);
-                  if (!fresh.ok || !fresh.call || token.cancelled) {
+                  if (
+                    !fresh.ok ||
+                    !fresh.call ||
+                    token.cancelled ||
+                    (fresh.claims.privateCall &&
+                      (!(await privateCalls?.consumeForward(fresh.claims)) ||
+                        token.cancelled ||
+                        !isSocketWritable(socket) ||
+                        !isSocketWritable(upstreamSocket)))
+                  ) {
                     cancel(token);
                     return;
                   }

@@ -1,13 +1,27 @@
 import { URL } from 'node:url';
+import { createHmac } from 'node:crypto';
 import { AccessToken } from 'livekit-server-sdk';
 import { normalizeLiveKitServerUrl } from '@voiceroom/shared/runtime-config';
-import { isLiveKitOnlyIdentity, nativeVoiceIdentity } from '@voiceroom/shared/validation';
+import {
+  isLiveKitOnlyIdentity,
+  isReservedPeerId,
+  isUuid,
+  nativeVoiceIdentity,
+  nativeVoiceOwnerIdentity,
+  nativeVoiceMediaIdentity,
+  normalizePeerId
+} from '@voiceroom/shared/validation';
 import type { RoomSurface } from '../rooms/room-surface.policy.ts';
-import type { CompanionCredential, CredentialIssue } from './credential-boundary.service.ts';
+import type { CompanionCredential, CredentialIssue, CredentialBoundaryService } from './credential-boundary.service.ts';
 import type { GatePrincipal } from './gate-principal.ts';
 import type { LiveKitTarget, RoomMediaAssignment } from './livekit-config.ts';
 import { liveKitPublishSources } from './livekit-publish.policy.ts';
-import { NATIVE_VOICE_LEASE_ATTRIBUTE } from './livekit-token-binding.mts';
+import {
+  DEFAULT_ROOM_PREFIX,
+  getLiveKitRoomName,
+  NATIVE_VOICE_LEASE_ATTRIBUTE,
+  NATIVE_VOICE_OWNER_ATTRIBUTE
+} from './livekit-token-binding.mts';
 
 // Cover the SFU's five-minute refresh interval even before its first refresh arrives.
 const SLIDING_COMPANION_TOKEN_TTL_SECONDS = 600;
@@ -30,19 +44,26 @@ function createLiveKitCredentialProvider({
   boundary,
   gateUrl,
   resolveTarget,
+  roomPrefix = DEFAULT_ROOM_PREFIX,
   tokenTtlSeconds = 6 * 60 * 60
 }: {
   apiKey?: string;
   apiSecret?: string;
   boundary: {
+    signMediaCredential?: CredentialBoundaryService['signMediaCredential'];
+    signPrivateCallCredential?: CredentialBoundaryService['signPrivateCallCredential'];
+    signOwnerCredential?: CredentialBoundaryService['signOwnerCredential'];
     issueCredential(input: {
       roomId: string;
       peerId: string;
       principal: GatePrincipal;
       companion?: CompanionCredential | undefined;
       call?: true | undefined;
+      ownerCompatible?: true | undefined;
+      mixedCompatible?: true | undefined;
     }): Promise<CredentialIssue>;
   };
+  roomPrefix?: string | undefined;
   gateUrl?: string;
   resolveTarget?: ((roomId: string) => Promise<LiveKitTarget>) | undefined;
   tokenTtlSeconds?: unknown;
@@ -61,6 +82,8 @@ function createLiveKitCredentialProvider({
     canPublishScreen = true,
     companion,
     companionMedia,
+    ownerCompatible,
+    mixedCompatible,
     call,
     e2ee
   }: {
@@ -75,6 +98,8 @@ function createLiveKitCredentialProvider({
     companion?: CompanionCredential;
     companionMedia?: RoomMediaAssignment;
     call?: true;
+    ownerCompatible?: true;
+    mixedCompatible?: true;
     /** A call client that agrees its E2EE key over participant attributes; only a call may ask. */
     e2ee?: true;
   } = {}): Promise<AdmissionIssue> {
@@ -108,6 +133,8 @@ function createLiveKitCredentialProvider({
       roomId,
       peerId,
       principal,
+      ...(mixedCompatible === true && surface === 'main' && !companion && !call && { mixedCompatible }),
+      ...(ownerCompatible === true && surface === 'main' && !companion && !call && { ownerCompatible }),
       ...(companion && { companion }),
       ...(call && { call })
     });
@@ -167,7 +194,151 @@ function createLiveKitCredentialProvider({
     );
   }
 
-  return Object.freeze({ issueAdmission, refreshCompanionToken });
+  type OwnerInput = Parameters<CredentialBoundaryService['signOwnerCredential']>[0] & {
+    expiresAt: Date;
+    media: RoomMediaAssignment;
+  };
+  type MixedInput = Parameters<CredentialBoundaryService['signMediaCredential']>[0] & {
+    expiresAt: Date;
+    media: RoomMediaAssignment;
+  };
+  function ownerBootstrap(input: OwnerInput) {
+    return roomBootstrap(input);
+  }
+  function mixedBootstrap(input: MixedInput) {
+    return roomBootstrap(input);
+  }
+
+  async function roomBootstrap(
+    input: OwnerInput | MixedInput
+  ): Promise<LiveKitAdmission & { gateCredentialHash: string }> {
+    const mixed = 'ownerId' in input;
+    const { peerId, leaseId, issuedAt, expiresAt, media } = input;
+    const nbf = Math.floor(issuedAt.getTime() / 1000);
+    const exp = Math.floor(expiresAt.getTime() / 1000);
+    if (
+      !input.roomId ||
+      !input.accountId ||
+      !peerId ||
+      normalizePeerId(peerId) !== peerId ||
+      isReservedPeerId(peerId) ||
+      !isUuid(leaseId) ||
+      !Number.isSafeInteger(nbf) ||
+      !Number.isSafeInteger(exp) ||
+      exp <= nbf
+    )
+      throw new Error('Invalid native voice owner bootstrap');
+    const target = await resolveTarget?.(input.roomId);
+    if (
+      !target?.enabled ||
+      !target.apiKey ||
+      !target.apiSecret ||
+      !target.roomName ||
+      !target.gateUrl ||
+      target.region !== media.region ||
+      target.revision !== media.revision
+    )
+      throw new Error('Native voice owner assignment unavailable');
+
+    const credential = mixed ? credentials.signMediaCredential?.(input) : credentials.signOwnerCredential?.(input);
+    if (!credential) throw new Error('Native voice bootstrap signer unavailable');
+    const url = new URL(normalizeLiveKitServerUrl(target.gateUrl));
+    url.searchParams.set('vr_gate_credential', credential.value);
+    // AccessToken.toJwt uses the current time. A replay of this transfer
+    // must keep its original not-before and expiry, including after restart.
+    const claims = {
+      iss: target.apiKey,
+      sub: mixed ? nativeVoiceMediaIdentity(peerId, leaseId) : nativeVoiceOwnerIdentity(peerId, leaseId),
+      nbf,
+      exp,
+      attributes: mixed
+        ? { 'vr.media.owner': input.ownerId, 'vr.media.lease': leaseId }
+        : { [NATIVE_VOICE_OWNER_ATTRIBUTE]: leaseId },
+      video: {
+        room: target.roomName,
+        roomJoin: true,
+        canSubscribe: true,
+        canPublish: false,
+        canPublishData: false,
+        canPublishSources: [],
+        canUpdateOwnMetadata: false,
+        hidden: false
+      }
+    };
+    const token = signBootstrapJwt(claims, target.apiSecret);
+    return {
+      gateCredentialId: leaseId,
+      gateCredentialHash: credential.hash,
+      room: target.roomName,
+      token,
+      ttlSeconds: exp - nbf,
+      url: url.toString()
+    };
+  }
+
+  async function privateCallBootstrap(
+    input: Parameters<CredentialBoundaryService['signPrivateCallCredential']>[0]
+  ): Promise<LiveKitAdmission & { gateCredentialHash: string }> {
+    if (!apiKey || !apiSecret || !gateUrl || !credentials.signPrivateCallCredential)
+      throw new Error('Private call admission unavailable');
+    const nbf = Math.floor(input.issuedAt.getTime() / 1000);
+    const exp = Math.floor(input.expiresAt.getTime() / 1000);
+    if (!Number.isSafeInteger(nbf) || !Number.isSafeInteger(exp) || exp <= nbf)
+      throw new Error('Invalid private call bootstrap lifetime');
+    const credential = credentials.signPrivateCallCredential(input);
+    const url = new URL(normalizeLiveKitServerUrl(gateUrl));
+    url.searchParams.set('vr_gate_credential', credential.value);
+    const room = getLiveKitRoomName(input.roomId, roomPrefix);
+    const token = signBootstrapJwt(
+      {
+        iss: apiKey,
+        sub: input.mixed ? nativeVoiceMediaIdentity(input.peerId, input.leaseId) : input.peerId,
+        nbf,
+        exp,
+        attributes: input.mixed
+          ? {
+              'vr.private.call': input.callId,
+              'vr.private.peer': input.remotePeerId,
+              'vr.private.remote-owner': input.mixed.remoteOwner,
+              'vr.media.owner': input.mixed.localOwner,
+              'vr.media.lease': input.leaseId
+            }
+          : {
+              'vr.private.call': input.callId,
+              'vr.private.peer': input.remotePeerId,
+              'vr.private.generation': input.leaseId.replaceAll('-', '')
+            },
+        video: {
+          room,
+          roomJoin: true,
+          canSubscribe: true,
+          canPublish: false,
+          canPublishData: false,
+          canPublishSources: [],
+          canUpdateOwnMetadata: !input.mixed
+        }
+      },
+      apiSecret
+    );
+    return {
+      gateCredentialId: input.leaseId,
+      gateCredentialHash: credential.hash,
+      token,
+      url: url.toString(),
+      room,
+      ttlSeconds: exp - nbf
+    };
+  }
+
+  return Object.freeze({ issueAdmission, refreshCompanionToken, ownerBootstrap, mixedBootstrap, privateCallBootstrap });
+}
+
+function signBootstrapJwt(claims: object, secret: string): string {
+  const payload =
+    Buffer.from('{"alg":"HS256","typ":"JWT"}').toString('base64url') +
+    '.' +
+    Buffer.from(JSON.stringify(claims)).toString('base64url');
+  return payload + '.' + createHmac('sha256', secret).update(payload).digest('base64url');
 }
 
 type CompanionTokenInput = { roomId: string; livekitRoom: string; peerId: string; id: string };

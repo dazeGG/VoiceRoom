@@ -1,8 +1,16 @@
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import type { FastifyInstance } from 'fastify';
-import { Failure } from '@voiceroom/shared/contracts/http';
-import { LiveKitAdmission } from '@voiceroom/shared/contracts/admission';
+import { Done, Failure } from '@voiceroom/shared/contracts/http';
+import { LiveKitAdmission, NativeVoiceMediaAcknowledgement } from '@voiceroom/shared/contracts/admission';
 import {
+  PrivateCallBootstrapBody,
+  PrivateCallOwnerBody,
+  PrivateCallBootstrap,
+  PrivateCallBrowser,
+  PrivateCallMediaAdmission,
+  PrivateCallMediaLeaseRequest,
+  PrivateCallMediaMapping,
+  PrivateCallMediaRequest,
   CallActionBody,
   CallAnswer,
   CallBootstrap,
@@ -96,6 +104,123 @@ export function registerCallRingRoutes(root: FastifyInstance, ctx: ApiContext, c
       return result;
     }
   );
+  app.post(
+    '/api/call-rings/:callId/native-voice',
+    {
+      schema: {
+        params: CallIdParams,
+        body: PrivateCallBootstrapBody,
+        response: { 200: PrivateCallBootstrap, '4xx': Failure, 503: Failure }
+      }
+    },
+    async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const { user, session } = await requireSession(ctx, request);
+      return calls.privateBootstrap(
+        { userId: user.id, sessionHash: session.tokenHash },
+        request.params.callId,
+        request.body
+      );
+    }
+  );
+  app.post(
+    '/api/call-rings/:callId/native-voice/activate',
+    {
+      schema: {
+        params: CallIdParams,
+        body: PrivateCallOwnerBody,
+        response: { 200: Done, '4xx': Failure, 503: Failure }
+      }
+    },
+    async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const { user, session } = await requireSession(ctx, request);
+      return calls.privateActivate(
+        { userId: user.id, sessionHash: session.tokenHash },
+        request.params.callId,
+        request.body
+      );
+    }
+  );
+  app.post(
+    '/api/call-rings/:callId/native-voice/browser',
+    {
+      schema: {
+        params: CallIdParams,
+        body: PrivateCallOwnerBody,
+        response: { 200: PrivateCallBrowser, '4xx': Failure, 503: Failure }
+      }
+    },
+    async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const { user, session } = await requireSession(ctx, request);
+      return calls.privateBrowser(
+        { userId: user.id, sessionHash: session.tokenHash },
+        request.params.callId,
+        request.body
+      );
+    }
+  );
+  app.post(
+    '/api/call-rings/:callId/native-voice/media',
+    {
+      schema: {
+        params: CallIdParams,
+        body: PrivateCallMediaRequest,
+        response: { 200: PrivateCallMediaAdmission, '4xx': Failure }
+      }
+    },
+    async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const { user, session } = await requireSession(ctx, request);
+      return calls.privateMediaAdmit(
+        { userId: user.id, sessionHash: session.tokenHash },
+        request.params.callId,
+        request.body
+      );
+    }
+  );
+  app.post(
+    '/api/call-rings/:callId/native-voice/media/mapping',
+    {
+      schema: {
+        params: CallIdParams,
+        body: PrivateCallOwnerBody,
+        response: { 200: PrivateCallMediaMapping, '4xx': Failure }
+      }
+    },
+    async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const { user, session } = await requireSession(ctx, request);
+      return calls.privateMediaMapping(
+        { userId: user.id, sessionHash: session.tokenHash },
+        request.params.callId,
+        request.body
+      );
+    }
+  );
+  for (const action of ['activate', 'renew', 'retire'] as const) {
+    app.post(
+      '/api/call-rings/:callId/native-voice/media/' + action,
+      {
+        schema: {
+          params: CallIdParams,
+          body: PrivateCallMediaLeaseRequest,
+          response: { 200: NativeVoiceMediaAcknowledgement, '4xx': Failure }
+        }
+      },
+      async (request, reply) => {
+        reply.header('Cache-Control', 'no-store');
+        const { user, session } = await requireSession(ctx, request);
+        return calls.privateMediaUse(
+          { userId: user.id, sessionHash: session.tokenHash },
+          request.params.callId,
+          action,
+          request.body
+        );
+      }
+    );
+  }
   app.post(
     '/api/call-rings/:callId/livekit-token',
     {

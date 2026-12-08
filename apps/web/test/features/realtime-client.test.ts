@@ -110,6 +110,12 @@ test('private voice waits for the matching socket acknowledgement before request
   transport.joinVoiceRoom({ roomId, peerId, sessionToken: token, name: 'Local' }, callId);
   const ready = vi.fn<() => void>();
   const pending = transport.waitForCallVoiceJoin(callId, token, controller.signal).then(ready);
+  const nativeRefusal = expect(
+    transport.waitForCallVoiceJoin(callId, token, controller.signal, true)
+  ).rejects.toMatchObject({
+    status: 403,
+    code: 'native_voice_off'
+  });
   expect(socket.sent).toHaveLength(0);
   socket.open();
   const join = socket.sent.find(({ type }) => type === 'call.voice.join');
@@ -131,9 +137,51 @@ test('private voice waits for the matching socket acknowledgement before request
   expect(ready).not.toHaveBeenCalled();
   socket.receive({ ...snapshot, id: join?.id });
   await pending;
+  await nativeRefusal;
   expect(ready).toHaveBeenCalledOnce();
   transport.leaveVoiceRoom({ roomId, peerId, sessionToken: token });
   unsubscribe();
+});
+
+test('a media cutoff refusal reaches only the room voice subscriber for the correlated join', async () => {
+  await load();
+  const transport = await import('@/entities/room/room-realtime');
+  const roomId = 'room-0001';
+  const subscriber = vi.fn();
+  const unsubscribe = transport.subscribeRoomVoice(roomId, subscriber);
+  const socket = FakeWebSocket.latest();
+  socket.open();
+  transport.joinVoiceRoom({ roomId, peerId: 'peer-0001', sessionToken: 's'.repeat(32), name: 'Local' });
+  const join = socket.sent.find(({ type }) => type === 'room.join');
+  if (!join?.id) throw Error('Expected the room join request ID');
+  const error = { code: 'room_media_unavailable', message: 'Previous transport cleanup is incomplete' };
+  socket.receive({ type: 'error', id: 'unrelated', error });
+  expect(subscriber).not.toHaveBeenCalled();
+  socket.receive({ type: 'error', id: join.id, error });
+  expect(subscriber).toHaveBeenCalledExactlyOnceWith({ type: 'error', payload: { ...error, id: join.id } });
+  transport.leaveVoiceRoom({ roomId, peerId: 'peer-0001', sessionToken: 's'.repeat(32) });
+  unsubscribe();
+});
+
+test.each([
+  [
+    'timeout',
+    async () => {
+      throw new DOMException('Timed out', 'TimeoutError');
+    }
+  ],
+  ['empty success response', async () => new Response('', { status: 200 })]
+])('a private rotation %s produces a retryable receipt error', async (_label, fetchResponse) => {
+  const { webCallTransport } = await import('@/features/room/adapters/web-call-transport');
+  const privateCall = webCallTransport.privateCall;
+  if (!privateCall) throw Error('Expected the Web private call transport');
+  vi.stubGlobal('fetch', fetchResponse);
+  const callId = 'add6d72c-141d-4023-b41b-17cdf25526ef';
+  const token = 'a99357f4-dad9-4a77-9ff4-bf139989e489';
+  await expect(privateCall.browser(callId, token, 'a'.repeat(32))).rejects.toMatchObject({
+    status: 0,
+    code: 'unavailable'
+  });
 });
 
 test('frames outside the contract ask for a version check at most once a minute', async () => {

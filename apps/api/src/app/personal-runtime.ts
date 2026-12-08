@@ -55,6 +55,7 @@ export function createPersonalRuntime({
   const provider = createLiveKitProvider({
     boundary,
     livekit: liveKit.config(),
+    roomPrefix: config.LIVEKIT_ROOM_PREFIX,
     tokenTtlSeconds: config.LIVEKIT_TOKEN_TTL_SECONDS
   });
   const getCredentialBoundary = () => boundary;

@@ -10,6 +10,88 @@ import { fake } from '../../fakes/index.ts';
 type RecoveryDeps = Parameters<typeof createNativeVoiceRecovery>[0];
 type Watchdog = RecoveryDeps['watchdog'];
 
+test('restart discovery restores a media child on its admitted revision and refreshes parent revocation', async () => {
+  const identity = 'peer-test#media.' + 'a'.repeat(32);
+  const window = { id: 'child', identity, deadline: Date.now() + 10000, expiresAt: Date.now() + 60000 };
+  const watch = Promise.withResolvers<Parameters<Watchdog['recover']>[2]>();
+  let active = true;
+  const recovery = createNativeVoiceRecovery({
+    roomPrefix: 'vr-',
+    repository: fake<NativeVoiceRepository>({ retired: async () => [] }),
+    mediaRepository: {
+      async recover(room, identities, media) {
+        assert.equal(room, 'room');
+        assert.deepEqual(identities, [identity]);
+        assert.deepEqual(media, { region: 'spb', revision: 4 });
+        return active ? [window] : [];
+      }
+    },
+    admin: fake<RecoveryDeps['admin']>({
+      listRooms: async () => [new Room({ name: 'vr-room~4' })],
+      listParticipants: async () => [new ParticipantInfo({ identity })]
+    }),
+    watchdog: fake<Watchdog>({
+      recover(candidate, saved, refresh) {
+        assert.equal(candidate.identity, identity);
+        assert.equal(saved?.deadline, window.deadline);
+        watch.resolve(refresh);
+        return true;
+      },
+      retirements: () => []
+    }),
+    report: (error) => watch.reject(error)
+  });
+  try {
+    recovery.start();
+    const refresh = await watch.promise;
+    active = false;
+    assert.equal(await refresh(), null);
+  } finally {
+    recovery.stop();
+  }
+});
+
+test('discovery only asks private media authority for the primary default revision', { timeout: 5000 }, async (t) => {
+  const identity = 'peer-test#media.' + 'b'.repeat(32);
+  const window = { id: 'private-child', identity, deadline: Date.now() + 10000, expiresAt: Date.now() + 60000 };
+  const lookedUp: string[] = [];
+  const observed = new Map<string, number | undefined>();
+  const discovered = Promise.withResolvers<void>();
+  const node = (...rooms: string[]): RecoveryDeps['admin'] => ({
+    listRooms: async () => rooms.map((name) => new Room({ name })),
+    listParticipants: async () => [new ParticipantInfo({ identity })]
+  });
+  const recovery = createNativeVoiceRecovery({
+    roomPrefix: 'vr-',
+    repository: fake<NativeVoiceRepository>({ retired: async () => [] }),
+    privateMediaRepository: {
+      async recover(room, identities) {
+        lookedUp.push(room);
+        assert.deepEqual(identities, [identity]);
+        return [window];
+      }
+    },
+    admin: node('vr-private', 'vr-private~2'),
+    secondaryAdmin: node('vr-private'),
+    watchdog: fake<Watchdog>({
+      recover(candidate, saved) {
+        observed.set(`${candidate.media.region}/${candidate.media.revision}`, saved?.deadline);
+        if (observed.size === 3) discovered.resolve();
+        return true;
+      },
+      retirements: () => []
+    }),
+    report: (error) => discovered.reject(error)
+  });
+  t.after(() => recovery.stop());
+  recovery.start();
+  await discovered.promise;
+  assert.deepEqual(lookedUp, ['private']);
+  assert.equal(observed.get('spb/0'), window.deadline);
+  assert.equal(observed.get('spb/2'), undefined);
+  assert.equal(observed.get('moscow/0'), undefined);
+});
+
 test('discovery retries a transient SFU failure and resumes a full room after the last admitted watch', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
   const unavailable = new Error('SFU unavailable');

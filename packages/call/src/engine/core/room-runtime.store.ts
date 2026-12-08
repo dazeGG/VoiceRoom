@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { isReactive, markRaw, reactive } from 'vue';
+import { isReactive, markRaw, reactive, watch } from 'vue';
 import { createInitialRoomState, readRoomPreferences } from '../model/room-state';
 import type { AppState } from './types';
 import { getInstalledCallPorts } from '../ports';
@@ -69,6 +69,12 @@ export const useRoomRuntimeStore = defineStore('room-runtime', () => ({ state })
 /** The name the room client was given for `roomId` when it is the room it holds, else ''. */
 export function clientRoomName(roomId: string | null): string {
   return (state.roomId === roomId && state.roomName) || '';
+}
+
+export function onCallCaptureScopeChange(cleanup: () => void): () => void {
+  return watch([() => state.roomId, () => state.callId, () => state.joined || state.connecting], cleanup, {
+    flush: 'sync'
+  });
 }
 
 export function isLocalSpeaking(): boolean {

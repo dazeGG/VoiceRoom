@@ -4,6 +4,7 @@ import { Type, type Static } from 'typebox';
 import { Value } from 'typebox/value';
 import { Nullable, Ok } from './http.ts';
 import { PublicUser } from './users.ts';
+import { NativeVoiceMediaAdmission, NativeVoiceMediaSources } from './admission.ts';
 
 const Id = Type.String({ minLength: 1, maxLength: 36 });
 export const RingIdParams = Type.Object({ ringId: Type.String({ format: 'uuid' }) });
@@ -142,6 +143,61 @@ export type CallAnswer = Static<typeof CallAnswer>;
 export const CallDetails = Ok({ call: CallSnapshot });
 export const CallVoiceProof = Type.Object({ seatToken: CallId });
 export const CallVoiceJoin = Type.Object({ callId: CallId, ...CallVoiceProof.properties });
+// The private helper joins read-only before its call-bound lease can activate microphone publication.
+export const PrivateCallBootstrapBody = Type.Object({
+  ...CallVoiceProof.properties,
+  e2ee: Type.Literal(1),
+  optIn: Type.Optional(Type.Literal(true)),
+  mixed: Type.Optional(Type.Literal(1)),
+  operationId: Type.String({ format: 'uuid' })
+});
+export const PrivateCallOwnerBody = Type.Object({
+  ...CallVoiceProof.properties,
+  e2ee: Type.Literal(1),
+  generation: Type.String({ pattern: '^[a-f0-9]{32}$' })
+});
+export const PrivateCallBootstrap = Ok({
+  callId: CallId,
+  roomId: Id,
+  identity: Id,
+  peer: Id,
+  generation: Type.String(),
+  room: Type.String(),
+  token: Type.String(),
+  url: Type.String(),
+  ttlSeconds: Type.Integer()
+});
+export type PrivateCallBootstrap = Static<typeof PrivateCallBootstrap>;
+export const PrivateCallBrowser = Ok({ voiceAdmission: Type.Object({ roomId: Id, peerId: Id, seatToken: CallId }) });
+export type PrivateCallBrowser = Static<typeof PrivateCallBrowser>;
+export const PrivateCallMediaRequest = Type.Object({
+  ...PrivateCallOwnerBody.properties,
+  operationId: CallId,
+  sources: NativeVoiceMediaSources
+});
+export type PrivateCallMediaRequest = Static<typeof PrivateCallMediaRequest>;
+export const PrivateCallMediaLeaseRequest = Type.Object({ ...PrivateCallOwnerBody.properties, mediaLeaseId: CallId });
+export type PrivateCallMediaLeaseRequest = Static<typeof PrivateCallMediaLeaseRequest>;
+export const PrivateCallMediaAdmission = Type.Object({
+  ...NativeVoiceMediaAdmission.properties,
+  localPeer: Id,
+  remotePeer: Id,
+  remoteGeneration: PrivateCallOwnerBody.properties.generation
+});
+export type PrivateCallMediaAdmission = Static<typeof PrivateCallMediaAdmission>;
+export const PrivateCallMediaMapping = Ok({
+  remote: Nullable(
+    Type.Object({
+      identity: Type.String(),
+      mediaLeaseId: CallId,
+      sources: NativeVoiceMediaSources,
+      expiresAt: Timestamp,
+      generation: PrivateCallOwnerBody.properties.generation,
+      remoteGeneration: PrivateCallOwnerBody.properties.generation
+    })
+  )
+});
+export type PrivateCallMediaMapping = Static<typeof PrivateCallMediaMapping>;
 /**
  * A call's LiveKit token request. `e2ee: 1` says the client encrypts call media end to end (protocol version 1)
  * and agrees the key over participant attributes, so its token may update them. A request without it is refused

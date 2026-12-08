@@ -95,7 +95,7 @@ test('desktop hotkey sync buffers early events, prefers the latest status, and d
   const actions: unknown[] = [];
   const statuses: unknown[] = [];
   unbind = service.bindDesktopGlobalHotkeys(
-    (action, phase) => actions.push({ action, phase }),
+    (action, phase, options) => actions.push({ action, phase, ...options }),
     (status) => statuses.push(status)
   );
   const firstSync = service.syncDesktopGlobalHotkeys(true);
@@ -103,8 +103,8 @@ test('desktop hotkey sync buffers early events, prefers the latest status, and d
   assert.equal(service.isDesktopGlobalHotkeyRegistered('mic-mute'), true);
   for (const listener of actionListeners) {
     listener({ action: 'mic-mute', configurationId: firstConfigurationId, phase: 'pressed' });
-    listener({ action: 'push-to-talk', configurationId: firstConfigurationId, phase: 'pressed' });
-    listener({ action: 'push-to-talk', configurationId: firstConfigurationId, phase: 'released' });
+    listener({ action: 'push-to-talk', configurationId: firstConfigurationId, phase: 'pressed', pressId: 11 });
+    listener({ action: 'push-to-talk', configurationId: firstConfigurationId, phase: 'released', pressId: 11 });
   }
   assert.equal(actions.length, 0);
   callAt(0).request.resolve(
@@ -149,6 +149,7 @@ test('desktop hotkey sync buffers early events, prefers the latest status, and d
   for (const listener of actionListeners) {
     listener({ action: 'mic-mute', configurationId: staleConfigurationId, phase: 'pressed' });
     listener({ action: 'output-mute', configurationId: currentConfigurationId, phase: 'released' });
+    listener({ action: 'push-to-talk', configurationId: currentConfigurationId, phase: 'pressed', pressId: 12 });
   }
   callAt(2).request.resolve(
     registration(['mic-mute'], {
@@ -157,14 +158,20 @@ test('desktop hotkey sync buffers early events, prefers the latest status, and d
   );
   await staleSync;
   callAt(3).request.resolve(
-    registration(['output-mute'], {
+    registration(['output-mute', 'push-to-talk'], {
       configurationId: currentConfigurationId
     })
   );
   await currentSync;
-  assert.deepEqual(actions.slice(-1), [{ action: 'output-mute', phase: 'released' }]);
+  assert.deepEqual(actions.slice(-2), [
+    { action: 'output-mute', phase: 'released' },
+    { action: 'push-to-talk', phase: 'pressed', pressId: 12 }
+  ]);
+  for (const listener of actionListeners)
+    listener({ action: 'push-to-talk', configurationId: currentConfigurationId, phase: 'released', pressId: 11 });
 
   const failedSync = service.syncDesktopGlobalHotkeys(true);
+  assert.deepEqual(actions.at(-1), { action: 'push-to-talk', phase: 'released', pressId: 12, immediate: true });
   assert.equal(service.isDesktopGlobalHotkeyRegistered('mic-mute'), true);
   callAt(4).request.reject(new Error('renderer replaced'));
   assert.equal(await failedSync, null);
@@ -183,5 +190,5 @@ test('desktop hotkey sync buffers early events, prefers the latest status, and d
     })
   );
   await inactiveSync;
-  assert.equal(actions.length, 3);
+  assert.equal(actions.length, 5);
 });

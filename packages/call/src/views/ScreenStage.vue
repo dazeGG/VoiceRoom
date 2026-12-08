@@ -79,7 +79,7 @@ watch(
       }
     "
   >
-    <video id="screenVideo" ref="videoEl" class="screen-stage__video" autoplay playsinline></video>
+    <video id="screenVideo" ref="videoEl" class="screen-stage__video" autoplay muted playsinline></video>
     <div id="screenPlaceholder" class="screen-placeholder" :hidden="!showPlaceholder">
       {{ t('Подключение к экрану') }}
     </div>
