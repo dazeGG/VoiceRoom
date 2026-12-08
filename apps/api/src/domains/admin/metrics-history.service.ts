@@ -1,8 +1,8 @@
 import type pg from 'pg';
-import { sql } from 'kysely';
 import { VOICE_HISTORY_KEEP_DAYS } from '@voiceroom/shared/contracts/admin';
+import { codeOf } from '../../platform/error-code.ts';
 import { kyselyOn, type DatabaseTransaction } from '../../platform/db/kysely.ts';
-import { lockKeys, lockXact } from '../../platform/db/locks.ts';
+import { lockKeys, withSessionLock } from '../../platform/db/locks.ts';
 import { forgetActivityBefore } from '../account/activity.repository.ts';
 import { scrubCallAcceptances } from '../messaging/call-history.repository.ts';
 import { forgetAccountsBefore, forgetRoomsBefore } from '../rooms/voice-session.repository.ts';
@@ -12,13 +12,22 @@ import {
   scrubConversionDetails
 } from './metrics-conversion-history.repository.ts';
 import { createAdminStatsRepository } from './admin-stats.repository.ts';
-import { calendarDate, calendarDay, DAY_MS, moscowDay, moscowMidnight } from './metrics-calendar.policy.ts';
+import {
+  calendarDate,
+  calendarDay,
+  DAY_MS,
+  FREEZE_GRACE_DAYS,
+  moscowDay,
+  moscowMidnight
+} from './metrics-calendar.policy.ts';
 import { scrubGuestMessages } from './metrics-guest-message.repository.ts';
 import {
   materializeHistory,
+  historyInputsChanged,
   previewHistory,
   qualityCutoff,
   readHistoryGuard,
+  voiceCutoffHasNewInputs,
   type HistoryCutoffs
 } from './metrics-history.repository.ts';
 
@@ -33,76 +42,93 @@ function hasCoverage(guard: Awaited<ReturnType<typeof readHistoryGuard>>, cutoff
   );
 }
 
-function nextHorizon(guard: Awaited<ReturnType<typeof readHistoryGuard>>, cutoffs: HistoryCutoffs) {
-  const horizon =
-    Math.max(
-      cutoffs.voiceBefore?.getTime() ?? -Infinity,
-      cutoffs.activityBefore ? moscowMidnight(calendarDay(cutoffs.activityBefore)) : -Infinity
-    ) + DAY_MS;
-  const activityDay = calendarDate(moscowDay(horizon));
-  return {
-    asOf: cutoffs.asOf,
-    voiceBefore: new Date(Math.max(horizon, guard?.voice_before?.getTime() ?? -Infinity)),
-    activityBefore: guard?.activity_day && guard.activity_day > activityDay ? guard.activity_day : activityDay
-  };
-}
-
 export function createMetricsHistoryService({ pool, now = Date.now }: { pool: pg.Pool; now?: () => number }) {
   const db = kyselyOn(pool);
   const stats = createAdminStatsRepository({ pool });
 
   async function prepareScrub(trx: DatabaseTransaction, cutoffs: HistoryCutoffs): Promise<HistoryCutoffs | null> {
-    await lockXact(trx, lockKeys.metricsHistory);
     const guard = await readHistoryGuard(trx);
-    if (hasCoverage(guard, cutoffs)) return null;
-    // Keep these detail writers ordered with the materialization snapshot and scrub.
-    await sql`LOCK TABLE voice_sessions, user_activity_days, metrics_guest_messages IN SHARE ROW EXCLUSIVE MODE`.execute(
-      trx
+    if (!guard) return cutoffs;
+    if (!hasCoverage(guard, cutoffs)) {
+      const { voiceBefore, activityBefore, asOf } = cutoffs;
+      const previous = guard.voice_before;
+      // The timestamp cutoff moves on every timer tick. Rebuild the same
+      // day's snapshots only if the new interval contains detail to scrub.
+      if (
+        !voiceBefore ||
+        activityBefore ||
+        !previous ||
+        guard.voice_dirty ||
+        !guard.quality_before ||
+        guard.quality_before < previous ||
+        moscowDay(+voiceBefore) !== moscowDay(+previous) ||
+        (await voiceCutoffHasNewInputs(trx, voiceBefore, previous, asOf))
+      )
+        return cutoffs;
+    }
+    const lastSweep = new Date(
+      Math.min(
+        cutoffs.voiceBefore ? +(guard.voice_as_of ?? guard.as_of) : Infinity,
+        cutoffs.activityBefore ? +(guard.activity_as_of ?? guard.as_of) : Infinity
+      )
     );
-    return nextHorizon(guard, cutoffs);
+    return (await historyInputsChanged(trx, cutoffs, lastSweep)) ? cutoffs : null;
   }
 
-  async function prepareConversion(trx: DatabaseTransaction, voiceCutoff: Date, asOf: Date, refresh: boolean) {
+  async function prepareConversion(trx: DatabaseTransaction, cutoffs: HistoryCutoffs) {
+    const { asOf } = cutoffs;
     const detailCutoff = new Date(asOf.getTime() - CONVERSION_KEEP_MS);
-    const cutoff = Math.max(voiceCutoff.getTime(), detailCutoff.getTime());
     const guard = await readHistoryGuard(trx);
-    if (refresh || !guard?.conversion_before || cutoff > guard.conversion_before.getTime()) {
-      await sql`LOCK TABLE voice_sessions IN SHARE ROW EXCLUSIVE MODE`.execute(trx);
-      const horizon = new Date(Math.max(cutoff + DAY_MS, guard?.conversion_before?.getTime() ?? -Infinity));
-      await materializeConversion(trx, horizon, asOf);
-      await trx
-        .insertInto('metrics_history_guard')
-        .values({ singleton: true, as_of: asOf, conversion_before: horizon })
-        .onConflict((conflict) => conflict.column('singleton').doUpdateSet({ conversion_before: horizon }))
-        .execute();
-    }
+    const newDay = !guard?.conversion_before || moscowDay(+guard.conversion_before) !== moscowDay(+detailCutoff);
+    await materializeConversion(trx, detailCutoff, cutoffs, newDay);
+    await trx
+      .updateTable('metrics_history_guard')
+      .set({ conversion_before: detailCutoff })
+      .where((eb) => eb.or([eb('conversion_before', 'is', null), eb('conversion_before', '<', detailCutoff)]))
+      .where('singleton', '=', true)
+      .execute();
     await scrubConversionDetails(trx, detailCutoff);
   }
 
+  function sweep<T>(run: (trx: DatabaseTransaction) => Promise<T>): Promise<T> {
+    return withSessionLock(pool, lockKeys.metricsHistory, async (locked) => {
+      // Product writes can update a milestone after the snapshot starts.
+      for (let attempt = 1; ; attempt++) {
+        try {
+          return await locked.transaction().setIsolationLevel('repeatable read').execute(run);
+        } catch (error) {
+          if (codeOf(error) !== '40001' || attempt >= 3) throw error;
+        }
+      }
+    });
+  }
+
   function scrubVoice(voiceBefore: Date, asOf: Date) {
-    return db.transaction().execute(async (trx) => {
-      const target = await prepareScrub(trx, { voiceBefore, asOf });
+    const cutoffs = { voiceBefore, asOf };
+    return sweep(async (trx) => {
+      const target = await prepareScrub(trx, cutoffs);
       if (target) await materializeHistory(trx, target);
       const before = Math.min(voiceBefore.getTime(), asOf.getTime() - CONVERSION_KEEP_MS);
       await scrubCallAcceptances(trx, before);
       await scrubGuestMessages(trx, new Date(before));
-      await prepareConversion(trx, voiceBefore, asOf, target !== null);
-      return forgetRoomsBefore(trx, voiceBefore);
+      await prepareConversion(trx, cutoffs);
+      return forgetRoomsBefore(trx, voiceBefore, asOf);
     });
   }
 
   function scrubActivity(activityBefore: string, asOf: Date) {
-    return db.transaction().execute(async (trx) => {
-      const target = await prepareScrub(trx, { activityBefore, asOf });
+    const cutoffs = { activityBefore, asOf };
+    return sweep(async (trx) => {
+      const target = await prepareScrub(trx, cutoffs);
       await stats.rollUp(activityBefore, calendarDate(moscowDay(asOf.getTime())), trx);
       if (target) await materializeHistory(trx, target);
       const cutoff = new Date(moscowMidnight(calendarDay(activityBefore)));
       const before = Math.min(cutoff.getTime(), asOf.getTime() - CONVERSION_KEEP_MS);
       await scrubCallAcceptances(trx, before);
       await scrubGuestMessages(trx, new Date(before));
-      await prepareConversion(trx, cutoff, asOf, target !== null);
-      await forgetActivityBefore(trx, activityBefore);
-      await forgetAccountsBefore(trx, activityBefore);
+      await prepareConversion(trx, cutoffs);
+      await forgetActivityBefore(trx, activityBefore, calendarDate(moscowDay(+asOf - FREEZE_GRACE_DAYS * DAY_MS)));
+      await forgetAccountsBefore(trx, activityBefore, asOf);
     });
   }
 
@@ -112,15 +138,14 @@ export function createMetricsHistoryService({ pool, now = Date.now }: { pool: pg
       .setIsolationLevel('repeatable read')
       .setAccessMode('read only')
       .execute(async (trx) => {
-        const guard = await readHistoryGuard(trx);
         const asOf = new Date(now());
         const voiceBefore = cutoff ?? new Date(asOf.getTime() - VOICE_HISTORY_KEEP_DAYS * DAY_MS);
         const cutoffs = { asOf, voiceBefore, activityBefore: calendarDate(moscowDay(voiceBefore.getTime())) };
-        const target = hasCoverage(guard, cutoffs) ? null : nextHorizon(guard, cutoffs);
+        const target = await prepareScrub(trx, cutoffs);
         return {
           ...cutoffs,
           materializeThrough: target && { voiceBefore: target.voiceBefore, activityBefore: target.activityBefore },
-          ...(await previewHistory(trx, target ?? { asOf }))
+          ...(await previewHistory(trx, target ?? cutoffs))
         };
       });
   }

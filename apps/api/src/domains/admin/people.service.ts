@@ -1,6 +1,5 @@
 import { MAX_PEOPLE_DAYS, type PeopleQuery } from '@voiceroom/shared/contracts/metrics';
 import type { Database } from '../../platform/db/kysely.ts';
-import { DomainError } from '../../platform/http/domain-error.ts';
 import type { StaffCheck } from '../staff/staff-check.ts';
 import { auditPersonRead } from './admin-action.repository.ts';
 import { moscowMidnight } from './metrics-calendar.policy.ts';
@@ -26,9 +25,6 @@ export function createPeopleService({
 
   async function list(actor: string, query: PeopleQuery) {
     if (!(await staff.can(actor, 'people.view'))) return null;
-    if (query.kind === 'account' && query.filter === 'linked') {
-      throw new DomainError('invalid_request', 400, 'The linked filter applies to guests');
-    }
     const period = window();
     const { from, to, start, end } = reportDays(query, period.asOf, 30, MAX_PEOPLE_DAYS);
     const page = await listPeople(

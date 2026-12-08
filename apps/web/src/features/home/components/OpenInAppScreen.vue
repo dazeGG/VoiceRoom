@@ -5,7 +5,7 @@ import { createDesktopDownload } from '@/platform/desktop-download';
 import { Button, Dialog } from '@voiceroom/ui-kit/components';
 import { Download, ExternalLink, Globe } from '@lucide/vue';
 
-const emit = defineEmits<{ retry: []; continue: [] }>();
+const emit = defineEmits<{ retry: []; continue: []; dismiss: [] }>();
 
 let startDownload: (() => Promise<void>) | null = null;
 const downloading = ref(false);
@@ -26,7 +26,7 @@ async function download(): Promise<void> {
 </script>
 
 <template>
-  <Dialog layer="raised" open :title="t('Открываем в приложении')" :on-close="() => emit('continue')">
+  <Dialog layer="raised" open :title="t('Открываем в приложении')" :on-close="() => emit('dismiss')">
     <p class="open-in-app__text">
       {{
         t('Если VoiceRoom установлен, комната откроется в нём. Разрешите браузеру открыть приложение, если он спросит.')

@@ -1,5 +1,6 @@
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { Value } from 'typebox/value';
 import { Failure } from '@voiceroom/shared/contracts/http';
 import {
   AcquisitionReport,
@@ -64,6 +65,9 @@ export function registerMetricsReportRoutes(root: FastifyInstance, _ctx: ApiCont
     '/api/admin/people',
     {
       onRequest: noStore,
+      // Reject unsupported filters before the global validator can strip them.
+      validatorCompiler: () => (data: unknown) =>
+        Value.Check(PeopleQuery, data) ? { value: data } : { error: new Error('Invalid People query') },
       schema: { querystring: PeopleQuery, response: { 200: PeoplePage, ...errors } }
     },
     async (request, reply) => {

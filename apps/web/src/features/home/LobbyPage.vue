@@ -493,5 +493,10 @@ function roomDeleted(): void {
     @cancel="routing.resolveRoomSwitch(false)"
   />
   <ProfileCardHost @toast="(message: string) => toast(message)" />
-  <OpenInAppScreen v-if="openInAppRoomId" @retry="routing.openRoomInApp" @continue="routing.continueRoomInBrowser" />
+  <OpenInAppScreen
+    v-if="openInAppRoomId"
+    @retry="routing.openRoomInApp"
+    @continue="routing.continueRoomInBrowser(true)"
+    @dismiss="routing.continueRoomInBrowser(false)"
+  />
 </template>

@@ -7,7 +7,7 @@ import Notice from '../Notice.vue';
 import { useCan } from '../staff.store.ts';
 import TimeRangePicker from '../TimeRangePicker.vue';
 import { PRODUCT_PRESETS, type TimeRange } from '../time-range.ts';
-import { Button, Callout, EmptyState, ListItem, Panel, SegmentControl, Select } from '../ui';
+import { Button, Callout, EmptyState, ListItem, Panel, SegmentControl } from '../ui';
 import { useAdminResource } from '../use-admin-resource.ts';
 import { metricsQuery } from './metric-report.ts';
 import PersonCard from './people/PersonCard.vue';
@@ -15,7 +15,6 @@ import PersonCard from './people/PersonCard.vue';
 const emit = defineEmits<{ openAccount: [ref: string] }>();
 const canView = useCan('people.view');
 const kind = ref<PeopleQuery['kind']>('account');
-const filter = ref<NonNullable<PeopleQuery['filter']>>('all');
 const offset = ref(0);
 const personRef = ref('');
 const range = shallowRef<TimeRange>({ kind: 'preset', id: '30d' });
@@ -26,11 +25,6 @@ const kinds = [
 ];
 const limit = 25;
 
-const filters = computed(() => [
-  { value: 'all', label: 'Все' },
-  { value: 'voice', label: 'Подключались к войсу' },
-  ...(kind.value === 'guest' ? [{ value: 'linked', label: 'Связаны с аккаунтом' }] : [])
-]);
 const {
   data: page,
   failure,
@@ -42,12 +36,11 @@ const {
       ? fetchPeople({
           ...metricsQuery(range.value, presets, Date.now(), MAX_PEOPLE_DAYS),
           kind: kind.value,
-          filter: filter.value,
           offset: String(offset.value),
           limit: String(limit)
         })
       : Promise.resolve(null),
-  [canView, kind, filter, offset, range],
+  [canView, kind, offset, range],
   { failureText: 'Не удалось загрузить список людей' }
 );
 const resolved = computed(() =>
@@ -56,12 +49,6 @@ const resolved = computed(() =>
 function changeKind(value: string) {
   if (value !== 'account' && value !== 'guest') return;
   kind.value = value;
-  filter.value = 'all';
-  offset.value = 0;
-}
-function changeFilter(value: string | undefined) {
-  if (value !== 'all' && value !== 'voice' && value !== 'linked') return;
-  filter.value = value;
   offset.value = 0;
 }
 function changeRange(value: TimeRange) {
@@ -75,7 +62,6 @@ function changeRange(value: TimeRange) {
   <template v-else>
     <div class="admin-metric-toolbar">
       <SegmentControl :value="kind" :options="kinds" v-bind="{ ariaLabel: 'Кого показать' }" @change="changeKind" />
-      <Select :model-value="filter" :options="filters" label="Отбор людей" @update:model-value="changeFilter" />
       <TimeRangePicker
         :value="range"
         :presets="presets"

@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setTimeout } from 'node:timers/promises';
 import { Pool } from 'pg';
-import { sql } from 'kysely';
+import { sql, TableNode } from 'kysely';
 import { Registered, SignedIn } from '@voiceroom/shared/contracts/account';
 import { Done, Failure } from '@voiceroom/shared/contracts/http';
 import { RoomCreated, RoomPeers } from '@voiceroom/shared/contracts/rooms';
 import { createUserRepository } from '../../../src/domains/account/user.repository.ts';
 import {
+  captureRegistration,
   recordConversionIntake,
   recordRoomCreator,
   recordVoiceAttempt,
@@ -28,6 +29,258 @@ import { cookieFrom, getJson, postJson, startApiServer } from '../../fakes/serve
 
 const skip = !process.env.TEST_DATABASE_URL;
 const password = 'conversion-password';
+
+async function waitForBlockedWrite(pool: Pool, table: string) {
+  for (let attempt = 0; attempt < 120; attempt++) {
+    const waiting = await pool.query<{ waiting: number }>(
+      'SELECT 1 AS waiting FROM pg_locks WHERE relation = $1::regclass AND mode = $2 AND NOT granted',
+      [table, 'RowExclusiveLock']
+    );
+    if (waiting.rowCount) return;
+    await setTimeout(10);
+  }
+  assert.fail(`no writer reached the gate on ${table}`);
+}
+
+test('a concurrent guest erasure wins before registration reads any claim inputs', { skip }, async (t) => {
+  const { pool, cleanup } = await createTestDatabase(t);
+  t.after(cleanup);
+  const db = kyselyOn(pool);
+  const guestId = randomUUID();
+  const started = Date.now();
+  await recordConversionIntake(
+    db,
+    { namespace: 'guest', person_id: guestId },
+    { kind: 'link_open', roomId: 'before-erasure' },
+    'before-erasure',
+    new Date(started - 60_000),
+    'test-address'
+  );
+  const gate = await pool.connect();
+  const users = createUserRepository({ pool });
+  let erasure: ReturnType<typeof eraseGuestMetrics> | undefined;
+  try {
+    await gate.query('BEGIN');
+    // Let erasure take its guest lock, then pause immediately before the tombstone write.
+    await gate.query('LOCK TABLE metrics_guest_erasures IN SHARE MODE');
+    erasure = eraseGuestMetrics(db, guestId);
+    await waitForBlockedWrite(pool, 'metrics_guest_erasures');
+    const account = await users.createUser({ login: 'racing-claim', password, metricsGuestId: guestId, now: started });
+    assert.equal(account.status, 'created');
+    assert.equal(account.guestIdClaimed, false);
+    assert.ok(account.user);
+    assert.deepEqual(await db.selectFrom('metrics_strong_links').selectAll().execute(), []);
+    assert.deepEqual(
+      await db.selectFrom('metrics_person_milestones').selectAll().where('person_id', '=', account.user.id).execute(),
+      []
+    );
+  } finally {
+    await gate.query('COMMIT');
+    gate.release();
+    await erasure;
+  }
+  // Even if an earlier writer has left a stale observation, the committed
+  // tombstone must be checked before using any of that guest's input.
+  await db
+    .insertInto('metrics_person_milestones')
+    .values({
+      namespace: 'guest',
+      person_id: guestId,
+      first_seen_at: new Date(started - 60_000),
+      last_seen_at: new Date(started),
+      source_from: new Date(started - 60_000),
+      source_through: new Date(started),
+      coverage_partial: true
+    })
+    .execute();
+  const stale = await users.createUser({ login: 'stale-claim', password, metricsGuestId: guestId, now: started });
+  assert.equal(stale.status, 'created');
+  assert.equal(stale.guestIdClaimed, false);
+  assert.deepEqual(await db.selectFrom('metrics_strong_links').selectAll().execute(), []);
+});
+
+test('erasure cannot commit between claim reads on separate connections', { skip }, async (t) => {
+  const { pool, cleanup } = await createTestDatabase(t);
+  t.after(cleanup);
+  const db = kyselyOn(pool);
+  const guestId = randomUUID();
+  const accountId = 'claim-reader';
+  const registeredAt = new Date();
+  const seen = new Date(+registeredAt - 60_000);
+  await db
+    .insertInto('users')
+    .values({
+      id: accountId,
+      login: accountId,
+      password_hash: 'unused',
+      created_at: registeredAt
+    })
+    .execute();
+  await recordConversionIntake(
+    db,
+    { namespace: 'guest', person_id: guestId },
+    { kind: 'link_open', roomId: 'room' },
+    'room',
+    seen,
+    'test-address'
+  );
+
+  const claimant = await pool.connect();
+  const eraser = await pool.connect();
+  const reached = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const firstReads = new WeakSet<object>();
+  const claimDb = kyselyOn(claimant).withPlugin({
+    transformQuery({ node, queryId }) {
+      if (
+        node.kind === 'SelectQueryNode' &&
+        node.from?.froms.some(
+          (table) => TableNode.is(table) && table.table.identifier.name === 'metrics_person_milestones'
+        )
+      )
+        firstReads.add(queryId);
+      return node;
+    },
+    async transformResult({ queryId, result }) {
+      if (firstReads.has(queryId)) {
+        reached.resolve();
+        await resume.promise;
+      }
+      return result;
+    }
+  });
+  let claiming: Promise<boolean> | undefined;
+  let erasing: ReturnType<typeof eraseGuestMetrics> | undefined;
+  try {
+    const { rows } = await eraser.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+    claiming = claimDb.transaction().execute((trx) => captureRegistration(trx, accountId, guestId, registeredAt));
+    await Promise.race([reached.promise, claiming.then(() => assert.fail('claim never read the guest milestone'))]);
+    let erased = false;
+    erasing = eraseGuestMetrics(kyselyOn(eraser), guestId).then((result) => {
+      erased = true;
+      return result;
+    });
+    let waiting = false;
+    for (let attempt = 0; attempt < 120 && !erased && !waiting; attempt++) {
+      const locks = await claimant.query<{ waiting: number }>(
+        'SELECT 1 AS waiting FROM pg_locks WHERE pid = $1 AND locktype = $2 AND NOT granted',
+        [rows[0]?.pid, 'advisory']
+      );
+      waiting = Boolean(locks.rowCount);
+      if (!waiting) await setTimeout(10);
+    }
+    assert.equal(waiting, true, 'erasure must wait for the in-progress claim');
+    resume.resolve();
+    assert.equal(await claiming, true);
+  } finally {
+    resume.resolve();
+    await Promise.allSettled([claiming, erasing]);
+    claimant.release();
+    eraser.release();
+  }
+  assert.deepEqual(await db.selectFrom('metrics_strong_links').selectAll().execute(), []);
+  const milestone = await db
+    .selectFrom('metrics_person_milestones')
+    .selectAll()
+    .where('namespace', '=', 'account')
+    .where('person_id', '=', accountId)
+    .executeTakeFirstOrThrow();
+  assert.equal(+milestone.first_seen_at, +registeredAt);
+  assert.equal(milestone.first_voice_at, null);
+});
+
+test('sign-in, registration, room capture and a closing stay complete during materialization', { skip }, async (t) => {
+  const { socketPath, databaseUrl, beforeCleanup } = await startApiServer(t, { prefix: 'metrics-snapshot-' });
+  const pool = new Pool({ connectionString: databaseUrl });
+  beforeCleanup(() => pool.end());
+  const db = kyselyOn(pool);
+  const history = createMetricsHistoryService({ pool });
+  const login = 'materialization-user';
+  const created = await postJson(socketPath, '/api/auth/register', Registered, { login, password });
+  const guestId = randomUUID();
+  const newcomer = randomUUID();
+  const stay = createVoiceSessionRepository({ pool });
+  const joinedAt = Date.parse('2026-10-28T15:00:00Z');
+  const cutoff = new Date('2026-11-02T00:00:00Z');
+  const asOf = new Date('2027-02-20T12:00:00Z');
+  const gate = await pool.connect();
+  let sweep: ReturnType<typeof history.scrubVoice> | undefined;
+  try {
+    await gate.query('BEGIN');
+    await gate.query('LOCK TABLE metrics_live_group_weeks IN SHARE MODE');
+    sweep = history.scrubVoice(cutoff, asOf);
+    await waitForBlockedWrite(pool, 'metrics_live_group_weeks');
+
+    const prompt = AbortSignal.timeout(1200);
+    const exercise = async () => {
+      assert.equal((await postJson(socketPath, '/api/auth/login', SignedIn, { login, password, guestId })).status, 200);
+      assert.equal(
+        (
+          await postJson(socketPath, '/api/auth/register', Registered, {
+            login: 'during-materialization',
+            password,
+            guestId: randomUUID()
+          })
+        ).status,
+        201
+      );
+      const {
+        body: { roomId }
+      } = await postJson(socketPath, '/api/rooms', RoomCreated, { guestId }, cookieFrom(created.setCookie));
+      await stay.recordSessions([
+        {
+          roomId: 'racing-room',
+          userId: null,
+          guestId: newcomer,
+          guestName: 'racing',
+          client: 'browser',
+          os: '',
+          browser: '',
+          ip: '',
+          joinedAt,
+          leftAt: joinedAt + 90_000
+        }
+      ]);
+      while (!prompt.aborted) {
+        const [weak, creator] = await Promise.all([
+          db.selectFrom('metrics_weak_links').select('account_id').where('guest_id', '=', guestId).executeTakeFirst(),
+          db.selectFrom('metrics_room_creators').select('room_id').where('room_id', '=', roomId).executeTakeFirst()
+        ]);
+        if (weak && creator) return;
+        await setTimeout(10);
+      }
+      assert.fail('sign-in and creator capture did not complete during the sweep');
+    };
+    await Promise.race([exercise(), setTimeout(1200).then(() => assert.fail('a product write waited for the sweep'))]);
+  } finally {
+    await gate.query('COMMIT');
+    gate.release();
+    if (sweep) assert.equal(await sweep, 0);
+  }
+  const milestone = () =>
+    db
+      .selectFrom('metrics_person_milestones')
+      .select('first_voice_at')
+      .where('person_id', '=', newcomer)
+      .executeTakeFirst();
+  assert.equal(await milestone(), undefined);
+  assert.equal(
+    (
+      await db
+        .selectFrom('voice_sessions')
+        .select('metrics_late')
+        .where('guest_id', '=', newcomer)
+        .executeTakeFirstOrThrow()
+    ).metrics_late,
+    true
+  );
+  assert.equal(await history.scrubVoice(cutoff, asOf), 1);
+  assert.equal((await milestone())?.first_voice_at?.getTime(), joinedAt);
+  const report = createMetricsReportService({ database: () => db, staff: { can: async () => true }, now: () => +asOf });
+  const frozen = await report.report('operator', { from: '2026-10-28', to: '2026-10-28' });
+  assert.equal(frozen?.activity[0]?.windows.dau.coverage.sources?.voice, 'partial');
+  assert.equal(frozen?.quality?.[0]?.coverage.late_records, 1);
+});
 
 test('maintenance and a saturated intake do not delay or skip registration', { skip }, async (t) => {
   const { socketPath, databaseUrl, beforeCleanup } = await startApiServer(t, { prefix: 'metrics-intake-' });
@@ -164,6 +417,72 @@ test('a session that closes on day 66 updates its mature conversion week', { ski
     .execute();
   assert.deepEqual((await read())?.funnel, { entries: 1, attempts: 1, admissions: 1, activations: 1 });
 });
+
+test(
+  'the January 4 cutoff and a stay ending February 18 leave another room’s February 15 funnel live',
+  { skip },
+  async (t) => {
+    const { pool, cleanup } = await createTestDatabase(t);
+    t.after(cleanup);
+    const db = kyselyOn(pool);
+    const old = randomUUID();
+    const other = randomUUID();
+    const cutoff = new Date('2027-01-04T10:00:00Z');
+    const asOf = new Date(+cutoff + 90 * DAY_MS);
+    const history = createMetricsHistoryService({ pool });
+    const entered = new Date('2027-02-15T10:00:00Z');
+    const open = (id: string, roomId: string, at: Date) =>
+      recordConversionIntake(
+        db,
+        { namespace: 'guest', person_id: id },
+        { kind: 'link_open', roomId },
+        roomId,
+        at,
+        'test-address'
+      );
+    await open(old, 'long-room', new Date(+cutoff - 600_000));
+    await open(other, 'other-room', entered);
+    await db
+      .insertInto('voice_sessions')
+      .values({
+        room_id: 'long-room',
+        guest_id: old,
+        joined_at: new Date(+cutoff - 500_000),
+        metrics_admission_tracked: true,
+        metrics_admitted_at: new Date(+cutoff - 500_000),
+        left_at: new Date('2027-02-18T10:00:00Z')
+      })
+      .execute();
+    assert.equal(await history.scrubVoice(cutoff, asOf), 1);
+    const report = createMetricsReportService({
+      database: () => db,
+      staff: { can: async () => true },
+      now: () => +asOf
+    });
+    assert.equal(
+      (await report.report('operator', { from: '2027-01-04', to: '2027-01-04' }))?.conversion[0]?.frozen,
+      true
+    );
+    const readFebruary = async () =>
+      (await report.report('operator', { from: '2027-02-15', to: '2027-02-15' }))?.conversion[0];
+    assert.equal((await readFebruary())?.frozen, false);
+    await recordVoiceAttempt(db, { namespace: 'guest', person_id: other }, 'other-room', new Date(+entered + 1));
+    await db
+      .insertInto('voice_sessions')
+      .values(
+        [other, randomUUID()].map((guest_id) => ({
+          room_id: 'other-room',
+          guest_id,
+          joined_at: new Date(+entered + 2),
+          metrics_admission_tracked: true,
+          metrics_admitted_at: new Date(+entered + 2),
+          left_at: new Date(+entered + 310_000)
+        }))
+      )
+      .execute();
+    assert.deepEqual((await readFebruary())?.funnel, { entries: 1, attempts: 1, admissions: 1, activations: 1 });
+  }
+);
 
 test('foreground links, account resolution and successful room creation use the normal API', { skip }, async (t) => {
   const { socketPath, databaseUrl, beforeCleanup } = await startApiServer(t, { prefix: 'metrics-conversion-' });
@@ -577,8 +896,10 @@ test('guard freezes totals and preserves them across rollback while scrubbing at
   assert.deepEqual(await readWeek(), frozen);
 
   await recordConversionIntake(db, entrant, { kind: 'link_open', roomId }, roomId, at(300), 'test-address');
+  await recordWeakLink(db, guestId, account.user.id, at(500_001));
+  await recordRoomCreator(db, 'late-creator-room', entrant, at(500_002));
   const report = createMetricsReportService({ database: () => db, staff: { can: async () => true }, now: () => +asOf });
   const late = (await report.report('operator', { from: '2027-01-04', to: '2027-01-04' }))?.conversion[0];
   assert.deepEqual(late?.funnel, frozen.funnel);
-  assert.equal(late?.coverage.late_records, 1);
+  assert.equal(late?.coverage.late_records, 3);
 });

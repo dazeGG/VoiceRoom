@@ -2,7 +2,7 @@ import { sql } from 'kysely';
 import type { EntrySource, MetricsIntake } from '@voiceroom/shared/contracts/metrics';
 import { normalizeGuestId } from '@voiceroom/shared/validation';
 import type { Database } from '../../platform/db/kysely.ts';
-import { lockKeys, lockXact } from '../../platform/db/locks.ts';
+import { lockKeys, lockXact, tryLockXact } from '../../platform/db/locks.ts';
 import { calendarDate, moscowDay, moscowWeek } from './metrics-calendar.policy.ts';
 import { ENTRY_WINDOW_MS, LINK_DELAY_MS } from './metrics-conversion.policy.ts';
 import type { PersonNamespace } from './metrics-activity.policy.ts';
@@ -90,11 +90,12 @@ function coverageWeek(at: Date) {
 function markCapture(db: Database, at: Date) {
   return db
     .insertInto('metrics_conversion_coverage')
-    .values({ week: coverageWeek(at), first_at: at })
+    .values({ week: coverageWeek(at), first_at: at, auxiliary_captures: 1 })
     .onConflict((conflict) =>
-      conflict.column('week').doUpdateSet({
-        first_at: sql`least(metrics_conversion_coverage.first_at, excluded.first_at)`
-      })
+      conflict.column('week').doUpdateSet((eb) => ({
+        first_at: sql`least(metrics_conversion_coverage.first_at, excluded.first_at)`,
+        auxiliary_captures: eb('metrics_conversion_coverage.auxiliary_captures', '+', 1)
+      }))
     )
     .execute();
 }
@@ -292,8 +293,10 @@ export async function captureRegistration(
   at: Date
 ): Promise<boolean> {
   const guestId = normalizeGuestId(submittedGuestId);
-  const guest = guestId ? await guestMilestone(db, guestId) : undefined;
-  const stays = guestId
+  const canClaim =
+    guestId && (await tryLockXact(db, lockKeys.metricsGuestClaim(guestId))) && !(await erasedAfter(db, guestId, at));
+  const guest = canClaim ? await guestMilestone(db, guestId) : undefined;
+  const stays = canClaim
     ? await db
         .selectFrom('voice_sessions')
         .select([
@@ -359,26 +362,32 @@ function later(a?: Date | null, b?: Date | null): Date | null {
 
 export function recordWeakLink(db: Database, guestId: string, accountId: string, at: Date) {
   return db.transaction().execute(async (trx) => {
-    await lockXact(trx, lockKeys.metricsHistory);
-    if (!(await activeAccount(trx, accountId)) || (await erasedAfter(trx, guestId, at))) return;
-    await trx
+    await boundConversionSql(trx);
+    if (!(await activeAccount(trx, accountId)) || !(await tryLockXact(trx, lockKeys.metricsGuest(guestId)))) return;
+    if (await erasedAfter(trx, guestId, at)) return;
+    const written = await trx
       .insertInto('metrics_weak_links')
       .values({ guest_id: guestId, account_id: accountId, at })
       .onConflict((conflict) => conflict.doNothing())
-      .execute();
+      .executeTakeFirst();
+    if (written.numInsertedOrUpdatedRows) await markCapture(trx, at);
   });
 }
 
 export function recordRoomCreator(db: Database, roomId: string, person: MetricsPerson | null, at: Date) {
   return db.transaction().execute(async (trx) => {
-    await lockXact(trx, lockKeys.metricsHistory);
+    await boundConversionSql(trx);
     if (person?.namespace === 'account' && !(await activeAccount(trx, person.person_id))) return;
-    if (person?.namespace === 'guest' && (await erasedAfter(trx, person.person_id, at))) return;
-    await trx
+    if (person?.namespace === 'guest') {
+      if (!(await tryLockXact(trx, lockKeys.metricsGuest(person.person_id)))) return;
+      if (await erasedAfter(trx, person.person_id, at)) return;
+    }
+    const written = await trx
       .insertInto('metrics_room_creators')
       .values({ room_id: roomId, namespace: person?.namespace ?? null, person_id: person?.person_id ?? null, at })
       .onConflict((conflict) => conflict.column('room_id').doNothing())
-      .execute();
+      .executeTakeFirst();
+    if (!written.numInsertedOrUpdatedRows) return;
     if (person?.namespace === 'guest') await observeGuestAction(trx, person.person_id, at);
     await markCapture(trx, at);
   });

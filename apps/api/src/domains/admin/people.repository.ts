@@ -131,7 +131,7 @@ function observations(kind: PeopleQuery['kind'], { asOf, cutoff, secret }: Peopl
         ) END`
             : sql`NULL`
         } AS voice_name,
-        CASE WHEN u.id IS NOT NULL THEN ${opaque('account', sql.ref('u.id'), secret)} END AS account_ref,
+        ${ref ? sql`CASE WHEN u.id IS NOT NULL THEN ${opaque('account', sql.ref('u.id'), secret)} END` : sql`NULL`} AS account_ref,
         m.first_seen, m.last_seen, m.first_voice, m.registered, m.source_from, m.source_through, m.partial
       FROM milestones m
       ${
@@ -139,29 +139,25 @@ function observations(kind: PeopleQuery['kind'], { asOf, cutoff, secret }: Peopl
           ? sql`
         INNER JOIN users u ON u.id = m.person_id AND u.deleted_at IS NULL AND u.id <> ${OFFICIAL_ACCOUNT_ID}
       `
-          : sql`
+          : ref
+            ? sql`
         LEFT JOIN metrics_strong_links l ON l.guest_id::text = m.person_id AND l.at <= ${asOf}
         LEFT JOIN users u ON u.id = l.account_id AND u.deleted_at IS NULL AND u.id <> ${OFFICIAL_ACCOUNT_ID}
       `
+            : sql``
       }
     )
   `;
 }
 
 export async function listPeople(db: Database, query: PeopleQuery, window: PeopleWindow, from: Date, through: Date) {
-  const { kind, filter } = query;
+  const { kind } = query;
   const offset = Number(query.offset ?? 0);
   const limit = Number(query.limit ?? 25);
-  const extra =
-    filter === 'voice'
-      ? sql`AND first_voice IS NOT NULL`
-      : filter === 'linked' && kind === 'guest'
-        ? sql`AND account_ref IS NOT NULL`
-        : sql``;
   const { rows } = await sql<Pick<PersonRow, 'ref' | 'kind' | 'account_name' | 'first_seen' | 'last_seen'>>`
     ${observations(kind, window)}
     SELECT ref, kind, account_name, first_seen, last_seen
-    FROM people WHERE last_seen >= ${from} AND last_seen < ${through} ${extra}
+    FROM people WHERE last_seen >= ${from} AND last_seen < ${through}
     ORDER BY last_seen DESC, ref LIMIT ${limit + 1} OFFSET ${offset}
   `.execute(db);
   return {

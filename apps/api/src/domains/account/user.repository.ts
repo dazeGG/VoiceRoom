@@ -47,6 +47,18 @@ export function createUserRepository({
   logger?: UserStoreLogger | undefined;
 }) {
   const db = kyselyOn(pool);
+  let weakLinksInFlight = 0;
+  async function recordSignInGuest(guestId: string, accountId: string) {
+    if (weakLinksInFlight >= 2) return;
+    weakLinksInFlight++;
+    try {
+      await recordWeakLink(db, guestId, accountId, new Date());
+    } catch {
+      logger.warn('could not record guest sign-in metrics');
+    } finally {
+      weakLinksInFlight--;
+    }
+  }
   const whatsNewSeenColumn = sql<string | null>`metadata->>'whatsNewSeen'`.as('whats_new_seen');
 
   async function createUser({
@@ -346,7 +358,7 @@ export function createUserRepository({
 
   return {
     createUser,
-    recordSignInGuest: (guestId: string, accountId: string) => recordWeakLink(db, guestId, accountId, new Date()),
+    recordSignInGuest,
     getUserByLogin,
     getUserById,
     updateDisplayName,

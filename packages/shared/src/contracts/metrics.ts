@@ -166,7 +166,8 @@ export const MetricsConversion = Type.Object({
     linkOpens: Count,
     identifiedLinkOpens: Count,
     attempts: Count,
-    identifiedAttempts: Count
+    identifiedAttempts: Count,
+    auxiliaryCaptures: Type.Optional(Count)
   }),
   funnel: Type.Object({ entries: Count, attempts: Count, admissions: Count, activations: Count }),
   registration: Type.Object({ afterActivation: Count, withoutActivation: Count }),
@@ -248,13 +249,15 @@ export type MetricsReport = Static<typeof MetricsReport>;
 
 const PeopleKind = Type.Enum(['account', 'guest']);
 const PersonRef = Type.String({ pattern: '^person-[a-f0-9]{64}$' });
-export const PeopleQuery = Type.Object({
-  ...DateRange,
-  kind: PeopleKind,
-  filter: Type.Optional(Type.Enum(['all', 'voice', 'linked'])),
-  offset: Type.Optional(Type.String({ pattern: '^([0-9]{1,4}|10000)$' })),
-  limit: Type.Optional(Type.String({ pattern: '^([1-9]|[1-4][0-9]|50)$' }))
-});
+export const PeopleQuery = Type.Object(
+  {
+    ...DateRange,
+    kind: PeopleKind,
+    offset: Type.Optional(Type.String({ pattern: '^([0-9]{1,4}|10000)$' })),
+    limit: Type.Optional(Type.String({ pattern: '^([1-9]|[1-4][0-9]|50)$' }))
+  },
+  { additionalProperties: false }
+);
 export type PeopleQuery = Static<typeof PeopleQuery>;
 export const PersonParams = Type.Object({ ref: PersonRef });
 const PersonIdentity = {

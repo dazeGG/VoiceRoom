@@ -15,7 +15,7 @@ import {
 import { runMigrations } from '../../../src/lib/migrate.ts';
 import { kyselyOn } from '../../../src/platform/db/kysely.ts';
 import { lockKeys, lockXact } from '../../../src/platform/db/locks.ts';
-import type { Json, MetricsHistoryGuard, MetricsPersonMilestones } from '../../../src/platform/db/schema.ts';
+import type { Json, MetricsPersonMilestones } from '../../../src/platform/db/schema.ts';
 import { createTestDatabase } from '../../db-harness.ts';
 import { seedVoiceCall } from '../../fixtures/voice-call.ts';
 import { rollBackThrough } from '../../migration-steps.ts';
@@ -196,7 +196,7 @@ test('historical cutoffs preserve overlap, action windows, cohorts and monotonic
     room_created: { people: 1, accounts: 1 }
   });
   assert.equal(before.days.find((row) => row.day === '2026-10-27')?.dau, 1);
-  assert.equal(before.days.at(-1)?.day, '2026-12-03');
+  assert.equal(before.days.at(-1)?.day, '2026-12-02');
   assert.equal(before.weeklyTotals.at(-1)?.week, '2027-02-15');
   assert.equal(before.connectedDays.find((row) => row.day === '2026-10-26')?.wau, 2);
   assert.equal(before.connectedDays.find((row) => row.day === '2026-10-26')?.mau, 2);
@@ -410,22 +410,49 @@ test('a closure newer than the scrub snapshot is preserved for the next run', { 
   const snapshot = new Date(closure.leftAt - 1);
   const service = createMetricsHistoryService({ pool, now: () => snapshot.getTime() });
   const report = await service.dryRun(cutoff);
-  assert.deepEqual(report.scrub, { canProceed: false, reason: 'Voice history changed after the scrub snapshot' });
+  assert.deepEqual(report.scrub, { canProceed: true, reason: null, deferredStays: 1 });
   assert.equal(report.weeklyTotals.at(-1)?.week, '2026-10-26');
-  await assert.rejects(service.scrubVoice(cutoff, snapshot), /changed after the scrub snapshot/);
+  assert.equal(await service.scrubVoice(cutoff, snapshot), 0);
   assert.equal((await pool.query('SELECT room_id FROM voice_sessions WHERE room_id=$1', ['late'])).rowCount, 1);
   assert.equal(await service.scrubVoice(cutoff, AS_OF), 1);
 });
 
-test('a long stay keeps its identity until every rolling window it touches is complete', { skip }, async (t) => {
+test('both scrubs clear unrelated detail and keep the long stay until its windows freeze', { skip }, async (t) => {
   const { pool } = await setup(t);
+  await seedIdentifiableDetail(pool);
   const closure = stay('long', 'long-stay', '2026-10-28T15:00:00Z', 65 * 86_400);
-  await createVoiceSessionRepository({ pool }).recordSessions([closure]);
+  const member = { ...closure, guestId: null, userId: 'member' };
+  await createVoiceSessionRepository({ pool }).recordSessions([closure, member]);
   const service = createMetricsHistoryService({ pool });
   const cutoff = new Date('2026-11-01T21:00:00Z');
-  await assert.rejects(service.scrubVoice(cutoff, new Date('2027-02-02T21:00:00Z')), /incomplete aggregate window/);
-  assert.equal((await pool.query('SELECT 1 FROM voice_sessions WHERE guest_id=$1', [closure.guestId])).rowCount, 1);
-  assert.equal(await service.scrubVoice(cutoff, AS_OF), 1);
+  const asOf = new Date('2027-02-02T21:00:00Z');
+  assert.equal(await service.scrubVoice(cutoff, asOf), 2);
+  await service.scrubActivity('2026-11-02', asOf);
+  const rows = await pool.query<{ room_id: string | null; user_id: string | null; guest_id: string | null }>(
+    'SELECT room_id, user_id, guest_id FROM voice_sessions WHERE joined_at < $1 ORDER BY joined_at, guest_id NULLS LAST',
+    [cutoff]
+  );
+  assert.deepEqual(rows.rows, [
+    { room_id: null, user_id: null, guest_id: null },
+    { room_id: null, user_id: null, guest_id: null },
+    { room_id: 'long', user_id: null, guest_id: closure.guestId },
+    { room_id: 'long', user_id: 'member', guest_id: null }
+  ]);
+  assert.equal((await pool.query("SELECT 1 FROM user_activity_days WHERE day = '2026-10-19'")).rowCount, 0);
+  await assert.rejects(pool.query(roomSql, [cutoff]), /not been materialized/);
+  await assert.rejects(pool.query(accountSql, ['2026-11-02']), /not been materialized/);
+  await service.scrubActivity('2026-11-02', AS_OF);
+  await assert.rejects(pool.query(roomSql, [cutoff]), /not been materialized/);
+  assert.equal(await service.scrubVoice(cutoff, AS_OF), 2);
+  assert.equal(
+    (
+      await pool.query(
+        'SELECT 1 FROM voice_sessions WHERE joined_at < $1 AND (room_id IS NOT NULL OR user_id IS NOT NULL)',
+        [cutoff]
+      )
+    ).rowCount,
+    0
+  );
 });
 
 test(
@@ -437,6 +464,12 @@ test(
     const blocker = await pool.connect();
     await blocker.query('BEGIN');
     await lockXact(kyselyOn(blocker), lockKeys.metricsHistory);
+    const guest = randomUUID();
+    await blocker.query(
+      `INSERT INTO voice_sessions (room_id, guest_id, joined_at, left_at)
+       VALUES ('pre-snapshot', $1, '2026-10-28T15:00:00Z', '2026-10-28T15:15:00Z')`,
+      [guest]
+    );
     const service = createMetricsHistoryService({ pool });
     const cutoff = new Date('2026-11-01T21:00:00Z');
     const sweeps = Promise.allSettled([service.scrubVoice(cutoff, AS_OF), service.scrubActivity('2026-11-02', AS_OF)]);
@@ -457,14 +490,23 @@ test(
       await blocker.query('COMMIT');
       blocker.release();
       assert.deepEqual(await sweeps, [
-        { status: 'fulfilled', value: 2 },
+        { status: 'fulfilled', value: 3 },
         { status: 'fulfilled', value: undefined }
       ]);
     }
+    assert.equal(
+      (
+        await pool.query('SELECT 1 FROM metrics_person_milestones WHERE namespace = $1 AND person_id = $2', [
+          'guest',
+          guest
+        ])
+      ).rowCount,
+      1
+    );
     const guard = await pool.query<{ voice_before: Date; day: string }>(
       `SELECT voice_before, to_char(activity_before, 'YYYY-MM-DD') AS day FROM metrics_history_guard`
     );
-    assert.deepEqual(guard.rows, [{ voice_before: new Date('2026-11-02T21:00:00Z'), day: '2026-11-03' }]);
+    assert.deepEqual(guard.rows, [{ voice_before: cutoff, day: '2026-11-02' }]);
   }
 );
 
@@ -539,20 +581,29 @@ test('rollback and reapply preserve history, the old scrub guard and account era
   assert.deepEqual((await milestones()).rows, preserved);
 });
 
-test('both scrubs reuse a clean one-day horizon and still remove newly eligible detail', { skip }, async (t) => {
+test('each scrub advances its exact cutoff and reuses a complete snapshot for that cutoff', { skip }, async (t) => {
   const { pool } = await setup(t);
   await seedIdentifiableDetail(pool);
+  await pool.query(`
+    UPDATE voice_sessions SET joined_at = '2026-11-01T21:00:30Z' WHERE joined_at = '2026-11-01T21:00:00Z'
+  `);
   const service = createMetricsHistoryService({ pool });
   await service.scrubVoice(new Date('2026-11-01T21:00:00Z'), AS_OF);
   const later = new Date(AS_OF.getTime() + 60_000);
   const guard = () =>
-    pool.query<Pick<Selectable<MetricsHistoryGuard>, 'as_of' | 'voice_before' | 'activity_before'>>(
-      'SELECT as_of, voice_before, activity_before FROM metrics_history_guard'
+    pool.query<{ as_of: Date; voice_before: Date; activity_before: string | null }>(
+      "SELECT as_of, voice_before, to_char(activity_before, 'YYYY-MM-DD') AS activity_before FROM metrics_history_guard"
     );
-  const before = (await guard()).rows;
+  assert.deepEqual((await guard()).rows, [
+    { as_of: AS_OF, voice_before: new Date('2026-11-01T21:00:00Z'), activity_before: null }
+  ]);
+  assert.equal(await service.scrubVoice(new Date('2026-11-01T21:00:10Z'), later), 0);
+  assert.deepEqual((await guard()).rows[0]?.as_of, AS_OF);
   assert.equal(await service.scrubVoice(new Date('2026-11-01T21:01:00Z'), later), 1);
   await service.scrubActivity('2026-11-03', later);
-  assert.deepEqual((await guard()).rows, before);
+  assert.deepEqual((await guard()).rows, [
+    { as_of: later, voice_before: new Date('2026-11-01T21:01:00Z'), activity_before: '2026-11-03' }
+  ]);
   assert.equal((await pool.query('SELECT 1 FROM user_activity_days')).rowCount, 0);
   assert.equal((await pool.query('SELECT 1 FROM voice_sessions WHERE user_id IS NOT NULL')).rowCount, 0);
   const report = await service.dryRun(new Date('2026-11-01T21:00:00Z'));
@@ -586,7 +637,7 @@ test('dry run previews the cutoff using current detail and shows frozen rows as 
   assert.deepEqual(report.voiceBefore, later);
   assert.deepEqual(
     report.groups.map(({ week }) => week),
-    ['2026-11-02']
+    ['2026-10-26']
   );
   assert.ok(defaultReport.groups.some(({ week }) => week === '2026-11-16'));
   assert.equal(report.weeklyTotals.at(-1)?.week, '2027-02-15');
@@ -597,6 +648,20 @@ test('dry run previews the cutoff using current detail and shows frozen rows as 
   assert.equal(report.weeklyTotals.find((row) => row.week === '2026-11-16')?.frozen, false);
   assert.equal(report.weeklyTotals.find((row) => row.week === '2026-11-16')?.room_count, 1);
   assert.equal((await pool.query(`SELECT 1 FROM metrics_live_group_weeks WHERE week >= '2026-11-02'`)).rowCount, 0);
+});
+
+test('a long stay outside the exact cutoff leaves its later group and quality periods live', { skip }, async (t) => {
+  const { pool } = await setup(t);
+  await createVoiceSessionRepository({ pool }).recordSessions([
+    stay('long', null, '2027-01-04T12:00:00Z', 45 * 86_400)
+  ]);
+  const service = createMetricsHistoryService({ pool });
+  assert.equal(await service.scrubVoice(new Date('2027-01-04T00:00:00Z'), new Date('2027-04-15T12:00:00Z')), 0);
+  const { rows } = await pool.query<{ groups: number; quality: number }>(`
+    SELECT (SELECT count(*)::int FROM metrics_live_group_weeks WHERE week = '2027-02-15') AS groups,
+      (SELECT count(*)::int FROM metrics_voice_quality_days WHERE day BETWEEN '2027-02-15' AND '2027-02-18') AS quality
+  `);
+  assert.deepEqual(rows, [{ groups: 0, quality: 0 }]);
 });
 
 test('call answered always uses the first joint connection with approximate coverage', { skip }, async (t) => {

@@ -1,12 +1,14 @@
-// Transaction-scoped advisory locks. Every key lives here, so two writers that
+// PostgreSQL advisory locks. Every key lives here, so two writers that
 // must exclude each other name the same builder instead of repeating a string.
 
 import { sql } from 'kysely';
-import type { Database } from './kysely.ts';
+import type pg from 'pg';
+import { kyselyOn, type Database } from './kysely.ts';
 
 export const lockKeys = {
   metricsHistory: 'voice-room:metrics-history',
   metricsGuest: (guestId: string) => `voice-room:metrics-intake-guest:${guestId}`,
+  metricsGuestClaim: (guestId: string) => `voice-room:metrics-guest-claim:${guestId}`,
   metricsAccountLink: (accountId: string, roomId: string) => `voice-room:metrics-intake-link:${accountId}:${roomId}`,
   pushTarget: (provider: string, target: string) => `voice-room:push-target:${provider}:${target}`,
   // Every ban writer takes this before roomBans (always admission first), so a ban and the
@@ -34,4 +36,24 @@ export async function tryLockXact(db: Database, key: string): Promise<boolean> {
     db
   );
   return result.rows[0]?.locked === true;
+}
+
+/** Orders a repeatable-read transaction with writers before its snapshot starts. */
+export async function withSessionLock<T>(pool: pg.Pool, key: string, work: (db: Database) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  const db = kyselyOn(client);
+  let unlocked = false;
+  try {
+    await sql`SELECT pg_advisory_lock(hashtext(${key}))`.execute(db);
+    try {
+      return await work(db);
+    } finally {
+      const released = await sql<{ unlocked: boolean }>`SELECT pg_advisory_unlock(hashtext(${key})) AS unlocked`
+        .execute(db)
+        .catch(() => undefined);
+      unlocked = released?.rows[0]?.unlocked === true;
+    }
+  } finally {
+    client.release(!unlocked);
+  }
 }

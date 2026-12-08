@@ -5,6 +5,7 @@ import { Kysely, PostgresDialect } from 'kysely';
 import { createRoomStore } from '../../../src/app/room-store.ts';
 import { DAY_MS } from '../../../src/domains/admin/metrics-calendar.policy.ts';
 import {
+  observeGuestAction,
   recordConversionIntake,
   recordRoomCreator,
   recordVoiceAttempt
@@ -87,6 +88,7 @@ test(
       );
     await addStay('cross', guest, '2026-10-18T20:50Z', 20 * 60);
     await addStay('cross', peer, '2026-10-18T20:50Z', 20 * 60);
+    for (const id of [guest, peer]) await observeGuestAction(db, id, new Date('2026-10-18T20:50Z'));
     await addStay('cross', guest, '2026-10-19T08:00Z', 5 * 60);
     await addStay('cross', guest, '2026-10-19T08:00Z', 5 * 60);
     await addStay('cross', peer, '2026-10-19T08:00Z', 5 * 60);
@@ -144,7 +146,7 @@ test(
 
     await rollBackThrough(databaseUrl, '20261208140000_add_metrics_reporting');
     assert.deepEqual((await read())?.groups, mixed.groups);
-    assert.equal((await runMigrations({ databaseUrl, logger: silent })).length, 4);
+    assert.equal((await runMigrations({ databaseUrl, logger: silent })).length, 5);
     await assert.rejects(report.report('operator', { from: '2026-02-30', to: '2027-02-20' }), { statusCode: 400 });
     await assert.rejects(report.report('operator', { from: '2025-01-01', to: '2027-02-20' }), { statusCode: 400 });
   }
@@ -156,7 +158,9 @@ test('a fully frozen week reads only stored totals and anonymous coverage', { sk
   const opening = new Date('2026-12-07T10:00Z');
   await recordConversionIntake(kyselyOn(pool), null, { kind: 'sighting' }, '', opening, 'synthetic');
   const now = new Date('2027-04-04T10:00Z');
-  await createMetricsHistoryService({ pool }).scrubVoice(new Date('2027-01-03T00:00Z'), now);
+  const history = createMetricsHistoryService({ pool });
+  await history.scrubVoice(new Date('2027-01-03T00:00Z'), now);
+  await history.scrubActivity('2027-01-03', now);
   const statements: string[] = [];
   const db = new Kysely<DB>({
     dialect: new PostgresDialect({ pool }),
@@ -222,6 +226,112 @@ test('a fully frozen week reads only stored totals and anonymous coverage', { sk
     assert.match(query, /"left_at" <= \$\d+/);
   }
 });
+
+test(
+  'one live week uses bounded inputs and persisted cohort first sightings with a missing or dirty guard',
+  { skip },
+  async (t) => {
+    const { pool, cleanup } = await createTestDatabase(t);
+    t.after(cleanup);
+    const statements: { sql: string; parameters: readonly unknown[] }[] = [];
+    const db = new Kysely<DB>({
+      dialect: new PostgresDialect({ pool }),
+      log: (event) => {
+        if (event.level === 'query') statements.push(event.query);
+      }
+    });
+    const old = randomUUID();
+    const member = randomUUID();
+    const withoutMilestone = randomUUID();
+    const beginning = new Date('2027-02-16T08:00Z');
+    const returning = new Date('2027-02-22T08:00Z');
+    const now = new Date('2027-03-20T12:00Z');
+    await observeGuestAction(db, old, new Date('2026-11-02T08:00Z'));
+    await observeGuestAction(db, member, beginning);
+    await db
+      .insertInto('users')
+      .values({ id: 'existing', login: 'existing', password_hash: 'unused', created_at: new Date('2026-10-12') })
+      .execute();
+    await db.insertInto('user_activity_days').values({ user_id: 'existing', day: beginning }).execute();
+    for (const table of ['metrics_strong_links', 'metrics_weak_links'] as const) {
+      await db.insertInto(table).values({ guest_id: old, account_id: 'existing', at: beginning }).execute();
+    }
+    await db
+      .insertInto('metrics_guest_messages')
+      .values([
+        { guest_id: old, message_id: 'old', at: beginning },
+        { guest_id: withoutMilestone, message_id: 'unattributed-first-sighting', at: beginning },
+        { guest_id: member, message_id: 'returning', at: returning }
+      ])
+      .execute();
+
+    const report = createMetricsReportService({
+      database: () => db,
+      staff: { can: async () => true },
+      now: () => +now
+    });
+    const sources = [
+      'user_activity_days',
+      'voice_sessions',
+      'direct_messages',
+      'room_messages',
+      'metrics_guest_messages',
+      'room_message_reactions',
+      'direct_message_reactions',
+      'rooms',
+      'metrics_person_milestones',
+      'metrics_room_creators',
+      'users',
+      'metrics_strong_links',
+      'metrics_weak_links',
+      'metrics_link_opens',
+      'metrics_voice_attempts',
+      'metrics_registration_sources',
+      'metrics_conversion_coverage'
+    ];
+    for (const guard of ['missing', 'dirty']) {
+      if (guard === 'dirty') {
+        await db
+          .insertInto('metrics_history_guard')
+          .values({
+            as_of: now,
+            voice_before: beginning,
+            activity_before: beginning,
+            voice_dirty: true,
+            activity_dirty: true
+          })
+          .execute();
+      }
+      statements.length = 0;
+      const result = await report.report('operator', { from: '2027-02-15', to: '2027-02-21' });
+      assert.equal(result?.retention[0]?.frozen, false, guard);
+      assert.equal(result?.retention[0]?.cohortSize, 1, guard);
+      assert.equal(result?.retention[0]?.windows.w1.retained, 1, guard);
+      assert.equal(result?.activity[1]?.windows.dau.actions.message.people, 2, guard);
+
+      for (const source of sources) {
+        const queries = statements.filter(({ sql }) => sql.includes(`from "${source}"`));
+        assert.ok(queries.length, `${guard}: ${source} was read`);
+        for (const query of queries) {
+          assert.match(query.sql, />=? \$\d+/, `${guard}: ${source} lower date bound`);
+          assert.match(query.sql, /<=? \$\d+/, `${guard}: ${source} upper date bound`);
+        }
+      }
+      const bounds = (table: string) => statements.find(({ sql }) => sql.includes(`from "${table}"`))?.parameters;
+      assert.deepEqual(bounds('metrics_person_milestones'), [
+        now,
+        new Date('2027-02-14T21:00Z'),
+        new Date('2027-02-21T21:00Z')
+      ]);
+      assert.ok(
+        bounds('metrics_guest_messages')?.some(
+          (value) => value instanceof Date && +value === Date.parse('2027-01-16T21:00Z')
+        )
+      );
+      assert.ok(bounds('user_activity_days')?.includes('2027-01-17'));
+    }
+  }
+);
 
 test('People detail restricts live input reads to the selected guest', { skip }, async (t) => {
   const { pool, cleanup } = await createTestDatabase(t);
@@ -292,7 +402,7 @@ test('entry windows written or backfilled for days 0, 29 and 36 survive a scrub 
       { namespace: 'guest', person_id: legacyGuest, room_id: roomId, at: at(36) }
     ])
     .execute();
-  assert.equal((await runMigrations({ databaseUrl, logger: silent })).length, 2);
+  assert.equal((await runMigrations({ databaseUrl, logger: silent })).length, 3);
   const open = (namespace: 'guest' | 'account', person_id: string, day: number) =>
     recordConversionIntake(db, { namespace, person_id }, { kind: 'link_open', roomId }, roomId, at(day), 'synthetic');
   await open('guest', guest, 0);

@@ -115,13 +115,18 @@ test(
     assert.equal(active.lastSeenDate, calendarDate(moscowDay(now - 240_000)));
     assert.equal(active.activity, 'within_7_days');
     assert.notEqual(active.label, guest);
-    const following = await request(socketPath, options(`${guestsPath}&limit=1&offset=1&filter=all`), PeoplePage);
+    const following = await request(socketPath, options(`${guestsPath}&limit=1&offset=1`), PeoplePage);
     assert.equal(following.body.nextOffset, null);
     const linkedGuest = following.body.items[0];
     assert.ok(linkedGuest);
     assert.deepEqual(Object.keys(linkedGuest).sort(), Object.keys(active).sort());
-    const onlyLinked = await request(socketPath, options(`${guestsPath}&filter=linked`), PeoplePage);
-    assert.deepEqual(onlyLinked.body.items, following.body.items);
+    for (const filter of ['linked', 'voice']) {
+      const rejected = await request(socketPath, options(`${guestsPath}&filter=${filter}`));
+      assert.equal(rejected.status, 400, filter);
+      assert.equal(rejected.body.code, 'invalid_request');
+      assert.equal(rejected.headers['cache-control'], 'no-store');
+      assert.equal('items' in rejected.body, false);
+    }
     assert.equal((await db.selectFrom('admin_actions').select('id').execute()).length, 0);
     const linkedDetail = await request(socketPath, options(`/api/admin/people/${linkedGuest.ref}`), PersonDetail);
     const linkedRef = linkedDetail.body.person.accountRef;
@@ -132,8 +137,6 @@ test(
     const operator = accounts.body.items.find(({ label }) => label === 'operator');
     assert.ok(operator);
     assert.deepEqual(Object.keys(operator).sort(), Object.keys(active).sort());
-    const onlyVoice = await request(socketPath, options(`${guestsPath}&filter=voice`), PeoplePage);
-    assert.deepEqual(onlyVoice.body.items, [active]);
 
     const failedRange = await request(socketPath, options(`${guestsPath}&from=2020-01-01`));
     assert.equal(failedRange.status, 400);

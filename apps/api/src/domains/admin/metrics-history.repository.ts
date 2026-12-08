@@ -12,7 +12,7 @@ import { eraseGuestMessages } from './metrics-guest-message.repository.ts';
 import { identityResolver, WEAK_LINK_WINDOW_MS } from './metrics-conversion.policy.ts';
 import { liveGroups } from './live-groups.policy.ts';
 import { lateHistoryEffects, type LateCounts } from './metrics-late.policy.ts';
-import { materializeQuality, planQualityFreeze } from './metrics-quality.repository.ts';
+import { materializeQuality } from './metrics-quality.repository.ts';
 import {
   collectHistory,
   connectedWindow,
@@ -73,6 +73,7 @@ export function eraseGuestMetrics(db: Database, guestId: string) {
   const id = guestId.toLowerCase();
   return db.transaction().execute(async (trx) => {
     await lockXact(trx, lockKeys.metricsHistory);
+    await lockXact(trx, lockKeys.metricsGuestClaim(id));
     await lockXact(trx, lockKeys.metricsGuest(id));
     await sql`LOCK TABLE voice_sessions IN SHARE ROW EXCLUSIVE MODE`.execute(trx);
     // The table lock orders erasure with stay inserts, including writes by the previous API.
@@ -140,6 +141,7 @@ export async function readHistory(
             .leftJoin('rooms as room', 'room.id', 'stay.room_id')
             .select([
               'stay.metrics_late',
+              'stay.id',
               'stay.room_id',
               'stay.user_id',
               'stay.guest_id',
@@ -262,7 +264,11 @@ export async function readHistory(
             .selectFrom('metrics_person_milestones')
             .select(['namespace', 'person_id', 'first_seen_at'])
             .where('first_seen_at', '<=', asOf)
-            .$call((query) => (cohorts ? query.where('first_seen_at', '<', cohorts.through) : query))
+            .$call((query) =>
+              cohorts
+                ? query.where('first_seen_at', '>=', cohorts.from).where('first_seen_at', '<', cohorts.through)
+                : query
+            )
             .execute(),
       !readActions
         ? []
@@ -296,7 +302,7 @@ export async function readHistory(
     ].filter((id) => id !== null)
   );
   const [accounts, strong, weak] = await Promise.all([
-    guestId
+    guestId || (report && !accountIds.size)
       ? []
       : db
           .selectFrom('users')
@@ -305,15 +311,9 @@ export async function readHistory(
           .where('deleted_at', 'is', null)
           .where('created_at', '<=', asOf)
           .$call((query) => (accountId === null ? query : query.where('id', '=', accountId)))
+          // Current activity can belong to an account registered before the report.
           .$if(report !== undefined, (query) =>
-            query.where((eb) =>
-              eb.or([
-                ...(accountIds.size ? [eb('id', 'in', [...accountIds])] : []),
-                ...(cohorts
-                  ? [eb.and([eb('created_at', '>=', cohorts.from), eb('created_at', '<', cohorts.through)])]
-                  : [])
-              ])
-            )
+            query.where('id', 'in', [...accountIds]).where('created_at', '>=', new Date(0))
           )
           .execute(),
     person || (report && !guestIds.size)
@@ -322,7 +322,9 @@ export async function readHistory(
           .selectFrom('metrics_strong_links')
           .select(['guest_id', 'account_id', 'at'])
           .where('at', '<=', asOf)
-          .$if(report !== undefined, (query) => query.where('guest_id', 'in', [...guestIds]))
+          .$if(report !== undefined, (query) =>
+            query.where('guest_id', 'in', [...guestIds]).where('at', '>=', new Date(VOICE_COVERAGE_START))
+          )
           .execute(),
     person || (report && !guestIds.size)
       ? []
@@ -345,6 +347,7 @@ export async function readHistory(
   const resolveDistinct = identityResolver(mapLinks(strong), mapLinks(weak), asOf.getTime());
   const registered = new Map(accounts.map((account) => [account.id, account.created_at.getTime()]));
   const stays = sessions.map((row) => ({
+    id: row.id,
     late: row.metrics_late,
     room: row.room_id,
     kind:
@@ -427,7 +430,10 @@ export async function readHistory(
     .filter((row) => registered.has(row.user_id))
     .map((row) => ({ person: personKey('account', row.user_id), day: calendarDay(row.day), late: row.metrics_late }));
   const history = collectHistory(registrations, connectedDays, stays, actions);
-  const firstSeen = new Map(Array.from(history.milestones, ([person, value]) => [person, value.first]));
+  // Live activity in a truncated window cannot establish a person's first sighting.
+  const firstSeen = report
+    ? new Map<string, number>()
+    : new Map(Array.from(history.milestones, ([person, value]) => [person, value.first]));
   const previousFirstSeen = new Map<string, number>();
   for (const row of prior) {
     if (row.namespace === 'account' && !registered.has(row.person_id)) continue;
@@ -572,8 +578,9 @@ export function retentionRow(history: History, week: number, asOf: Date) {
   };
 }
 
-async function planHistory(db: Database, { asOf, voiceBefore, activityBefore }: HistoryCutoffs, preview: boolean) {
-  const [history, weekly, meaningful, connected, retention] = await Promise.all([
+async function planHistory(db: Database, cutoffs: HistoryCutoffs, preview: boolean) {
+  const { asOf, voiceBefore, activityBefore } = cutoffs;
+  const [history, weekly, meaningful, connected, retention, eligible] = await Promise.all([
     readHistory(db, asOf),
     db
       .selectFrom('metrics_live_group_weeks')
@@ -596,6 +603,9 @@ async function planHistory(db: Database, { asOf, voiceBefore, activityBefore }: 
       .selectFrom('metrics_retention_weeks')
       .select(sql<string>`to_char(week, 'YYYY-MM-DD')`.as('date'))
       .where('definition_version', '=', METRICS_DEFINITION)
+      .execute(),
+    voiceScrubCandidates(db, cutoffs)
+      .where(sql<boolean>`metrics_voice_scrub_completed(to_jsonb(voice_sessions), ${asOf})`)
       .execute()
   ]);
 
@@ -605,45 +615,34 @@ async function planHistory(db: Database, { asOf, voiceBefore, activityBefore }: 
   const voice = voiceBefore?.getTime() ?? -Infinity;
   const socket = activityBefore === undefined ? -Infinity : moscowMidnight(calendarDay(activityBefore));
   const scrubThrough = Math.max(voice, socket);
-  let groupsThrough = scrubThrough;
-  let meaningfulThrough = scrubThrough;
-  let scrubBlocker: string | null = null;
+  const scrubDay = moscowDay(scrubThrough - 1);
+  const groupWeeks = new Set(range(FIRST_WEEK, Math.min(scrubDay, closedThrough - 7), 7));
+  const activityDays = new Set(range(FIRST_DAY, Math.min(closedThrough - 1, scrubDay + 29)));
+  const scrubbedStays = new Set(eligible.map((row) => row.id));
   for (const stay of history.stays) {
+    if (!scrubbedStays.has(stay.id) || stay.kind === 'meet') continue;
     const roomIsScrubbed = stay.hadRoom && stay.scrubJoined < voice;
     const accountIsScrubbed = stay.hadAccount && stay.scrubJoined < socket;
-    if (stay.kind === 'meet') continue;
     if (stay.kind !== 'call' && stay.hadRoom && (roomIsScrubbed || accountIsScrubbed)) {
-      groupsThrough = Math.max(groupsThrough, stay.left, stay.joined + 1);
-      if (
-        stay.left > moscowMidnight(FIRST_DAY) &&
-        moscowWeek(moscowDay(Math.max(stay.left - 1, stay.joined))) + 7 > closedThrough
-      ) {
-        scrubBlocker = 'Voice history still contributes to an incomplete aggregate window';
-      }
+      const start = Math.max(FIRST_WEEK, moscowWeek(moscowDay(stay.joined)));
+      const end = moscowWeek(moscowDay(Math.max(stay.left - 1, stay.joined)));
+      for (const week of range(start, Math.min(end, closedThrough - 7), 7)) groupWeeks.add(week);
     }
     const dates = voiceActivityDays(stay);
     if ((accountIsScrubbed || (roomIsScrubbed && stay.hadGuest)) && dates) {
-      meaningfulThrough = Math.max(meaningfulThrough, moscowMidnight(dates.last + 1));
-      if (dates.last + 30 > closedThrough) {
-        scrubBlocker = 'Voice history still contributes to an incomplete aggregate window';
-      }
+      for (const day of range(dates.first, Math.min(dates.last + 29, closedThrough - 1))) activityDays.add(day);
     }
   }
 
-  const scrubDay = moscowDay(scrubThrough - 1);
-  const groupDay = moscowDay(groupsThrough - 1);
-  const meaningfulDay = moscowDay(meaningfulThrough - 1);
-  if (history.marks.some((mark) => mark.day < (activityBefore ?? '') && calendarDay(mark.day) + 30 > closedThrough)) {
-    scrubBlocker ??= 'Account activity still contributes to an incomplete aggregate window';
-  }
-
   const frozenWeeks = new Set(weekly.map((row) => row.date));
-  const groups = range(FIRST_WEEK, Math.min(groupDay, closedThrough - 7), 7)
+  const groups = [...groupWeeks]
+    .sort((a, b) => a - b)
     .filter((week) => !frozenWeeks.has(calendarDate(week)))
     .map((week) => weeklyRow(history, week, asOf));
 
   const frozenDays = new Set(meaningful.map((row) => row.date));
-  const days = range(FIRST_DAY, Math.min(closedThrough - 1, meaningfulDay + 29))
+  const days = [...activityDays]
+    .sort((a, b) => a - b)
     .filter((day) => !frozenDays.has(calendarDate(day)))
     .map((day) => meaningfulRow(history, day, asOf));
 
@@ -673,8 +672,8 @@ async function planHistory(db: Database, { asOf, voiceBefore, activityBefore }: 
     previousFirstSeen: history.previousFirstSeen,
     frozen: { groups: frozenWeeks, days: frozenDays, connected: frozenConnected, cohorts: frozenCohorts },
     asOf: now,
-    processVoice: !preview && voiceBefore !== undefined,
-    processSocket: !preview && activityBefore !== undefined
+    processVoice: !preview,
+    processSocket: !preview
   });
 
   return {
@@ -684,25 +683,17 @@ async function planHistory(db: Database, { asOf, voiceBefore, activityBefore }: 
     connectedDays,
     cohorts,
     weeklyTotals,
-    scrubBlocker,
     late
   };
 }
 
 export async function previewHistory(db: Database, cutoffs: HistoryCutoffs) {
-  const snapshotBlocker = await scrubSnapshotBlocker(db, cutoffs);
-  const { milestones, groups, days, connectedDays, cohorts, weeklyTotals, scrubBlocker } = await planHistory(
-    db,
-    cutoffs,
-    true
-  );
-  const qualityBefore = qualityCutoff(cutoffs);
-  const reason =
-    snapshotBlocker ??
-    scrubBlocker ??
-    (qualityBefore ? (await planQualityFreeze(db, qualityBefore, cutoffs.asOf)).blocker : null);
+  const { milestones, groups, days, connectedDays, cohorts, weeklyTotals } = await planHistory(db, cutoffs, true);
+  const deferredStays = await voiceScrubCandidates(db, cutoffs)
+    .where((eb) => eb.not(sql<boolean>`metrics_voice_scrub_completed(to_jsonb(voice_sessions), ${cutoffs.asOf})`))
+    .execute();
   return {
-    scrub: { canProceed: reason === null, reason },
+    scrub: { canProceed: true, reason: null, ...(deferredStays.length ? { deferredStays: deferredStays.length } : {}) },
     groups,
     days,
     connectedDays,
@@ -712,37 +703,98 @@ export async function previewHistory(db: Database, cutoffs: HistoryCutoffs) {
   };
 }
 
-async function scrubSnapshotBlocker(db: Database, cutoffs: HistoryCutoffs): Promise<string | null> {
-  if (!cutoffs.voiceBefore && !cutoffs.activityBefore) return null;
-  const overlappingClosure = await db
+function voiceScrubCandidates(db: Database, { voiceBefore, activityBefore }: HistoryCutoffs) {
+  return db
     .selectFrom('voice_sessions')
     .select('id')
-    .where('left_at', '>', cutoffs.asOf)
     .where((eb) =>
       eb.or([
-        ...(cutoffs.voiceBefore ? [eb('metrics_late', '=', true)] : []),
-        ...(cutoffs.voiceBefore
-          ? [eb.and([eb('room_id', 'is not', null), eb('joined_at', '<', cutoffs.voiceBefore)])]
-          : []),
-        ...(cutoffs.activityBefore
-          ? [eb('joined_at', '<', sql<Date>`(${cutoffs.activityBefore}::date)::timestamp AT TIME ZONE 'Europe/Moscow'`)]
+        ...(voiceBefore ? [eb.and([eb('room_id', 'is not', null), eb('joined_at', '<', voiceBefore)])] : []),
+        ...(activityBefore
+          ? [
+              eb.and([
+                eb('joined_at', '<', sql<Date>`(${activityBefore}::date)::timestamp AT TIME ZONE 'Europe/Moscow'`),
+                eb.or([
+                  eb('user_id', 'is not', null),
+                  eb('client', 'is not', null),
+                  eb('os', 'is not', null),
+                  eb('browser', 'is not', null),
+                  eb('desktop_version', 'is not', null)
+                ])
+              ])
+            ]
           : [])
       ])
+    );
+}
+
+export async function historyInputsChanged(db: Database, cutoffs: HistoryCutoffs, previous: Date) {
+  const day = calendarDate(moscowDay(+cutoffs.asOf));
+  const changed = await db
+    .selectNoFrom((eb) =>
+      eb
+        .or([
+          eb.exists(
+            db
+              .selectFrom('voice_sessions')
+              .select('id')
+              .where('metrics_late', '=', true)
+              .where('left_at', '<=', cutoffs.asOf)
+          ),
+          eb.exists(
+            db
+              .selectFrom('user_activity_days')
+              .select('day')
+              .where('metrics_late', '=', true)
+              .where('day', '<=', sql<Date>`${day}::date`)
+          ),
+          eb.exists(
+            voiceScrubCandidates(db, cutoffs)
+              .where(sql<boolean>`metrics_voice_scrub_completed(to_jsonb(voice_sessions), ${cutoffs.asOf})
+          AND NOT metrics_voice_scrub_completed(to_jsonb(voice_sessions), ${previous})`)
+          ),
+          eb.exists(
+            db.selectFrom('user_activity_days').select('day')
+              .where(sql<boolean>`day < ${cutoffs.activityBefore ?? null}::date
+          AND day + 30 > ((${previous}::timestamptz - INTERVAL '168 hours') AT TIME ZONE 'Europe/Moscow')::date
+          AND day + 30 <= ((${cutoffs.asOf}::timestamptz - INTERVAL '168 hours') AT TIME ZONE 'Europe/Moscow')::date`)
+          )
+        ])
+        .as('pending')
     )
-    .limit(1)
-    .executeTakeFirst();
-  if (overlappingClosure) return 'Voice history changed after the scrub snapshot';
-  if (cutoffs.activityBefore) {
-    const futureMark = await db
-      .selectFrom('user_activity_days')
-      .select('day')
-      .where('metrics_late', '=', true)
-      .where('day', '>', sql<Date>`${calendarDate(moscowDay(cutoffs.asOf.getTime()))}::date`)
-      .limit(1)
-      .executeTakeFirst();
-    if (futureMark) return 'Account activity changed after the scrub snapshot';
-  }
-  return null;
+    .executeTakeFirstOrThrow();
+  return changed.pending;
+}
+
+export async function voiceCutoffHasNewInputs(db: Database, voiceBefore: Date, previous: Date, asOf: Date) {
+  const { pending } = await db
+    .selectNoFrom((eb) =>
+      eb
+        .or([
+          eb.exists(
+            voiceScrubCandidates(db, { voiceBefore, asOf })
+              .where('joined_at', '>=', previous)
+              .where(sql<boolean>`metrics_voice_scrub_completed(to_jsonb(voice_sessions), ${asOf})`)
+          ),
+          eb.exists(
+            db
+              .selectFrom('metrics_guest_messages')
+              .select('message_id')
+              .where('at', '>=', previous)
+              .where('at', '<', voiceBefore)
+          ),
+          eb.exists(
+            db
+              .selectFrom('direct_messages')
+              .select('id')
+              .where(confirmedAcceptance, '>=', +previous)
+              .where(confirmedAcceptance, '<', +voiceBefore)
+          )
+        ])
+        .as('pending')
+    )
+    .executeTakeFirstOrThrow();
+  return pending;
 }
 
 async function recordLateCounts(
@@ -770,22 +822,17 @@ async function recordLateCounts(
 }
 
 export async function materializeHistory(db: DatabaseTransaction, cutoffs: HistoryCutoffs): Promise<void> {
-  const snapshotBlocker = await scrubSnapshotBlocker(db, cutoffs);
-  if (snapshotBlocker) throw new Error(snapshotBlocker);
   const plan = await planHistory(db, cutoffs, false);
-  if (plan.scrubBlocker) throw new Error(plan.scrubBlocker);
   const qualityBefore = qualityCutoff(cutoffs);
   if (qualityBefore) {
-    const { last, blocker } = await planQualityFreeze(db, qualityBefore, cutoffs.asOf);
-    if (blocker) throw new Error(blocker);
-    await materializeQuality(db, last, cutoffs.asOf, await readHistoryGuard(db));
+    await materializeQuality(db, qualityBefore, cutoffs, await readHistoryGuard(db));
   }
   await recordLateCounts(db, 'metrics_live_group_weeks', 'week', plan.late.groups);
   await recordLateCounts(db, 'metrics_meaningful_days', 'day', plan.late.days);
   await recordLateCounts(db, 'metrics_connected_days', 'day', plan.late.connected);
   await recordLateCounts(db, 'metrics_retention_weeks', 'week', plan.late.cohorts);
-  if (cutoffs.voiceBefore) await clearLateVoiceSessions(db);
-  if (cutoffs.activityBefore) await clearLateActivityDays(db);
+  if (qualityBefore) await clearLateVoiceSessions(db, cutoffs.asOf);
+  await clearLateActivityDays(db, calendarDate(moscowDay(+cutoffs.asOf)));
   for (let index = 0; index < plan.milestones.length; index += 1000) {
     await db
       .insertInto('metrics_person_milestones')
@@ -894,12 +941,20 @@ export async function materializeHistory(db: DatabaseTransaction, cutoffs: Histo
     .values({
       as_of: cutoffs.asOf,
       voice_before: cutoffs.voiceBefore ?? null,
+      voice_as_of: cutoffs.voiceBefore ? cutoffs.asOf : null,
       activity_before: cutoffs.activityBefore ?? null,
+      activity_as_of: cutoffs.activityBefore ? cutoffs.asOf : null,
       quality_before: qualityBefore
     })
     .onConflict((oc) =>
       oc.column('singleton').doUpdateSet({
         as_of: sql`greatest(metrics_history_guard.as_of, excluded.as_of)`,
+        voice_as_of: sql`CASE WHEN excluded.voice_before >= coalesce(metrics_history_guard.voice_before, '-infinity')
+            THEN greatest(metrics_history_guard.voice_as_of, excluded.voice_as_of)
+            ELSE metrics_history_guard.voice_as_of END`,
+        activity_as_of: sql`CASE WHEN excluded.activity_before >= coalesce(metrics_history_guard.activity_before, '-infinity')
+            THEN greatest(metrics_history_guard.activity_as_of, excluded.activity_as_of)
+            ELSE metrics_history_guard.activity_as_of END`,
         voice_before: sql`greatest(metrics_history_guard.voice_before, excluded.voice_before)`,
         activity_before: sql`greatest(metrics_history_guard.activity_before, excluded.activity_before)`,
         quality_before: sql`greatest(metrics_history_guard.quality_before, excluded.quality_before)`,
@@ -907,12 +962,16 @@ export async function materializeHistory(db: DatabaseTransaction, cutoffs: Histo
           (metrics_history_guard.voice_before IS NULL OR excluded.voice_before >= metrics_history_guard.voice_before))`,
         activity_dirty: sql`metrics_history_guard.activity_dirty AND NOT (excluded.activity_before IS NOT NULL AND
           (metrics_history_guard.activity_before IS NULL OR excluded.activity_before >= metrics_history_guard.activity_before))`
-      }).where(sql<boolean>`(excluded.voice_before IS NOT NULL AND
+      }).where(sql<boolean>`excluded.as_of > metrics_history_guard.as_of OR (excluded.voice_before IS NOT NULL AND
       (metrics_history_guard.voice_before IS NULL OR excluded.voice_before > metrics_history_guard.voice_before
-        OR (metrics_history_guard.voice_dirty AND excluded.voice_before = metrics_history_guard.voice_before)))
+          OR (excluded.voice_before = metrics_history_guard.voice_before AND
+            (metrics_history_guard.voice_dirty OR metrics_history_guard.voice_as_of IS NULL
+              OR excluded.voice_as_of > metrics_history_guard.voice_as_of))))
     OR (excluded.activity_before IS NOT NULL AND
       (metrics_history_guard.activity_before IS NULL OR excluded.activity_before > metrics_history_guard.activity_before
-        OR (metrics_history_guard.activity_dirty AND excluded.activity_before = metrics_history_guard.activity_before)))
+          OR (excluded.activity_before = metrics_history_guard.activity_before AND
+            (metrics_history_guard.activity_dirty OR metrics_history_guard.activity_as_of IS NULL
+              OR excluded.activity_as_of > metrics_history_guard.activity_as_of))))
     OR (excluded.quality_before IS NOT NULL AND
       (metrics_history_guard.quality_before IS NULL OR excluded.quality_before > metrics_history_guard.quality_before))`)
     )

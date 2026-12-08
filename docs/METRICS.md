@@ -9,13 +9,13 @@ Definition 1 uses Europe/Moscow calendar dates and weeks that start Monday at 00
 
 The 90-day scrubs remove identifying voice and socket detail. A scrubbed stay keeps its join and leave times, recorded room category, media region and region-switch flag. Person milestones keep the first and last known sightings, first known voice connection and registration where available. They carry the source window and a partial-coverage flag and remain until erasure. Aggregate history is indefinite and carries coverage, its definition version, timezone and calculation time.
 
-Each scrub transaction takes the same PostgreSQL advisory lock. If its clean guard covers the cutoff, it scrubs directly. Otherwise it locks the two source tables for a consistent snapshot, materializes one day ahead, and commits the guard and cleanup together. Periods must have ended at least seven days before the sweep's as-of time. A late source row invalidates the relevant guard. On the next materialization, each frozen row whose normalized inputs change gets one additional `coverage.late_records` and partial coverage for the affected source. The comparison uses surviving detail and previously recorded first sightings. The materialization updates milestones and clears the pending marker. Frozen totals stay fixed.
+Each scrub transaction takes the same PostgreSQL advisory lock and uses a repeatable-read snapshot. The guard tracks the exact voice and activity cutoffs independently and can be reused while no new rows need materialization. Inserts take a shared advisory lock without waiting. An insert that races a sweep marks its row pending, so the next sweep can save its milestones and account for its effect on frozen rows before scrubbing it. Frozen totals stay fixed and affected rows record `coverage.late_records` and partial coverage. A stay whose closure or dependent periods are still incomplete keeps its detail while the sweep scrubs other eligible rows. Periods must have ended at least seven days before the sweep's as-of time.
 
-Database protection, guard horizons, aggregates, milestones and source columns survive a rollback to the previous API. The migration down step removes its catalog entry, and reapplying it preserves the retained data. The older API can scrub only ranges already materialized with a clean guard. Restore a metrics-capable API to advance a cutoff or process late input. Account purge works on either release. A pending account deletion stays restorable during the grace period. In production the guard cannot be removed by an app rollback because down migrations are disabled there.
+Database protection, guard horizons, aggregates, milestones and source columns survive a rollback to the previous API. The migration down step removes its catalog entry, and reapplying it preserves the retained data. Legacy scrub statements are refused if they include pending detail or a stay with an incomplete period. Restore a metrics-capable API to advance a cutoff or process late input. Account purge works on either release. A pending account deletion stays restorable during the grace period. In production the guard cannot be removed by an app rollback because down migrations are disabled there.
 
 Deliberate uninstall requires stopping API maintenance and taking a backup. If conversion capture has been installed, remove its triggers, functions, columns and tables first. With the API switched to a version that tolerates removal and the migration catalog rolled back, drop the `metrics_guard_*`, `metrics_invalidate_*`, `metrics_erase_*` and `metrics_discard_erased_guest_stay` triggers from `voice_sessions`, `user_activity_days` and `users` before dropping their functions. Then drop the seven `metrics_*` tables and the `metrics_room_kind` and `metrics_late` columns from the source tables. This discards the frozen history and removes database enforcement of scrub cutoffs and guest erasure.
 
-Run `npm --workspace @voiceroom/api run metrics:history:dry-run` against a migrated database. The report uses the detail available now and defaults to the current 90-day cutoff. To preview a different cutoff, pass `-- --cutoff <ISO 8601 timestamp with timezone>`. The socket cutoff uses the Moscow date of that timestamp. The read-only report shows totals for every covered week and labels stored totals as frozen. It lists the rows a materialization would freeze at the reported horizon, the milestone count, and whether the same checks would let the scrub proceed. Overlap hours are `overlap_seconds / 3600`.
+Run `npm --workspace @voiceroom/api run metrics:history:dry-run` against a migrated database. The report uses the detail available now and defaults to the current 90-day cutoff. To preview a different cutoff, pass `-- --cutoff <ISO 8601 timestamp with timezone>`. The socket cutoff uses the Moscow date of that timestamp. The read-only report shows totals for every covered week, labels stored totals as frozen, and lists the proposed aggregate and milestone counts and any deferred stays. Overlap hours are `overlap_seconds / 3600`.
 
 Account deletion and guest erasure are separate operations. For guest erasure, run `npm --workspace @voiceroom/api run metrics:erase-guest -- <guestId>` with the guest browser UUID. The command returns counts of deleted guest milestones and closed stays. The stays' quality samples are deleted with them. A SHA-256 hash of the UUID and the erasure time prevent stays that began before erasure from returning when they close. Stays that begin after erasure can create new observations. Call-feedback authorship follows its own retention. Frozen aggregate totals stay available.
 
@@ -37,7 +37,9 @@ the earliest eligible attempt time. Cleanup cannot reopen a stored window. Initi
 links and room links handed to a running desktop shell create entries, including
 those that use shallow navigation. Room creation, previews, reloads and returns
 leave the entry count unchanged. The caller marks an explicit action in the
-WebSocket join command. The API timestamps the attempt before admission. A
+WebSocket join command. The desktop handoff's browser button marks an
+explicit attempt. Closing the prompt joins automatically. A reload clears the
+previous choice. The API timestamps the attempt before admission. A
 link-open request may arrive up to two minutes after the attempt and still start
 its funnel. Successful roster admission supplies a timestamp on
 the closed stay. Guests automatically placed into voice on opening a link
@@ -47,18 +49,21 @@ When a disconnected seat closes after its reconnect reservation, activation and
 occupancy use the recorded loss time. The operational voice hours and history
 retain the original seat closure time.
 
-There are at most two HTTP intake requests and two voice conversion writes in
-flight per API process. Excess HTTP requests are accepted without a write. The
-intake and registration claim run without the maintenance advisory lock. Their
-SQL statement and lock timeouts are both 1.5 seconds, and write failures are
-logged. Intake accepts at most 20 new guest IDs per address key and Moscow
+HTTP intake, voice conversion, weak-link capture and room-creator capture
+each allow up to two concurrent writes per API process. Excess captures are
+skipped. Conversion captures and the registration claim use 1.5-second SQL
+statement and lock timeouts, run independently of the maintenance lock, and
+log write failures. Intake accepts at most 20 new guest IDs per address key and Moscow
 calendar date. A passive guest's first and last sightings stay in 90-day
 detail. A link open, confirmed voice, a message or room creation promotes the
 guest to a durable milestone.
 
 Registration claims a guest with a confirmed action at most once inside the transaction
-that creates the account. The account inherits the earliest sightings and
-voice milestones and keeps its own observation and source dates for guest
+that creates the account. Registration tries the guest's claim lock before
+checking the erasure tombstone and reading guest evidence. If erasure holds
+the lock, the account is created without a claim. On a successful claim the
+account inherits the earliest sightings and voice milestones and keeps its
+own observation and source dates for guest
 erasure. The browser retires the guest key on a successful claim.
 The registration source is the first category observed on that guest in the
 preceding 30 days, or unknown if no eligible observation exists. A same-browser
@@ -73,9 +78,10 @@ Each linked registration can be credited to one earliest eligible room, and
 creator self-traffic is excluded when the creator is known. A deleted,
 untracked or expired creator is reported in the unknown bucket. Periods
 record collection coverage and mature 30 days after the end of the entry week.
-Open weeks keep reflecting late session closures after maturity. Freezing occurs
-when the cleanup horizon reaches required detail. Captures beyond a frozen week's
-snapshot appear in its late-record coverage.
+Open weeks keep reflecting late session closures after maturity. Each week
+freezes when its own input reaches the cleanup cutoff. A stay can affect a
+later funnel if it overlaps that funnel's entry window in the same room.
+Captures beyond a frozen week's snapshot appear in its late-record coverage.
 
 The same scrub transaction freezes conversion totals before advancing the
 conversion horizon and removing 90-day detail. Frozen weekly rows and
@@ -92,7 +98,8 @@ up to 366 inclusive Moscow dates and defaults to the latest 30. Weekly rows
 cover the calendar weeks intersecting those dates. A repeatable-read snapshot
 reads stored totals, coverage and calculation time first. Live queries use
 the open periods and the dates needed for rolling windows, cohort returns,
-and funnel attribution. An entirely frozen report reads the stored rows and
+and funnel attribution. Live cohorts use persisted first sightings in the
+requested weeks. An entirely frozen report reads the stored rows and
 anonymous conversion coverage counters only. Overview refreshes this
 report every five minutes and when the window gains focus.
 
@@ -104,7 +111,7 @@ report every five minutes and when the window gains focus.
 | «Продукт» | The 30-day voice and registration funnels, source counts and known/unknown creator summaries. The creator breakdown contains anonymous weekly rows sorted by the four counts. Creator numbers have no continuity across weeks. Older frozen rows may only have known/unknown totals. |
 | «Продукт» | Daily voice quality for all closed stays or one client, media region and room category combination, with links to call history and feedback. |
 | «Продукт» | Site pageviews, visits by source, CTA clicks and distinct-visit CTA rates for the selected period. |
-| «Люди» | Account and guest lists paginated by last observation, with up to 90 selected Moscow dates and filters for voice or a linked account. A row contains an opaque reference, kind, account display name or guest pseudonym, the Moscow week of first observation, the date of last observation and a recency bucket. Detail shows milestones, coverage, recent qualifying actions and up to eight short room references. Detail also shows the most recent in-window voice name for unlinked guests or an opaque reference to the current account card for linked guests. |
+| «Люди» | Account and guest lists paginated by last observation, with up to 90 selected Moscow dates. A row contains an opaque reference, kind, account display name or guest pseudonym, the Moscow week of first observation, the date of last observation and a recency bucket. List filters use fields visible on the row. Audited detail shows milestones, coverage, recent qualifying actions and up to eight short room references. Detail also shows the most recent in-window voice name for unlinked guests or an opaque reference to the current account card for linked guests. |
 
 Voice steps count distinct people and must occur in order within one room:
 valid link open, explicit attempt, confirmed admission, then five continuous
@@ -153,8 +160,9 @@ categories are static main, temporary main, widget, direct call, personal
 Meet and unknown. Values missing from older stays use the unknown category.
 Small breakdowns keep their actual counts.
 
-A closed stay contributes once to each date it overlaps and contributes only
-its voice time within that day. Samples belong to the day of their recorded
+A closed stay contributes once to each date it overlaps and contributes its
+confirmed voice time within that day. Older stays use operational join and
+leave times where confirmation was unavailable. Samples belong to the day of their recorded
 minute. Coverage includes the count of sampled minutes and a separate
 observation count for each signal. Loss is the client's uplink packet loss,
 jitter is the average time spent in the jitter buffer, and RTT is the
@@ -172,9 +180,9 @@ Surviving stays with previously scrubbed detail also mark a date partial.
 Current dates are provisional. A stay recorded after a date was frozen
 increments its late-record coverage count and leaves its stored totals fixed.
 
-The existing advisory lock and history transaction freeze every affected
-date, including dates on the far side of the scrub cutoff for a long stay.
-The same seven-day completion rule applies. Database triggers require a
+The history transaction freezes the dates that are about to lose stay
+dimensions or samples. Each date must meet the seven-day completion rule.
+A long stay remains available until its affected dates can freeze. Database triggers require a
 quality snapshot before deleting minute samples or call events and before
 clearing the stay dimensions that those snapshots use. Person erasure can
 still delete a stay and its dependent detail. The 90-day detail retention

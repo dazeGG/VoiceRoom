@@ -42,7 +42,7 @@ const desktopAllowed = ref(false);
 // signed-in phone gets the standalone room, never the desktop lobby.
 const roomAllowed = ref(false);
 const loggingOut = ref(false);
-const guestContinuedInBrowser = ref(false);
+const guestBrowserEntry = ref<'implicit' | 'explicit' | null>(null);
 let guestAppLaunched = false;
 const inAppNavigation = ref(false);
 const explicitRoomEntry = ref(false);
@@ -55,7 +55,7 @@ const guestOpenInApp = computed(
     !session.user &&
     !session.loadError &&
     Boolean(props.roomId) &&
-    !guestContinuedInBrowser.value &&
+    guestBrowserEntry.value === null &&
     !inAppNavigation.value &&
     shouldOfferOpenInApp(readOpenInAppSignals())
 );
@@ -69,7 +69,7 @@ watch(guestOpenInApp, (offer) => {
 function openGuestRoomInApp(): void {
   const link = buildAppRoomLink(props.roomId, window.location.hostname);
   if (link) launchAppLink(link);
-  else guestContinuedInBrowser.value = true;
+  else guestBrowserEntry.value = 'implicit';
 }
 
 onMounted(() => {
@@ -171,12 +171,17 @@ async function handleLogout(): Promise<void> {
     @logout="handleLogout"
     @toast="showToast"
   />
-  <OpenInAppScreen v-else-if="guestOpenInApp" @retry="openGuestRoomInApp" @continue="guestContinuedInBrowser = true" />
+  <OpenInAppScreen
+    v-else-if="guestOpenInApp"
+    @retry="openGuestRoomInApp"
+    @continue="guestBrowserEntry = 'explicit'"
+    @dismiss="guestBrowserEntry = 'implicit'"
+  />
   <template v-else>
     <RoomPage
       :key="`${roomId}:${session.user?.id ?? ''}`"
       :room-id="roomId"
-      :explicit-auto-join="guestContinuedInBrowser || explicitRoomEntry"
+      :explicit-auto-join="guestBrowserEntry === 'explicit' || explicitRoomEntry"
       auto-join
     >
       <template #callSettings="{ open, close }">

@@ -17,6 +17,7 @@ import {
   moscowMidnight
 } from './metrics-calendar.policy.ts';
 import { qualityAccumulator } from './metrics-quality.policy.ts';
+import type { HistoryCutoffs } from './metrics-history.repository.ts';
 
 // The minute sample schema was introduced on October 31. Earlier stays still
 // contribute time, with partial sample coverage.
@@ -30,6 +31,10 @@ type Dimensions = Pick<QualityBreakdown, 'client' | 'region' | 'roomKind'>;
 function qualityStays(db: Database) {
   return db.selectFrom('voice_sessions as s').leftJoin('rooms as r', 'r.id', 's.room_id');
 }
+
+export const qualityPresenceStart = sql<Date | null>`CASE WHEN s.metrics_admission_tracked
+  THEN s.metrics_admitted_at ELSE coalesce(s.metrics_admitted_at, s.joined_at) END`;
+export const qualityPresenceEnd = sql<Date>`coalesce(s.metrics_left_at, s.left_at)`;
 
 const dimensionColumns = [
   's.client',
@@ -110,18 +115,29 @@ async function fillDays(
   const from = new Date(moscowMidnight(first));
   const through = new Date(moscowMidnight(last + 1));
   const stays = await qualityStays(db)
-    .select([...dimensionColumns, 's.joined_at', 's.left_at', sql<boolean>`s.room_id IS NULL`.as('room_scrubbed')])
+    .select([
+      ...dimensionColumns,
+      's.joined_at',
+      qualityPresenceStart.as('presence_start'),
+      qualityPresenceEnd.as('presence_end'),
+      sql<boolean>`s.room_id IS NULL`.as('room_scrubbed')
+    ])
     .where('s.joined_at', '<', through)
     .where('s.left_at', '>=', from)
     .where('s.left_at', '<=', asOf)
+    .where(qualityPresenceStart, '<', through)
+    .where(qualityPresenceEnd, '>=', from)
     .execute();
   for (const row of stays) {
-    const joined = +row.joined_at;
-    const left = +row.left_at;
+    if (row.presence_start === null) continue;
+    const joined = +row.presence_start;
+    const left = +row.presence_end;
     const breakdown = dimensions(row);
     const alreadyScrubbed =
       row.room_scrubbed ||
-      (row.client === null && guard?.accounts_scrubbed_through != null && joined <= +guard.accounts_scrubbed_through);
+      (row.client === null &&
+        guard?.accounts_scrubbed_through != null &&
+        +row.joined_at <= +guard.accounts_scrubbed_through);
     for (
       let day = Math.max(first, moscowDay(joined));
       day <= Math.min(last, moscowDay(Math.max(joined, left - 1)));
@@ -206,35 +222,86 @@ export async function readQualityDays(db: Database, first: number, last: number,
   return report.sort((a, b) => a.date.localeCompare(b.date));
 }
 
-export async function planQualityFreeze(db: Database, before: Date, asOf: Date) {
-  const affected = db
-    .selectFrom('voice_sessions')
-    .select(['id', 'joined_at', 'left_at'])
-    .where('joined_at', '<', before)
-    .where((eb) => eb.or([eb('room_id', 'is not', null), eb('client', 'is not', null)]));
-  const [stay, sample] = await Promise.all([
-    db
-      .selectFrom(affected.as('s'))
-      .select(sql<Date | null>`max(greatest(joined_at, left_at - interval '1 millisecond'))`.as('last'))
-      .executeTakeFirstOrThrow(),
-    db
-      .selectFrom(affected.as('s'))
-      .innerJoin('voice_session_samples as m', 'm.stay_id', 's.id')
-      .select(sql<Date | null>`max(m.at)`.as('last'))
-      .executeTakeFirstOrThrow()
-  ]);
-  const affectedLast = moscowDay(Math.max(stay.last ? +stay.last : -Infinity, sample.last ? +sample.last : -Infinity));
+async function planQualityFreeze(db: Database, before: Date, { asOf, voiceBefore, activityBefore }: HistoryCutoffs) {
   const completedLast = moscowDay(+asOf - FREEZE_GRACE_DAYS * DAY_MS) - 1;
-  return {
-    last: Math.max(Math.min(moscowDay(+before - 1), completedLast), affectedLast),
-    blocker:
-      affectedLast > completedLast ? 'Voice quality history still contributes to an incomplete aggregate window' : null
+  const days = new Set<number>();
+  const addRange = (first: number, last: number) => {
+    for (let day = Math.max(FIRST_DAY, first); day <= Math.min(completedLast, last); day++) days.add(day);
   };
+  addRange(FIRST_DAY, moscowDay(+before - 1));
+  const affected = await db
+    .selectFrom('voice_sessions as s')
+    .select([
+      qualityPresenceStart.as('joined'),
+      qualityPresenceEnd.as('ended'),
+      (eb) =>
+        eb
+          .selectFrom('voice_session_samples')
+          .select((sub) => sub.fn.min('at').as('at'))
+          .whereRef('stay_id', '=', 's.id')
+          .as('first_sample'),
+      (eb) =>
+        eb
+          .selectFrom('voice_session_samples')
+          .select((sub) => sub.fn.max('at').as('at'))
+          .whereRef('stay_id', '=', 's.id')
+          .as('last_sample')
+    ])
+    .where((eb) =>
+      eb.or([
+        ...(voiceBefore ? [eb.and([eb('s.room_id', 'is not', null), eb('s.joined_at', '<', voiceBefore)])] : []),
+        ...(activityBefore
+          ? [
+              eb.and([
+                eb('s.client', 'is not', null),
+                eb('s.joined_at', '<', sql<Date>`(${activityBefore}::date)::timestamp AT TIME ZONE 'Europe/Moscow'`)
+              ])
+            ]
+          : [])
+      ])
+    )
+    .where(sql<boolean>`metrics_voice_scrub_completed(to_jsonb(s), ${asOf})`)
+    .execute();
+  for (const { joined, ended, first_sample, last_sample } of affected) {
+    if (joined) addRange(moscowDay(+joined), moscowDay(Math.max(+joined, +ended - 1)));
+    if (first_sample && last_sample) addRange(moscowDay(+first_sample), moscowDay(+last_sample));
+  }
+  return [...days].sort((a, b) => a - b);
 }
 
-export async function materializeQuality(db: Database, last: number, asOf: Date, guard: ScrubMarkers) {
-  const days = await readQualityDays(db, FIRST_DAY, last, asOf, guard);
-  const live = days.filter((day) => !day.frozen);
+export async function materializeQuality(db: Database, before: Date, cutoffs: HistoryCutoffs, guard: ScrubMarkers) {
+  const { asOf } = cutoffs;
+  // Inserts racing an exclusive history sweep flag themselves instead of
+  // waiting on the frozen rows. Account for them against the previous snapshot.
+  await sql`
+    UPDATE metrics_voice_quality_days AS frozen
+    SET coverage = coverage || jsonb_build_object(
+      'partial', true, 'late_records', coalesce((coverage->>'late_records')::integer, 0) + late.count
+    )
+    FROM (
+      SELECT day, count(*)::integer AS count
+      FROM metrics_voice_quality_days
+      JOIN voice_sessions s ON day BETWEEN
+        (${qualityPresenceStart} AT TIME ZONE 'Europe/Moscow')::date AND
+        (greatest(${qualityPresenceStart}, ${qualityPresenceEnd} - INTERVAL '1 microsecond') AT TIME ZONE 'Europe/Moscow')::date
+      WHERE definition_version = ${QUALITY_VERSION} AND s.metrics_quality_late AND s.left_at <= ${asOf}
+      GROUP BY day
+    ) AS late
+    WHERE frozen.definition_version = ${QUALITY_VERSION} AND frozen.day = late.day
+  `.execute(db);
+  const days = await planQualityFreeze(db, before, cutoffs);
+  const live: MetricsQualityDay[] = [];
+  for (let index = 0; index < days.length;) {
+    const first = days[index];
+    if (first === undefined) break;
+    let last = first;
+    while (days[index + 1] === last + 1) {
+      index++;
+      last++;
+    }
+    live.push(...(await readQualityDays(db, first, last, asOf, guard)).filter((day) => !day.frozen));
+    index++;
+  }
   for (let index = 0; index < live.length; index += 500) {
     await db
       .insertInto('metrics_voice_quality_days')

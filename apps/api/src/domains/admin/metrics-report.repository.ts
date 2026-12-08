@@ -13,8 +13,6 @@ import {
 import type { Database } from '../../platform/db/kysely.ts';
 import {
   calendarDate,
-  calendarDay,
-  FIRST_DAY,
   METRICS_DEFINITION,
   METRICS_TIMEZONE,
   moscowDay,
@@ -146,18 +144,11 @@ export function readMetricsReport(db: Database, dates: ReportDays, asOf: Date): 
       const [history, conversion, quality] = await Promise.all([
         (async () => {
           if (!liveGroups.length && !liveActivity.length && !liveConnected.length && !liveCohorts.length) return null;
-          // Earlier surviving observations establish cohort membership. The guard preserves
-          // first sightings before the scrub horizon in the milestone table.
-          const earliestCohortInput = Math.min(
-            liveCohorts[0] ?? Infinity,
-            guard?.voice_before && guard.activity_day && !guard.voice_dirty && !guard.activity_dirty
-              ? Math.min(moscowDay(+guard.voice_before), calendarDay(guard.activity_day))
-              : FIRST_DAY
-          );
           const activityFrom = (liveActivity[0] ?? Infinity) - 29;
           const activityThrough = (liveActivity.at(-1) ?? -Infinity) + 1;
-          const cohortFrom = liveCohorts.length ? earliestCohortInput : Infinity;
+          const cohortFrom = liveCohorts[0] ?? Infinity;
           const cohortThrough = (liveCohorts.at(-1) ?? -Infinity) + 7;
+          const retentionFrom = cohortFrom + 7;
           const retentionThrough = cohortThrough + 28;
           const window = (from: number, through: number) =>
             Number.isFinite(from)
@@ -168,16 +159,13 @@ export function readMetricsReport(db: Database, dates: ReportDays, asOf: Date): 
               : null;
           return readHistory(trx, asOf, {
             report: {
-              activity: window(Math.min(activityFrom, cohortFrom), Math.max(activityThrough, retentionThrough)),
-              connected: window(
-                Math.min((liveConnected[0] ?? Infinity) - 29, cohortFrom),
-                Math.max((liveConnected.at(-1) ?? -Infinity) + 1, cohortThrough)
-              ),
+              activity: window(Math.min(activityFrom, retentionFrom), Math.max(activityThrough, retentionThrough)),
+              connected: window((liveConnected[0] ?? Infinity) - 29, (liveConnected.at(-1) ?? -Infinity) + 1),
               voice: window(
-                Math.min(liveGroups[0] ?? Infinity, activityFrom, cohortFrom),
+                Math.min(liveGroups[0] ?? Infinity, activityFrom, retentionFrom),
                 Math.max((liveGroups.at(-1) ?? -Infinity) + 7, activityThrough, retentionThrough)
               ),
-              cohorts: window(liveCohorts[0] ?? Infinity, cohortThrough)
+              cohorts: window(cohortFrom, cohortThrough)
             }
           });
         })(),

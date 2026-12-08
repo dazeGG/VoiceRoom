@@ -103,6 +103,7 @@ const LEGACY_STATE_MUTATION_FIELDS = [
 
 export function registerRoomRoutes(root: FastifyInstance, ctx: ApiContext, deps: RoomRoutesDeps): void {
   const app = root.withTypeProvider<TypeBoxTypeProvider>();
+  let creatorCapturesInFlight = 0;
   const sessionUserId = async (raw: Parameters<ApiContext['resolveSession']>[0]) =>
     (await ctx.resolveSession(raw))?.user?.id ?? null;
 
@@ -154,13 +155,15 @@ export function registerRoomRoutes(root: FastifyInstance, ctx: ApiContext, deps:
         return reply.code(503).send(failure('Room capacity is temporarily full', { code: 'room_full' }));
 
       const { room } = created;
-      if (deps.recordCreator) {
+      if (deps.recordCreator && creatorCapturesInFlight < 2) {
+        creatorCapturesInFlight++;
         const actor = isStatic ? Promise.resolve(ownerId) : sessionUserId(request.raw);
         void actor
           .then((account) =>
             deps.recordCreator?.(room.id, metricsPerson(account, request.body.guestId), new Date(room.createdAt))
           )
-          .catch(() => ctx.logger.warn('could not record room creator'));
+          .catch(() => ctx.logger.warn('could not record room creator'))
+          .finally(() => creatorCapturesInFlight--);
       }
       return reply.code(201).send({
         ok: true as const,

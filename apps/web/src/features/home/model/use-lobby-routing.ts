@@ -168,17 +168,17 @@ export function useLobbyRouting(lobby: RoutingLobby, rooms: RoutingRooms, router
   const openRoomInApp = (): void => {
     const link = buildAppRoomLink(openInAppRoomId.value, window.location.hostname);
     if (!link) {
-      continueRoomInBrowser();
+      continueRoomInBrowser(false);
       return;
     }
     launchAppLink(link);
   };
 
-  const continueRoomInBrowser = (): void => {
+  const continueRoomInBrowser = (explicit: boolean): void => {
     const roomId = openInAppRoomId.value;
     openInAppRoomId.value = '';
     if (!roomId) return;
-    navigation.selectRoomForVoiceEntry(roomId);
+    navigation.selectRoomForVoiceEntry(roomId, explicit);
     lobby.mode = 'rooms';
   };
 

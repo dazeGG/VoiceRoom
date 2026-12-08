@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import type pg from 'pg';
-import { eraseGuestMetrics } from '../../../src/domains/admin/metrics-history.repository.ts';
 import { createMetricsHistoryService } from '../../../src/domains/admin/metrics-history.service.ts';
 import { createMetricsReportService } from '../../../src/domains/admin/metrics-report.service.ts';
 import { createVoiceSessionRepository } from '../../../src/domains/rooms/voice-session.repository.ts';
@@ -212,10 +211,46 @@ test(
   }
 );
 
-test('a scrub preserves a long stay until every date it contributes quality to can be frozen', { skip }, async (t) => {
+test('daily quality clips voice time to confirmed admission and loss of presence', { skip }, async (t) => {
+  const { pool, cleanup } = await createTestDatabase(t);
+  t.after(cleanup);
+  const trackedStay = {
+    room_id: 'tracked-stay',
+    client: 'browser',
+    media_region: 'moscow',
+    metrics_room_kind: 'temporary_main',
+    metrics_admission_tracked: true
+  };
+  await kyselyOn(pool)
+    .insertInto('voice_sessions')
+    .values([
+      {
+        ...trackedStay,
+        joined_at: new Date('2026-11-15T20:59:50Z'),
+        metrics_admitted_at: new Date('2026-11-15T21:00:00Z'),
+        metrics_left_at: new Date('2026-11-15T21:04:50Z'),
+        left_at: new Date('2026-11-15T21:05:20Z')
+      },
+      {
+        ...trackedStay,
+        joined_at: new Date('2026-11-15T22:00:00Z'),
+        left_at: new Date('2026-11-15T22:01:00Z')
+      }
+    ])
+    .execute();
+  const [beforeAdmission, confirmed] = await qualityReport(pool)('2026-11-15', '2026-11-16');
+  assert.ok(beforeAdmission && confirmed);
+  assert.equal(confirmed.totals.voiceMinutes, 290 / 60);
+  assert.equal(confirmed.breakdowns[0]?.voiceMinutes, 290 / 60);
+  assert.equal(confirmed.totals.stays, 1);
+  assert.equal(beforeAdmission.totals.stays, 0);
+});
+
+test('a scrub defers only stays with incomplete quality dates and protects their samples', { skip }, async (t) => {
   const { pool, cleanup } = await createTestDatabase(t);
   t.after(cleanup);
   const guestId = randomUUID();
+  await seedQuality(pool);
   await pool.query(
     `
     WITH stay AS (
@@ -230,12 +265,40 @@ test('a scrub preserves a long stay until every date it contributes quality to c
   const service = createMetricsHistoryService({ pool, now: () => +asOf });
   const dryRun = await service.dryRun(cutoff);
   assert.deepEqual(dryRun.scrub, {
-    canProceed: false,
-    reason: 'Voice quality history still contributes to an incomplete aggregate window'
+    canProceed: true,
+    reason: null,
+    deferredStays: 1
   });
-  await assert.rejects(service.scrubVoice(cutoff, asOf), /Voice quality history still contributes/);
-  assert.equal((await pool.query('SELECT 1 FROM voice_session_samples')).rowCount, 1);
-  assert.equal((await pool.query('SELECT 1 FROM metrics_voice_quality_days')).rowCount, 0);
-  await eraseGuestMetrics(kyselyOn(pool), guestId);
+  assert.equal(await service.scrubVoice(cutoff, asOf), 5);
+  const sample = await pool.query<{ stay_id: string }>('SELECT stay_id FROM voice_session_samples');
+  assert.equal(sample.rowCount, 1);
+  await assert.rejects(
+    pool.query('DELETE FROM voice_session_samples WHERE stay_id = $1', [sample.rows[0]?.stay_id]),
+    /Voice quality history has not been materialized/
+  );
+  assert.equal((await pool.query("SELECT 1 FROM metrics_voice_quality_days WHERE day = '2027-02-13'")).rowCount, 0);
+  assert.equal(await service.scrubVoice(cutoff, new Date('2027-03-01T00:00:00Z')), 1);
+  assert.equal((await pool.query("SELECT 1 FROM metrics_voice_quality_days WHERE day = '2027-02-13'")).rowCount, 1);
   assert.equal((await pool.query('SELECT 1 FROM voice_session_samples')).rowCount, 0);
 });
+
+test(
+  'a stay without confirmed presence can scrub its call events without freezing extra quality dates',
+  { skip },
+  async (t) => {
+    const { pool, cleanup } = await createTestDatabase(t);
+    t.after(cleanup);
+    await pool.query(`
+    WITH stay AS (
+      INSERT INTO voice_sessions (room_id, client, joined_at, left_at, metrics_admission_tracked)
+      VALUES ('never-admitted', 'browser', '2027-01-01T12:00Z', '2027-02-18T12:00Z', true) RETURNING id
+    )
+    INSERT INTO voice_call_events (stay_id, at, kind)
+    SELECT id, '2027-02-18T11:00Z', 'screen_on' FROM stay;
+  `);
+    const service = createMetricsHistoryService({ pool });
+    assert.equal(await service.scrubVoice(new Date('2027-01-04T00:00Z'), new Date('2027-03-01T00:00Z')), 1);
+    assert.equal((await pool.query("SELECT 1 FROM metrics_voice_quality_days WHERE day >= '2027-02-15'")).rowCount, 0);
+    assert.equal((await pool.query('SELECT 1 FROM voice_call_events')).rowCount, 0);
+  }
+);
