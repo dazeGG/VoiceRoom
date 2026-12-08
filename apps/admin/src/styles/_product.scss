@@ -1,4 +1,15 @@
 .admin-product {
+  &__quality,
+  &__quality-filters {
+    display: grid;
+    min-inline-size: 0;
+    gap: var(--space-12);
+  }
+
+  &__quality-filters {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-64) * 4)), 1fr));
+  }
+
   &__scroll {
     max-block-size: min(calc(var(--space-64) * 8), 70vh);
   }
@@ -45,6 +56,12 @@
       inset-inline-start: 0;
       background: var(--vr-surface);
       font-weight: 400;
+    }
+
+    &--quality thead th:first-child {
+      position: sticky;
+      inset-inline-start: 0;
+      background: var(--vr-surface);
     }
 
     .admin-product__coverage {

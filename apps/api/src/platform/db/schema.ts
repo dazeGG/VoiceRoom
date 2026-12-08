@@ -376,6 +376,7 @@ export interface MetricsHistoryGuard {
   as_of: Timestamp;
   conversion_before: Timestamp | null;
   marks_scrubbed_through: Timestamp | null;
+  quality_before: Timestamp | null;
   rooms_scrubbed_through: Timestamp | null;
   singleton: Generated<boolean>;
   voice_before: Timestamp | null;
@@ -475,6 +476,16 @@ export interface MetricsVoiceAttempts {
   namespace: string;
   person_id: string;
   room_id: string;
+}
+
+export interface MetricsVoiceQualityDays {
+  as_of: Timestamp;
+  breakdowns: Json;
+  coverage: Json;
+  day: Timestamp;
+  definition_version: number;
+  timezone: string;
+  totals: Json;
 }
 
 export interface MetricsWeakLinks {
@@ -1168,6 +1179,7 @@ export interface DB {
   metrics_room_creators: MetricsRoomCreators;
   metrics_strong_links: MetricsStrongLinks;
   metrics_voice_attempts: MetricsVoiceAttempts;
+  metrics_voice_quality_days: MetricsVoiceQualityDays;
   metrics_weak_links: MetricsWeakLinks;
   native_voice_canonical_seats: NativeVoiceCanonicalSeats;
   native_voice_leases: NativeVoiceLeases;

@@ -95,6 +95,7 @@ test(
     const aggregate = await request(socketPath, options('/api/admin/metrics'), MetricsReport);
     assert.equal(aggregate.status, 200);
     assert.equal(aggregate.body.timezone, 'Europe/Moscow');
+    assert.equal(aggregate.body.quality?.length, 30);
     assert.equal((await request(socketPath, options('/api/admin/product'))).status, 200);
     const first = await request(socketPath, options(`${guestsPath}&limit=1`), PeoplePage);
     assert.equal(first.status, 200, logs.stdout + logs.stderr);

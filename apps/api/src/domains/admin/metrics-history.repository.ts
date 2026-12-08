@@ -12,6 +12,7 @@ import { eraseGuestMessages } from './metrics-guest-message.repository.ts';
 import { identityResolver, WEAK_LINK_WINDOW_MS } from './metrics-conversion.policy.ts';
 import { liveGroups } from './live-groups.policy.ts';
 import { lateHistoryEffects, type LateCounts } from './metrics-late.policy.ts';
+import { materializeQuality, planQualityFreeze } from './metrics-quality.repository.ts';
 import {
   collectHistory,
   connectedWindow,
@@ -28,6 +29,7 @@ import {
   DAY_MS,
   FIRST_DAY,
   FIRST_WEEK,
+  FREEZE_GRACE_DAYS,
   METRICS_DEFINITION,
   METRICS_TIMEZONE,
   VOICE_COVERAGE_START,
@@ -48,8 +50,6 @@ type ReportInputs = {
   cohorts: InputWindow | null;
 };
 
-const FREEZE_GRACE_DAYS = 7;
-
 const META = { definition_version: METRICS_DEFINITION, timezone: METRICS_TIMEZONE };
 
 export function readHistoryGuard(db: Database) {
@@ -59,6 +59,14 @@ export function readHistoryGuard(db: Database) {
     .select(sql<string | null>`to_char(activity_before, 'YYYY-MM-DD')`.as('activity_day'))
     .where('singleton', '=', true)
     .executeTakeFirst();
+}
+
+export function qualityCutoff({ voiceBefore, activityBefore }: HistoryCutoffs) {
+  const cutoff = Math.max(
+    voiceBefore ? +voiceBefore : -Infinity,
+    activityBefore ? moscowMidnight(calendarDay(activityBefore)) : -Infinity
+  );
+  return Number.isFinite(cutoff) ? new Date(cutoff) : null;
 }
 
 export function eraseGuestMetrics(db: Database, guestId: string) {
@@ -688,7 +696,11 @@ export async function previewHistory(db: Database, cutoffs: HistoryCutoffs) {
     cutoffs,
     true
   );
-  const reason = snapshotBlocker ?? scrubBlocker;
+  const qualityBefore = qualityCutoff(cutoffs);
+  const reason =
+    snapshotBlocker ??
+    scrubBlocker ??
+    (qualityBefore ? (await planQualityFreeze(db, qualityBefore, cutoffs.asOf)).blocker : null);
   return {
     scrub: { canProceed: reason === null, reason },
     groups,
@@ -762,6 +774,12 @@ export async function materializeHistory(db: DatabaseTransaction, cutoffs: Histo
   if (snapshotBlocker) throw new Error(snapshotBlocker);
   const plan = await planHistory(db, cutoffs, false);
   if (plan.scrubBlocker) throw new Error(plan.scrubBlocker);
+  const qualityBefore = qualityCutoff(cutoffs);
+  if (qualityBefore) {
+    const { last, blocker } = await planQualityFreeze(db, qualityBefore, cutoffs.asOf);
+    if (blocker) throw new Error(blocker);
+    await materializeQuality(db, last, cutoffs.asOf, await readHistoryGuard(db));
+  }
   await recordLateCounts(db, 'metrics_live_group_weeks', 'week', plan.late.groups);
   await recordLateCounts(db, 'metrics_meaningful_days', 'day', plan.late.days);
   await recordLateCounts(db, 'metrics_connected_days', 'day', plan.late.connected);
@@ -876,13 +894,15 @@ export async function materializeHistory(db: DatabaseTransaction, cutoffs: Histo
     .values({
       as_of: cutoffs.asOf,
       voice_before: cutoffs.voiceBefore ?? null,
-      activity_before: cutoffs.activityBefore ?? null
+      activity_before: cutoffs.activityBefore ?? null,
+      quality_before: qualityBefore
     })
     .onConflict((oc) =>
       oc.column('singleton').doUpdateSet({
         as_of: sql`greatest(metrics_history_guard.as_of, excluded.as_of)`,
         voice_before: sql`greatest(metrics_history_guard.voice_before, excluded.voice_before)`,
         activity_before: sql`greatest(metrics_history_guard.activity_before, excluded.activity_before)`,
+        quality_before: sql`greatest(metrics_history_guard.quality_before, excluded.quality_before)`,
         voice_dirty: sql`metrics_history_guard.voice_dirty AND NOT (excluded.voice_before IS NOT NULL AND
           (metrics_history_guard.voice_before IS NULL OR excluded.voice_before >= metrics_history_guard.voice_before))`,
         activity_dirty: sql`metrics_history_guard.activity_dirty AND NOT (excluded.activity_before IS NOT NULL AND
@@ -892,7 +912,9 @@ export async function materializeHistory(db: DatabaseTransaction, cutoffs: Histo
         OR (metrics_history_guard.voice_dirty AND excluded.voice_before = metrics_history_guard.voice_before)))
     OR (excluded.activity_before IS NOT NULL AND
       (metrics_history_guard.activity_before IS NULL OR excluded.activity_before > metrics_history_guard.activity_before
-        OR (metrics_history_guard.activity_dirty AND excluded.activity_before = metrics_history_guard.activity_before)))`)
+        OR (metrics_history_guard.activity_dirty AND excluded.activity_before = metrics_history_guard.activity_before)))
+    OR (excluded.quality_before IS NOT NULL AND
+      (metrics_history_guard.quality_before IS NULL OR excluded.quality_before > metrics_history_guard.quality_before))`)
     )
     .execute();
 }

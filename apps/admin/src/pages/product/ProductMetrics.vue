@@ -7,6 +7,7 @@ import { useAdminResource } from '../../use-admin-resource.ts';
 import { metricsQuery } from '../metric-report.ts';
 import ProductActivity from './ProductActivity.vue';
 import ProductConversion from './ProductConversion.vue';
+import ProductQuality from './ProductQuality.vue';
 import ProductRetention from './ProductRetention.vue';
 
 const props = defineProps<{ range: TimeRange }>();
@@ -33,12 +34,7 @@ const {
     <ProductActivity :report="report" />
     <ProductRetention :weeks="report.retention" />
     <ProductConversion :weeks="report.conversion" />
-    <Panel title="Качество связи">
-      <div class="admin-metric-toolbar">
-        <Button href="/calls" variant="outline" size="sm">Потери, джиттер и задержка в звонках</Button>
-        <Button href="/feedback" variant="outline" size="sm">Отзывы о звонках</Button>
-      </div>
-    </Panel>
+    <ProductQuality :days="report.quality ?? []" />
     <Panel title="Привлечение и приложение">
       <p class="admin-metric-note">Данные о посещениях сайта и установках приложения пока недоступны.</p>
     </Panel>

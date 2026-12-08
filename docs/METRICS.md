@@ -102,7 +102,7 @@ report every five minutes and when the window gains focus.
 | «Продукт» | Daily, seven-day and 30-day meaningful people, the signed-in overlay and action breakdown, with the connected-account baseline. Weekly room kinds and overlap separate shared time from the legacy voice person-hours series. |
 | «Продукт» | First-observed account and guest cohorts with W1, W2 and W4 counts and denominators. An eligible return week with no return shows zero. An untracked or future week is unavailable, an incomplete one is provisional, and cohorts below five have counts without rates. |
 | «Продукт» | The 30-day voice and registration funnels, source counts and known/unknown creator summaries. The creator breakdown contains anonymous weekly rows sorted by the four counts. Creator numbers have no continuity across weeks. Older frozen rows may only have known/unknown totals. |
-| «Продукт» | Links to call history and feedback for loss, jitter and latency. Acquisition and desktop installation measures are reserved for later phases. |
+| «Продукт» | Daily voice quality for all closed stays or one client, media region and room category combination, with links to call history and feedback. Acquisition and desktop installation measures are reserved for later phases. |
 | «Люди» | Account and guest lists paginated by last observation, with up to 90 selected Moscow dates and filters for voice or a linked account. A row contains an opaque reference, kind, account display name or guest pseudonym, the Moscow week of first observation, the date of last observation and a recency bucket. Detail shows milestones, coverage, recent qualifying actions and up to eight short room references. Detail also shows the most recent in-window voice name for unlinked guests or an opaque reference to the current account card for linked guests. |
 
 Voice steps count distinct people and must occur in order within one room:
@@ -141,3 +141,47 @@ two captures run at once. They use 1.5-second SQL statement and lock timeouts
 and run independently of the maintenance advisory lock. The detail survives
 room and message deletion. The database guard permits deletion in guest
 erasure or in scheduled cleanup after materialization covers the cutoff.
+
+## Daily voice quality
+
+Each Moscow date has all-stay totals and separate rows for each observed
+client, media region and room category combination. Desktop app, browser
+and mobile are separate client kinds. Mobile apps and mobile browsers share
+the mobile category. The region is the stay's final media region. Room
+categories are static main, temporary main, widget, direct call, personal
+Meet and unknown. Values missing from older stays use the unknown category.
+Small breakdowns keep their actual counts.
+
+A closed stay contributes once to each date it overlaps and contributes only
+its voice time within that day. Samples belong to the day of their recorded
+minute. Coverage includes the count of sampled minutes and a separate
+observation count for each signal. Loss is the client's uplink packet loss,
+jitter is the average time spent in the jitter buffer, and RTT is the
+average round trip. Concealment and gaps use the listener side, with the
+same minimum speech and per-minute calculation as the call history. For
+these five signals, the median and p90 interpolate between measured
+minute values and the worst is the maximum. Poll verdicts are the original
+good, unstable and bad counts. Their median, p90 and worst are the ceiling
+ranks in order of severity. A missing measurement has no percentile, and
+a measured zero stays zero.
+
+The sample schema starts on October 31, 2026 at 12:00 UTC. Earlier dates
+have partial coverage and can still contain stay and voice-minute counts.
+Surviving stays with previously scrubbed detail also mark a date partial.
+Current dates are provisional. A stay recorded after a date was frozen
+increments its late-record coverage count and leaves its stored totals fixed.
+
+The existing advisory lock and history transaction freeze every affected
+date, including dates on the far side of the scrub cutoff for a long stay.
+The same seven-day completion rule applies. Database triggers require a
+quality snapshot before deleting minute samples or call events and before
+clearing the stay dimensions that those snapshots use. Person erasure can
+still delete a stay and its dependent detail. The 90-day detail retention
+and scrub cutoffs are unchanged. Frozen rows and their protection survive
+rollback and reapplication. Only dates, dimensions, counts, distributions,
+coverage, the timezone, definition version and calculation time are stored
+in the durable quality table.
+
+For deliberate uninstall, also remove the `metrics_guard_quality_*` and
+`metrics_mark_late_quality_stay` triggers and their functions before dropping
+`metrics_voice_quality_days` or the sample and event tables.

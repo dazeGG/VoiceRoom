@@ -37,6 +37,7 @@ import {
   retentionRow,
   weeklyRow
 } from './metrics-history.repository.ts';
+import { readQualityDays } from './metrics-quality.repository.ts';
 
 function stored<T extends TSchema>(schema: T, value: unknown): Static<T> {
   if (!Value.Check(schema, value)) throw new Error('Invalid stored metrics row');
@@ -142,7 +143,7 @@ export function readMetricsReport(db: Database, dates: ReportDays, asOf: Date): 
       const liveConversion = unfrozen(weeks, conversions).filter((week) => !untrackedConversion(week));
       const conversionStart = liveConversion[0];
       const conversionEnd = liveConversion.at(-1);
-      const [history, conversion] = await Promise.all([
+      const [history, conversion, quality] = await Promise.all([
         (async () => {
           if (!liveGroups.length && !liveActivity.length && !liveConnected.length && !liveCohorts.length) return null;
           // Earlier surviving observations establish cohort membership. The guard preserves
@@ -182,7 +183,8 @@ export function readMetricsReport(db: Database, dates: ReportDays, asOf: Date): 
         })(),
         conversionStart !== undefined && conversionEnd !== undefined
           ? readConversion(trx, asOf, { start: conversionStart, end: conversionEnd, coverage })
-          : null
+          : null,
+        readQualityDays(trx, start, end, asOf, guard)
       ]);
       const toGroups = (row: (typeof groups)[number] | ReturnType<typeof weeklyRow>, date: string, frozen: boolean) =>
         stored(MetricsGroups, {
@@ -227,6 +229,7 @@ export function readMetricsReport(db: Database, dates: ReportDays, asOf: Date): 
         to,
         timezone: METRICS_TIMEZONE,
         definitionVersion: METRICS_DEFINITION,
+        quality,
         groups: reportRows(weeks, groups, (date) => weeklyRow(liveInputs(history), date, asOf), toGroups),
         previousComparable,
         activity: reportRows(

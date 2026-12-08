@@ -133,6 +133,58 @@ export const MetricsConversion = Type.Object({
 });
 export type MetricsConversion = Static<typeof MetricsConversion>;
 
+export const QUALITY_SIGNALS = ['uplinkLossPct', 'jitterBufferMs', 'rttMs', 'concealedPct', 'gapsPerMin'] as const;
+export const QUALITY_VERDICTS = ['good', 'unstable', 'bad'] as const;
+const QualityVerdict = Type.Enum(QUALITY_VERDICTS);
+const QualityDistribution = Type.Object({
+  count: Count,
+  median: Nullable(Seconds),
+  p90: Nullable(Seconds),
+  worst: Nullable(Seconds)
+});
+const QualityTotals = Type.Object(
+  {
+    stays: Count,
+    voiceMinutes: Seconds,
+    sampledMinutes: Count,
+    signals: Type.Record(Type.Enum(QUALITY_SIGNALS), QualityDistribution),
+    polls: Type.Object({
+      count: Count,
+      good: Count,
+      unstable: Count,
+      bad: Count,
+      median: Nullable(QualityVerdict),
+      p90: Nullable(QualityVerdict),
+      worst: Nullable(QualityVerdict)
+    })
+  },
+  { additionalProperties: false }
+);
+export type QualityTotals = Static<typeof QualityTotals>;
+
+const QualityBreakdown = Type.Object(
+  {
+    client: Type.Enum(['desktop_app', 'browser', 'mobile', 'unknown']),
+    region: Type.Enum(['spb', 'moscow', 'unknown']),
+    roomKind: Type.Enum([...LIVE_GROUP_KINDS, 'call', 'meet']),
+    ...QualityTotals.properties
+  },
+  { additionalProperties: false }
+);
+export type QualityBreakdown = Static<typeof QualityBreakdown>;
+export const MetricsQualityDay = Type.Object(
+  {
+    ...Bucket,
+    timezone: Type.Literal('Europe/Moscow'),
+    definitionVersion: Count,
+    coverage: MetricsCoverage,
+    totals: QualityTotals,
+    breakdowns: Type.Array(QualityBreakdown)
+  },
+  { additionalProperties: false }
+);
+export type MetricsQualityDay = Static<typeof MetricsQualityDay>;
+
 export const MetricsReport = Ok({
   from: DateKey,
   to: DateKey,
@@ -143,7 +195,8 @@ export const MetricsReport = Ok({
   activity: Type.Array(MetricsActivity),
   connected: Type.Array(MetricsConnected),
   retention: Type.Array(MetricsRetention),
-  conversion: Type.Array(MetricsConversion)
+  conversion: Type.Array(MetricsConversion),
+  quality: Type.Optional(Type.Array(MetricsQualityDay))
 });
 export type MetricsReport = Static<typeof MetricsReport>;
 

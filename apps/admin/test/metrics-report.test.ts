@@ -5,7 +5,8 @@ import type {
   MetricsCoverage,
   MetricsReport,
   PeoplePage as PeoplePageData,
-  PersonDetail
+  PersonDetail,
+  QualityTotals
 } from '@voiceroom/shared/contracts/metrics';
 import PeoplePage from '../src/pages/PeoplePage.vue';
 import ProductMetrics from '../src/pages/product/ProductMetrics.vue';
@@ -121,6 +122,82 @@ const report: MetricsReport = {
     }
   ]
 };
+
+test('Product plots frozen and live daily quality and can select a signal and breakdown', async () => {
+  const restore = stubChartBox();
+  try {
+    const distribution = { count: 4, median: 25, p90: 37, worst: 40 };
+    const totals: QualityTotals = {
+      stays: 3,
+      voiceMinutes: 21,
+      sampledMinutes: 5,
+      signals: {
+        uplinkLossPct: distribution,
+        jitterBufferMs: distribution,
+        rttMs: distribution,
+        concealedPct: distribution,
+        gapsPerMin: distribution
+      },
+      polls: { count: 10, good: 6, unstable: 3, bad: 1, median: 'good', p90: 'unstable', worst: 'bad' }
+    };
+    stubApi({
+      'GET /api/admin/metrics': {
+        body: {
+          ...report,
+          quality: [
+            {
+              ...day,
+              date: '2026-12-06',
+              frozen: true,
+              timezone: 'Europe/Moscow',
+              definitionVersion: 1,
+              coverage: missing,
+              totals,
+              breakdowns: []
+            },
+            {
+              ...day,
+              date: '2026-12-07',
+              frozen: true,
+              timezone: 'Europe/Moscow',
+              definitionVersion: 1,
+              coverage: { ...coverage, provisional: false },
+              totals,
+              breakdowns: []
+            },
+            {
+              ...day,
+              timezone: 'Europe/Moscow',
+              definitionVersion: 1,
+              coverage,
+              totals,
+              breakdowns: [{ ...totals, stays: 1, client: 'desktop_app', region: 'moscow', roomKind: 'static_main' }]
+            }
+          ]
+        }
+      }
+    });
+    renderAsStaff(ProductMetrics, { props: { range: { kind: 'preset', id: '30d' } } });
+    expect(await screen.findByRole('img', { name: 'Оценки связи' })).toBeTruthy();
+    const table = screen.getByRole('region', { name: 'Дневные данные о качестве связи' });
+    expect(within(table).getByText('Сохранено')).toBeTruthy();
+    expect(within(table).getByText('Предварительно')).toBeTruthy();
+    expect(within(table).getByText('Нет данных')).toBeTruthy();
+    expect(within(table).getAllByText('21')).toHaveLength(3);
+
+    await userEvent.click(screen.getByRole('combobox', { name: 'Показатель качества' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Время туда и обратно (RTT), мс' }));
+    expect(screen.getByRole('img', { name: 'Время туда и обратно (RTT), мс' })).toBeTruthy();
+    expect(within(table).getAllByText('37')).toHaveLength(3);
+
+    await userEvent.click(screen.getByRole('combobox', { name: 'Группа подключений' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Приложение · Москва · Постоянные' }));
+    expect(within(table).getAllByText('37')).toHaveLength(1);
+    expect(within(table).getByText('1')).toBeTruthy();
+  } finally {
+    restore();
+  }
+});
 
 test('Overview distinguishes loading, provisional results, comparable weeks and unavailable coverage', async () => {
   const view = renderAsStaff(OverviewMetrics, { props: { report: null, failed: false } });

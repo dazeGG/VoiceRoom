@@ -144,7 +144,7 @@ test(
 
     await rollBackThrough(databaseUrl, '20261208140000_add_metrics_reporting');
     assert.deepEqual((await read())?.groups, mixed.groups);
-    assert.equal((await runMigrations({ databaseUrl, logger: silent })).length, 3);
+    assert.equal((await runMigrations({ databaseUrl, logger: silent })).length, 4);
     await assert.rejects(report.report('operator', { from: '2026-02-30', to: '2027-02-20' }), { statusCode: 400 });
     await assert.rejects(report.report('operator', { from: '2025-01-01', to: '2027-02-20' }), { statusCode: 400 });
   }
@@ -167,13 +167,21 @@ test('a fully frozen week reads only stored totals and anonymous coverage', { sk
   const report = createMetricsReportService({ database: () => db, staff: { can: async () => true }, now: () => +now });
   const result = await report.report('operator', { from: '2026-12-07', to: '2026-12-13' });
   assert.ok(result);
-  for (const series of [result.groups, result.activity, result.connected, result.retention, result.conversion]) {
-    assert.ok(series.length && series.every((row) => row.frozen));
+  for (const series of [
+    result.groups,
+    result.activity,
+    result.connected,
+    result.retention,
+    result.conversion,
+    result.quality
+  ]) {
+    assert.ok(series?.length && series.every((row) => row.frozen));
   }
   const inputs = [
     'users',
     'user_activity_days',
     'voice_sessions',
+    'voice_session_samples',
     'direct_messages',
     'room_messages',
     'metrics_guest_messages',
@@ -201,8 +209,13 @@ test('a fully frozen week reads only stored totals and anonymous coverage', { sk
 
   statements.length = 0;
   await report.report('operator', { from: '2027-04-04', to: '2027-04-04' });
-  const voiceReads = statements.filter((query) => query.includes('"voice_sessions"'));
-  assert.equal(voiceReads.length, 2, 'history and conversion each read confirmed stays');
+  const sampleRead = statements.find((query) => query.includes('"voice_session_samples"'));
+  assert.ok(sampleRead);
+  assert.match(sampleRead, /"at" >= \$\d+/);
+  assert.match(sampleRead, /"at" < \$\d+/);
+  assert.match(sampleRead, /"left_at" <= \$\d+/);
+  const voiceReads = statements.filter((query) => query.includes('"voice_sessions"') && query !== sampleRead);
+  assert.equal(voiceReads.length, 3, 'history, conversion and quality each read bounded stays');
   for (const query of voiceReads) {
     assert.match(query, /"joined_at" < \$\d+/);
     assert.match(query, /"left_at" >=? \$\d+/);
@@ -279,7 +292,7 @@ test('entry windows written or backfilled for days 0, 29 and 36 survive a scrub 
       { namespace: 'guest', person_id: legacyGuest, room_id: roomId, at: at(36) }
     ])
     .execute();
-  assert.equal((await runMigrations({ databaseUrl, logger: silent })).length, 1);
+  assert.equal((await runMigrations({ databaseUrl, logger: silent })).length, 2);
   const open = (namespace: 'guest' | 'account', person_id: string, day: number) =>
     recordConversionIntake(db, { namespace, person_id }, { kind: 'link_open', roomId }, roomId, at(day), 'synthetic');
   await open('guest', guest, 0);

@@ -17,16 +17,17 @@ import { scrubGuestMessages } from './metrics-guest-message.repository.ts';
 import {
   materializeHistory,
   previewHistory,
+  qualityCutoff,
   readHistoryGuard,
   type HistoryCutoffs
 } from './metrics-history.repository.ts';
 
-function hasCoverage(
-  guard: Awaited<ReturnType<typeof readHistoryGuard>>,
-  { voiceBefore, activityBefore }: HistoryCutoffs
-) {
+function hasCoverage(guard: Awaited<ReturnType<typeof readHistoryGuard>>, cutoffs: HistoryCutoffs) {
+  const { voiceBefore, activityBefore } = cutoffs;
+  const qualityBefore = qualityCutoff(cutoffs);
   return (
     guard &&
+    (!qualityBefore || (guard.quality_before !== null && guard.quality_before >= qualityBefore)) &&
     (!voiceBefore || (!guard.voice_dirty && guard.voice_before !== null && guard.voice_before >= voiceBefore)) &&
     (!activityBefore || (!guard.activity_dirty && guard.activity_day !== null && guard.activity_day >= activityBefore))
   );
