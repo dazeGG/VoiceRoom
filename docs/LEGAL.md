@@ -100,3 +100,21 @@ Call-feedback authorship follows its own retention. See [Product metrics history
   `LOGGING.md` for installation, verification and delivery limits.
 - There is no account-level platform ban; restricting a violator's access is a
   manual database operation today.
+
+## Conversion metrics privacy
+
+The web app reports foreground sightings, valid room-link opens and explicit
+voice join attempts. The API records who created a room separately from
+ownership. An account comes from the server session; a guest uses the
+existing random browser ID. Registration can link an observed guest browser
+to its new account and record the first coarse source seen in the prior 30
+days. Sign-in to an existing account records a same-browser observation used
+for distinct-person counts. Raw referrers, URLs, query values, invite secrets,
+content and media are excluded from the conversion payload and storage.
+
+Link opens, attempts, creator facts, source detail and same-browser sign-in
+observations expire after 90 days. The account-to-guest registration link is
+retained with the first-visit and first-voice milestones until account
+deletion or guest erasure. Weekly anonymous totals survive detail removal.
+The operator reviews the Russian privacy text and publishes it before
+enabling conversion collection in production.

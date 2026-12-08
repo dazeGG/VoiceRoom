@@ -1,0 +1,87 @@
+import type { Router } from 'vue-router';
+import { SITE_CTA_QUERY, type EntrySource } from '@voiceroom/shared/contracts/metrics';
+import { normalizeRoomId } from '@voiceroom/shared/validation';
+import { reportConversion } from '@/api/metrics-conversion';
+import { APP_HOME, LEGACY_APP_HOME } from '@/shared/app-home';
+import { isShallowNavigation } from '@/shared/utils/shallow-routing';
+import { isAppVisible, onAppVisibilityChange } from './app-visibility';
+
+const RETURN_AFTER_MS = 30 * 60_000;
+const CAMPAIGNS = new Set(['community', 'partner', 'launch']);
+
+export function foregroundEntrySource(url: URL, referrer: string, desktop: boolean, roomId: string): EntrySource {
+  if (roomId) return 'invite';
+  if (desktop) return 'desktop';
+  if (url.searchParams.get(SITE_CTA_QUERY.key) === SITE_CTA_QUERY.value) return 'public_site_cta';
+  if (CAMPAIGNS.has(url.searchParams.get('utm_campaign') ?? '')) return 'campaign';
+  if (!referrer && !url.search && !url.hash && (url.pathname === APP_HOME || url.pathname === LEGACY_APP_HOME)) {
+    return 'direct';
+  }
+  return 'unknown';
+}
+
+export function startConversionCapture(router: Router): () => void {
+  const initialUrl = new URL(window.location.href);
+  const referrer = document.referrer;
+  // Legal pages and 404s do not load the product, even at the same origin.
+  const allowed = () => {
+    const route = router.currentRoute.value.meta.routeId;
+    return (
+      route === LEGACY_APP_HOME ||
+      route === '/r/[roomId]' ||
+      route === '/register' ||
+      route === '/login' ||
+      route === '/widgets'
+    );
+  };
+  let first = true;
+  let hiddenAt = isAppVisible()
+    ? Infinity
+    : (performance.getEntriesByType('visibility-state').findLast((entry) => entry.name === 'hidden')?.startTime ??
+      performance.now());
+  let pendingRoom = '';
+  let lastRoom = '';
+
+  function foreground() {
+    if (!isAppVisible() || !allowed()) return;
+    if (first) {
+      first = false;
+      const source = foregroundEntrySource(
+        initialUrl,
+        referrer,
+        window.voiceRoomRuntime?.isDesktop === true,
+        pendingRoom
+      );
+      reportConversion({ kind: 'sighting', source, ...(pendingRoom && { roomId: pendingRoom }) });
+    } else {
+      if (pendingRoom) reportConversion({ kind: 'link_open', roomId: pendingRoom });
+      if (performance.now() - hiddenAt >= RETURN_AFTER_MS) reportConversion({ kind: 'sighting' });
+    }
+    hiddenAt = Infinity;
+    pendingRoom = '';
+  }
+
+  function captureRoute() {
+    const route = router.currentRoute.value;
+    if (isShallowNavigation(route)) return;
+    const roomId = route.meta.routeId === '/r/[roomId]' ? normalizeRoomId(route.params.roomId) : '';
+    if (roomId !== lastRoom) {
+      lastRoom = roomId;
+      pendingRoom = roomId;
+    }
+    foreground();
+  }
+
+  const stopRouter = router.afterEach((_to, _from, failure) => {
+    if (!failure) captureRoute();
+  });
+  const stopVisibility = onAppVisibilityChange((visible) => {
+    if (visible) foreground();
+    else hiddenAt = performance.now();
+  });
+  captureRoute();
+  return () => {
+    stopRouter();
+    stopVisibility();
+  };
+}

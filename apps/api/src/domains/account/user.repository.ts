@@ -4,6 +4,9 @@
 import crypto from 'node:crypto';
 import { sql } from 'kysely';
 import type pg from 'pg';
+import type { StoredUser } from './user-records.ts';
+import { captureRegistration, recordWeakLink } from '../admin/metrics-conversion.repository.ts';
+import { lockKeys, tryLockXact } from '../../platform/db/locks.ts';
 import { kyselyOn, type Database } from '../../platform/db/kysely.ts';
 import { codeOf } from '../../platform/error-code.ts';
 import { hashPassword, verifyPassword } from '../../lib/password.ts';
@@ -45,21 +48,26 @@ export function createUserRepository({ pool }: { pool: pg.Pool }) {
     avatarColorKey = '',
     displayName = '',
     password,
-    now = Date.now()
+    now = Date.now(),
+    metricsGuestId
   }: {
     login: string;
     avatarColorKey?: string;
     displayName?: string;
     password: string;
     now?: number;
-  }) {
+    metricsGuestId?: string;
+  }): Promise<
+    { status: 'created'; user: StoredUser; guestIdClaimed?: boolean } | { status: 'login_taken'; user: null }
+  > {
     if (!login) throw new Error('Login is required');
     const passwordHash = await hashPassword(password);
     const id = crypto.randomUUID();
     const assignedAvatarColorKey = cleanAvatarColorKey(avatarColorKey) || randomAvatarColorKey();
 
+    const trx = await db.startTransaction().execute();
     try {
-      const row = await db
+      const row = await trx
         .insertInto('users')
         .values({
           id,
@@ -72,8 +80,23 @@ export function createUserRepository({ pool }: { pool: pg.Pool }) {
         })
         .returningAll()
         .executeTakeFirstOrThrow();
-      return { status: 'created' as const, user: storedUser(row) };
+      let guestIdClaimed = false;
+      if (metricsGuestId !== undefined) {
+        const capture = await trx.savepoint('registration_metrics').execute();
+        try {
+          if (await tryLockXact(capture, lockKeys.metricsHistory)) {
+            guestIdClaimed = await captureRegistration(capture, id, metricsGuestId, row.created_at);
+          }
+          await capture.releaseSavepoint('registration_metrics').execute();
+        } catch {
+          guestIdClaimed = false;
+          await capture.rollbackToSavepoint('registration_metrics').execute();
+        }
+      }
+      await trx.commit().execute();
+      return { status: 'created' as const, user: storedUser(row), guestIdClaimed };
     } catch (error) {
+      await trx.rollback().execute();
       if (codeOf(error) === UNIQUE_VIOLATION) {
         return { status: 'login_taken' as const, user: null };
       }
@@ -313,6 +336,7 @@ export function createUserRepository({ pool }: { pool: pg.Pool }) {
 
   return {
     createUser,
+    recordSignInGuest: (guestId: string, accountId: string) => recordWeakLink(db, guestId, accountId, new Date()),
     getUserByLogin,
     getUserById,
     updateDisplayName,

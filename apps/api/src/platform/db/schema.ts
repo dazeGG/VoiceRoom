@@ -313,6 +313,38 @@ export interface MetricsConnectedDays {
   wau: number;
 }
 
+export interface MetricsConversionCoverage {
+  attempts: Generated<number>;
+  first_at: Timestamp;
+  identified_attempts: Generated<number>;
+  identified_link_opens: Generated<number>;
+  identified_sightings: Generated<number>;
+  link_opens: Generated<number>;
+  sightings: Generated<number>;
+  week: Timestamp;
+}
+
+export interface MetricsConversionWeeks {
+  as_of: Timestamp;
+  coverage: Json;
+  definition_version: number;
+  frozen_at: Timestamp | null;
+  funnel: Json;
+  mature_at: Timestamp;
+  registration: Json;
+  sources: Json;
+  timezone: string;
+  virality: Json;
+  week: Timestamp;
+}
+
+export interface MetricsEntrySources {
+  at: Timestamp;
+  namespace: string;
+  person_id: string;
+  source: string;
+}
+
 export interface MetricsGuestErasures {
   erased_at: Timestamp;
   guest_hash: Buffer;
@@ -323,11 +355,19 @@ export interface MetricsHistoryGuard {
   activity_before: Timestamp | null;
   activity_dirty: Generated<boolean>;
   as_of: Timestamp;
+  conversion_before: Timestamp | null;
   marks_scrubbed_through: Timestamp | null;
   rooms_scrubbed_through: Timestamp | null;
   singleton: Generated<boolean>;
   voice_before: Timestamp | null;
   voice_dirty: Generated<boolean>;
+}
+
+export interface MetricsLinkOpens {
+  at: Timestamp;
+  namespace: string;
+  person_id: string;
+  room_id: string;
 }
 
 export interface MetricsLiveGroupWeeks {
@@ -360,6 +400,7 @@ export interface MetricsMeaningfulDays {
 }
 
 export interface MetricsPersonMilestones {
+  account_first_voice_at: Timestamp | null;
   coverage_partial: boolean;
   first_seen_at: Timestamp;
   first_voice_at: Timestamp | null;
@@ -369,6 +410,12 @@ export interface MetricsPersonMilestones {
   registered_at: Timestamp | null;
   source_from: Timestamp;
   source_through: Timestamp;
+}
+
+export interface MetricsRegistrationSources {
+  account_id: string;
+  at: Timestamp;
+  source: string;
 }
 
 export interface MetricsRetentionWeeks {
@@ -381,6 +428,32 @@ export interface MetricsRetentionWeeks {
   w2: number | null;
   w4: number | null;
   week: Timestamp;
+}
+
+export interface MetricsRoomCreators {
+  at: Timestamp;
+  namespace: string | null;
+  person_id: string | null;
+  room_id: string;
+}
+
+export interface MetricsStrongLinks {
+  account_id: string;
+  at: Timestamp;
+  guest_id: string;
+}
+
+export interface MetricsVoiceAttempts {
+  at: Timestamp;
+  namespace: string;
+  person_id: string;
+  room_id: string;
+}
+
+export interface MetricsWeakLinks {
+  account_id: string;
+  at: Timestamp;
+  guest_id: string;
 }
 
 export interface NativeVoiceCanonicalSeats {
@@ -947,6 +1020,8 @@ export interface VoiceSessions {
   location: string | null;
   media_region: string | null;
   media_switched: boolean | null;
+  metrics_admission_tracked: Generated<boolean>;
+  metrics_admitted_at: Timestamp | null;
   metrics_late: Generated<boolean>;
   metrics_room_kind: string | null;
   network: Json | null;
@@ -1046,12 +1121,21 @@ export interface DB {
   message_delivery_outbox: MessageDeliveryOutbox;
   message_send_idempotency: MessageSendIdempotency;
   metrics_connected_days: MetricsConnectedDays;
+  metrics_conversion_coverage: MetricsConversionCoverage;
+  metrics_conversion_weeks: MetricsConversionWeeks;
+  metrics_entry_sources: MetricsEntrySources;
   metrics_guest_erasures: MetricsGuestErasures;
   metrics_history_guard: MetricsHistoryGuard;
+  metrics_link_opens: MetricsLinkOpens;
   metrics_live_group_weeks: MetricsLiveGroupWeeks;
   metrics_meaningful_days: MetricsMeaningfulDays;
   metrics_person_milestones: MetricsPersonMilestones;
+  metrics_registration_sources: MetricsRegistrationSources;
   metrics_retention_weeks: MetricsRetentionWeeks;
+  metrics_room_creators: MetricsRoomCreators;
+  metrics_strong_links: MetricsStrongLinks;
+  metrics_voice_attempts: MetricsVoiceAttempts;
+  metrics_weak_links: MetricsWeakLinks;
   native_voice_canonical_seats: NativeVoiceCanonicalSeats;
   native_voice_leases: NativeVoiceLeases;
   native_voice_media_leases: NativeVoiceMediaLeases;

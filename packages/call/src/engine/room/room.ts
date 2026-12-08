@@ -206,11 +206,13 @@ function showRoomModerationScreen(reason: 'banned' | 'kicked'): void {
 export async function joinRoom(
   event?: Event,
   onMissingMicrophone?: () => void,
-  onPrivateSeatRotated?: (seat: PrivateSeat) => void
+  onPrivateSeatRotated?: (seat: PrivateSeat) => void,
+  explicit = Boolean(event)
 ): Promise<void> {
   event?.preventDefault();
   if (state.joined || state.connecting) return;
 
+  if (explicit && state.roomId && !state.callId) getCallPorts().host.voiceJoinAttempt?.(state.roomId);
   const generation = ++joinAttemptGeneration;
   const attempt = performJoinRoom(generation, onMissingMicrophone, onPrivateSeatRotated);
   activeJoinAttempt = attempt;

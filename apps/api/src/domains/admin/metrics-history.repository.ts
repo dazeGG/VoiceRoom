@@ -6,7 +6,9 @@ import { clearLateActivityDays } from '../account/activity.repository.ts';
 import { classifyHistoryRoom } from '../rooms/room-classification.policy.ts';
 import { clearLateVoiceSessions, eraseGuestVoiceSessions } from '../rooms/voice-session.repository.ts';
 import { inviteKind } from '../social/social-records.ts';
-import { liveGroups, type HistoricalStay } from './live-groups.policy.ts';
+import { eraseGuestConversion } from './metrics-conversion.repository.ts';
+import { identityResolver, WEAK_LINK_WINDOW_MS } from './metrics-conversion.policy.ts';
+import { liveGroups } from './live-groups.policy.ts';
 import { lateHistoryEffects, type LateCounts } from './metrics-late.policy.ts';
 import {
   collectHistory,
@@ -60,6 +62,7 @@ export function eraseGuestMetrics(db: Database, guestId: string) {
       .values({ guest_hash: sql<Buffer>`sha256(convert_to(${id}, 'UTF8'))`, erased_at: sql<Date>`clock_timestamp()` })
       .onConflict((conflict) => conflict.column('guest_hash').doUpdateSet({ erased_at: sql`excluded.erased_at` }))
       .execute();
+    await eraseGuestConversion(trx, id);
     const stays = await eraseGuestVoiceSessions(trx, id);
     const milestone = await trx
       .deleteFrom('metrics_person_milestones')
@@ -71,83 +74,110 @@ export function eraseGuestMetrics(db: Database, guestId: string) {
 }
 
 async function readHistory(db: Database, asOf: Date) {
-  const [accounts, marks, sessions, direct, messages, roomReactions, directReactions, rooms, prior] = await Promise.all(
-    [
-      db
-        .selectFrom('users')
-        .select(['id', 'created_at'])
-        .where('id', '!=', OFFICIAL_ACCOUNT_ID)
-        .where('deleted_at', 'is', null)
-        .where('created_at', '<=', asOf)
-        .execute(),
-      db
-        .selectFrom('user_activity_days')
-        .select(['user_id', 'metrics_late', sql<string>`to_char(day, 'YYYY-MM-DD')`.as('day')])
-        .where('day', '<=', sql<Date>`${calendarDate(moscowDay(asOf.getTime()))}::date`)
-        .execute(),
-      db
-        .selectFrom('voice_sessions as stay')
-        .leftJoin('rooms as room', 'room.id', 'stay.room_id')
-        .select([
-          'stay.metrics_late',
-          'stay.room_id',
-          'stay.user_id',
-          'stay.guest_id',
-          'stay.joined_at',
-          'stay.left_at',
-          'stay.metrics_room_kind',
-          'stay.room_kind',
-          'room.kind',
-          'room.is_static'
-        ])
-        .where('stay.left_at', '<=', asOf)
-        .execute(),
-      db
-        .selectFrom('direct_messages')
-        .select([
-          'sender_id',
-          'recipient_id',
-          'created_at',
-          inviteKind.as('kind'),
-          sql<number | null>`CASE WHEN jsonb_typeof(metadata#>'{call,firstConnectedAt}') = 'number'
+  const [
+    accounts,
+    marks,
+    sessions,
+    direct,
+    messages,
+    roomReactions,
+    directReactions,
+    rooms,
+    prior,
+    strong,
+    weak,
+    creators
+  ] = await Promise.all([
+    db
+      .selectFrom('users')
+      .select(['id', 'created_at'])
+      .where('id', '!=', OFFICIAL_ACCOUNT_ID)
+      .where('deleted_at', 'is', null)
+      .where('created_at', '<=', asOf)
+      .execute(),
+    db
+      .selectFrom('user_activity_days')
+      .select(['user_id', 'metrics_late', sql<string>`to_char(day, 'YYYY-MM-DD')`.as('day')])
+      .where('day', '<=', sql<Date>`${calendarDate(moscowDay(asOf.getTime()))}::date`)
+      .execute(),
+    db
+      .selectFrom('voice_sessions as stay')
+      .leftJoin('rooms as room', 'room.id', 'stay.room_id')
+      .select([
+        'stay.metrics_late',
+        'stay.room_id',
+        'stay.user_id',
+        'stay.guest_id',
+        'stay.joined_at',
+        'stay.metrics_admitted_at',
+        'stay.left_at',
+        'stay.metrics_room_kind',
+        'stay.room_kind',
+        'room.kind',
+        'room.is_static'
+      ])
+      .where('stay.left_at', '<=', asOf)
+      .where((eb) =>
+        eb.or([eb('stay.metrics_admission_tracked', '=', false), eb('stay.metrics_admitted_at', 'is not', null)])
+      )
+      .execute(),
+    db
+      .selectFrom('direct_messages')
+      .select([
+        'sender_id',
+        'recipient_id',
+        'created_at',
+        inviteKind.as('kind'),
+        sql<number | null>`CASE WHEN jsonb_typeof(metadata#>'{call,firstConnectedAt}') = 'number'
                             THEN (metadata#>>'{call,firstConnectedAt}')::double precision END`.as('connected_at')
-        ])
-        .where('direct_messages.created_at', '<=', asOf)
-        .execute(),
-      db
-        .selectFrom('room_messages')
-        .select(['author_user_id', 'created_at'])
-        .where('author_user_id', 'is not', null)
-        .where('created_at', '<=', asOf)
-        .execute(),
-      db
-        .selectFrom('room_message_reactions')
-        .select(['user_id', 'created_at'])
-        .where('created_at', '<=', asOf)
-        .execute(),
-      db
-        .selectFrom('direct_message_reactions')
-        .select(['user_id', 'created_at'])
-        .where('created_at', '<=', asOf)
-        .execute(),
-      db
-        .selectFrom('rooms')
-        .innerJoin('room_memberships as member', (join) =>
-          join
-            .onRef('member.room_id', '=', 'rooms.id')
-            .onRef('member.user_id', '=', 'rooms.owner_id')
-            .onRef('member.created_at', '=', 'rooms.created_at')
-            .on('member.role', '=', 'owner')
-        )
-        .select(['member.user_id', 'rooms.created_at'])
-        .where('rooms.is_static', '=', true)
-        .where('rooms.kind', 'in', ['main', 'widget'])
-        .where('rooms.created_at', '<=', asOf)
-        .execute(),
-      db.selectFrom('metrics_person_milestones').select(['namespace', 'person_id', 'first_seen_at']).execute()
-    ]
-  );
+      ])
+      .where('direct_messages.created_at', '<=', asOf)
+      .execute(),
+    db
+      .selectFrom('room_messages')
+      .select(['author_user_id', 'created_at'])
+      .where('author_user_id', 'is not', null)
+      .where('created_at', '<=', asOf)
+      .execute(),
+    db.selectFrom('room_message_reactions').select(['user_id', 'created_at']).where('created_at', '<=', asOf).execute(),
+    db
+      .selectFrom('direct_message_reactions')
+      .select(['user_id', 'created_at'])
+      .where('created_at', '<=', asOf)
+      .execute(),
+    db
+      .selectFrom('rooms')
+      .innerJoin('room_memberships as member', (join) =>
+        join
+          .onRef('member.room_id', '=', 'rooms.id')
+          .onRef('member.user_id', '=', 'rooms.owner_id')
+          .onRef('member.created_at', '=', 'rooms.created_at')
+          .on('member.role', '=', 'owner')
+      )
+      .select(['member.user_id', 'rooms.created_at'])
+      .where('rooms.is_static', '=', true)
+      .where('rooms.kind', 'in', ['main', 'widget'])
+      .where('rooms.created_at', '<=', asOf)
+      .execute(),
+    db.selectFrom('metrics_person_milestones').select(['namespace', 'person_id', 'first_seen_at']).execute(),
+    db.selectFrom('metrics_strong_links').selectAll().where('at', '<=', asOf).execute(),
+    db
+      .selectFrom('metrics_weak_links')
+      .selectAll()
+      .where('at', '<=', asOf)
+      .where('at', '>', new Date(asOf.getTime() - WEAK_LINK_WINDOW_MS))
+      .execute(),
+    db.selectFrom('metrics_room_creators').selectAll().where('at', '<=', asOf).execute()
+  ]);
 
+  const mapLinks = (rows: typeof strong) =>
+    rows.map((row) => ({
+      guest: row.guest_id,
+      account: row.account_id,
+      at: row.at.getTime()
+    }));
+  const resolveStrong = identityResolver(mapLinks(strong), [], asOf.getTime());
+  const resolveDistinct = identityResolver(mapLinks(strong), mapLinks(weak), asOf.getTime());
   const registered = new Map(accounts.map((account) => [account.id, account.created_at.getTime()]));
   const stays = sessions.map((row) => ({
     late: row.metrics_late,
@@ -164,7 +194,8 @@ async function readHistory(db: Database, asOf: Date) {
         : row.guest_id
           ? personKey('guest', row.guest_id)
           : null,
-    joined: row.joined_at.getTime(),
+    joined: (row.metrics_admitted_at ?? row.joined_at).getTime(),
+    scrubJoined: row.joined_at.getTime(),
     left: row.left_at.getTime(),
     hadRoom: row.room_id !== null,
     hadAccount: row.user_id !== null,
@@ -187,7 +218,20 @@ async function readHistory(db: Database, asOf: Date) {
   for (const row of messages) addAction(row.author_user_id, row.created_at.getTime(), 'message');
   for (const row of [...roomReactions, ...directReactions])
     addAction(row.user_id, row.created_at.getTime(), 'reaction');
-  for (const row of rooms) addAction(row.user_id, row.created_at.getTime(), 'room_created');
+  const capturedCreations = new Set<string>();
+  for (const row of creators) {
+    if (row.namespace === 'account' && row.person_id && registered.has(row.person_id)) {
+      addAction(row.person_id, row.at.getTime(), 'room_created');
+      capturedCreations.add(`${row.person_id}:${row.at.getTime()}`);
+    } else if (row.namespace === 'guest' && row.person_id) {
+      actions.push({ person: personKey('guest', row.person_id), at: row.at.getTime(), action: 'room_created' });
+    }
+  }
+  for (const row of rooms) {
+    if (!capturedCreations.has(`${row.user_id}:${row.created_at.getTime()}`)) {
+      addAction(row.user_id, row.created_at.getTime(), 'room_created');
+    }
+  }
 
   const registrations = accounts.map((row) => ({ person: personKey('account', row.id), at: row.created_at.getTime() }));
   const connected = marks
@@ -202,15 +246,29 @@ async function readHistory(db: Database, asOf: Date) {
     previousFirstSeen.set(key, row.first_seen_at.getTime());
     firstSeen.set(key, Math.min(firstSeen.get(key) ?? Infinity, row.first_seen_at.getTime()));
   }
+  const cohortFirstSeen = new Map<string, number>();
+  for (const [actor, first] of firstSeen) {
+    const person = resolveStrong(actor);
+    cohortFirstSeen.set(person, Math.min(first, cohortFirstSeen.get(person) ?? Infinity));
+  }
+  const cohortActivity = collectHistory(
+    registrations,
+    connected,
+    stays.map((stay) => ({ ...stay, person: stay.person && resolveStrong(stay.person) })),
+    actions.map((action) => ({ ...action, person: resolveStrong(action.person) }))
+  ).activity;
   return {
     ...history,
+    cohortActivity,
+    resolveStrong,
+    resolveDistinct,
     stays,
     marks,
     registrations,
     connected,
     actions,
     previousFirstSeen,
-    cohorts: retentionCohorts(firstSeen)
+    cohorts: retentionCohorts(cohortFirstSeen)
   };
 }
 
@@ -218,10 +276,15 @@ function range(from: number, through: number, step = 1): number[] {
   return Array.from({ length: Math.floor((through - from) / step) + 1 }, (_, index) => from + index * step);
 }
 
-function weeklyRow(stays: HistoricalStay[], week: number, asOf: Date) {
+function weeklyRow(history: Awaited<ReturnType<typeof readHistory>>, week: number, asOf: Date) {
   const from = moscowMidnight(week);
   const through = moscowMidnight(week + 7);
-  const totals = liveGroups(stays, Math.max(from, VOICE_COVERAGE_START), Math.min(through, asOf.getTime()));
+  const totals = liveGroups(
+    history.stays.map((stay) => ({ ...stay, person: stay.person && history.resolveStrong(stay.person) })),
+    Math.max(from, VOICE_COVERAGE_START),
+    Math.min(through, asOf.getTime()),
+    history.resolveDistinct
+  );
   return {
     ...META,
     week: calendarDate(week),
@@ -273,8 +336,8 @@ async function planHistory(db: Database, { asOf, voiceBefore, activityBefore }: 
   let meaningfulThrough = scrubThrough;
   let scrubBlocker: string | null = null;
   for (const stay of history.stays) {
-    const roomIsScrubbed = stay.hadRoom && stay.joined < voice;
-    const accountIsScrubbed = stay.hadAccount && stay.joined < socket;
+    const roomIsScrubbed = stay.hadRoom && stay.scrubJoined < voice;
+    const accountIsScrubbed = stay.hadAccount && stay.scrubJoined < socket;
     if (stay.kind === 'meet') continue;
     if (stay.kind !== 'call' && stay.hadRoom && (roomIsScrubbed || accountIsScrubbed)) {
       groupsThrough = Math.max(groupsThrough, stay.left, stay.joined + 1);
@@ -304,7 +367,7 @@ async function planHistory(db: Database, { asOf, voiceBefore, activityBefore }: 
   const frozenWeeks = new Set(weekly.map((row) => row.date));
   const groups = range(FIRST_WEEK, Math.min(groupDay, closedThrough - 7), 7)
     .filter((week) => !frozenWeeks.has(calendarDate(week)))
-    .map((week) => weeklyRow(history.stays, week, asOf));
+    .map((week) => weeklyRow(history, week, asOf));
 
   function meaningfulCoverage(from: number, through: number) {
     const coverage = metricsCoverage(moscowMidnight(from), moscowMidnight(through), VOICE_COVERAGE_START, now);
@@ -325,9 +388,9 @@ async function planHistory(db: Database, { asOf, voiceBefore, activityBefore }: 
   const days = range(FIRST_DAY, Math.min(closedThrough - 1, meaningfulDay + 29))
     .filter((day) => !frozenDays.has(calendarDate(day)))
     .map((day) => {
-      const daily = meaningfulWindow(history.activity, day, 1);
-      const weekly = meaningfulWindow(history.activity, day, 7);
-      const monthly = meaningfulWindow(history.activity, day, 30);
+      const daily = meaningfulWindow(history.activity, day, 1, history.resolveDistinct);
+      const weekly = meaningfulWindow(history.activity, day, 7, history.resolveDistinct);
+      const monthly = meaningfulWindow(history.activity, day, 30, history.resolveDistinct);
       return {
         ...META,
         day: calendarDate(day),
@@ -379,9 +442,9 @@ async function planHistory(db: Database, { asOf, voiceBefore, activityBefore }: 
           w4: meaningfulCoverage(week + 28, week + 35)
         },
         cohort_size: people.size,
-        w1: retained(people, history.activity, week + 7, today),
-        w2: retained(people, history.activity, week + 14, today),
-        w4: retained(people, history.activity, week + 28, today)
+        w1: retained(people, history.cohortActivity, week + 7, today),
+        w2: retained(people, history.cohortActivity, week + 14, today),
+        w4: retained(people, history.cohortActivity, week + 28, today)
       };
     });
 
@@ -390,7 +453,7 @@ async function planHistory(db: Database, { asOf, voiceBefore, activityBefore }: 
         ...weekly.map(({ date, ...row }) => ({ ...row, week: date, frozen: true })),
         ...range(FIRST_WEEK, today, 7)
           .filter((week) => !frozenWeeks.has(calendarDate(week)))
-          .map((week) => ({ ...weeklyRow(history.stays, week, asOf), frozen: false }))
+          .map((week) => ({ ...weeklyRow(history, week, asOf), frozen: false }))
       ].sort((a, b) => a.week.localeCompare(b.week))
     : [];
   const late = lateHistoryEffects({
@@ -507,11 +570,17 @@ export async function materializeHistory(db: DatabaseTransaction, cutoffs: Histo
   for (let index = 0; index < plan.milestones.length; index += 1000) {
     await db
       .insertInto('metrics_person_milestones')
-      .values(plan.milestones.slice(index, index + 1000))
+      .values(
+        plan.milestones.slice(index, index + 1000).map((milestone) => ({
+          ...milestone,
+          account_first_voice_at: milestone.namespace === 'account' ? milestone.first_voice_at : null
+        }))
+      )
       .onConflict((conflict) =>
         conflict.columns(['namespace', 'person_id']).doUpdateSet({
           first_seen_at: sql`least(metrics_person_milestones.first_seen_at, excluded.first_seen_at)`,
           first_voice_at: sql`least(metrics_person_milestones.first_voice_at, excluded.first_voice_at)`,
+          account_first_voice_at: sql`least(metrics_person_milestones.account_first_voice_at, excluded.account_first_voice_at)`,
           registered_at: sql`least(metrics_person_milestones.registered_at, excluded.registered_at)`,
           last_seen_at: sql`greatest(metrics_person_milestones.last_seen_at, excluded.last_seen_at)`,
           coverage_partial: sql`metrics_person_milestones.coverage_partial OR excluded.coverage_partial`,
@@ -520,6 +589,8 @@ export async function materializeHistory(db: DatabaseTransaction, cutoffs: Histo
         }).where(sql<boolean>`excluded.first_seen_at < metrics_person_milestones.first_seen_at
         OR (excluded.first_voice_at IS NOT NULL AND
           (metrics_person_milestones.first_voice_at IS NULL OR excluded.first_voice_at < metrics_person_milestones.first_voice_at))
+        OR (excluded.account_first_voice_at IS NOT NULL AND
+          (metrics_person_milestones.account_first_voice_at IS NULL OR excluded.account_first_voice_at < metrics_person_milestones.account_first_voice_at))
         OR (excluded.registered_at IS NOT NULL AND
           (metrics_person_milestones.registered_at IS NULL OR excluded.registered_at < metrics_person_milestones.registered_at))
         OR excluded.last_seen_at > metrics_person_milestones.last_seen_at
@@ -529,6 +600,33 @@ export async function materializeHistory(db: DatabaseTransaction, cutoffs: Histo
       )
       .execute();
   }
+  await db
+    .updateTable('metrics_person_milestones as account')
+    .from('metrics_strong_links as link')
+    .from('metrics_person_milestones as guest')
+    .set({
+      first_seen_at: sql`least(account.first_seen_at, guest.first_seen_at)`,
+      first_voice_at: sql`least(account.first_voice_at, guest.first_voice_at)`,
+      source_from: sql`least(account.source_from, guest.source_from)`
+    })
+    .where('account.namespace', '=', 'account')
+    .whereRef('account.person_id', '=', 'link.account_id')
+    .where('guest.namespace', '=', 'guest')
+    .where('guest.person_id', '=', sql<string>`link.guest_id::text`)
+    .where('link.at', '<=', cutoffs.asOf)
+    .where((eb) =>
+      eb.or([
+        eb('guest.first_seen_at', '<', eb.ref('account.first_seen_at')),
+        eb.and([
+          eb('guest.first_voice_at', 'is not', null),
+          eb.or([
+            eb('account.first_voice_at', 'is', null),
+            eb('guest.first_voice_at', '<', eb.ref('account.first_voice_at'))
+          ])
+        ])
+      ])
+    )
+    .execute();
   if (plan.groups.length)
     await db
       .insertInto('metrics_live_group_weeks')

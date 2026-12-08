@@ -5,6 +5,7 @@ import { expect, test } from 'vitest';
 import { createRoom } from '@/api/rooms';
 import { stubFetch } from '../fixtures/fetch';
 import { CreateRoomBody } from '@voiceroom/shared/contracts/rooms';
+import { normalizeGuestId } from '@voiceroom/shared/validation';
 import { defined, parse } from '../helpers/assert';
 
 test('a temporary room is created without a proof when the server does not require one', async () => {
@@ -26,7 +27,13 @@ test('a temporary room is created without a proof when the server does not requi
     }
   });
   await expect(createRoom({ isStatic: false })).resolves.toBe('tmp123');
-  expect(calls.at(-1)).toEqual({ method: 'POST', url: '/api/rooms', body: { isStatic: false, name: '', proof: null } });
+  const guestId = normalizeGuestId(localStorage.getItem('voice-room:guest-id'));
+  expect(guestId).toBeTruthy();
+  expect(calls.at(-1)).toEqual({
+    method: 'POST',
+    url: '/api/rooms',
+    body: { isStatic: false, name: '', proof: null, guestId }
+  });
   expect(calls.some((call) => call.url.startsWith('/api/auth'))).toBe(false);
 });
 

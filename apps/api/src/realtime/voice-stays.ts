@@ -32,6 +32,8 @@ export function createVoiceStays(deps: {
       browser: peer.browser ?? '',
       ip: peer.ip ?? '',
       joinedAt: peer.joinedAt,
+      admissionTracked: true,
+      ...(peer.metricsAdmittedAt !== undefined && { admittedAt: peer.metricsAdmittedAt }),
       leftAt,
       ...(peer.voice?.minutes.length ? { minutes: [...peer.voice.minutes] } : {}),
       ...(peer.voice?.events.length ? { events: [...peer.voice.events] } : {}),

@@ -30,6 +30,8 @@ import {
   ProfileBody,
   RecoverBody,
   RegisterBody,
+  Registered,
+  LoginBody,
   type AccountDeletionPreview,
   type AccountSession,
   type LoginAlert,
@@ -48,6 +50,7 @@ import {
 } from '@voiceroom/shared/contracts/rooms';
 // Explicit extensions: the release coverage gate (scripts/test/g08-*) loads
 // this module in plain Node, without Vite's resolver.
+import { existingGuestBrowserId, retireGuestBrowserId } from '../entities/room/guest-id.ts';
 import { api } from './client.ts';
 
 export type AuthUser = SelfUser;
@@ -73,13 +76,33 @@ export const uploadUserAvatar = (file: Blob): Promise<AuthUser> => avatarRequest
 export const deleteUserAvatar = (): Promise<AuthUser> => avatarRequest('DELETE');
 
 export async function register(input: RegisterBody): Promise<AuthUser> {
-  const { user } = await api.post('/api/auth/register', SignedIn, input, { bodySchema: RegisterBody });
+  const guestId = existingGuestBrowserId();
+  const { user, guestIdClaimed } = await api.post(
+    '/api/auth/register',
+    Registered,
+    {
+      ...input,
+      ...(guestId && { guestId })
+    },
+    { bodySchema: RegisterBody }
+  );
+  if (guestId && guestIdClaimed) retireGuestBrowserId(guestId);
   await markWhatsNewSeen().catch(() => {});
   return user;
 }
 
 export async function login(input: CredentialsBody): Promise<AuthUser> {
-  return (await api.post('/api/auth/login', SignedIn, input, { bodySchema: CredentialsBody })).user;
+  const guestId = existingGuestBrowserId();
+  return (
+    await api.post(
+      '/api/auth/login',
+      SignedIn,
+      { ...input, ...(guestId && { guestId }) },
+      {
+        bodySchema: LoginBody
+      }
+    )
+  ).user;
 }
 
 export async function logout(): Promise<void> {

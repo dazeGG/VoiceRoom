@@ -118,3 +118,17 @@ test('the sign-up form links the terms and the policy, and the sign-in form does
   await renderWithApp(AuthDialog, { props: { ...props, mode: 'login' } });
   expect(screen.queryByText(/вам исполнилось 14 лет/)).toBeNull();
 });
+
+test('the privacy policy explains conversion data, both account links and their retention', async () => {
+  const { container } = await renderWithApp(PrivacyPolicy);
+  const text = container.textContent ?? '';
+  expect(text).toContain('Если вы открываете ссылку на существующую комнату или пытаетесь войти в голос');
+  expect(text).toContain('мы отмечаем, кто её создал: аккаунт или гостевой браузер.');
+  expect(text).toContain('При регистрации мы связываем аккаунт с ранее замеченным гостевым браузером.');
+  expect(text).toContain('категорию первого известного источника за последние 30 дней');
+  expect(text).toContain(
+    'При входе в существующий аккаунт мы отмечаем связь с гостевым браузером только для подсчёта числа людей.'
+  );
+  expect(text).toContain('отметки о входе с того же браузера хранятся 90 дней.');
+  expect(text).toContain('до удаления аккаунта или удаления данных гостя по запросу.');
+});

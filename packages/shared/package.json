@@ -61,7 +61,8 @@
     "./contracts/devices": "./src/contracts/devices.ts",
     "./contracts/client": "./src/contracts/client.ts",
     "./report-labels": "./src/report-labels.ts",
-    "./feedback-labels": "./src/feedback-labels.ts"
+    "./feedback-labels": "./src/feedback-labels.ts",
+    "./contracts/metrics": "./src/contracts/metrics.ts"
   },
   "scripts": {
     "check": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",

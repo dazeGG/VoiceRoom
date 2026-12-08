@@ -13,8 +13,51 @@ Each scrub transaction takes the same PostgreSQL advisory lock. If its clean gua
 
 Database protection, guard horizons, aggregates, milestones and source columns survive a rollback to the previous API. The migration down step removes its catalog entry, and reapplying it preserves the retained data. The older API can scrub only ranges already materialized with a clean guard. Restore a metrics-capable API to advance a cutoff or process late input. Account purge works on either release. A pending account deletion stays restorable during the grace period. In production the guard cannot be removed by an app rollback because down migrations are disabled there.
 
-Deliberate uninstall requires stopping API maintenance and taking a backup. With the API switched to a version that tolerates removal and the migration catalog rolled back, drop the `metrics_guard_*`, `metrics_invalidate_*`, `metrics_erase_*` and `metrics_discard_erased_guest_stay` triggers from `voice_sessions`, `user_activity_days` and `users` before dropping their functions. Then drop the seven `metrics_*` tables and the `metrics_room_kind` and `metrics_late` columns from the source tables. This discards the frozen history and removes database enforcement of scrub cutoffs and guest erasure.
+Deliberate uninstall requires stopping API maintenance and taking a backup. If conversion capture has been installed, remove its triggers, functions, columns and tables first. With the API switched to a version that tolerates removal and the migration catalog rolled back, drop the `metrics_guard_*`, `metrics_invalidate_*`, `metrics_erase_*` and `metrics_discard_erased_guest_stay` triggers from `voice_sessions`, `user_activity_days` and `users` before dropping their functions. Then drop the seven `metrics_*` tables and the `metrics_room_kind` and `metrics_late` columns from the source tables. This discards the frozen history and removes database enforcement of scrub cutoffs and guest erasure.
 
 Run `npm --workspace @voiceroom/api run metrics:history:dry-run` against a migrated database. The report uses the detail available now and defaults to the current 90-day cutoff. To preview a different cutoff, pass `-- --cutoff <ISO 8601 timestamp with timezone>`. The socket cutoff uses the Moscow date of that timestamp. The read-only report shows totals for every covered week and labels stored totals as frozen. It lists the rows a materialization would freeze at the reported horizon, the milestone count, and whether the same checks would let the scrub proceed. Overlap hours are `overlap_seconds / 3600`.
 
 Account deletion and guest erasure are separate operations. For guest erasure, run `npm --workspace @voiceroom/api run metrics:erase-guest -- <guestId>` with the guest browser UUID. The command returns counts of deleted guest milestones and closed stays. The stays' quality samples are deleted with them. A SHA-256 hash of the UUID and the erasure time prevent stays that began before erasure from returning when they close. Stays that begin after erasure can create new observations. Call-feedback authorship follows its own retention. Frozen aggregate totals stay available.
+
+## Conversion capture
+
+The web app records a foreground visit when the app first becomes visible and
+again after at least 30 minutes continuously hidden or covered. It sends a
+source category on its first sighting. Detection checks an opened room route
+first, then the desktop bridge, the site's `entry=site` browser CTA marker,
+the exact `utm_campaign` values `community`, `partner` and `launch`, a bare
+app address with no referrer, and finally unknown. The API validates the room
+and resolves the person from its session or the existing guest browser key.
+
+The conversion intake receives only an event kind, an optional random guest
+UUID, a room ID for room events and a coarse category when applicable. It
+keeps one valid entry per person and room for each 30-day window. Lobby
+previews and shallow URL changes do not create an entry. Explicit voice
+actions create attempts. Successful roster admission supplies a timestamp on
+the closed stay. Guests automatically placed into voice on opening a link
+contribute to admissions for virality, while the strict funnel requires an
+explicit attempt. Automatic reconnects do not create an entry or attempt.
+
+Registration claims an observed guest at most once inside the transaction
+that creates the account. The account inherits the earliest sightings and
+voice milestones. The browser retires the guest key on a successful claim.
+The registration source is the first category observed on that guest in the
+preceding 30 days, or unknown if no eligible observation exists. A same-browser
+sign-in contributes to distinct-person counts only while exactly one account
+has observations within 90 days. A strong registration link takes precedence.
+
+Conversion weeks use Moscow time. Funnel and virality arrivals are grouped
+by the entry week, room creations by creation week, and source counts and
+registrations without activation by registration week. Activation uses five
+continuous minutes of confirmed overlap with another person in the same room.
+Each linked registration can be credited to one earliest eligible room, and
+creator self-traffic is excluded when the creator is known. A deleted,
+untracked or expired creator is reported in the unknown bucket. Periods
+record collection coverage and mature 30 days after the end of the entry week.
+
+The same scrub transaction freezes conversion totals before advancing the
+conversion horizon and removing 90-day detail. Frozen weekly rows and
+anonymous event coverage counters contain no person or room identifiers.
+The minimal registration link stays with the milestones until erasure.
+Account deletion and guest erasure remove their respective conversion
+detail and any links attached to that person.

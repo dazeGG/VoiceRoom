@@ -125,17 +125,22 @@ function distinctPeople() {
   return { all: new Set<string>(), accounts: new Set<string>() };
 }
 
-export function meaningfulWindow(activity: ActivityByDay, last: number, days: number) {
+export function meaningfulWindow(
+  activity: ActivityByDay,
+  last: number,
+  days: number,
+  resolve = (person: string) => person
+) {
   const total = distinctPeople();
   const breakdown = new Map(meaningfulActions.map((action) => [action, distinctPeople()]));
   for (let day = last - days + 1; day <= last; day++) {
     for (const [person, actions] of activity.get(day) ?? []) {
       const account = identity(person).namespace === 'account';
-      total.all.add(person);
+      total.all.add(resolve(person));
       if (account) total.accounts.add(person);
       for (const action of actions) {
         const people = breakdown.get(action);
-        people?.all.add(person);
+        people?.all.add(resolve(person));
         if (account) people?.accounts.add(person);
       }
     }

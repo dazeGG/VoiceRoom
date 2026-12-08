@@ -442,6 +442,7 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
         clientId: normalizeGuestId(payload.clientId) || normalizeGuestId(payload.guestId),
         ip: clientIp || '',
         joinedAt: previous?.joinedAt ?? Date.now(),
+        ...(previous?.metricsAdmittedAt !== undefined && { metricsAdmittedAt: previous.metricsAdmittedAt }),
         muted: Boolean(previous?.muted || persistedServerMuted),
         name: reconnecting && !sessionUser ? (previous?.name ?? name) : name,
         camera: previous?.camera ?? false,
@@ -566,6 +567,7 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
       ) {
         return supersededVoiceJoin(connection, roomId, transport.id);
       }
+      peer.metricsAdmittedAt ??= Date.now();
       if (snapshot) {
         const capability = (room.kind ?? 'main') === 'main' ? nativeVoiceCapability?.(roomId, peerId) : undefined;
         const nativeVoice =

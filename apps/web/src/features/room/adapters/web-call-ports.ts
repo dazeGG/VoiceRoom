@@ -18,6 +18,7 @@ import {
 } from '@/shared/log';
 import type { CallIdentity, CallPorts, EntryIdentity } from '@voiceroom/call/engine/ports';
 
+import { reportConversion } from '@/api/metrics-conversion';
 import { createRoom } from '@/api/rooms';
 import { useRoomMembershipStore } from '@/entities/room/room-membership.store';
 import { voiceAssets } from '@/shared/media/voice-assets';
@@ -90,6 +91,7 @@ export function createWebCallPorts(pinia: Pinia): CallPorts {
     },
     host: {
       createRoom,
+      voiceJoinAttempt: (roomId) => reportConversion({ kind: 'voice_attempt', roomId }),
       isDeletingRoom: () => {
         const settings: unknown = pinia.state.value['room-settings'];
         return isRecord(settings) && settings.deleting === true;

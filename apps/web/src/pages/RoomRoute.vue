@@ -170,7 +170,12 @@ async function handleLogout(): Promise<void> {
   />
   <OpenInAppScreen v-else-if="guestOpenInApp" @retry="openGuestRoomInApp" @continue="guestContinuedInBrowser = true" />
   <template v-else>
-    <RoomPage :key="`${roomId}:${session.user?.id ?? ''}`" :room-id="roomId" auto-join>
+    <RoomPage
+      :key="`${roomId}:${session.user?.id ?? ''}`"
+      :room-id="roomId"
+      :explicit-auto-join="guestContinuedInBrowser"
+      auto-join
+    >
       <template #callSettings="{ open, close }">
         <GuestCallSettings v-if="open" @close="close" />
       </template>

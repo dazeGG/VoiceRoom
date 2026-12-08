@@ -26,6 +26,8 @@ type SessionRow = {
   guest_id: string | null;
   media_region: string | null;
   joined_at: Date;
+  metrics_admitted_at: Date | null;
+  metrics_admission_tracked: boolean;
   left_at: Date;
 };
 
@@ -85,7 +87,7 @@ test('a stay in voice is recorded when the peer leaves and when the API stops', 
   const rows = () =>
     db
       .query<SessionRow>(
-        'SELECT room_id, user_id, client_id, guest_id, media_region, joined_at, left_at FROM voice_sessions ORDER BY left_at'
+        'SELECT room_id, user_id, client_id, guest_id, media_region, joined_at, left_at, metrics_admitted_at, metrics_admission_tracked FROM voice_sessions ORDER BY left_at'
       )
       .then((result) => result.rows);
   assert.deepEqual(await rows(), [], 'nothing is written while the stay goes on');
@@ -112,6 +114,10 @@ test('a stay in voice is recorded when the peer leaves and when the API stops', 
   assert.equal(guestRow.user_id, null, 'a guest has no account');
   assert.equal(guestRow.client_id, guestClientId, 'the explicit installation id wins over the legacy guest id');
   assert.equal(guestRow.guest_id, guestId, 'the feedback guest id retains its own meaning');
+  assert.equal(guestRow.metrics_admission_tracked, true);
+  assert.ok(guestRow.metrics_admitted_at);
+  assert.ok(guestRow.metrics_admitted_at >= guestRow.joined_at);
+  assert.ok(guestRow.metrics_admitted_at <= guestRow.left_at);
   assert.ok(guestRow.joined_at.getTime() >= beforeJoin - 1000);
   assert.ok(guestRow.left_at.getTime() >= guestRow.joined_at.getTime());
 

@@ -9,7 +9,7 @@ import Section from '../components/Section.astro';
 import Base from '../layouts/Base.astro';
 import { DESKTOP_BUILDS, staticMeta } from '../desktop-download.ts';
 import { faqJsonLd, jsonLdScript, type FaqItem } from '../seo.ts';
-import { APP_HREF, PAGES, QUARANTINE_CMD, RELEASES_URL, canonicalUrl } from '../site.ts';
+import { APP_HREF, BROWSER_CTA_HREF, PAGES, QUARANTINE_CMD, RELEASES_URL, canonicalUrl } from '../site.ts';
 
 const page = PAGES.download;
 
@@ -56,7 +56,7 @@ const jsonLd = jsonLdScript(
     kicker="VoiceRoom для компьютера"
     title="Приложение VoiceRoom для Windows и macOS"
     lead="Тот же VoiceRoom в собственном окне — и то, чего не может вкладка браузера: хоткеи поверх игр, оверлей, звук стрима без эха и звонок в трее."
-    secondary={{ href: APP_HREF, label: 'Открыть в браузере' }}
+    secondary={{ href: BROWSER_CTA_HREF, label: 'Открыть в браузере' }}
     note="Бесплатно · обновляется само"
   >
     <div class="download" slot="visual" data-download-picker>

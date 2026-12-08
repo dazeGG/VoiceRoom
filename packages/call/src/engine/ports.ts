@@ -39,6 +39,7 @@ export interface IdentityPort {
 
 export interface HostHooks {
   createRoom(): Promise<string>;
+  voiceJoinAttempt?(roomId: string): void;
   isDeletingRoom(): boolean;
   closeParticipantMenu(peerId?: string): void;
   showLeaveScreen(input: { roomId: string; isStatic: boolean; guest: boolean }): void;

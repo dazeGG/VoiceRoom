@@ -83,7 +83,12 @@ function counts({ rooms, people, milliseconds }: ReturnType<typeof totals>) {
   return { rooms, people: people.size, overlapSeconds: milliseconds / 1000 };
 }
 
-export function liveGroups(stays: HistoricalStay[], from: number, through: number) {
+export function liveGroups(
+  stays: HistoricalStay[],
+  from: number,
+  through: number,
+  resolveCount = (person: string) => person
+) {
   const rooms = new Map<string, { kind: HistoryRoomKind | null; intervals: Interval[] }>();
   const unrecognized: { room: string | null; milliseconds: number }[] = [];
   for (const stay of stays) {
@@ -119,7 +124,7 @@ export function liveGroups(stays: HistoricalStay[], from: number, through: numbe
     for (const summary of [headline, kinds[kind ?? 'unknown']]) {
       summary.rooms++;
       summary.milliseconds += milliseconds;
-      for (const member of people) summary.people.add(member);
+      for (const member of people) summary.people.add(resolveCount(member));
     }
   }
 

@@ -109,6 +109,8 @@ export type FinishedVoiceSession = {
   /** The address the seat came from, in memory only. */
   ip: string;
   joinedAt: number;
+  admittedAt?: number;
+  admissionTracked?: boolean;
   leftAt: number;
   /** Its voice, minute by minute; none when it sent no stats. */
   minutes?: readonly VoiceMinuteSample[];
@@ -172,6 +174,8 @@ export function createVoiceSessionRepository({
             browser: session.browser || null,
             ip_key: origins[index]?.ipKey ?? null,
             joined_at: new Date(session.joinedAt),
+            metrics_admission_tracked: session.admissionTracked ?? false,
+            metrics_admitted_at: session.admittedAt === undefined ? null : new Date(session.admittedAt),
             left_at: new Date(Math.max(session.leftAt, session.joinedAt)),
             join_timing: session.joinTiming ? JSON.stringify(session.joinTiming) : null
           }))

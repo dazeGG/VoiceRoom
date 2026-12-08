@@ -36,6 +36,9 @@ import { registerOpsRoutes } from '../domains/ops/ops.routes.ts';
 import { registerPeerModerationRoutes } from '../domains/rooms/peer-moderation.routes.ts';
 import { registerCallFeedbackRoutes } from '../domains/feedback/call-feedback.routes.ts';
 import { registerReportRoutes } from '../domains/reports/reports.routes.ts';
+import { registerMetricsConversionRoutes } from '../domains/admin/metrics-conversion.routes.ts';
+import { recordRoomCreator } from '../domains/admin/metrics-conversion.repository.ts';
+import { kyselyOn } from '../platform/db/kysely.ts';
 import { registerAdminRoutes } from '../domains/admin/admin.routes.ts';
 import { registerSupportRoutes } from '../domains/support/support.routes.ts';
 import { registerGuestAvatarRoutes } from '../domains/rooms/guest-avatar.routes.ts';
@@ -134,7 +137,19 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
       return true;
     });
   });
+  const metricsDatabase = () => {
+    const pool = deps.services.getPool();
+    return pool && kyselyOn(pool);
+  };
+  registerMetricsConversionRoutes(app, ctx, {
+    database: metricsDatabase,
+    roomExists: async (roomId) => roomAllowsSurface(await deps.getRoom(roomId), 'main')
+  });
   registerRoomRoutes(app, ctx, {
+    async recordCreator(roomId, person, at) {
+      const db = metricsDatabase();
+      if (db) await recordRoomCreator(db, roomId, person, at);
+    },
     rooms: deps.domain.rooms,
     store: deps.services.getRoomStore,
     getRoom: async (roomId) => {

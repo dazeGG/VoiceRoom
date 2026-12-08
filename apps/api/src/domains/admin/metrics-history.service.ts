@@ -5,6 +5,11 @@ import { kyselyOn, type DatabaseTransaction } from '../../platform/db/kysely.ts'
 import { lockKeys, lockXact } from '../../platform/db/locks.ts';
 import { forgetActivityBefore } from '../account/activity.repository.ts';
 import { forgetAccountsBefore, forgetRoomsBefore } from '../rooms/voice-session.repository.ts';
+import {
+  CONVERSION_KEEP_MS,
+  materializeConversion,
+  scrubConversionDetails
+} from './metrics-conversion-history.repository.ts';
 import { createAdminStatsRepository } from './admin-stats.repository.ts';
 import { calendarDate, calendarDay, DAY_MS, moscowDay, moscowMidnight } from './metrics-calendar.policy.ts';
 import {
@@ -52,10 +57,28 @@ export function createMetricsHistoryService({ pool, now = Date.now }: { pool: pg
     return nextHorizon(guard, cutoffs);
   }
 
+  async function prepareConversion(trx: DatabaseTransaction, voiceCutoff: Date, asOf: Date, refresh: boolean) {
+    const detailCutoff = new Date(asOf.getTime() - CONVERSION_KEEP_MS);
+    const cutoff = Math.max(voiceCutoff.getTime(), detailCutoff.getTime());
+    const guard = await readHistoryGuard(trx);
+    if (refresh || !guard?.conversion_before || cutoff > guard.conversion_before.getTime()) {
+      await sql`LOCK TABLE voice_sessions IN SHARE ROW EXCLUSIVE MODE`.execute(trx);
+      const horizon = new Date(Math.max(cutoff + DAY_MS, guard?.conversion_before?.getTime() ?? -Infinity));
+      await materializeConversion(trx, horizon, asOf);
+      await trx
+        .insertInto('metrics_history_guard')
+        .values({ singleton: true, as_of: asOf, conversion_before: horizon })
+        .onConflict((conflict) => conflict.column('singleton').doUpdateSet({ conversion_before: horizon }))
+        .execute();
+    }
+    await scrubConversionDetails(trx, detailCutoff);
+  }
+
   function scrubVoice(voiceBefore: Date, asOf: Date) {
     return db.transaction().execute(async (trx) => {
       const target = await prepareScrub(trx, { voiceBefore, asOf });
       if (target) await materializeHistory(trx, target);
+      await prepareConversion(trx, voiceBefore, asOf, target !== null);
       return forgetRoomsBefore(trx, voiceBefore);
     });
   }
@@ -65,6 +88,7 @@ export function createMetricsHistoryService({ pool, now = Date.now }: { pool: pg
       const target = await prepareScrub(trx, { activityBefore, asOf });
       await stats.rollUp(activityBefore, calendarDate(moscowDay(asOf.getTime())), trx);
       if (target) await materializeHistory(trx, target);
+      await prepareConversion(trx, new Date(moscowMidnight(calendarDay(activityBefore))), asOf, target !== null);
       await forgetActivityBefore(trx, activityBefore);
       await forgetAccountsBefore(trx, activityBefore);
     });
