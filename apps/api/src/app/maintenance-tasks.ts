@@ -80,24 +80,6 @@ export function apiMaintenanceTasks(deps: ApiMaintenanceDeps): MaintenanceTask[]
       run: async () => deps.rooms().purgeDeleted?.({ olderThanMs: deps.retention.keepDeletedMs })
     },
     {
-      name: 'voice_history_forget',
-      label: 'voice-history-forget',
-      failureMessage: 'voice history forget timer failed',
-      enabled: () => !forgettingVoice && Boolean(deps.metricsHistory()),
-      run: async () => {
-        if (forgettingVoice) return;
-        const history = deps.metricsHistory();
-        if (!history) return;
-        const at = now();
-        forgettingVoice = true;
-        try {
-          return await history.scrubVoice(new Date(at - VOICE_HISTORY_KEEP_DAYS * DAY_MS), new Date(at));
-        } finally {
-          forgettingVoice = false;
-        }
-      }
-    },
-    {
       // An answer about a call says who was in which room as long as a stay in
       // voice does, then keeps only the room and what was said.
       name: 'call_feedback_forget',
@@ -139,10 +121,27 @@ export function apiMaintenanceTasks(deps: ApiMaintenanceDeps): MaintenanceTask[]
         const cutoffDay = calendarDate(day - VOICE_HISTORY_KEEP_DAYS);
         rollingUpActivity = true;
         try {
-          await history.scrubActivity(cutoffDay, new Date(at));
-          rolledUpOn = day;
+          if ((await history.scrubActivity(cutoffDay, new Date(at))) !== null) rolledUpOn = day;
         } finally {
           rollingUpActivity = false;
+        }
+      }
+    },
+    {
+      name: 'voice_history_forget',
+      label: 'voice-history-forget',
+      failureMessage: 'voice history forget timer failed',
+      enabled: () => !forgettingVoice && Boolean(deps.metricsHistory()),
+      run: async () => {
+        if (forgettingVoice) return;
+        const history = deps.metricsHistory();
+        if (!history) return;
+        const at = now();
+        forgettingVoice = true;
+        try {
+          return await history.scrubVoice(new Date(at - VOICE_HISTORY_KEEP_DAYS * DAY_MS), new Date(at));
+        } finally {
+          forgettingVoice = false;
         }
       }
     }

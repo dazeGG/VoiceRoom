@@ -452,7 +452,7 @@ test('chat API still protects active voice peer identities', async (t) => {
         WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database())
           AND (relation = 'metrics_guest_messages'::regclass OR locktype = 'advisory') AND NOT granted
       `.execute(db);
-      assert.equal(rows[0]?.waiting, 2, 'only two detached captures hold pool connections');
+      assert.equal(rows[0]?.waiting, 3, 'only three detached captures hold pool connections');
       const status = await Promise.race([
         getJson(socketPath, `/api/rooms/${created.body.roomId}/chat`, RoomChat),
         setTimeout(750, null, { ref: false })

@@ -133,6 +133,10 @@ test(
     assert.ok(linkedRef && linkedRef !== account.id);
     const card = await request(socketPath, options(`/api/admin/accounts/${linkedRef}`), AccountDetail);
     assert.equal(card.body.account.login, 'converted');
+    assert.equal(card.headers['cache-control'], 'no-store');
+    const deniedCard = await request(socketPath, { pathname: `/api/admin/accounts/${linkedRef}`, cookie: moderator });
+    assert.equal(deniedCard.status, 404);
+    assert.equal('account' in deniedCard.body, false);
     const accounts = await request(socketPath, options('/api/admin/people?kind=account'), PeoplePage);
     const operator = accounts.body.items.find(({ label }) => label === 'operator');
     assert.ok(operator);
@@ -189,14 +193,14 @@ test(
         .execute();
     assert.deepEqual(
       await audits(),
-      [linkedGuest.ref, expiredRef, active.ref, operator.ref].map((ref) => ({
+      [linkedGuest.ref, linkedRef, expiredRef, active.ref, operator.ref].map((ref) => ({
         admin_user_id: admin.id,
         target_user_id: null,
         target_person_ref: ref
       }))
     );
     await request(socketPath, individual(`person-${'0'.repeat(64)}`));
-    assert.equal((await audits()).length, 4, 'missing records are not logged as reads');
+    assert.equal((await audits()).length, 5, 'missing records are not logged as reads');
     await pool.query(`
     CREATE FUNCTION fail_people_audit() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN RAISE EXCEPTION 'fixture audit failure'; END; $$;
@@ -208,6 +212,10 @@ test(
     assert.equal(failed.status, 500);
     assert.equal(failed.headers['cache-control'], 'no-store');
     assert.equal('person' in failed.body, false);
-    assert.equal((await audits()).length, 4);
+    const failedCard = await request(socketPath, options(`/api/admin/accounts/${linkedRef}`));
+    assert.equal(failedCard.status, 500);
+    assert.equal(failedCard.headers['cache-control'], 'no-store');
+    assert.equal('account' in failedCard.body, false);
+    assert.equal((await audits()).length, 5);
   }
 );

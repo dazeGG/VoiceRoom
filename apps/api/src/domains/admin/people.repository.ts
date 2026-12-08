@@ -13,6 +13,7 @@ import {
   VOICE_COVERAGE_START
 } from './metrics-calendar.policy.ts';
 import { readHistory } from './metrics-history.repository.ts';
+import { metricsRoomKind, presenceBounds } from './metrics-presence.repository.ts';
 
 type Summary = PeoplePage['items'][number];
 type PersonRow = {
@@ -65,7 +66,6 @@ function observations(kind: PeopleQuery['kind'], { asOf, cutoff, secret }: Peopl
   const account = kind === 'account';
   const person = (column: string) => (ref ? sql`AND ${opaque(kind, sql.ref(column), secret)} = ${ref}` : sql``);
   const identity = sql.ref(account ? 'v.user_id' : 'v.guest_id');
-  const confirmed = sql<Date>`coalesce(v.metrics_admitted_at, v.joined_at)`;
   const firstConnectedDay = new Date(
     moscowMidnight(moscowDay(cutoff.getTime())) < cutoff.getTime() ? cutoff.getTime() + DAY_MS : cutoff.getTime()
   );
@@ -85,14 +85,18 @@ function observations(kind: PeopleQuery['kind'], { asOf, cutoff, secret }: Peopl
     : sql``;
   return sql`
     WITH recent_voice AS (
-      SELECT ${identity}::text AS person_id, ${confirmed} AS first_voice, coalesce(v.metrics_left_at, v.left_at) AS left_at,
+      SELECT ${identity}::text AS person_id, presence.first_voice, presence.left_at,
         v.guest_name, (NOT v.metrics_admission_tracked) AS partial
       FROM voice_sessions v
       LEFT JOIN rooms r ON r.id = v.room_id
+      CROSS JOIN LATERAL (
+        SELECT min(start_at) AS first_voice, max(end_at) AS left_at
+        FROM ${presenceBounds('v', false)}
+      ) AS presence
       WHERE ${identity} IS NOT NULL AND v.joined_at >= ${cutoff} AND v.left_at <= ${asOf}
         ${person(account ? 'v.user_id' : 'v.guest_id')}
-        AND (NOT v.metrics_admission_tracked OR v.metrics_admitted_at IS NOT NULL)
-        AND coalesce(v.metrics_room_kind, r.kind, v.room_kind, '') <> 'meet'
+        AND presence.first_voice IS NOT NULL
+        AND ${metricsRoomKind('v', 'r')} IS DISTINCT FROM 'meet'
     ), sightings AS (
       SELECT person_id, first_seen_at AS first_seen, last_seen_at AS last_seen, first_voice_at AS first_voice,
         registered_at AS registered, source_from, source_through, coverage_partial AS partial
@@ -230,7 +234,7 @@ export async function readPerson(db: Database, ref: string, window: PeopleWindow
     for (const action of history.actions) actions[action.action]++;
     for (const stay of history.stays) {
       if (stay.kind === 'meet') continue;
-      if (voiceActivityDays(stay)) actions.voice++;
+      if (voiceActivityDays(stay).length) actions.voice++;
       if (stay.room) remember(stay.room, stay.left);
     }
     for (const { room_id, at } of touches) remember(room_id, at.getTime());

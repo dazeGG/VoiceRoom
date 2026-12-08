@@ -73,8 +73,8 @@ function factCounts(trx: DatabaseTransaction) {
     .groupBy('fact.day');
 }
 
-const firstLaunch = 'i.first_launch_received_at';
-const windowEnd = sql<Date>`i.first_launch_received_at + INTERVAL '720 hours'`;
+const firstLaunch = 'i.first_launch_at';
+const windowEnd = sql<Date>`${sql.ref(firstLaunch)} + INTERVAL '720 hours'`;
 const cohortDay = moscowDate(firstLaunch);
 
 function cohortCounts(trx: DatabaseTransaction, from: number, to: number, asOf: Date) {
@@ -217,13 +217,9 @@ export async function prepareDesktopScrub(trx: DatabaseTransaction, asOf: Date) 
       .where('day', '<=', dayParam(frozen))
       .execute();
   }
-  // Keep receipts through the retry window when a client's observed time is ahead.
-  await archiveFactCounts(
-    trx,
-    await factCounts(trx).where('fact.received_at', '<', cutoff).where('fact.at', '<', cutoff).execute()
-  );
+  await archiveFactCounts(trx, await factCounts(trx).where('fact.received_at', '<', cutoff).execute());
   await trx.updateTable('metrics_desktop_guard').set({ detail_before: cutoff }).where('singleton', '=', true).execute();
-  await trx.deleteFrom('metrics_desktop_facts').where('received_at', '<', cutoff).where('at', '<', cutoff).execute();
+  await trx.deleteFrom('metrics_desktop_facts').where('received_at', '<', cutoff).execute();
   await trx
     .deleteFrom('metrics_desktop_intake_days')
     .where('day', '<', dayParam(moscowDay(+asOf)))

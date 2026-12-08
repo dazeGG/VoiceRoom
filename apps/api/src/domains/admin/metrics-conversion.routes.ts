@@ -8,6 +8,7 @@ import type { ApiContext } from '../../app/context.ts';
 import { createRateLimiter } from '../../lib/rate-limit.ts';
 import type { Database } from '../../platform/db/kysely.ts';
 import { sendRateLimited } from '../../platform/http/http-kit.ts';
+import { tryMetricsCapture } from './metrics-capture.policy.ts';
 import { metricsPerson, recordConversionIntake } from './metrics-conversion.repository.ts';
 
 export function registerMetricsConversionRoutes(
@@ -21,7 +22,6 @@ export function registerMetricsConversionRoutes(
 ) {
   const app = root.withTypeProvider<TypeBoxTypeProvider>();
   const limiter = createRateLimiter({ limit: 30, windowMs: 60_000, maxEntries: 10_000 });
-  let inFlight = 0;
   app.post(
     '/api/metrics/conversion',
     {
@@ -38,9 +38,8 @@ export function registerMetricsConversionRoutes(
         return sendRateLimited(reply, { ...rate, code: 'rate_limited', message: 'Too many requests' });
       }
       const db = deps.database();
-      // The shared pool has ten connections. Leave capacity for product traffic.
-      if (db && inFlight < 2) {
-        inFlight++;
+      const release = db && tryMetricsCapture();
+      if (db && release) {
         const at = new Date();
         try {
           const session = await ctx.resolveSession(request.raw);
@@ -57,7 +56,7 @@ export function registerMetricsConversionRoutes(
         } catch {
           ctx.logger.warn('could not record conversion intake');
         } finally {
-          inFlight--;
+          release();
         }
       }
       return { ok: true as const };

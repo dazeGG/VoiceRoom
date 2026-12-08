@@ -73,6 +73,78 @@ function qualityReport(pool: pg.Pool) {
   };
 }
 
+test('a disconnect contributes neither to the first meaningful voice minute nor to quality', { skip }, async (t) => {
+  const { pool, cleanup } = await createTestDatabase(t);
+  t.after(cleanup);
+  const db = kyselyOn(pool);
+  const start = Date.parse('2026-11-15T12:00:35Z');
+  const resumed = start + 85_000;
+  const { id } = await db
+    .insertInto('voice_sessions')
+    .values({
+      room_id: 'short-segments',
+      guest_id: randomUUID(),
+      joined_at: new Date(start),
+      metrics_admission_tracked: true,
+      metrics_admitted_at: new Date(start),
+      metrics_presence_gaps: JSON.stringify([[start + 25_000, resumed]]),
+      left_at: new Date(resumed + 25_000)
+    })
+    .returning('id')
+    .executeTakeFirstOrThrow();
+  await db
+    .insertInto('voice_session_samples')
+    .values(
+      [0, 60_000, 120_000].map((ms) => ({
+        stay_id: id,
+        at: new Date(start - 35_000 + ms),
+        polls_good: 1
+      }))
+    )
+    .execute();
+  const report = createMetricsReportService({ database: () => db, staff: { can: async () => true }, now: () => +asOf });
+  const result = await report.report('operator', { from: '2026-11-15', to: '2026-11-15' });
+  assert.equal(result?.activity[0]?.windows.dau.actions.voice.people, 0);
+  assert.equal(result?.quality?.[0]?.totals.stays, 1);
+  assert.equal(result?.quality?.[0]?.totals.voiceMinutes, 50 / 60);
+  assert.equal(result?.quality?.[0]?.totals.sampledMinutes, 2);
+});
+
+test('the 12:00 poll overlaps a 12:00:05–12:00:55 stay and needs a snapshot before deletion', { skip }, async (t) => {
+  const { pool, cleanup } = await createTestDatabase(t);
+  t.after(cleanup);
+  const db = kyselyOn(pool);
+  const start = new Date('2026-11-15T12:00:05Z');
+  const guest = randomUUID();
+  const { id } = await db
+    .insertInto('voice_sessions')
+    .values({
+      room_id: 'partial-minute',
+      guest_id: guest,
+      joined_at: start,
+      metrics_admission_tracked: true,
+      metrics_admitted_at: start,
+      left_at: new Date(+start + 50_000)
+    })
+    .returning('id')
+    .executeTakeFirstOrThrow();
+  const at = new Date(+start - 5000);
+  await db.insertInto('voice_session_samples').values({ stay_id: id, at, polls_good: 3 }).execute();
+  const quality = qualityReport(pool);
+  const read = async () => (await quality('2026-11-15', '2026-11-15'))[0];
+  assert.equal((await read())?.totals.sampledMinutes, 1);
+  assert.equal((await read())?.totals.polls.good, 3);
+  await db
+    .insertInto('metrics_history_guard')
+    .values({ as_of: asOf, voice_before: cutoff, quality_before: cutoff })
+    .execute();
+  await assert.rejects(db.deleteFrom('voice_session_samples').where('stay_id', '=', id).execute(), { code: '23514' });
+  await db.updateTable('metrics_history_guard').set({ voice_dirty: true }).execute();
+  await createMetricsHistoryService({ pool }).scrubVoice(cutoff, asOf);
+  assert.equal((await read())?.frozen, true);
+  assert.equal((await read())?.totals.sampledMinutes, 1);
+  assert.deepEqual(await db.selectFrom('voice_session_samples').selectAll().where('stay_id', '=', id).execute(), []);
+});
 test(
   'daily quality uses call-view sample definitions and joint breakdowns before and after the room scrub',
   { skip },

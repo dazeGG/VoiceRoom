@@ -9,9 +9,15 @@ Definition 1 uses Europe/Moscow calendar dates and weeks that start Monday at 00
 
 The 90-day scrubs remove identifying voice and socket detail. A scrubbed stay keeps its join and leave times, recorded room category, media region and region-switch flag. Person milestones keep the first and last known sightings, first known voice connection and registration where available. They carry the source window and a partial-coverage flag and remain until erasure. Aggregate history is indefinite and carries coverage, its definition version, timezone and calculation time.
 
-The stay interval used by product metrics is `[start, min(end, start + 7 days))`, with the existing confirmed-presence bounds and the legacy fallback where appropriate. `METRICS_MAX_STAY_DAYS` defines the limit for live groups, meaningful activity, retention, funnel overlap and voice quality. Last-seen milestones use the actual presence end. The legacy `product_days` roll-up continues to use operational join and leave times.
+Product metrics subtract disconnect gaps from confirmed presence and clip it to
+seven days from first admission. Older stays fall back to their operational
+bounds where confirmation was unavailable. The same segments feed live groups,
+meaningful activity, retention, funnel overlap and quality. Meaningful voice
+accrues its first connected minute across the segments of a stay. Last-seen
+milestones use the actual presence end. The legacy `product_days` roll-up
+continues to use operational join and leave times.
 
-Each scrub transaction takes the same PostgreSQL advisory lock and uses a repeatable-read snapshot. The guard tracks the exact voice and activity cutoffs independently and can be reused while no new rows need materialization. Inserts take a shared advisory lock without waiting. An insert that races a sweep marks its row pending, so the next sweep can save its milestones and account for its effect on frozen rows before scrubbing it. A closure racing the `product_days` snapshot adds late coverage to the new aggregates when applicable. Frozen totals stay fixed, and each affected row counts a late stay once in `coverage.late_records` and marks voice coverage partial. History periods must have ended at least seven days before the sweep's as-of time. The stay clip bounds the affected periods, and each scrub removes all detail in its snapshot past the exact cutoff.
+Each scrub transaction takes the same PostgreSQL advisory lock and uses a repeatable-read snapshot. The sweeps run one at a time and skip the tick if the history lock is busy. The guard tracks the exact voice and activity cutoffs independently and can be reused while no new rows need materialization. Inserts take a shared advisory lock without waiting. An insert that races a sweep marks its row pending, so the next sweep can save its milestones and account for its effect on frozen rows before scrubbing it. A closure racing the `product_days` snapshot adds late coverage to the new aggregates when applicable. Frozen totals stay fixed, and each affected row counts a late stay once in `coverage.late_records` and marks voice coverage partial. History periods must have ended at least seven days before the sweep's as-of time. The stay clip bounds the affected periods, and each scrub removes all detail in its snapshot past the exact cutoff.
 
 Database protection, guard horizons, aggregates, milestones and source columns survive a rollback to the previous API. The migration down step removes its catalog entry, and reapplying it preserves the retained data. Legacy scrub statements work for materialized ranges and refuse pending detail. Restore a metrics-capable API to advance a cutoff or process late input. Account purge works on either release. A pending account deletion stays restorable during the grace period. In production the guard cannot be removed by an app rollback because down migrations are disabled there.
 
@@ -52,13 +58,14 @@ its funnel. Successful roster admission supplies a timestamp on
 the closed stay. Guests automatically placed into voice on opening a link
 contribute to admissions for virality, while the strict funnel requires an
 explicit attempt. Automatic reconnects do not create an entry or attempt.
-When a disconnected seat closes after its reconnect reservation, activation and
-occupancy use the recorded loss time. The operational voice hours and history
-retain the original seat closure time.
+Presence stops at the recorded loss time and resumes on successful admission.
+The operational voice hours and history retain the original seat closure time.
 
-HTTP intake, voice conversion, weak-link capture and room-creator capture
-each allow up to two concurrent writes per API process. Excess captures are
-skipped. Conversion captures and the registration claim use 1.5-second SQL
+HTTP conversion and Desktop intake, voice conversion, weak links, room creators
+and guest messages share one three-slot capture budget per API process. A
+capture takes a slot before checking out a connection from the ten-connection
+pool. Excess Desktop writes return a retryable response. Other excess captures
+are skipped. Conversion captures and the registration claim use 1.5-second SQL
 statement and lock timeouts, run independently of the maintenance lock, and
 log write failures. Intake accepts at most 20 new guest IDs per address key and Moscow
 calendar date. A passive guest's first and last sightings stay in 90-day
@@ -109,8 +116,10 @@ up to 366 inclusive Moscow dates and defaults to the latest 30. Weekly rows
 cover the calendar weeks intersecting those dates. A repeatable-read snapshot
 reads stored totals, coverage and calculation time first. Live queries use
 the open periods and the dates needed for rolling windows, cohort returns,
-and funnel attribution. Live cohorts use persisted first sightings in the
-requested weeks. An entirely frozen report reads the stored rows and
+and funnel attribution. Live cohorts include passive guests from their first
+foreground sighting and deduplicate them against durable milestones and strong
+links. Cleanup freezes those anonymous contributions before deleting sighting
+detail. An entirely frozen report reads the stored rows and
 anonymous conversion coverage counters only. Overview refreshes this
 report every five minutes and when the window gains focus.
 
@@ -142,8 +151,9 @@ People routes require `people.view`, granted to admins and superadmins.
 They send `Cache-Control: no-store`. Raw account, guest and room IDs, address
 keys, IPs, tokens and message content are omitted. Each successfully served
 detail requires a committed `person_detail_read` audit entry in `admin_actions`
-with the staff actor and an opaque account or guest reference. An audit failure
-fails the detail request. Recent actions, rooms and guest names have a strict
+with the staff actor and an opaque account or guest reference. Opening a linked
+account card requires its own committed entry under the same permission. An
+audit failure fails the request. Recent actions, rooms and guest names have a strict
 90-day cutoff even before cleanup. Expired detail shows the retained milestones.
 Voice action counts on a card count qualifying closed stays in that window.
 
@@ -155,8 +165,8 @@ attribution and audit records through rollback.
 
 For a guest message, the chat repository uses the authenticated voice seat
 and captures the guest attribution after the message commits. Capture stores
-the action key and time without message content or a room identifier. At most
-two captures run at once. They use 1.5-second SQL statement and lock timeouts
+the action key and time without message content or a room identifier. These
+writes use the shared capture budget and 1.5-second SQL statement and lock timeouts
 and run independently of the maintenance advisory lock. The detail survives
 room and message deletion. The database guard permits deletion in guest
 erasure or in scheduled cleanup after materialization covers the cutoff.
@@ -173,8 +183,9 @@ Small breakdowns keep their actual counts.
 
 A closed stay contributes once to each date it overlaps and contributes its
 confirmed voice time within that day. Older stays use operational join and
-leave times where confirmation was unavailable. Samples in the clipped
-presence interval belong to the day of their recorded minute. Coverage includes the count of sampled minutes and a separate
+leave times where confirmation was unavailable. A poll minute belongs to the
+day of its recorded minute when any of its time overlaps confirmed presence.
+Coverage includes the count of sampled minutes and a separate
 observation count for each signal. Loss is the client's uplink packet loss,
 jitter is the average time spent in the jitter buffer, and RTT is the
 average round trip. Concealment and gaps use the listener side, with the
@@ -495,8 +506,8 @@ registration, launch, update and call handling.
   optional prerelease suffix (up to 64 characters), `platform` from
   `win32 | darwin | linux | unknown` and `arch` from
   `x64 | arm64 | ia32 | arm | unknown`. Extra fields are rejected, as are
-  timestamps more than five minutes ahead of the server. Facts dated before
-  intake was enabled or outside the 90-day intake window are acknowledged and discarded.
+  timestamps more than five minutes ahead of the server or more than seven days
+  before receipt. Facts dated before intake was enabled are acknowledged and discarded.
   The reported time supplies the lifecycle observation date and the daily-use
   deduplication key. The server records its own receipt time for funnel ordering.
 - `kind: "first_launch"` records the first launch once per installation.
@@ -520,7 +531,13 @@ registration, launch, update and call handling.
   must be valid and issued to a Desktop user agent in the preceding 15 minutes.
   The server reads the session without refreshing it or recording account
   activity. It resolves the account and uses the server's session creation time.
-  Send the first-launch fact before requesting activation. A session can
+  Send the first-launch fact before requesting activation when possible. If it
+  has not arrived, activation returns `503` and leaves the installation and
+  session unchanged. Retry using the same body and session while statistics
+  are enabled. The hosted app checks `voiceRoomDesktopStatistics.pendingActivation()`
+  before each attempt and calls `completeActivation(installationId)` after a
+  successful response. The shell returns null for an opted-out installation or
+  after its eligible activation has been acknowledged. A session can
   pair one installation, and an installation can pair once. During a
   retry the hosted app must still have the same session and enabled setting.
   The client owns the knowledge that this is the installation's first
@@ -541,7 +558,8 @@ The adoption panel shows counts of observed first launches, primary launches
 and confirmed version updates in the selected dates. Activation and use count
 distinct installations in first-launch cohorts whose full 30-day observation
 window has elapsed. Cohort dates and the inclusive lower and exclusive upper
-bounds use the server's receipt of the first launch. Use is timed by server
+bounds use the earlier of the first launch's reported time and server receipt.
+Use is timed by server
 receipt and activation by server session creation.
 The 30-day denominator excludes installations with an open window. Use
 requires at least one qualifying daily summary within the window. The panel
@@ -562,9 +580,8 @@ account. Soft and hard account deletion remove that row. The first activation
 timestamp remains on the installation to preserve its adoption milestone
 and prevent a later account from claiming it.
 
-The history cleanup transaction deletes identifiable facts after 90 days
-from receipt and the reported time. This covers the allowed five minutes of
-clock skew during retries. Before deletion it folds expiring facts and mature cohorts into
+The history cleanup transaction deletes identifiable facts 90 days after
+server receipt. Before deletion it folds expiring facts and mature cohorts into
 anonymous daily totals. A date remains open until the whole Moscow day and its
 30-day cohort windows are before the cutoff. Open totals combine the retained
 detail with the anonymous counts. A database guard requires a persisted day

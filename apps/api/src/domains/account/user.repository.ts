@@ -6,6 +6,7 @@ import { sql } from 'kysely';
 import type pg from 'pg';
 import type { StoredUser, UserStoreLogger } from './user-records.ts';
 import { boundConversionSql, captureRegistration, recordWeakLink } from '../admin/metrics-conversion.repository.ts';
+import { tryMetricsCapture } from '../admin/metrics-capture.policy.ts';
 import { createLogger } from '../../lib/logger.ts';
 import { kyselyOn, type Database } from '../../platform/db/kysely.ts';
 import { codeOf } from '../../platform/error-code.ts';
@@ -47,16 +48,15 @@ export function createUserRepository({
   logger?: UserStoreLogger | undefined;
 }) {
   const db = kyselyOn(pool);
-  let weakLinksInFlight = 0;
   async function recordSignInGuest(guestId: string, accountId: string) {
-    if (weakLinksInFlight >= 2) return;
-    weakLinksInFlight++;
+    const release = tryMetricsCapture();
+    if (!release) return;
     try {
       await recordWeakLink(db, guestId, accountId, new Date());
     } catch {
       logger.warn('could not record guest sign-in metrics');
     } finally {
-      weakLinksInFlight--;
+      release();
     }
   }
   const whatsNewSeenColumn = sql<string | null>`metadata->>'whatsNewSeen'`.as('whats_new_seen');

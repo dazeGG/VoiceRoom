@@ -39,12 +39,20 @@ export async function tryLockXact(db: Database, key: string): Promise<boolean> {
 }
 
 /** Orders a repeatable-read transaction with writers before its snapshot starts. */
-export async function withSessionLock<T>(pool: pg.Pool, key: string, work: (db: Database) => Promise<T>): Promise<T> {
+export async function trySessionLock<T>(
+  pool: pg.Pool,
+  key: string,
+  work: (db: Database) => Promise<T>
+): Promise<T | null> {
   const client = await pool.connect();
   const db = kyselyOn(client);
   let unlocked = false;
   try {
-    await sql`SELECT pg_advisory_lock(hashtext(${key}))`.execute(db);
+    const result = await sql<{ locked: boolean }>`SELECT pg_try_advisory_lock(hashtext(${key})) AS locked`.execute(db);
+    if (result.rows[0]?.locked !== true) {
+      unlocked = true;
+      return null;
+    }
     try {
       return await work(db);
     } finally {

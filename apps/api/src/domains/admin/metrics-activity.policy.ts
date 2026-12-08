@@ -20,14 +20,18 @@ function identity(key: string) {
 type Milestone = { first: number; last: number; voice: number | null; registered: number | null };
 type ActivityByDay = Map<number, Map<string, Set<MeaningfulAction>>>;
 
-export function voiceActivityDays({
-  joined,
-  left
-}: Pick<HistoricalStay, 'joined' | 'left'>): { first: number; last: number } | null {
-  const firstMinute = joined + 60_000;
-  if (firstMinute > left || left < VOICE_COVERAGE_START) return null;
-  const first = moscowDay(Math.max(firstMinute, VOICE_COVERAGE_START));
-  return { first, last: Math.max(first, moscowDay(left - 1)) };
+export function voiceActivityDays(stay: Pick<HistoricalStay, 'joined' | 'left' | 'segments'>) {
+  let remaining = 60_000;
+  const days = new Set<number>();
+  for (const { joined, left } of stay.segments ?? [stay]) {
+    const firstMinute = joined + remaining;
+    remaining = Math.max(0, remaining - (left - joined));
+    if (firstMinute > left || left < VOICE_COVERAGE_START) continue;
+    const first = moscowDay(Math.max(firstMinute, VOICE_COVERAGE_START));
+    const last = Math.max(first, moscowDay(left - 1));
+    for (let day = first; day <= last; day++) days.add(day);
+  }
+  return [...days];
 }
 
 export function collectHistory(
@@ -78,14 +82,12 @@ export function collectHistory(
     people.add(person);
   }
 
-  for (const { person, joined, left, lastSeen, kind } of stays) {
+  for (const stay of stays) {
+    const { person, joined, left, lastSeen, kind } = stay;
     if (person === null || kind === 'meet') continue;
     const milestone = observe(person, joined, lastSeen ?? left);
     milestone.voice = Math.min(milestone.voice ?? joined, joined);
-    const dates = voiceActivityDays({ joined, left });
-    if (dates) {
-      for (let day = dates.first; day <= dates.last; day++) act(person, day, 'voice');
-    }
+    for (const day of voiceActivityDays(stay)) act(person, day, 'voice');
   }
 
   for (const { person, at, action } of actions) {

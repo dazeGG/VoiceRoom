@@ -453,6 +453,8 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
         ip: clientIp || '',
         joinedAt: previous?.joinedAt ?? Date.now(),
         ...(previous?.metricsAdmittedAt !== undefined && { metricsAdmittedAt: previous.metricsAdmittedAt }),
+        ...(previous?.metricsPresenceLostAt !== undefined && { metricsPresenceLostAt: previous.metricsPresenceLostAt }),
+        ...(previous?.metricsPresenceGaps && { metricsPresenceGaps: previous.metricsPresenceGaps }),
         muted: Boolean(previous?.muted || persistedServerMuted),
         name: reconnecting && !sessionUser ? (previous?.name ?? name) : name,
         camera: previous?.camera ?? false,
@@ -577,12 +579,16 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
       ) {
         return supersededVoiceJoin(connection, roomId, transport.id);
       }
+      const admittedAt = Date.now();
       if (peer.metricsAdmittedAt === undefined) {
-        peer.metricsAdmittedAt = Date.now();
+        peer.metricsAdmittedAt = admittedAt;
         if (scope === 'room' && room.kind === 'main' && peer.guestId) {
           conversion?.guestAdmission(peer.guestId, new Date(peer.metricsAdmittedAt));
         }
+      } else if (peer.metricsPresenceLostAt !== undefined && peer.metricsPresenceLostAt < admittedAt) {
+        peer.metricsPresenceGaps = [...(peer.metricsPresenceGaps ?? []), [peer.metricsPresenceLostAt, admittedAt]];
       }
+      delete peer.metricsPresenceLostAt;
       if (snapshot) {
         const capability = (room.kind ?? 'main') === 'main' ? nativeVoiceCapability?.(roomId, peerId) : undefined;
         const nativeVoice =

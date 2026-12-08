@@ -434,7 +434,6 @@ export interface MetricsGuestSightings {
 
 export interface MetricsHistoryGuard {
   accounts_scrubbed_through: Timestamp | null;
-  activity_as_of: Timestamp | null;
   activity_before: Timestamp | null;
   activity_dirty: Generated<boolean>;
   as_of: Timestamp;
@@ -443,7 +442,6 @@ export interface MetricsHistoryGuard {
   quality_before: Timestamp | null;
   rooms_scrubbed_through: Timestamp | null;
   singleton: Generated<boolean>;
-  voice_as_of: Timestamp | null;
   voice_before: Timestamp | null;
   voice_dirty: Generated<boolean>;
 }
@@ -1138,6 +1136,7 @@ export interface VoiceSessions {
   metrics_conversion_late: Generated<boolean>;
   metrics_late: Generated<boolean>;
   metrics_left_at: Timestamp | null;
+  metrics_presence_gaps: Json | null;
   metrics_quality_late: Generated<boolean>;
   metrics_room_kind: string | null;
   network: Json | null;

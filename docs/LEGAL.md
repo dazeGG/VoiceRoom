@@ -121,13 +121,21 @@ URLs, query values, invite secrets, content and media are excluded from
 conversion payloads and storage.
 
 Guest sightings without a confirmed action, link opens, attempts, creator
-facts, source detail and same-browser sign-in observations expire after
-90 days unless erased earlier. The address-key quota for new intake guest IDs
-uses the current Moscow date. Its daily counters are removed by cleanup on
-subsequent dates. The account-to-guest registration link and durable milestones
+facts, source detail, same-browser sign-in observations, guest message actions
+(guest browser ID and send time), and call acceptances (time and which side
+accepted) expire after 90 days unless erased earlier. The quota for new guest
+browser IDs temporarily keeps a keyed address and a daily count for the Moscow
+date. Scheduled cleanup deletes counts for past dates. The account-to-guest
+registration link and durable milestones
 remain until account deletion or guest erasure. Guest erasure removes inherited
 values from the account milestones while retaining the account's own observations.
+It keeps only a hash of the erased guest ID and the erasure time to prevent old
+records from reappearing.
 Weekly anonymous totals survive detail removal.
+Staff with `people.view` can see a person's milestones, action counts and short
+references for recent rooms. Each detail or linked account card opened from
+People records the staff actor, the person's pseudonymous reference and the time
+in the audit log.
 The operator reviews the Russian privacy text and publishes it before
 enabling conversion collection in production.
 
@@ -176,7 +184,8 @@ Turning it off in the Desktop settings stops collection, queued sends and
 activation, and drops unsent data. Review and publish the Russian `/privacy`
 text before enabling collection in the packaged app.
 
-Identifiable events and daily summaries expire after 90 days. Anonymous
+Identifiable events and daily summaries expire 90 days after server receipt.
+The server rejects lifecycle reports more than seven days old at receipt. Anonymous
 aggregate history, along with first launch, first activation, last launch
 and last known version, persist. Account deletion removes the account link.
 Operators handle requests by installation UUID using the procedure in

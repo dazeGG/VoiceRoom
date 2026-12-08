@@ -479,60 +479,51 @@ test('a later cohort keeps W1 from a clipped stay scrubbed with the preceding Su
   assert.equal((await pool.query('SELECT 1 FROM voice_sessions WHERE guest_id = $1', [guestId(guest)])).rowCount, 0);
 });
 
-test(
-  'the two cleanup transactions wait for the same advisory lock and retain the other cutoff',
-  { skip },
-  async (t) => {
-    const { pool } = await setup(t);
-    await seedIdentifiableDetail(pool);
-    const blocker = await pool.connect();
-    await blocker.query('BEGIN');
-    await lockXact(kyselyOn(blocker), lockKeys.metricsHistory);
-    const guest = randomUUID();
-    await blocker.query(
-      `INSERT INTO voice_sessions (room_id, guest_id, joined_at, left_at)
+test('competing sweeps use one checkout, skip a locked tick and retain each cutoff on retry', { skip }, async (t) => {
+  const { pool } = await setup(t);
+  await seedIdentifiableDetail(pool);
+  const blocker = await pool.connect();
+  await blocker.query('BEGIN');
+  await lockXact(kyselyOn(blocker), lockKeys.metricsHistory);
+  const guest = randomUUID();
+  await blocker.query(
+    `INSERT INTO voice_sessions (room_id, guest_id, joined_at, left_at)
        VALUES ('pre-snapshot', $1, '2026-10-28T15:00:00Z', '2026-10-28T15:15:00Z')`,
-      [guest]
+    [guest]
+  );
+  const service = createMetricsHistoryService({ pool });
+  const cutoff = new Date('2026-11-01T21:00:00Z');
+  let checkouts = 0;
+  const countCheckout = () => checkouts++;
+  pool.on('acquire', countCheckout);
+  try {
+    assert.deepEqual(
+      await Promise.all([service.scrubVoice(cutoff, AS_OF), service.scrubActivity('2026-11-02', AS_OF)]),
+      [null, null]
     );
-    const service = createMetricsHistoryService({ pool });
-    const cutoff = new Date('2026-11-01T21:00:00Z');
-    const sweeps = Promise.allSettled([service.scrubVoice(cutoff, AS_OF), service.scrubActivity('2026-11-02', AS_OF)]);
-    try {
-      const deadline = Date.now() + 5000;
-      let waiting = 0;
-      while (waiting < 2 && Date.now() < deadline) {
-        const locks = await pool.query<{
-          count: number;
-        }>(`SELECT count(*)::int AS count FROM pg_locks WHERE locktype = 'advisory'
-        AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`);
-        waiting = locks.rows[0]?.count ?? 0;
-        if (waiting < 2) await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-      assert.equal(waiting, 2);
-      assert.equal((await pool.query('SELECT * FROM metrics_history_guard')).rowCount, 0);
-    } finally {
-      await blocker.query('COMMIT');
-      blocker.release();
-      assert.deepEqual(await sweeps, [
-        { status: 'fulfilled', value: 3 },
-        { status: 'fulfilled', value: undefined }
-      ]);
-    }
-    assert.equal(
-      (
-        await pool.query('SELECT 1 FROM metrics_person_milestones WHERE namespace = $1 AND person_id = $2', [
-          'guest',
-          guest
-        ])
-      ).rowCount,
-      1
-    );
-    const guard = await pool.query<{ voice_before: Date; day: string }>(
-      `SELECT voice_before, to_char(activity_before, 'YYYY-MM-DD') AS day FROM metrics_history_guard`
-    );
-    assert.deepEqual(guard.rows, [{ voice_before: cutoff, day: '2026-11-02' }]);
+    assert.equal(checkouts, 1);
+    assert.equal((await blocker.query('SELECT * FROM metrics_history_guard')).rowCount, 0);
+  } finally {
+    pool.off('acquire', countCheckout);
+    await blocker.query('COMMIT');
+    blocker.release();
   }
-);
+  assert.equal(await service.scrubVoice(cutoff, AS_OF), 3);
+  assert.equal(await service.scrubActivity('2026-11-02', AS_OF), undefined);
+  assert.equal(
+    (
+      await pool.query('SELECT 1 FROM metrics_person_milestones WHERE namespace = $1 AND person_id = $2', [
+        'guest',
+        guest
+      ])
+    ).rowCount,
+    1
+  );
+  const guard = await pool.query<{ voice_before: Date; day: string }>(
+    `SELECT voice_before, to_char(activity_before, 'YYYY-MM-DD') AS day FROM metrics_history_guard`
+  );
+  assert.deepEqual(guard.rows, [{ voice_before: cutoff, day: '2026-11-02' }]);
+});
 
 test('rollback and reapply preserve history, the old scrub guard and account erasure', { skip }, async (t) => {
   const { pool, databaseUrl } = await setup(t);

@@ -242,7 +242,9 @@ export function registerAdminRoutes(root: FastifyInstance, ctx: ApiContext, deps
     const adminId = await actor(request, reply);
     if (!adminId) return reply;
     const requested = request.params.userId;
-    const userId = requested.startsWith('person-') ? await deps.resolvePeopleAccount(adminId, requested) : requested;
+    const fromPeople = requested.startsWith('person-');
+    if (fromPeople) reply.header('Cache-Control', 'no-store');
+    const userId = fromPeople ? await deps.resolvePeopleAccount(adminId, requested) : requested;
     return userId ? answer(reply, await deps.accounts.detail(adminId, userId)) : answer(reply, { status: 'not_found' });
   });
 

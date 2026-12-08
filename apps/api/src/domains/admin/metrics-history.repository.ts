@@ -4,7 +4,6 @@ import type { Database, DatabaseTransaction } from '../../platform/db/kysely.ts'
 import { lockKeys, lockXact } from '../../platform/db/locks.ts';
 import { clearLateActivityDays } from '../account/activity.repository.ts';
 import { confirmedAcceptance } from '../messaging/call-history.repository.ts';
-import { classifyHistoryRoom } from '../rooms/room-classification.policy.ts';
 import { clearLateVoiceSessions, eraseGuestVoiceSessions } from '../rooms/voice-session.repository.ts';
 import { inviteKind } from '../social/social-records.ts';
 import { eraseGuestConversion } from './metrics-conversion.repository.ts';
@@ -13,6 +12,8 @@ import { identityResolver, WEAK_LINK_WINDOW_MS } from './metrics-conversion.poli
 import { liveGroups } from './live-groups.policy.ts';
 import { lateHistoryEffects, type LateCounts } from './metrics-late.policy.ts';
 import { materializeQuality } from './metrics-quality.repository.ts';
+import { metricsRoomKind, presenceSegments } from './metrics-presence.repository.ts';
+import { CONVERSION_KEEP_MS } from './metrics-conversion-history.repository.ts';
 import {
   collectHistory,
   connectedWindow,
@@ -120,173 +121,191 @@ export async function readHistory(
   const guestId = person?.namespace === 'guest' ? person.id : null;
   const callConnected = sql<number | null>`CASE WHEN jsonb_typeof(metadata#>'{call,firstConnectedAt}') = 'number'
                             THEN (metadata#>>'{call,firstConnectedAt}')::double precision END`;
-  const [marks, sessions, direct, messages, guestMessages, roomReactions, directReactions, rooms, prior, creators] =
-    await Promise.all([
-      person || connected === null
-        ? []
-        : db
-            .selectFrom('user_activity_days')
-            .select(['user_id', 'metrics_late', sql<string>`to_char(day, 'YYYY-MM-DD')`.as('day')])
-            .where('day', '<=', sql<Date>`${calendarDate(moscowDay(asOf.getTime()))}::date`)
-            .$call((query) =>
-              connected
-                ? query
-                    .where('day', '>=', sql<Date>`${calendarDate(moscowDay(+connected.from))}::date`)
-                    .where('day', '<', sql<Date>`${calendarDate(moscowDay(+connected.through))}::date`)
-                : query
+  const [
+    marks,
+    sessions,
+    direct,
+    messages,
+    guestMessages,
+    roomReactions,
+    directReactions,
+    rooms,
+    prior,
+    creators,
+    sightings
+  ] = await Promise.all([
+    person || connected === null
+      ? []
+      : db
+          .selectFrom('user_activity_days')
+          .select(['user_id', 'metrics_late', sql<string>`to_char(day, 'YYYY-MM-DD')`.as('day')])
+          .where('day', '<=', sql<Date>`${calendarDate(moscowDay(asOf.getTime()))}::date`)
+          .$call((query) =>
+            connected
+              ? query
+                  .where('day', '>=', sql<Date>`${calendarDate(moscowDay(+connected.from))}::date`)
+                  .where('day', '<', sql<Date>`${calendarDate(moscowDay(+connected.through))}::date`)
+              : query
+          )
+          .execute(),
+    voice === null
+      ? []
+      : db
+          .selectFrom('voice_sessions as stay')
+          .leftJoin('rooms as room', 'room.id', 'stay.room_id')
+          .select([
+            'stay.metrics_late',
+            'stay.id',
+            'stay.room_id',
+            'stay.user_id',
+            'stay.guest_id',
+            'stay.joined_at',
+            'stay.metrics_left_at',
+            'stay.left_at',
+            presenceSegments('stay').as('segments'),
+            metricsRoomKind('stay', 'room').as('kind')
+          ])
+          .$if(!includeSnapshotClosures, (query) => query.where('stay.left_at', '<=', asOf))
+          .$if(detailFrom !== undefined, (query) => query.where('stay.joined_at', '>=', recentFrom))
+          .$call((query) =>
+            voice ? query.where('stay.left_at', '>=', voice.from).where('stay.joined_at', '<', voice.through) : query
+          )
+          .$call((query) => (accountId === null ? query : query.where('stay.user_id', '=', accountId)))
+          .$call((query) =>
+            guestId === null ? query : query.where('stay.user_id', 'is', null).where('stay.guest_id', '=', guestId)
+          )
+          .where((eb) =>
+            eb.or([eb('stay.metrics_admission_tracked', '=', false), eb('stay.metrics_admitted_at', 'is not', null)])
+          )
+          .execute(),
+    guestId || !readActions
+      ? []
+      : db
+          .selectFrom('direct_messages')
+          .select([
+            'sender_id',
+            'recipient_id',
+            'created_at',
+            inviteKind.as('kind'),
+            sql<boolean>`metadata ? 'callAcceptance'`.as('acceptance_tracked'),
+            sql<string | null>`metadata#>>'{callAcceptance,side}'`.as('accepted_side'),
+            confirmedAcceptance.as('accepted_at'),
+            callConnected.as('connected_at')
+          ])
+          .where('direct_messages.created_at', '<=', asOf)
+          .where('direct_messages.created_at', '<', through)
+          .$call((query) =>
+            accountId === null
+              ? query
+              : query.where((eb) => eb.or([eb('sender_id', '=', accountId), eb('recipient_id', '=', accountId)]))
+          )
+          .$if(actionFrom !== undefined, (query) =>
+            query.where((eb) =>
+              eb.or([
+                eb('created_at', '>=', recentFrom),
+                eb.and([eb(confirmedAcceptance, '>=', +recentFrom), eb(confirmedAcceptance, '<', +through)]),
+                eb.and([eb(callConnected, '>=', +recentFrom), eb(callConnected, '<', +through)])
+              ])
             )
-            .execute(),
-      voice === null
-        ? []
-        : db
-            .selectFrom('voice_sessions as stay')
-            .leftJoin('rooms as room', 'room.id', 'stay.room_id')
-            .select([
-              'stay.metrics_late',
-              'stay.id',
-              'stay.room_id',
-              'stay.user_id',
-              'stay.guest_id',
-              'stay.joined_at',
-              'stay.metrics_admitted_at',
-              'stay.metrics_left_at',
-              'stay.left_at',
-              sql<Date>`metrics_clipped_stay_end(coalesce(stay.metrics_admitted_at, stay.joined_at),
-                coalesce(stay.metrics_left_at, stay.left_at))`.as('clipped_end'),
-              'stay.metrics_room_kind',
-              'stay.room_kind',
-              'room.kind',
-              'room.is_static'
-            ])
-            .$if(!includeSnapshotClosures, (query) => query.where('stay.left_at', '<=', asOf))
-            .$if(detailFrom !== undefined, (query) => query.where('stay.joined_at', '>=', recentFrom))
-            .$call((query) =>
-              voice ? query.where('stay.left_at', '>=', voice.from).where('stay.joined_at', '<', voice.through) : query
-            )
-            .$call((query) => (accountId === null ? query : query.where('stay.user_id', '=', accountId)))
-            .$call((query) =>
-              guestId === null ? query : query.where('stay.user_id', 'is', null).where('stay.guest_id', '=', guestId)
-            )
-            .where((eb) =>
-              eb.or([eb('stay.metrics_admission_tracked', '=', false), eb('stay.metrics_admitted_at', 'is not', null)])
-            )
-            .execute(),
-      guestId || !readActions
-        ? []
-        : db
-            .selectFrom('direct_messages')
-            .select([
-              'sender_id',
-              'recipient_id',
-              'created_at',
-              inviteKind.as('kind'),
-              sql<boolean>`metadata ? 'callAcceptance'`.as('acceptance_tracked'),
-              sql<string | null>`metadata#>>'{callAcceptance,side}'`.as('accepted_side'),
-              confirmedAcceptance.as('accepted_at'),
-              callConnected.as('connected_at')
-            ])
-            .where('direct_messages.created_at', '<=', asOf)
-            .where('direct_messages.created_at', '<', through)
-            .$call((query) =>
-              accountId === null
-                ? query
-                : query.where((eb) => eb.or([eb('sender_id', '=', accountId), eb('recipient_id', '=', accountId)]))
-            )
-            .$if(actionFrom !== undefined, (query) =>
-              query.where((eb) =>
-                eb.or([
-                  eb('created_at', '>=', recentFrom),
-                  eb.and([eb(confirmedAcceptance, '>=', +recentFrom), eb(confirmedAcceptance, '<', +through)]),
-                  eb.and([eb(callConnected, '>=', +recentFrom), eb(callConnected, '<', +through)])
-                ])
-              )
-            )
-            .execute(),
-      guestId || !readActions
-        ? []
-        : db
-            .selectFrom('room_messages')
-            .select(['author_user_id', 'created_at'])
-            .where('author_user_id', 'is not', null)
-            .where('created_at', '<=', asOf)
-            .where('created_at', '<', through)
-            .$call((query) => (accountId === null ? query : query.where('author_user_id', '=', accountId)))
-            .$if(actionFrom !== undefined, (query) => query.where('created_at', '>=', recentFrom))
-            .execute(),
-      accountId || !readActions
-        ? []
-        : db
-            .selectFrom('metrics_guest_messages')
-            .select(['guest_id', 'at'])
-            .where('at', '<=', asOf)
-            .where('at', '<', through)
-            .$if(actionFrom !== undefined, (query) => query.where('at', '>=', recentFrom))
-            .$call((query) => (guestId === null ? query : query.where('guest_id', '=', guestId)))
-            .execute(),
-      guestId || !readActions
-        ? []
-        : db
-            .selectFrom('room_message_reactions')
-            .select(['user_id', 'created_at'])
-            .where('created_at', '<=', asOf)
-            .where('created_at', '<', through)
-            .$call((query) => (accountId === null ? query : query.where('user_id', '=', accountId)))
-            .$if(actionFrom !== undefined, (query) => query.where('created_at', '>=', recentFrom))
-            .execute(),
-      guestId || !readActions
-        ? []
-        : db
-            .selectFrom('direct_message_reactions')
-            .select(['user_id', 'created_at'])
-            .where('created_at', '<=', asOf)
-            .where('created_at', '<', through)
-            .$call((query) => (accountId === null ? query : query.where('user_id', '=', accountId)))
-            .$if(actionFrom !== undefined, (query) => query.where('created_at', '>=', recentFrom))
-            .execute(),
-      guestId || !readActions
-        ? []
-        : db
-            .selectFrom('rooms')
-            .innerJoin('room_memberships as member', (join) =>
-              join
-                .onRef('member.room_id', '=', 'rooms.id')
-                .onRef('member.user_id', '=', 'rooms.owner_id')
-                .onRef('member.created_at', '=', 'rooms.created_at')
-                .on('member.role', '=', 'owner')
-            )
-            .select(['member.user_id', 'rooms.created_at'])
-            .where('rooms.is_static', '=', true)
-            .where('rooms.kind', 'in', ['main', 'widget'])
-            .where('rooms.created_at', '<=', asOf)
-            .where('rooms.created_at', '<', through)
-            .$call((query) => (accountId === null ? query : query.where('member.user_id', '=', accountId)))
-            .$if(actionFrom !== undefined, (query) => query.where('rooms.created_at', '>=', recentFrom))
-            .execute(),
-      person || cohorts === null
-        ? []
-        : db
-            .selectFrom('metrics_person_milestones')
-            .select(['namespace', 'person_id', 'first_seen_at'])
-            .where('first_seen_at', '<=', asOf)
-            .$call((query) =>
-              cohorts
-                ? query.where('first_seen_at', '>=', cohorts.from).where('first_seen_at', '<', cohorts.through)
-                : query
-            )
-            .execute(),
-      !readActions
-        ? []
-        : db
-            .selectFrom('metrics_room_creators')
-            .selectAll()
-            .where('at', '<=', asOf)
-            .where('at', '<', through)
-            .$if(actionFrom !== undefined, (query) => query.where('at', '>=', recentFrom))
-            .$call((query) =>
-              person ? query.where('namespace', '=', person.namespace).where('person_id', '=', person.id) : query
-            )
-            .execute()
-    ]);
+          )
+          .execute(),
+    guestId || !readActions
+      ? []
+      : db
+          .selectFrom('room_messages')
+          .select(['author_user_id', 'created_at'])
+          .where('author_user_id', 'is not', null)
+          .where('created_at', '<=', asOf)
+          .where('created_at', '<', through)
+          .$call((query) => (accountId === null ? query : query.where('author_user_id', '=', accountId)))
+          .$if(actionFrom !== undefined, (query) => query.where('created_at', '>=', recentFrom))
+          .execute(),
+    accountId || !readActions
+      ? []
+      : db
+          .selectFrom('metrics_guest_messages')
+          .select(['guest_id', 'at'])
+          .where('at', '<=', asOf)
+          .where('at', '<', through)
+          .$if(actionFrom !== undefined, (query) => query.where('at', '>=', recentFrom))
+          .$call((query) => (guestId === null ? query : query.where('guest_id', '=', guestId)))
+          .execute(),
+    guestId || !readActions
+      ? []
+      : db
+          .selectFrom('room_message_reactions')
+          .select(['user_id', 'created_at'])
+          .where('created_at', '<=', asOf)
+          .where('created_at', '<', through)
+          .$call((query) => (accountId === null ? query : query.where('user_id', '=', accountId)))
+          .$if(actionFrom !== undefined, (query) => query.where('created_at', '>=', recentFrom))
+          .execute(),
+    guestId || !readActions
+      ? []
+      : db
+          .selectFrom('direct_message_reactions')
+          .select(['user_id', 'created_at'])
+          .where('created_at', '<=', asOf)
+          .where('created_at', '<', through)
+          .$call((query) => (accountId === null ? query : query.where('user_id', '=', accountId)))
+          .$if(actionFrom !== undefined, (query) => query.where('created_at', '>=', recentFrom))
+          .execute(),
+    guestId || !readActions
+      ? []
+      : db
+          .selectFrom('rooms')
+          .innerJoin('room_memberships as member', (join) =>
+            join
+              .onRef('member.room_id', '=', 'rooms.id')
+              .onRef('member.user_id', '=', 'rooms.owner_id')
+              .onRef('member.created_at', '=', 'rooms.created_at')
+              .on('member.role', '=', 'owner')
+          )
+          .select(['member.user_id', 'rooms.created_at'])
+          .where('rooms.is_static', '=', true)
+          .where('rooms.kind', 'in', ['main', 'widget'])
+          .where('rooms.created_at', '<=', asOf)
+          .where('rooms.created_at', '<', through)
+          .$call((query) => (accountId === null ? query : query.where('member.user_id', '=', accountId)))
+          .$if(actionFrom !== undefined, (query) => query.where('rooms.created_at', '>=', recentFrom))
+          .execute(),
+    person || cohorts === null
+      ? []
+      : db
+          .selectFrom('metrics_person_milestones')
+          .select(['namespace', 'person_id', 'first_seen_at'])
+          .where('first_seen_at', '<=', asOf)
+          .$call((query) =>
+            cohorts
+              ? query.where('first_seen_at', '>=', cohorts.from).where('first_seen_at', '<', cohorts.through)
+              : query
+          )
+          .execute(),
+    !readActions
+      ? []
+      : db
+          .selectFrom('metrics_room_creators')
+          .selectAll()
+          .where('at', '<=', asOf)
+          .where('at', '<', through)
+          .$if(actionFrom !== undefined, (query) => query.where('at', '>=', recentFrom))
+          .$call((query) =>
+            person ? query.where('namespace', '=', person.namespace).where('person_id', '=', person.id) : query
+          )
+          .execute(),
+    person || cohorts === null
+      ? []
+      : db
+          .selectFrom('metrics_guest_sightings')
+          .select(['guest_id', 'first_seen_at'])
+          .where('first_seen_at', '<=', asOf)
+          .$call((query) =>
+            cohorts
+              ? query.where('first_seen_at', '>=', cohorts.from).where('first_seen_at', '<', cohorts.through)
+              : query
+          )
+          .execute()
+  ]);
 
   const accountIds = new Set(
     [
@@ -302,6 +321,7 @@ export async function readHistory(
     [
       ...sessions.map((row) => row.guest_id),
       ...guestMessages.map((row) => row.guest_id),
+      ...sightings.map((row) => row.guest_id),
       ...[...prior, ...creators].filter((row) => row.namespace === 'guest').map((row) => row.person_id)
     ].filter((id) => id !== null)
   );
@@ -350,31 +370,36 @@ export async function readHistory(
   const resolveStrong = identityResolver(mapLinks(strong), [], asOf.getTime());
   const resolveDistinct = identityResolver(mapLinks(strong), mapLinks(weak), asOf.getTime());
   const registered = new Map(accounts.map((account) => [account.id, account.created_at.getTime()]));
-  const stays = sessions.map((row) => ({
-    id: row.id,
-    late: row.metrics_late,
-    room: row.room_id,
-    kind:
-      classifyHistoryRoom(row.metrics_room_kind, null) ??
-      classifyHistoryRoom(row.kind, row.is_static) ??
-      classifyHistoryRoom(row.room_kind, null),
-    person:
-      row.user_id !== null
-        ? registered.has(row.user_id)
-          ? personKey('account', row.user_id)
-          : null
-        : row.guest_id
-          ? personKey('guest', row.guest_id)
-          : null,
-    joined: (row.metrics_admitted_at ?? row.joined_at).getTime(),
-    scrubJoined: row.joined_at.getTime(),
-    left: row.clipped_end.getTime(),
-    lastSeen: (row.metrics_left_at ?? row.left_at).getTime(),
-    closed: row.left_at.getTime(),
-    hadRoom: row.room_id !== null,
-    hadAccount: row.user_id !== null,
-    hadGuest: row.guest_id !== null
-  }));
+  const stays = sessions.flatMap((row) => {
+    const first = row.segments[0];
+    const last = row.segments.at(-1);
+    if (!first || !last) return [];
+    return [
+      {
+        id: row.id,
+        late: row.metrics_late,
+        room: row.room_id,
+        kind: row.kind,
+        person:
+          row.user_id !== null
+            ? registered.has(row.user_id)
+              ? personKey('account', row.user_id)
+              : null
+            : row.guest_id
+              ? personKey('guest', row.guest_id)
+              : null,
+        joined: first.joined,
+        scrubJoined: row.joined_at.getTime(),
+        left: last.left,
+        segments: row.segments,
+        lastSeen: (row.metrics_left_at ?? row.left_at).getTime(),
+        closed: row.left_at.getTime(),
+        hadRoom: row.room_id !== null,
+        hadAccount: row.user_id !== null,
+        hadGuest: row.guest_id !== null
+      }
+    ];
+  });
   const actions: ActivityEvent[] = [];
   const legacyCallDays = new Set<number>();
   const preciseCallDays = new Set<number>();
@@ -445,6 +470,12 @@ export async function readHistory(
     const key = personKey(row.namespace === 'account' ? 'account' : 'guest', row.person_id);
     previousFirstSeen.set(key, row.first_seen_at.getTime());
     firstSeen.set(key, Math.min(firstSeen.get(key) ?? Infinity, row.first_seen_at.getTime()));
+  }
+  for (const sighting of sightings) {
+    const key = personKey('guest', sighting.guest_id);
+    const first = Math.min(firstSeen.get(key) ?? Infinity, +sighting.first_seen_at);
+    firstSeen.set(key, first);
+    previousFirstSeen.set(key, Math.min(previousFirstSeen.get(key) ?? Infinity, first));
   }
   const cohortFirstSeen = new Map<string, number>();
   for (const [actor, first] of firstSeen) {
@@ -621,7 +652,7 @@ async function planHistory(db: Database, cutoffs: HistoryCutoffs, preview: boole
   const scrubDay = moscowDay(scrubThrough - 1);
   const groupWeeks = new Set(range(FIRST_WEEK, Math.min(scrubDay, closedThrough - 7), 7));
   const activityDays = new Set(range(FIRST_DAY, Math.min(closedThrough - 1, scrubDay + 29)));
-  let cohortThrough = scrubDay;
+  let cohortThrough = Math.max(scrubDay, moscowDay(now - CONVERSION_KEEP_MS - 1));
   const scrubbedStays = new Set(eligible.map((row) => row.id));
   for (const stay of history.stays) {
     if (!scrubbedStays.has(stay.id) || stay.kind === 'meet') continue;
@@ -632,10 +663,11 @@ async function planHistory(db: Database, cutoffs: HistoryCutoffs, preview: boole
       const end = moscowWeek(moscowDay(Math.max(stay.left - 1, stay.joined)));
       for (const week of range(start, Math.min(end, closedThrough - 7), 7)) groupWeeks.add(week);
     }
-    const dates = voiceActivityDays(stay);
-    if ((accountIsScrubbed || (roomIsScrubbed && stay.hadGuest)) && dates) {
-      for (const day of range(dates.first, Math.min(dates.last + 29, closedThrough - 1))) activityDays.add(day);
-      cohortThrough = Math.max(cohortThrough, dates.last);
+    if (accountIsScrubbed || (roomIsScrubbed && stay.hadGuest)) {
+      for (const date of voiceActivityDays(stay)) {
+        for (const day of range(date, Math.min(date + 29, closedThrough - 1))) activityDays.add(day);
+        cohortThrough = Math.max(cohortThrough, date);
+      }
     }
   }
 
@@ -737,6 +769,28 @@ export async function historyInputsChanged(db: Database, cutoffs: HistoryCutoffs
       eb
         .or([
           eb.exists(db.selectFrom('voice_sessions').select('id').where('metrics_late', '=', true)),
+          eb.exists(
+            db
+              .selectFrom('metrics_guest_sightings as sightings')
+              .select('guest_id')
+              .where('at', '<', new Date(+cutoffs.asOf - CONVERSION_KEEP_MS))
+              .where('first_seen_at', '>=', new Date(moscowMidnight(FIRST_WEEK)))
+              .where((guest) =>
+                guest.not(
+                  guest.exists(
+                    guest
+                      .selectFrom('metrics_retention_weeks')
+                      .select('week')
+                      .where(
+                        'week',
+                        '=',
+                        sql<Date>`date_trunc('week', sightings.first_seen_at AT TIME ZONE 'Europe/Moscow')::date`
+                      )
+                      .where('definition_version', '=', METRICS_DEFINITION)
+                  )
+                )
+              )
+          ),
           eb.exists(
             db
               .selectFrom('user_activity_days')

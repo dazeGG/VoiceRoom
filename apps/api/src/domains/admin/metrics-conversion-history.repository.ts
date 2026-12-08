@@ -17,8 +17,7 @@ import {
   VOICE_COVERAGE_START
 } from './metrics-calendar.policy.ts';
 import { conversionTotals, conversionWeeks, ENTRY_WINDOW_MS, LINK_DELAY_MS } from './metrics-conversion.policy.ts';
-
-const admissionEnd = sql<Date>`metrics_clipped_stay_end(metrics_admitted_at, coalesce(metrics_left_at, left_at))`;
+import { overlapsPresence, presenceBounds, presenceSegments } from './metrics-presence.repository.ts';
 
 export function readConversionCoverage(db: Database, asOf: Date, weeks?: { start: number; end: number }) {
   return db
@@ -73,7 +72,7 @@ export async function readConversion(
         'metrics_admitted_at',
         'joined_at',
         'left_at',
-        admissionEnd.as('clipped_end')
+        presenceSegments('voice_sessions').as('segments')
       ])
       .where('metrics_admitted_at', 'is not', null)
       .where('room_id', 'is not', null)
@@ -81,7 +80,7 @@ export async function readConversion(
         query
           .where('left_at', '<=', asOf)
           .where('left_at', '>', from)
-          .where(admissionEnd, '>', from)
+          .where(overlapsPresence('voice_sessions', from, through))
           .where('joined_at', '<', through)
       )
       .orderBy('metrics_admitted_at')
@@ -159,16 +158,9 @@ export async function readConversion(
           : row.guest_id
             ? personKey('guest', row.guest_id)
             : '';
-        return row.room_id && row.metrics_admitted_at && person
-          ? [
-              {
-                person,
-                room: row.room_id,
-                at: row.metrics_admitted_at.getTime(),
-                left: row.clipped_end.getTime()
-              }
-            ]
-          : [];
+        const room = row.room_id;
+        if (!room || !person) return [];
+        return row.segments.map(({ joined, left }) => ({ person, room, at: joined, left }));
       }),
       creators: creators.map((row) => ({
         person: row.person_id ? personKey(row.namespace === 'guest' ? 'guest' : 'account', row.person_id) : null,
@@ -254,9 +246,9 @@ async function recordLateAdmissions(trx: DatabaseTransaction) {
       SELECT frozen.week, count(DISTINCT stay.id)::integer AS count
       FROM voice_sessions stay
       JOIN metrics_link_opens opened ON opened.room_id = stay.room_id AND opened.starts_window
-        AND stay.metrics_admitted_at < opened.at + ${ENTRY_WINDOW_MS / 1000} * INTERVAL '1 second'
-        AND (stay.metrics_admitted_at >= opened.at - ${LINK_DELAY_MS / 1000} * INTERVAL '1 second'
-          OR metrics_clipped_stay_end(stay.metrics_admitted_at, coalesce(stay.metrics_left_at, stay.left_at)) > opened.at)
+        AND EXISTS (SELECT 1 FROM ${presenceBounds('stay')}
+          WHERE start_at < opened.at + ${ENTRY_WINDOW_MS / 1000} * INTERVAL '1 second'
+            AND (start_at >= opened.at - ${LINK_DELAY_MS / 1000} * INTERVAL '1 second' OR end_at > opened.at))
       JOIN metrics_conversion_weeks frozen ON
         frozen.week = date_trunc('week', opened.at AT TIME ZONE ${METRICS_TIMEZONE})::date
         AND frozen.definition_version = ${METRICS_DEFINITION} AND frozen.frozen_at IS NOT NULL
@@ -339,7 +331,7 @@ export async function materializeConversion(
   }
   for (const stay of conversion.stays) {
     if (removedStays.has(stay.id) && stay.room_id && stay.metrics_admitted_at) {
-      loseRoomInput(stay.room_id, +stay.metrics_admitted_at, +stay.clipped_end);
+      for (const { joined, left } of stay.segments) loseRoomInput(stay.room_id, joined, left);
     }
   }
   for (const attempt of conversion.attempts) {

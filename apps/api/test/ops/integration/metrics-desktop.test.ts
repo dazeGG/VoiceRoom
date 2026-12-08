@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 import { Pool } from 'pg';
 import { ROLE_PERMISSIONS } from '@voiceroom/shared/contracts/staff';
-import type { DesktopLifecycleFact } from '@voiceroom/shared/contracts/desktop-telemetry';
+import {
+  DESKTOP_ACTIVATION_RETRY_STATUS,
+  type DesktopLifecycleFact
+} from '@voiceroom/shared/contracts/desktop-telemetry';
 import { createApiRuntime } from '../../../src/app/api-runtime.ts';
 import { hashSessionToken } from '../../../src/domains/account/user-records.ts';
 import { DAY_MS } from '../../../src/domains/admin/metrics-calendar.policy.ts';
@@ -15,6 +19,7 @@ import {
 } from '../../../src/domains/admin/metrics-desktop.repository.ts';
 import { createMetricsDesktopService } from '../../../src/domains/admin/metrics-desktop.service.ts';
 import { createMetricsHistoryService } from '../../../src/domains/admin/metrics-history.service.ts';
+import { createGuestMessageCapture } from '../../../src/domains/admin/metrics-guest-message.repository.ts';
 import { createDesktopReleaseService } from '../../../src/domains/ops/desktop-release.service.ts';
 import { runMigrations } from '../../../src/lib/migrate.ts';
 import { kyselyOn } from '../../../src/platform/db/kysely.ts';
@@ -37,6 +42,79 @@ const fact = (installationId: string, at: Date) => ({
   platform: 'win32' as const,
   arch: 'x64' as const,
   version: '2.0.0'
+});
+
+test('a conversion, Desktop and guest-message burst shares at most three pool checkouts', { skip }, async (t) => {
+  const { databaseUrl, pool, cleanup } = await createTestDatabase(t);
+  const runtime = createApiRuntime({ env: { NODE_ENV: 'test', SITE_ORIGIN: origin.origin } });
+  runtime.services.connect({ databaseUrl, logger: silent });
+  const app = runtime.createApp();
+  t.after(async () => {
+    await app.close();
+    await runtime.closeStores();
+    await cleanup();
+  });
+  await app.ready();
+  const sharedPool = runtime.services.getPool();
+  assert.ok(sharedPool);
+  const guestMessage = createGuestMessageCapture(kyselyOn(sharedPool));
+  const gate = await pool.connect();
+  const blocked: PromiseLike<unknown>[] = [];
+  const waitFor = async (table: string, expected: number) => {
+    for (let attempt = 0; attempt < 75; attempt++) {
+      const { rows } = await pool.query<{ n: number }>(
+        'SELECT count(*)::int AS n FROM pg_locks WHERE relation = $1::regclass AND NOT granted',
+        [table]
+      );
+      if (rows[0]?.n === expected) return;
+      await setTimeout(10);
+    }
+    assert.fail(`Expected ${expected} blocked writes for ${table}`);
+  };
+  const conversion = () =>
+    app.inject({
+      method: 'POST',
+      url: '/api/metrics/conversion',
+      payload: { kind: 'sighting', guestId: randomUUID() }
+    });
+  const desktop = () =>
+    app.inject({
+      method: 'POST',
+      url: lifecycle,
+      payload: fact(randomUUID(), new Date())
+    });
+  try {
+    await gate.query('BEGIN');
+    await gate.query('LOCK TABLE metrics_guest_intake_days, metrics_desktop_guard IN ACCESS EXCLUSIVE MODE');
+    blocked.push(conversion(), conversion());
+    await waitFor('metrics_guest_intake_days', 2);
+    blocked.push(desktop());
+    await waitFor('metrics_desktop_guard', 1);
+    const excess = await Promise.all(
+      Array.from({ length: 4 }, async () => {
+        const [arrival, launch] = await Promise.all([
+          conversion(),
+          desktop(),
+          guestMessage(randomUUID(), randomUUID(), new Date())
+        ]);
+        return [arrival.statusCode, launch.statusCode];
+      })
+    );
+    assert.deepEqual(
+      excess,
+      Array.from({ length: 4 }, () => [200, DESKTOP_ACTIVATION_RETRY_STATUS])
+    );
+    await waitFor('metrics_guest_intake_days', 2);
+    await waitFor('metrics_desktop_guard', 1);
+  } finally {
+    await gate.query('ROLLBACK');
+    gate.release();
+    await Promise.all(blocked);
+  }
+  const db = kyselyOn(pool);
+  assert.deepEqual(await db.selectFrom('metrics_guest_messages').selectAll().execute(), []);
+  await guestMessage(randomUUID(), randomUUID(), new Date());
+  assert.equal((await db.selectFrom('metrics_guest_messages').selectAll().execute()).length, 1);
 });
 
 test(
@@ -68,8 +146,24 @@ test(
     assert.equal((await send(lifecycle, { ...first, userId: firstAccount.id })).status, 400);
     assert.equal((await send(lifecycle, { ...first, at: '2027-02-31T12:00:00.000Z' })).status, 400);
     assert.equal((await send(lifecycle, { ...first, at: new Date(Date.now() + DAY_MS).toISOString() })).status, 400);
+    assert.equal(
+      (await send(lifecycle, { ...first, at: new Date(Date.now() - 8 * DAY_MS).toISOString() })).status,
+      400
+    );
     assert.equal((await send(lifecycle, { ...first, version: 'https://example.test/a' })).status, 400);
     assert.equal((await send(lifecycle, { ...first, arch: 'mystery' })).status, 400);
+    const awaitingLaunch = await send(activation, { installationId: first.installationId }, cookie);
+    assert.equal(awaitingLaunch.status, DESKTOP_ACTIVATION_RETRY_STATUS);
+    assert.deepEqual(await db.selectFrom('metrics_desktop_installations').selectAll().execute(), []);
+    assert.deepEqual(await db.selectFrom('metrics_desktop_activations').selectAll().execute(), []);
+    assert.deepEqual(
+      await db
+        .selectFrom('sessions')
+        .select('desktop_activation_claimed')
+        .where('user_id', '=', firstAccount.id)
+        .execute(),
+      [{ desktop_activation_claimed: false }]
+    );
     assert.equal((await send(lifecycle, first, cookie)).status, 200);
     assert.equal((await send(lifecycle, first)).status, 200);
     assert.equal((await send(lifecycle, { ...first, factId: randomUUID() })).status, 200);
@@ -116,7 +210,7 @@ test(
       (await send(activation, payload, await registerAccount(socketPath, 'desktop-browser-session'))).status,
       401
     );
-    assert.equal((await send(activation, secondPayload, cookie)).status, 200);
+    assert.equal((await send(activation, secondPayload, cookie)).status, DESKTOP_ACTIVATION_RETRY_STATUS);
     assert.equal(
       await db
         .selectFrom('metrics_desktop_installations')
@@ -126,7 +220,7 @@ test(
       undefined
     );
     assert.equal((await send(lifecycle, { ...second, kind: 'launch', factId: randomUUID() })).status, 200);
-    assert.equal((await send(activation, secondPayload, cookie)).status, 200);
+    assert.equal((await send(activation, secondPayload, cookie)).status, DESKTOP_ACTIVATION_RETRY_STATUS);
     assert.deepEqual(await db.selectFrom('metrics_desktop_activations').selectAll().execute(), []);
     assert.equal((await send(activation, payload, cookie)).status, 200);
     assert.equal((await send(activation, payload, cookie)).status, 200);
@@ -334,7 +428,7 @@ test(
         .execute();
       assert.equal(
         await db.transaction().execute((trx) => recordDesktopActivation(trx, id, session, new Date(now))),
-        true
+        'done'
       );
     };
     await db.insertInto('users').values({ id: 'clock-user', login: 'clock-user', password_hash: 'unused' }).execute();
@@ -372,7 +466,7 @@ test(
 
     // Older builds could leave a frozen client observation date within intake.
     // Its stored total stays fixed while new use still feeds an open receipt cohort.
-    const frozenDay = { from: '2027-01-04', to: '2027-01-04' };
+    const frozenDay = { from: '2027-02-01', to: '2027-02-01' };
     await db
       .insertInto('metrics_desktop_days')
       .values({
@@ -385,10 +479,10 @@ test(
       .execute();
     const current = randomUUID();
     await capture(fact(current, new Date(now)));
-    const lateLaunch = { ...fact(current, new Date(start + DAY_MS)), kind: 'launch' as const };
+    const lateLaunch = { ...fact(current, new Date(now - DAY_MS)), kind: 'launch' as const };
     await capture(lateLaunch);
     await capture(lateLaunch);
-    await use(current, start + DAY_MS);
+    await use(current, now - DAY_MS);
     const closed = (await report('admin', frozenDay))?.lifecycle;
     assert.equal(closed?.launches, 7);
     assert.equal(closed?.lateRecords, 1);
@@ -409,16 +503,54 @@ test(
         .select('received_at')
         .where('fact_id', '=', fastUpdate.factId)
         .executeTakeFirst();
-    assert.deepEqual(await updateReceipt(), { received_at: new Date(start) });
-    now += 4 * 60_000;
-    await history.scrubVoice(new Date(now - 90 * DAY_MS), new Date(now));
     assert.equal(await updateReceipt(), undefined);
     assert.equal((await lifecycleReport())?.versionUpdates, 1);
   }
 );
 
+test('a first launch delivered after sign-in enters the cohort of its reported launch', { skip }, async (t) => {
+  const { pool, cleanup } = await createTestDatabase(t);
+  t.after(cleanup);
+  const db = kyselyOn(pool);
+  const installation = randomUUID();
+  const reported = new Date('2027-01-03T20:55Z');
+  const signedIn = new Date('2027-01-03T20:57Z');
+  const receipt = new Date('2027-01-03T21:01Z');
+  await db
+    .updateTable('metrics_desktop_guard')
+    .set({ observed_from: new Date(+reported - DAY_MS) })
+    .execute();
+  await db.insertInto('users').values({ id: 'later-launch', login: 'later-launch', password_hash: 'unused' }).execute();
+  await db
+    .insertInto('sessions')
+    .values({
+      id: 'later-launch-session',
+      user_id: 'later-launch',
+      user_agent: origin['user-agent'],
+      created_at: signedIn,
+      last_seen_at: signedIn,
+      expires_at: new Date(+receipt + DAY_MS)
+    })
+    .execute();
+  const activate = (now: Date) =>
+    db.transaction().execute((trx) => recordDesktopActivation(trx, installation, 'later-launch-session', now));
+  assert.equal(await activate(signedIn), 'awaiting_launch');
+  await writeDesktop(db, (trx) => recordDesktopFact(trx, fact(installation, reported), reported, receipt, addressKey));
+  assert.equal(await activate(receipt), 'done');
+  const report = createMetricsDesktopService({
+    database: () => db,
+    staff: { can: async () => true },
+    now: () => Date.parse('2027-02-05T12:00Z'),
+    acquisition: async () => null,
+    release: { latest: async () => ({ status: 'unavailable' }) }
+  });
+  const cohort = (await report('operator', { from: '2027-01-03', to: '2027-01-03' }))?.lifecycle;
+  assert.equal(cohort?.matureInstallations, 1);
+  assert.equal(cohort?.activatedWithin30Days, 1);
+});
+
 test(
-  'Desktop folds expiring facts at 90 days and reconciles late launches until the whole date and cohort are frozen',
+  'Desktop folds expiring facts at 90 days, drops stale retries and freezes the whole date and cohort',
   { skip },
   async (t) => {
     const { pool, cleanup, databaseUrl } = await createTestDatabase(t);
@@ -460,10 +592,13 @@ test(
         expires_at: at(60)
       })
       .execute();
-    assert.ok(await db.transaction().execute((trx) => recordDesktopActivation(trx, used, 'desktop-session', at(1))));
+    assert.equal(
+      await db.transaction().execute((trx) => recordDesktopActivation(trx, used, 'desktop-session', at(1))),
+      'done'
+    );
     assert.equal(
       await db.transaction().execute((trx) => recordDesktopActivation(trx, tray, 'desktop-session', at(30))),
-      false
+      'unauthenticated'
     );
     const use = (id: string, when: Date, trustedUsage: boolean) =>
       capture({
@@ -479,10 +614,10 @@ test(
     await use(tray, at(29), false);
     now = +at(30);
     await use(tray, at(30), true);
-    const update = { ...fact(used, at(10)), kind: 'version_update' as const, version: '2.1.0' };
+    const update = { ...fact(used, at(23)), kind: 'version_update' as const, version: '2.1.0' };
     await capture(update);
     await capture(update);
-    await capture({ ...fact(used, at(7)), kind: 'version_update', version: '2.0.1' });
+    await capture({ ...fact(used, at(24)), kind: 'version_update', version: '2.0.0' });
     const release = createDesktopReleaseService({
       repo: 'test-org/desktop',
       cacheMs: 1000,
@@ -533,7 +668,7 @@ test(
       }),
       release
     });
-    const query = { from: '2027-01-03', to: '2027-01-13' };
+    const query = { from: '2027-01-03', to: '2027-01-27' };
     assert.equal(await report('moderator', query), null);
     const live = await report('admin', query);
     assert.equal(live?.siteDownloadClicks, 4);
@@ -575,11 +710,7 @@ test(
     await capture(lateLaunch);
     await capture(lateLaunch);
     await use(late, at(29), true);
-    const reconciled = {
-      ...live?.lifecycle,
-      provisional: false,
-      launches: 3
-    };
+    const reconciled = { ...live?.lifecycle, provisional: false };
     assert.deepEqual((await report('admin', query))?.lifecycle, reconciled);
     assert.deepEqual(
       await db
@@ -587,7 +718,7 @@ test(
         .select(['first_launch_at', 'last_launch_at', 'last_version'])
         .where('id', '=', used)
         .executeTakeFirst(),
-      { first_launch_at: at(0), last_launch_at: at(0, 1), last_version: '2.1.0' }
+      { first_launch_at: at(0), last_launch_at: at(0), last_version: '2.1.0' }
     );
 
     await rollBackThrough(databaseUrl, '20261208210000_add_desktop_metrics');

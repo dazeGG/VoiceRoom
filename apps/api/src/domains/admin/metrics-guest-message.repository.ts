@@ -4,14 +4,15 @@ import { lockKeys, lockXact } from '../../platform/db/locks.ts';
 import { VOICE_HISTORY_KEEP_DAYS } from '@voiceroom/shared/contracts/admin';
 import { createLogger } from '../../lib/logger.ts';
 import { DAY_MS } from './metrics-calendar.policy.ts';
+import { tryMetricsCapture } from './metrics-capture.policy.ts';
 import { boundConversionSql, erasedAfter, observeGuestAction } from './metrics-conversion.repository.ts';
 
 export function createGuestMessageCapture(db: Database) {
   const logger = createLogger();
-  let inFlight = 0;
   return async (message: string, guest: string, at: Date) => {
-    if (inFlight >= 2 || +at < Date.now() - VOICE_HISTORY_KEEP_DAYS * DAY_MS) return;
-    inFlight++;
+    if (+at < Date.now() - VOICE_HISTORY_KEEP_DAYS * DAY_MS) return;
+    const release = tryMetricsCapture();
+    if (!release) return;
     try {
       await db.transaction().execute(async (trx) => {
         await boundConversionSql(trx);
@@ -27,7 +28,7 @@ export function createGuestMessageCapture(db: Database) {
     } catch {
       logger.warn('could not record guest message metrics');
     } finally {
-      inFlight--;
+      release();
     }
   };
 }

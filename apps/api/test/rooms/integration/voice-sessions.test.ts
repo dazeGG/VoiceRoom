@@ -19,6 +19,7 @@ import { kyselyOn } from '../../../src/platform/db/kysely.ts';
 import { recordConversionIntake } from '../../../src/domains/admin/metrics-conversion.repository.ts';
 import { readConversion } from '../../../src/domains/admin/metrics-conversion-history.repository.ts';
 import { conversionTotals } from '../../../src/domains/admin/metrics-conversion.policy.ts';
+import { createMetricsReportService } from '../../../src/domains/admin/metrics-report.service.ts';
 
 const SILENT = { log() {}, info() {}, warn() {}, error() {} };
 const skip = !process.env.TEST_DATABASE_URL;
@@ -50,95 +51,127 @@ async function waitFor<T>(read: () => Promise<T>, done: (value: T) => boolean, t
   }
 }
 
-test(
-  'a crashed explicit join closes at 4:50 for activation while the reservation expires at 5:20',
-  { skip },
-  async (t) => {
-    const { cleanup, databaseUrl } = await createTestDatabase(t);
-    const pool = new Pool({ connectionString: databaseUrl });
-    const db = kyselyOn(pool);
-    const start = Date.parse('2026-12-08T12:00:00Z');
-    let now = start;
-    t.mock.timers.enable({ apis: ['Date'], now });
-    const runtime = createApiRuntime();
-    runtime.services.connect({ databaseUrl, logger: SILENT });
-    const sockets: ReturnType<typeof openWs>[] = [];
-    const expire: Array<() => void> = [];
-    const server = runtime.createServer({
-      realtimeReconnectLeaseMs: 30_000,
-      realtimeSetTimeout(callback, ms) {
-        if (ms === 30_000) expire.push(callback);
-        return setTimeout(callback, ms).unref();
+for (const reconnect of [false, true]) {
+  test(
+    reconnect
+      ? 'successful reconnects exclude three gaps from activation, live groups and quality'
+      : 'a crashed explicit join closes at 4:50 for activation while the reservation expires at 5:20',
+    { skip },
+    async (t) => {
+      const { cleanup, databaseUrl } = await createTestDatabase(t);
+      const pool = new Pool({ connectionString: databaseUrl });
+      const db = kyselyOn(pool);
+      const start = Date.parse('2026-12-08T12:00:00Z');
+      let now = start;
+      t.mock.timers.enable({ apis: ['Date'], now });
+      const runtime = createApiRuntime();
+      runtime.services.connect({ databaseUrl, logger: SILENT });
+      const sockets: ReturnType<typeof openWs>[] = [];
+      const expire: Array<() => void> = [];
+      const server = runtime.createServer({
+        realtimeReconnectLeaseMs: 30_000,
+        realtimeSetTimeout(callback, ms) {
+          if (ms === 30_000) expire.push(callback);
+          return setTimeout(callback, ms).unref();
+        }
+      });
+      t.after(async () => {
+        for (const socket of sockets) socket.ws.terminate();
+        await server.app.close();
+        await runtime.closeStores();
+        await pool.end();
+        await cleanup();
+      });
+      const port = await listen(server);
+      const roomId = 'conversion-crash-room';
+      const guestId = 'c3333333-3333-4333-8333-333333333333';
+      const peerId = 'c4444444-4444-4444-8444-444444444444';
+      await runtime.services.getRoomStore().createRoom({ roomId, creatorIp: '127.0.0.1' });
+      let guest = openWs(port);
+      const peer = openWs(port);
+      sockets.push(guest, peer);
+      await Promise.all([guest.ready, peer.ready]);
+      const guestSeat = { roomId, peerId: 'explicit-guest', sessionToken: 'g'.repeat(32) };
+      const peerSeat = { roomId, peerId: 'silent-peer', sessionToken: 'p'.repeat(32) };
+      await joinVoiceRoom(peer, { ...peerSeat, name: 'Peer', guestId: peerId });
+      await joinVoiceRoom(guest, { ...guestSeat, name: 'Guest', guestId, explicit: true });
+      now += 60_000;
+      t.mock.timers.setTime(now);
+      await recordConversionIntake(
+        db,
+        { namespace: 'guest', person_id: guestId },
+        { kind: 'link_open', roomId },
+        roomId,
+        new Date(now),
+        'test-address'
+      );
+      const attempts = await waitFor(
+        () => db.selectFrom('metrics_voice_attempts').selectAll().execute(),
+        (rows) => rows.length >= 1
+      );
+      assert.deepEqual(
+        attempts.map(({ person_id, at }) => [person_id, +at]),
+        [[guestId, start]]
+      );
+      const disconnectAt = async (ms: number) => {
+        now = start + ms;
+        t.mock.timers.setTime(now);
+        const count = expire.length + 1;
+        guest.ws.terminate();
+        assert.equal(
+          await waitFor(
+            async () => expire.length,
+            (seen) => seen >= count
+          ),
+          count
+        );
+      };
+      if (reconnect) {
+        for (const ms of [220_000, 450_000, 680_000]) {
+          await disconnectAt(ms);
+          now = start + ms + 10_000;
+          t.mock.timers.setTime(now);
+          guest = openWs(port);
+          sockets.push(guest);
+          await guest.ready;
+          await joinVoiceRoom(guest, { ...guestSeat, name: 'Guest', guestId });
+        }
+      } else {
+        await disconnectAt(290_000);
       }
-    });
-    t.after(async () => {
-      for (const socket of sockets) socket.ws.terminate();
-      await server.app.close();
-      await runtime.closeStores();
-      await pool.end();
-      await cleanup();
-    });
-    const port = await listen(server);
-    const roomId = 'conversion-crash-room';
-    const guestId = 'c3333333-3333-4333-8333-333333333333';
-    const peerId = 'c4444444-4444-4444-8444-444444444444';
-    await runtime.services.getRoomStore().createRoom({ roomId, creatorIp: '127.0.0.1' });
-    const guest = openWs(port);
-    const peer = openWs(port);
-    sockets.push(guest, peer);
-    await Promise.all([guest.ready, peer.ready]);
-    const guestSeat = { roomId, peerId: 'explicit-guest', sessionToken: 'g'.repeat(32) };
-    const peerSeat = { roomId, peerId: 'silent-peer', sessionToken: 'p'.repeat(32) };
-    await joinVoiceRoom(peer, { ...peerSeat, name: 'Peer', guestId: peerId });
-    await joinVoiceRoom(guest, { ...guestSeat, name: 'Guest', guestId, explicit: true });
-    now += 60_000;
-    t.mock.timers.setTime(now);
-    await recordConversionIntake(
-      db,
-      { namespace: 'guest', person_id: guestId },
-      { kind: 'link_open', roomId },
-      roomId,
-      new Date(now),
-      'test-address'
-    );
-    const attempts = await waitFor(
-      () => db.selectFrom('metrics_voice_attempts').selectAll().execute(),
-      (rows) => rows.length >= 1
-    );
-    assert.deepEqual(
-      attempts.map(({ person_id, at }) => [person_id, +at]),
-      [[guestId, start]]
-    );
-    now = start + 290_000;
-    t.mock.timers.setTime(now);
-    guest.ws.terminate();
-    assert.equal(
-      await waitFor(
-        async () => expire.length,
-        (count) => count === 1
-      ),
-      1
-    );
-    now = start + 320_000;
-    t.mock.timers.setTime(now);
-    expire[0]?.();
-    sendWs(peer.ws, 'room.leave', peerSeat);
-    const stays = await waitFor(
-      () => db.selectFrom('voice_sessions').selectAll().execute(),
-      (rows) => rows.length === 2
-    );
-    const crashed = stays.find((row) => row.guest_id === guestId);
-    assert.equal(crashed?.left_at.getTime(), now);
-    assert.equal(crashed?.metrics_left_at?.getTime(), start + 290_000);
-    const conversion = await readConversion(db, new Date(now));
-    assert.deepEqual(conversionTotals(conversion.weeks.values().next().value).funnel, {
-      entries: 1,
-      attempts: 1,
-      admissions: 1,
-      activations: 0
-    });
-  }
-);
+      now = start + (reconnect ? 910_000 : 320_000);
+      t.mock.timers.setTime(now);
+      if (reconnect) sendWs(guest.ws, 'room.leave', guestSeat);
+      else expire[0]?.();
+      sendWs(peer.ws, 'room.leave', peerSeat);
+      const stays = await waitFor(
+        () => db.selectFrom('voice_sessions').selectAll().execute(),
+        (rows) => rows.length === 2
+      );
+      const crashed = stays.find((row) => row.guest_id === guestId);
+      assert.equal(crashed?.left_at.getTime(), now);
+      assert.equal(crashed?.metrics_left_at?.getTime(), reconnect ? undefined : start + 290_000);
+      const conversion = await readConversion(db, new Date(now));
+      assert.deepEqual(conversionTotals(conversion.weeks.values().next().value).funnel, {
+        entries: 1,
+        attempts: 1,
+        admissions: 1,
+        activations: 0
+      });
+      if (reconnect) {
+        const service = createMetricsReportService({
+          database: () => db,
+          staff: { can: async () => true },
+          now: () => now
+        });
+        const report = await service.report('operator', { from: '2026-12-08', to: '2026-12-08' });
+        assert.equal(report?.groups[0]?.rooms, 0, 'only 880 seconds overlap');
+        assert.equal(report?.quality?.[0]?.totals.stays, 2);
+        assert.equal(report?.quality?.[0]?.totals.voiceMinutes, (880 + 910) / 60);
+      }
+    }
+  );
+}
 
 test('a stay in voice is recorded when the peer leaves and when the API stops', { skip }, async (t) => {
   const { cleanup, databaseUrl } = await createTestDatabase(t);

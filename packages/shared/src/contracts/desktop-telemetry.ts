@@ -97,6 +97,9 @@ export type DesktopLifecycleFact = Static<typeof DesktopLifecycleFact>;
 
 export const DesktopActivation = Type.Object({ installationId: RandomId }, strict);
 export type DesktopActivation = Static<typeof DesktopActivation>;
+export const DESKTOP_ACTIVATION_RETRY_STATUS = 503;
+export const DESKTOP_ACTIVATION_SESSION_MS = 15 * 60_000;
+export const DESKTOP_LIFECYCLE_MAX_DELAY_MS = 7 * 24 * 60 * 60_000;
 
 const Count = Type.Integer({ minimum: 0 });
 const DateKey = Type.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' });

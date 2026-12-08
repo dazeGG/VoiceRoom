@@ -6,12 +6,6 @@ export function up(pgm: MigrationBuilder): void {
 
     ALTER TABLE voice_sessions ADD COLUMN IF NOT EXISTS metrics_quality_late boolean NOT NULL DEFAULT false;
     ALTER TABLE metrics_conversion_coverage ADD COLUMN IF NOT EXISTS auxiliary_captures integer NOT NULL DEFAULT 0;
-    ALTER TABLE metrics_history_guard
-      ADD COLUMN IF NOT EXISTS voice_as_of timestamptz,
-      ADD COLUMN IF NOT EXISTS activity_as_of timestamptz;
-    UPDATE metrics_history_guard SET
-      voice_as_of = CASE WHEN voice_before IS NOT NULL THEN coalesce(voice_as_of, as_of) END,
-      activity_as_of = CASE WHEN activity_before IS NOT NULL THEN coalesce(activity_as_of, as_of) END;
     CREATE INDEX IF NOT EXISTS metrics_person_milestones_first_seen_at ON metrics_person_milestones (first_seen_at);
     CREATE INDEX IF NOT EXISTS voice_sessions_metrics_pending ON voice_sessions (left_at) WHERE metrics_late;
     CREATE INDEX IF NOT EXISTS user_activity_days_metrics_pending ON user_activity_days (day) WHERE metrics_late;
@@ -98,8 +92,8 @@ export function up(pgm: MigrationBuilder): void {
         WHERE old_row->>field IS NOT NULL AND new_row->>field IS NULL);
       IF NOT (scrub_room OR scrub_account) THEN RETURN NEW; END IF;
       IF OLD.metrics_late OR NOT EXISTS (SELECT 1 FROM metrics_history_guard WHERE singleton
-          AND (NOT scrub_room OR metrics_voice_scrub_completed(old_row, coalesce(voice_as_of, as_of)))
-          AND (NOT scrub_account OR metrics_voice_scrub_completed(old_row, coalesce(activity_as_of, as_of))))
+          AND (NOT scrub_room OR metrics_voice_scrub_completed(old_row, as_of))
+          AND (NOT scrub_account OR metrics_voice_scrub_completed(old_row, as_of)))
       THEN
         RAISE EXCEPTION 'Voice history has not been materialized before scrubbing this stay' USING ERRCODE = 'check_violation';
       END IF;
@@ -116,7 +110,7 @@ export function up(pgm: MigrationBuilder): void {
       IF EXISTS (SELECT 1 FROM users WHERE id = OLD.user_id AND to_jsonb(users)->>'deleted_at' IS NULL) THEN
         IF OLD.metrics_late OR NOT EXISTS (SELECT 1 FROM metrics_history_guard
           WHERE singleton AND NOT activity_dirty AND OLD.day < activity_before
-            AND OLD.day + 30 <= ((coalesce(activity_as_of, as_of) - INTERVAL '168 hours') AT TIME ZONE 'Europe/Moscow')::date)
+            AND OLD.day + 30 <= ((as_of - INTERVAL '168 hours') AT TIME ZONE 'Europe/Moscow')::date)
         THEN
           RAISE EXCEPTION 'Account activity has not been materialized before scrubbing' USING ERRCODE = 'check_violation';
         END IF;
@@ -139,7 +133,7 @@ export function up(pgm: MigrationBuilder): void {
       END IF;
       IF stay.metrics_late OR NOT EXISTS (SELECT 1 FROM metrics_history_guard WHERE singleton AND NOT voice_dirty
         AND stay.joined_at < voice_before AND stay.joined_at < quality_before
-        AND metrics_voice_scrub_completed(to_jsonb(stay), coalesce(voice_as_of, as_of)))
+        AND metrics_voice_scrub_completed(to_jsonb(stay), as_of))
       THEN
         RAISE EXCEPTION 'Voice quality history has not been materialized before scrubbing' USING ERRCODE = 'check_violation';
       END IF;

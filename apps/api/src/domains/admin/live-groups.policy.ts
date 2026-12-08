@@ -1,21 +1,23 @@
 import type { HistoryRoomKind } from '../rooms/room-classification.policy.ts';
+import type { PresenceSegment } from './metrics-presence.repository.ts';
 
-export type HistoricalStay = {
+export type HistoricalStay = PresenceSegment & {
   room: string | null;
   kind: HistoryRoomKind | null;
   person: string | null;
-  joined: number;
-  left: number;
+  segments?: readonly PresenceSegment[];
 };
 
 type GroupKind = Exclude<HistoryRoomKind, 'call' | 'meet'> | 'unknown';
 type Interval = { person: string; from: number; to: number };
 
 function clip(stay: HistoricalStay, from: number, through: number) {
-  const start = Math.max(stay.joined, from);
-  const end = Math.min(stay.left, through);
-  const instant = stay.joined === stay.left && stay.joined >= from && stay.joined < through;
-  return end > start || instant ? { start, end } : null;
+  return (stay.segments ?? [stay]).flatMap(({ joined, left }) => {
+    const start = Math.max(joined, from);
+    const end = Math.min(left, through);
+    const instant = joined === left && joined >= from && joined < through;
+    return end > start || instant ? [{ start, end }] : [];
+  });
 }
 
 function excluded(kind: HistoryRoomKind | null | undefined): kind is 'call' | 'meet' {
@@ -28,26 +30,28 @@ export function changesLiveGroupInputs(
   from: number,
   through: number
 ): boolean {
-  const interval = clip(stay, from, through);
-  if (!interval || excluded(stay.kind)) return false;
+  const intervals = clip(stay, from, through);
+  if (!intervals.length || excluded(stay.kind)) return false;
   const sameRoom = stay.room === null ? [] : existing.filter((other) => other.room === stay.room);
-  const clipped = sameRoom.flatMap((other) => {
-    const time = clip(other, from, through);
-    return time ? [{ ...time, person: other.person, kind: other.kind }] : [];
-  });
+  const clipped = sameRoom.flatMap((other) =>
+    clip(other, from, through).map((time) => ({ ...time, person: other.person, kind: other.kind }))
+  );
   if (clipped.some((other) => excluded(other.kind))) return false;
   if (stay.person === null) return true;
-  if (stay.room === null || interval.start === interval.end) return false;
-  if (stay.kind !== null && clipped.every((other) => other.kind === null)) return true;
-
+  if (stay.room === null) return false;
+  const samePerson = clipped.filter(({ person }) => person === stay.person).sort((a, b) => a.start - b.start);
   // Only count time that extends the person's union of clipped tabs.
-  let throughExisting = interval.start;
-  for (const other of clipped.filter(({ person }) => person === stay.person).sort((a, b) => a.start - b.start)) {
-    if (other.start > throughExisting) return true;
-    throughExisting = Math.max(throughExisting, other.end);
-    if (throughExisting >= interval.end) return false;
-  }
-  return true;
+  return intervals.some(({ start, end }) => {
+    if (start === end) return false;
+    if (stay.kind !== null && clipped.every((other) => other.kind === null)) return true;
+    let throughExisting = start;
+    for (const other of samePerson) {
+      if (other.start > throughExisting) return true;
+      throughExisting = Math.max(throughExisting, other.end);
+      if (throughExisting >= end) return false;
+    }
+    return true;
+  });
 }
 
 /** An active person's counter represents their tabs, while the map size represents people. */
@@ -92,9 +96,8 @@ export function liveGroups(
   const rooms = new Map<string, { kind: HistoryRoomKind | null; intervals: Interval[] }>();
   const unrecognized: { room: string | null; milliseconds: number }[] = [];
   for (const stay of stays) {
-    const interval = clip(stay, from, through);
-    if (!interval) continue;
-    const { start, end } = interval;
+    const intervals = clip(stay, from, through);
+    if (!intervals.length) continue;
 
     if (stay.room !== null) {
       let room = rooms.get(stay.room);
@@ -103,12 +106,18 @@ export function liveGroups(
         rooms.set(stay.room, room);
       }
       if (excluded(stay.kind) || room.kind === null) room.kind = stay.kind;
-      if (stay.person !== null && end > start) {
-        room.intervals.push({ person: resolveCount(stay.person), from: start, to: end });
+      if (stay.person !== null) {
+        const person = resolveCount(stay.person);
+        for (const { start, end } of intervals) {
+          if (end > start) room.intervals.push({ person, from: start, to: end });
+        }
       }
     }
     if (stay.person === null && !excluded(stay.kind)) {
-      unrecognized.push({ room: stay.room, milliseconds: end - start });
+      unrecognized.push({
+        room: stay.room,
+        milliseconds: intervals.reduce((ms, { start, end }) => ms + end - start, 0)
+      });
     }
   }
 

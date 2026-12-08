@@ -38,6 +38,7 @@ import type { OwnerCheck, RoomsService } from './rooms.service.ts';
 import type { PowVerdict } from '../../lib/pow.ts';
 import type { MetricsPerson } from '../admin/metrics-conversion.repository.ts';
 import { metricsPerson } from '../admin/metrics-conversion.repository.ts';
+import { tryMetricsCapture } from '../admin/metrics-capture.policy.ts';
 import type { RateCheck } from '../../lib/rate-limit.ts';
 
 const answers = <Success>(success: Success) => ({ 200: success, '4xx': RoomFailure });
@@ -103,7 +104,6 @@ const LEGACY_STATE_MUTATION_FIELDS = [
 
 export function registerRoomRoutes(root: FastifyInstance, ctx: ApiContext, deps: RoomRoutesDeps): void {
   const app = root.withTypeProvider<TypeBoxTypeProvider>();
-  let creatorCapturesInFlight = 0;
   const sessionUserId = async (raw: Parameters<ApiContext['resolveSession']>[0]) =>
     (await ctx.resolveSession(raw))?.user?.id ?? null;
 
@@ -155,15 +155,15 @@ export function registerRoomRoutes(root: FastifyInstance, ctx: ApiContext, deps:
         return reply.code(503).send(failure('Room capacity is temporarily full', { code: 'room_full' }));
 
       const { room } = created;
-      if (deps.recordCreator && creatorCapturesInFlight < 2) {
-        creatorCapturesInFlight++;
+      const release = deps.recordCreator && tryMetricsCapture();
+      if (release) {
         const actor = isStatic ? Promise.resolve(ownerId) : sessionUserId(request.raw);
         void actor
           .then((account) =>
             deps.recordCreator?.(room.id, metricsPerson(account, request.body.guestId), new Date(room.createdAt))
           )
           .catch(() => ctx.logger.warn('could not record room creator'))
-          .finally(() => creatorCapturesInFlight--);
+          .finally(release);
       }
       return reply.code(201).send({
         ok: true as const,

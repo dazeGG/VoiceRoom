@@ -138,8 +138,10 @@ export function lateHistoryEffects({
     if (person === null || !before || stay.kind === 'meet') continue;
     const after = personHistory(person);
     const dates = voiceActivityDays(stay);
-    if (dates) {
-      for (let day = dates.first; day <= dates.last + 29; day++) {
+    const firstActivity = dates[0];
+    const lastActivity = dates.at(-1);
+    if (firstActivity !== undefined && lastActivity !== undefined) {
+      for (let day = firstActivity; day <= lastActivity + 29; day++) {
         const date = calendarDate(day);
         if (!frozen.days.has(date)) continue;
         const changed = meaningfulWindows

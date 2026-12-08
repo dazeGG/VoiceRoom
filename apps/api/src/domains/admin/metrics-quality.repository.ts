@@ -2,7 +2,6 @@ import { sql } from 'kysely';
 import { Value } from 'typebox/value';
 import { MetricsQualityDay, type QualityBreakdown } from '@voiceroom/shared/contracts/metrics';
 import type { Database } from '../../platform/db/kysely.ts';
-import { classifyHistoryRoom } from '../rooms/room-classification.policy.ts';
 import { minuteQuality, QUALITY_SAMPLE_COLUMNS, qualityInputOf } from './admin-rooms.repository.ts';
 import {
   calendarDate,
@@ -17,6 +16,7 @@ import {
   moscowMidnight
 } from './metrics-calendar.policy.ts';
 import { qualityAccumulator } from './metrics-quality.policy.ts';
+import { metricsRoomKind, overlapsPresence, presenceBounds, presenceSegments } from './metrics-presence.repository.ts';
 import type { HistoryCutoffs } from './metrics-history.repository.ts';
 
 // The minute sample schema was introduced on October 31. Earlier stays still
@@ -32,27 +32,12 @@ function qualityStays(db: Database) {
   return db.selectFrom('voice_sessions as s').leftJoin('rooms as r', 'r.id', 's.room_id');
 }
 
-const qualityPresenceStart = sql<Date | null>`CASE WHEN s.metrics_admission_tracked
-  THEN s.metrics_admitted_at ELSE coalesce(s.metrics_admitted_at, s.joined_at) END`;
-const qualityPresenceEnd = sql<Date>`metrics_clipped_stay_end(${qualityPresenceStart}, coalesce(s.metrics_left_at, s.left_at))`;
-const sampleInPresence = sql<boolean>`m.at >= ${qualityPresenceStart} AND m.at < ${qualityPresenceEnd}`;
-
-const dimensionColumns = [
-  's.client',
-  's.media_region',
-  's.metrics_room_kind',
-  's.room_kind',
-  'r.kind',
-  'r.is_static'
-] as const;
+const dimensionColumns = ['s.client', 's.media_region', metricsRoomKind('s', 'r').as('room_kind')] as const;
 
 function dimensions(row: {
   client: string | null;
   media_region: string | null;
-  metrics_room_kind: string | null;
-  room_kind: string | null;
-  kind: string | null;
-  is_static: boolean | null;
+  room_kind: Dimensions['roomKind'] | null;
 }): Dimensions {
   const { client, media_region: region } = row;
   return {
@@ -63,11 +48,7 @@ function dimensions(row: {
           ? 'mobile'
           : 'unknown',
     region: region === 'spb' || region === 'moscow' ? region : 'unknown',
-    roomKind:
-      classifyHistoryRoom(row.metrics_room_kind, null) ??
-      classifyHistoryRoom(row.kind, row.is_static) ??
-      classifyHistoryRoom(row.room_kind, null) ??
-      'unknown'
+    roomKind: row.room_kind ?? 'unknown'
   };
 }
 
@@ -120,34 +101,34 @@ async function fillDays(
     .select([
       ...dimensionColumns,
       's.joined_at',
-      qualityPresenceStart.as('presence_start'),
-      qualityPresenceEnd.as('presence_end'),
+      presenceSegments('s').as('segments'),
       sql<boolean>`s.room_id IS NULL`.as('room_scrubbed')
     ])
     .where('s.joined_at', '<', through)
     .where('s.left_at', '>=', from)
     .$if(!includeSnapshotClosures, (query) => query.where('s.left_at', '<=', asOf))
-    .where(qualityPresenceStart, '<', through)
-    .where(qualityPresenceEnd, '>=', from)
     .execute();
   for (const row of stays) {
-    if (row.presence_start === null) continue;
-    const joined = +row.presence_start;
-    const left = +row.presence_end;
     const breakdown = dimensions(row);
     const alreadyScrubbed =
       row.room_scrubbed ||
       (row.client === null &&
         guard?.accounts_scrubbed_through != null &&
         +row.joined_at <= +guard.accounts_scrubbed_through);
-    for (
-      let day = Math.max(first, moscowDay(joined));
-      day <= Math.min(last, moscowDay(Math.max(joined, left - 1)));
-      day++
-    ) {
+    const timeByDay = new Map<number, number>();
+    for (const { joined, left } of row.segments) {
+      for (
+        let day = Math.max(first, moscowDay(joined));
+        day <= Math.min(last, moscowDay(Math.max(joined, left - 1)));
+        day++
+      ) {
+        const ms = Math.max(0, Math.min(left, moscowMidnight(day + 1)) - Math.max(joined, moscowMidnight(day)));
+        timeByDay.set(day, (timeByDay.get(day) ?? 0) + ms);
+      }
+    }
+    for (const [day, ms] of timeByDay) {
       const current = days.get(day);
       if (!current) continue;
-      const ms = Math.max(0, Math.min(left, moscowMidnight(day + 1)) - Math.max(joined, moscowMidnight(day)));
       current.total.addStay(ms);
       current.group(breakdown).addStay(ms);
       if (alreadyScrubbed) current.coverage.partial = true;
@@ -161,7 +142,7 @@ async function fillDays(
     .where('m.at', '<', through)
     .where('m.at', '<=', asOf)
     .$if(!includeSnapshotClosures, (query) => query.where('s.left_at', '<=', asOf))
-    .where(sampleInPresence)
+    .where(overlapsPresence('s', sql<Date>`m.at`, sql<Date>`m.at + INTERVAL '1 minute'`))
     .execute();
   for (const row of samples) {
     const current = days.get(moscowDay(+row.at));
@@ -241,7 +222,7 @@ async function planQualityFreeze(db: Database, before: Date, { asOf, voiceBefore
   addRange(FIRST_DAY, moscowDay(+before - 1));
   const affected = await db
     .selectFrom('voice_sessions as s')
-    .select([qualityPresenceStart.as('joined'), qualityPresenceEnd.as('ended')])
+    .select(presenceSegments('s').as('segments'))
     .where((eb) =>
       eb.or([
         ...(voiceBefore ? [eb.and([eb('s.room_id', 'is not', null), eb('s.joined_at', '<', voiceBefore)])] : []),
@@ -256,8 +237,8 @@ async function planQualityFreeze(db: Database, before: Date, { asOf, voiceBefore
       ])
     )
     .execute();
-  for (const { joined, ended } of affected) {
-    if (joined) addRange(moscowDay(+joined), moscowDay(Math.max(+joined, +ended - 1)));
+  for (const { segments } of affected) {
+    for (const { joined, left } of segments) addRange(moscowDay(joined), moscowDay(Math.max(joined, left - 1)));
   }
   return [...days].sort((a, b) => a - b);
 }
@@ -275,9 +256,9 @@ export async function materializeQuality(db: Database, before: Date, cutoffs: Hi
     FROM (
       SELECT day, count(*)::integer AS count
       FROM metrics_voice_quality_days
-      JOIN voice_sessions s ON day BETWEEN
-        (${qualityPresenceStart} AT TIME ZONE 'Europe/Moscow')::date AND
-        (greatest(${qualityPresenceStart}, ${qualityPresenceEnd} - INTERVAL '1 microsecond') AT TIME ZONE 'Europe/Moscow')::date
+      JOIN voice_sessions s ON EXISTS (SELECT 1 FROM ${presenceBounds('s')}
+        WHERE day BETWEEN (start_at AT TIME ZONE 'Europe/Moscow')::date AND
+          (greatest(start_at, end_at - INTERVAL '1 microsecond') AT TIME ZONE 'Europe/Moscow')::date)
       WHERE definition_version = ${QUALITY_VERSION} AND s.metrics_quality_late
       GROUP BY day
     ) AS late

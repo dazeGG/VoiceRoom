@@ -1,15 +1,13 @@
 import { sql } from 'kysely';
-import type { DesktopLifecycleFact } from '@voiceroom/shared/contracts/desktop-telemetry';
+import {
+  DESKTOP_LIFECYCLE_MAX_DELAY_MS,
+  type DesktopLifecycleFact
+} from '@voiceroom/shared/contracts/desktop-telemetry';
 import type { Database, DatabaseTransaction } from '../../platform/db/kysely.ts';
 import { lockKeys, lockXact, tryLockXact } from '../../platform/db/locks.ts';
 import { lockDesktopActivationSession, markDesktopActivationClaimed } from '../account/session.repository.ts';
 import { calendarDate, moscowDay } from './metrics-calendar.policy.ts';
-import {
-  DESKTOP_KEEP_MS,
-  desktopGuard,
-  isDesktopDayFrozen,
-  markLateDesktopFact
-} from './metrics-desktop-history.repository.ts';
+import { desktopGuard, isDesktopDayFrozen, markLateDesktopFact } from './metrics-desktop-history.repository.ts';
 
 const NEW_INSTALLATIONS_PER_ADDRESS_DAY = 10;
 const installationHash = (id: string) => sql<Buffer>`sha256(convert_to(${id}, 'UTF8'))`;
@@ -54,7 +52,11 @@ export async function recordDesktopFact(
   addressKey: string
 ) {
   const guard = await desktopGuard(trx);
-  if (at < guard.observed_from || (guard.detail_before && now < guard.detail_before) || +at < +now - DESKTOP_KEEP_MS)
+  if (
+    at < guard.observed_from ||
+    (guard.detail_before && now < guard.detail_before) ||
+    +at < +now - DESKTOP_LIFECYCLE_MAX_DELAY_MS
+  )
     return;
 
   const id = fact.installationId;
@@ -86,10 +88,11 @@ export async function recordDesktopFact(
     .executeTakeFirst();
   if (!inserted) return;
 
-  if (!guard.capture_started_at || now < guard.capture_started_at) {
+  const observed = at < now ? at : now;
+  if (!guard.capture_started_at || observed < guard.capture_started_at) {
     await trx
       .updateTable('metrics_desktop_guard')
-      .set({ capture_started_at: now })
+      .set({ capture_started_at: observed })
       .where('singleton', '=', true)
       .execute();
   }
@@ -97,7 +100,7 @@ export async function recordDesktopFact(
   await trx
     .updateTable('metrics_desktop_installations')
     .set({
-      first_launch_at: fact.kind === 'first_launch' ? at : row.first_launch_at,
+      first_launch_at: fact.kind === 'first_launch' ? observed : row.first_launch_at,
       first_launch_received_at: fact.kind === 'first_launch' ? now : row.first_launch_received_at,
       last_launch_at: isLaunch && (!row.last_launch_at || row.last_launch_at < at) ? at : row.last_launch_at,
       last_version: !row.last_version_at || row.last_version_at < at ? fact.version : row.last_version,
@@ -112,14 +115,22 @@ export async function recordDesktopFact(
 
 export async function recordDesktopActivation(trx: DatabaseTransaction, id: string, sessionHash: string, now: Date) {
   const session = await lockDesktopActivationSession(trx, sessionHash, now);
-  if (!session) return false;
-  if (session.claimed) return true;
+  if (!session) return 'unauthenticated';
+  if (session.claimed) return 'done';
   const row = await trx
     .selectFrom('metrics_desktop_installations')
     .select(['first_launch_received_at', 'first_activated_at'])
     .where('id', '=', id)
     .executeTakeFirst();
-  if (!row?.first_launch_received_at || row.first_launch_received_at > now || row.first_activated_at) return true;
+  if (row?.first_activated_at) return 'done';
+  if (!row?.first_launch_received_at || row.first_launch_received_at > now) {
+    const erased = await trx
+      .selectFrom('metrics_desktop_erasures')
+      .select('installation_hash')
+      .where('installation_hash', '=', installationHash(id))
+      .executeTakeFirst();
+    return erased ? 'done' : 'awaiting_launch';
+  }
   await markDesktopActivationClaimed(trx, sessionHash);
   await trx
     .updateTable('metrics_desktop_installations')
@@ -130,7 +141,7 @@ export async function recordDesktopActivation(trx: DatabaseTransaction, id: stri
     .insertInto('metrics_desktop_activations')
     .values({ installation_id: id, account_id: session.accountId })
     .execute();
-  return true;
+  return 'done';
 }
 
 export function eraseDesktopMetrics(db: Database, id: string) {

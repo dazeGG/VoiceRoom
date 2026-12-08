@@ -24,6 +24,47 @@ const skip = !process.env.TEST_DATABASE_URL;
 const silent = { log() {}, info() {}, warn() {}, error() {} };
 const asOf = Date.parse('2027-02-20T12:00Z');
 
+test(
+  'a first-sighting cohort includes ten passive and two active guests live and after detail scrub',
+  { skip },
+  async (t) => {
+    const { pool, cleanup } = await createTestDatabase(t);
+    t.after(cleanup);
+    const db = kyselyOn(pool);
+    const firstSeen = new Date('2026-11-03T08:00Z');
+    const week = '2026-11-02';
+    const guests = Array.from({ length: 12 }, () => randomUUID());
+    for (const guest of guests) {
+      await recordConversionIntake(
+        db,
+        { namespace: 'guest', person_id: guest },
+        { kind: 'sighting' },
+        '',
+        firstSeen,
+        'fixture'
+      );
+    }
+    for (const guest of guests.slice(-2)) await observeGuestAction(db, guest, new Date(+firstSeen + 1));
+    const report = createMetricsReportService({
+      database: () => db,
+      staff: { can: async () => true },
+      now: () => asOf
+    });
+    const retention = async () => (await report.report('operator', { from: week, to: week }))?.retention[0];
+    assert.equal((await retention())?.cohortSize, 12);
+    assert.equal((await retention())?.frozen, false);
+    await createMetricsHistoryService({ pool }).scrubVoice(new Date(asOf - 90 * DAY_MS), new Date(asOf));
+    assert.deepEqual(await db.selectFrom('metrics_guest_sightings').selectAll().execute(), []);
+    const milestones = await db
+      .selectFrom('metrics_person_milestones')
+      .select('person_id')
+      .where('namespace', '=', 'guest')
+      .execute();
+    assert.deepEqual(milestones.map(({ person_id }) => person_id).sort(), guests.slice(-2).sort());
+    assert.equal((await retention())?.cohortSize, 12);
+    assert.equal((await retention())?.frozen, true);
+  }
+);
 test('one guest and account linked at the report time occupy a single place in a live group', { skip }, async (t) => {
   const { pool, cleanup } = await createTestDatabase(t);
   t.after(cleanup);

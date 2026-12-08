@@ -302,7 +302,7 @@ test('a closure during the product roll-up only adds late coverage to the new ag
   await db.insertInto('user_activity_days').values({ user_id: account, day }).execute();
   const service = createMetricsHistoryService({ pool });
   const gate = await pool.connect();
-  let sweep: Promise<void> | undefined;
+  let sweep: ReturnType<typeof service.scrubActivity> | undefined;
   try {
     await gate.query('BEGIN');
     await gate.query('LOCK TABLE product_days IN SHARE MODE');
@@ -363,14 +363,14 @@ test('maintenance and a saturated intake do not delay or skip registration', { s
     await gate.query('LOCK TABLE metrics_guest_intake_days IN ACCESS EXCLUSIVE MODE');
     burst.push(...Array.from({ length: 16 }, () => report({ kind: 'sighting', guestId: randomUUID() })));
     let waiting = 0;
-    for (let i = 0; i < 50 && waiting < 2; i++) {
+    for (let i = 0; i < 50 && waiting < 3; i++) {
       const locks = await pool.query<{ n: number }>(`
         SELECT count(*)::int AS n FROM pg_locks WHERE relation = 'metrics_guest_intake_days'::regclass AND NOT granted
       `);
       waiting = locks.rows[0]?.n ?? 0;
-      if (waiting < 2) await setTimeout(10);
+      if (waiting < 3) await setTimeout(10);
     }
-    assert.equal(waiting, 2);
+    assert.equal(waiting, 3);
     const started = performance.now();
     const converted = await postJson(socketPath, '/api/auth/register', Registered, {
       login: 'registration-during-scrub',
@@ -385,7 +385,8 @@ test('maintenance and a saturated intake do not delay or skip registration', { s
     gate.release();
     await Promise.all(burst);
   }
-  assert.ok((await db.selectFrom('metrics_guest_sightings').selectAll().execute()).length <= 3);
+  // The link_open guest plus the three captures that held a slot; the rest of the burst is dropped.
+  assert.ok((await db.selectFrom('metrics_guest_sightings').selectAll().execute()).length <= 4);
 });
 
 test(

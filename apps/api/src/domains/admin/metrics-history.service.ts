@@ -2,7 +2,7 @@ import type pg from 'pg';
 import { VOICE_HISTORY_KEEP_DAYS } from '@voiceroom/shared/contracts/admin';
 import { codeOf } from '../../platform/error-code.ts';
 import { kyselyOn, type DatabaseTransaction } from '../../platform/db/kysely.ts';
-import { lockKeys, withSessionLock } from '../../platform/db/locks.ts';
+import { lockKeys, trySessionLock } from '../../platform/db/locks.ts';
 import { forgetActivityBefore } from '../account/activity.repository.ts';
 import { scrubCallAcceptances } from '../messaging/call-history.repository.ts';
 import { forgetAccountsBefore, forgetRoomsBefore } from '../rooms/voice-session.repository.ts';
@@ -39,6 +39,7 @@ function hasCoverage(guard: Awaited<ReturnType<typeof readHistoryGuard>>, cutoff
 export function createMetricsHistoryService({ pool, now = Date.now }: { pool: pg.Pool; now?: () => number }) {
   const db = kyselyOn(pool);
   const stats = createAdminStatsRepository({ pool });
+  let sweeping = false;
 
   async function prepareScrub(trx: DatabaseTransaction, cutoffs: HistoryCutoffs): Promise<HistoryCutoffs | null> {
     const guard = await readHistoryGuard(trx);
@@ -78,17 +79,23 @@ export function createMetricsHistoryService({ pool, now = Date.now }: { pool: pg
     await scrubConversionDetails(trx, detailCutoff);
   }
 
-  function sweep<T>(run: (trx: DatabaseTransaction) => Promise<T>): Promise<T> {
-    return withSessionLock(pool, lockKeys.metricsHistory, async (locked) => {
-      // Product writes can update a milestone after the snapshot starts.
-      for (let attempt = 1; ; attempt++) {
-        try {
-          return await locked.transaction().setIsolationLevel('repeatable read').execute(run);
-        } catch (error) {
-          if (codeOf(error) !== '40001' || attempt >= 3) throw error;
+  async function sweep<T>(run: (trx: DatabaseTransaction) => Promise<T>): Promise<T | null> {
+    if (sweeping) return null;
+    sweeping = true;
+    try {
+      return await trySessionLock(pool, lockKeys.metricsHistory, async (locked) => {
+        // Product writes can update a milestone after the snapshot starts.
+        for (let attempt = 1; ; attempt++) {
+          try {
+            return await locked.transaction().setIsolationLevel('repeatable read').execute(run);
+          } catch (error) {
+            if (codeOf(error) !== '40001' || attempt >= 3) throw error;
+          }
         }
-      }
-    });
+      });
+    } finally {
+      sweeping = false;
+    }
   }
 
   function scrubVoice(voiceBefore: Date, asOf: Date) {

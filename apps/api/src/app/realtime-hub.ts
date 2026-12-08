@@ -35,6 +35,7 @@ import { directMessageFence } from '../domains/messaging/dm-message-fence.reposi
 import { LOG_EVENTS } from '../lib/log-events.ts';
 import { kyselyOn, type Database } from '../platform/db/kysely.ts';
 import { recordGuestAdmission, recordVoiceAttempt } from '../domains/admin/metrics-conversion.repository.ts';
+import { tryMetricsCapture } from '../domains/admin/metrics-capture.policy.ts';
 
 export interface RealtimeHubDeps {
   config: ReturnType<typeof readApiConfig>;
@@ -63,14 +64,14 @@ export function createRealtimeHub(deps: RealtimeHubDeps) {
   const { config, services } = deps;
   // The room runtime takes the clock and timers of the app it starts with.
   let roomRuntime: FullRoomRealtimeRuntime | null = null;
-  let conversionWrites = 0;
   function writeConversion(write: (db: Database) => Promise<void>): void {
     const pool = services.getPool();
-    if (!pool || conversionWrites >= 2) return;
-    conversionWrites++;
+    if (!pool) return;
+    const release = tryMetricsCapture();
+    if (!release) return;
     void write(kyselyOn(pool))
       .catch(() => deps.logger().warn('could not record voice conversion'))
-      .finally(() => conversionWrites--);
+      .finally(release);
   }
   /** The room runtime; the app starts it before it serves anything that reaches here. */
   function runtime(): FullRoomRealtimeRuntime {

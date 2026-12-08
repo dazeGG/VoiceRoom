@@ -1,5 +1,5 @@
 import { MAX_PEOPLE_DAYS, type PeopleQuery } from '@voiceroom/shared/contracts/metrics';
-import type { Database } from '../../platform/db/kysely.ts';
+import type { Database, DatabaseTransaction } from '../../platform/db/kysely.ts';
 import type { StaffCheck } from '../staff/staff-check.ts';
 import { auditPersonRead } from './admin-action.repository.ts';
 import { moscowMidnight } from './metrics-calendar.policy.ts';
@@ -37,23 +37,26 @@ export function createPeopleService({
     return { from, to, ...page };
   }
 
-  async function detail(actor: string, ref: string) {
+  async function audited<T>(actor: string, ref: string, read: (trx: DatabaseTransaction) => Promise<T>) {
     if (!(await staff.can(actor, 'people.view'))) return null;
     const period = window();
     return database()
       .transaction()
       .setIsolationLevel('repeatable read')
       .execute(async (trx) => {
-        const person = await readPerson(trx, ref, period);
-        if (!person) return undefined;
+        const result = await read(trx);
+        if (!result) return undefined;
         await auditPersonRead(trx, actor, ref, period.asOf);
-        return person;
+        return result;
       });
   }
 
+  function detail(actor: string, ref: string) {
+    return audited(actor, ref, (trx) => readPerson(trx, ref, window()));
+  }
+
   async function accountId(actor: string, ref: string) {
-    if (!(await staff.can(actor, 'people.view'))) return null;
-    return resolveAccountRef(database(), ref, secret());
+    return (await audited(actor, ref, (trx) => resolveAccountRef(trx, ref, secret()))) ?? null;
   }
 
   return { list, detail, accountId };

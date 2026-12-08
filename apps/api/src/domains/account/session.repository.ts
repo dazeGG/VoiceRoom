@@ -2,6 +2,7 @@
 // touching it at most hourly), listing and revoking an account's sessions.
 
 import { isOfficialAccount } from '@voiceroom/shared/official-account';
+import { DESKTOP_ACTIVATION_SESSION_MS } from '@voiceroom/shared/contracts/desktop-telemetry';
 import { lockUser } from './user.repository.ts';
 import { SessionIssuanceError, type CredentialProof } from './session-proof.ts';
 import { sql } from 'kysely';
@@ -271,8 +272,6 @@ export function createSessionRepository({
 }
 
 export type SessionRepository = ReturnType<typeof createSessionRepository>;
-
-const DESKTOP_ACTIVATION_SESSION_MS = 15 * 60_000;
 
 export async function lockDesktopActivationSession(trx: DatabaseTransaction, sessionHash: string, now: Date) {
   // Use the account-then-session lock order and serialize against account deletion.
