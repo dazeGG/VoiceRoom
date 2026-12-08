@@ -10,6 +10,7 @@ import type {
 import PeoplePage from '../src/pages/PeoplePage.vue';
 import ProductMetrics from '../src/pages/product/ProductMetrics.vue';
 import OverviewMetrics from '../src/pages/overview/OverviewMetrics.vue';
+import OverviewPage from '../src/pages/OverviewPage.vue';
 import { allowedTabs } from '../src/tabs.ts';
 import { staffOf, stubApi, type Reply } from './helpers/api.ts';
 import { renderAsStaff } from './helpers/render.ts';
@@ -18,6 +19,27 @@ import { stubChartBox } from './helpers/chart-box.ts';
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+test('Overview refreshes the aggregate on focus and every five minutes', async () => {
+  vi.useFakeTimers();
+  const calls = stubApi({ 'GET /api/admin/metrics': { body: report } });
+  const metricReads = () => calls.filter(({ url }) => url.pathname === '/api/admin/metrics').length;
+  renderAsStaff(OverviewPage);
+  expect(metricReads()).toBe(1);
+  await vi.advanceTimersByTimeAsync(299_999);
+  expect(metricReads()).toBe(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(metricReads()).toBe(2);
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(metricReads()).toBe(2);
+  window.dispatchEvent(new Event('focus'));
+  expect(metricReads()).toBe(3);
+  await vi.advanceTimersByTimeAsync(299_999);
+  expect(metricReads()).toBe(3);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(metricReads()).toBe(4);
 });
 
 const start = '2026-12-07T00:00:00+03:00';
@@ -140,6 +162,14 @@ const guest: PeoplePageData['items'][number] = {
   ref: `person-${'a'.repeat(64)}`,
   kind: 'guest',
   label: 'aaaa',
+  firstSeenWeek: '2026-12-07',
+  lastSeenDate: '2026-12-14',
+  activity: 'older'
+};
+const detailGuest: PersonDetail['person'] = {
+  ref: guest.ref,
+  kind: guest.kind,
+  label: guest.label,
   firstSeenAt: start,
   lastSeenAt: end,
   firstVoiceAt: start,
@@ -153,7 +183,7 @@ const guest: PeoplePageData['items'][number] = {
 };
 const detail: PersonDetail = {
   ok: true,
-  person: guest,
+  person: detailGuest,
   detailFrom: end,
   rooms: [],
   actions: {
@@ -206,12 +236,14 @@ test('People navigates account and guest lists, paginates, and shows expired det
   expect(await screen.findByText('За этот период никого не нашли')).toBeTruthy();
   await userEvent.click(screen.getByRole('radio', { name: 'Гости' }));
   await userEvent.click(await screen.findByRole('button', { name: 'Дальше' }));
+  expect(await screen.findByText('14.12')).toBeTruthy();
+  expect(screen.queryByText('Срок хранения подробностей истёк')).toBeNull();
   await userEvent.click(await screen.findByRole('button', { name: 'Гость aaaa' }));
   const dialog = await screen.findByRole('dialog', { name: 'Сведения о человеке' });
   expect(within(dialog).getByText('Срок хранения подробностей истёк')).toBeTruthy();
   expect(within(dialog).queryByText('Недавние комнаты')).toBeNull();
   await userEvent.click(within(dialog).getByRole('button', { name: 'Открыть карточку аккаунта' }));
-  expect(openAccount).toHaveBeenCalledWith(guest.accountRef);
+  expect(openAccount).toHaveBeenCalledWith(detailGuest.accountRef);
   expect(
     calls.some(({ url }) => url.searchParams.get('kind') === 'guest' && url.searchParams.get('offset') === '25')
   ).toBeTruthy();

@@ -2,13 +2,14 @@
 import { computed, ref, shallowRef } from 'vue';
 import { MAX_PEOPLE_DAYS, type PeopleQuery } from '@voiceroom/shared/contracts/metrics';
 import { fetchPeople } from '../api/metrics.ts';
+import { formatDay } from '../format.ts';
 import Notice from '../Notice.vue';
 import { useCan } from '../staff.store.ts';
 import TimeRangePicker from '../TimeRangePicker.vue';
 import { PRODUCT_PRESETS, type TimeRange } from '../time-range.ts';
 import { Button, Callout, EmptyState, ListItem, Panel, SegmentControl, Select } from '../ui';
 import { useAdminResource } from '../use-admin-resource.ts';
-import { metricsQuery, moscowMoment } from './metric-report.ts';
+import { metricsQuery } from './metric-report.ts';
 import PersonCard from './people/PersonCard.vue';
 
 const emit = defineEmits<{ openAccount: [ref: string] }>();
@@ -93,7 +94,7 @@ function changeRange(value: TimeRange) {
         :key="person.ref"
         interactive
         :text="person.kind === 'guest' ? `Гость ${person.label}` : person.label"
-        :caption="person.expired ? 'Срок хранения подробностей истёк' : moscowMoment(person.lastSeenAt)"
+        :caption="formatDay(person.lastSeenDate)"
         @activate="personRef = person.ref"
       />
       <div v-if="offset || page.nextOffset !== null" class="admin-metric-toolbar">

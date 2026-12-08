@@ -384,9 +384,11 @@ export interface MetricsHistoryGuard {
 
 export interface MetricsLinkOpens {
   at: Timestamp;
+  attempt_from: Timestamp | null;
   namespace: string;
   person_id: string;
   room_id: string;
+  starts_window: Generated<boolean>;
 }
 
 export interface MetricsLiveGroupWeeks {

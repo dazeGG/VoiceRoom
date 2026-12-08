@@ -54,8 +54,10 @@ export function createMetricsHistoryService({ pool, now = Date.now }: { pool: pg
     await lockXact(trx, lockKeys.metricsHistory);
     const guard = await readHistoryGuard(trx);
     if (hasCoverage(guard, cutoffs)) return null;
-    // Keep detail inserted between the materialization snapshot and the scrub out of the scrub.
-    await sql`LOCK TABLE voice_sessions, user_activity_days IN SHARE ROW EXCLUSIVE MODE`.execute(trx);
+    // Keep these detail writers ordered with the materialization snapshot and scrub.
+    await sql`LOCK TABLE voice_sessions, user_activity_days, metrics_guest_messages IN SHARE ROW EXCLUSIVE MODE`.execute(
+      trx
+    );
     return nextHorizon(guard, cutoffs);
   }
 

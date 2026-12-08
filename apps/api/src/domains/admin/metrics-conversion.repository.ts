@@ -4,7 +4,7 @@ import { normalizeGuestId } from '@voiceroom/shared/validation';
 import type { Database } from '../../platform/db/kysely.ts';
 import { lockKeys, lockXact } from '../../platform/db/locks.ts';
 import { calendarDate, moscowDay, moscowWeek } from './metrics-calendar.policy.ts';
-import { ENTRY_WINDOW_MS } from './metrics-conversion.policy.ts';
+import { ENTRY_WINDOW_MS, LINK_DELAY_MS } from './metrics-conversion.policy.ts';
 import type { PersonNamespace } from './metrics-activity.policy.ts';
 
 export type MetricsPerson = { namespace: PersonNamespace; person_id: string };
@@ -73,7 +73,7 @@ function activeAccount(db: Database, id: string) {
     .executeTakeFirst();
 }
 
-async function erasedAfter(db: Database, guestId: string, at: Date): Promise<boolean> {
+export async function erasedAfter(db: Database, guestId: string, at: Date): Promise<boolean> {
   const marker = await db
     .selectFrom('metrics_guest_erasures')
     .select('erased_at')
@@ -198,18 +198,44 @@ export function recordConversionIntake(
     }
     if (!opensRoom) return;
     if (person) {
-      const firstInWindow = await trx
+      const link = await trx
+        .selectFrom('metrics_strong_links')
+        .select(['account_id', 'guest_id'])
+        .where(person.namespace === 'account' ? 'account_id' : 'guest_id', '=', person.person_id)
+        .where('at', '<=', at)
+        .executeTakeFirst();
+      if (link && person.namespace === 'guest') {
+        await lockXact(trx, lockKeys.metricsAccountLink(link.account_id, validRoomId));
+      }
+      const previous = await trx
         .selectFrom('metrics_link_opens')
         .select('at')
-        .where('namespace', '=', person.namespace)
-        .where('person_id', '=', person.person_id)
+        .where((eb) =>
+          eb.or([
+            eb.and([eb('namespace', '=', person.namespace), eb('person_id', '=', person.person_id)]),
+            ...(link
+              ? [
+                  eb.and([eb('namespace', '=', 'account'), eb('person_id', '=', link.account_id)]),
+                  eb.and([eb('namespace', '=', 'guest'), eb('person_id', '=', link.guest_id)])
+                ]
+              : [])
+          ])
+        )
         .where('room_id', '=', validRoomId)
-        .where('at', '>', new Date(at.getTime() - ENTRY_WINDOW_MS))
+        .where('starts_window', '=', true)
+        .where('at', '>', new Date(+at - ENTRY_WINDOW_MS - LINK_DELAY_MS))
+        .orderBy('at', 'desc')
         .executeTakeFirst();
-      if (firstInWindow) return;
+      const previousEnd = previous ? +previous.at + ENTRY_WINDOW_MS : -Infinity;
+      if (previousEnd > +at) return;
       await trx
         .insertInto('metrics_link_opens')
-        .values({ ...person, room_id: validRoomId, at })
+        .values({
+          ...person,
+          room_id: validRoomId,
+          at,
+          attempt_from: new Date(Math.max(+at - LINK_DELAY_MS, previousEnd))
+        })
         .onConflict((conflict) => conflict.doNothing())
         .execute();
       if (person.namespace === 'guest') await observeGuestAction(trx, person.person_id, at);

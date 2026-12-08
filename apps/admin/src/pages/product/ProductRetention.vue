@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import { RETENTION_WINDOWS, type MetricsRetention } from '@voiceroom/shared/contracts/metrics';
 import { formatDay, formatPercent } from '../../format.ts';
-import { EmptyState, Panel } from '../../ui';
+import { EmptyState, Panel, TableScroll } from '../../ui';
 import { coverageText, hasCoverage } from '../metric-report.ts';
 
 const props = defineProps<{ weeks: MetricsRetention[] }>();
@@ -12,7 +12,7 @@ const available = computed(() => props.weeks.some((week) => hasCoverage(week.cov
 <template>
   <Panel title="Возвращаемость по неделе первого наблюдения" flush>
     <EmptyState v-if="!available" title="Нет когорт за выбранный период" compact />
-    <div v-else class="admin-product__scroll" role="region" aria-label="Возвращаемость людей" tabindex="0">
+    <TableScroll v-else class="admin-product__scroll" label="Возвращаемость людей">
       <table class="admin-product__table">
         <thead>
           <tr>
@@ -50,7 +50,7 @@ const available = computed(() => props.weeks.some((week) => hasCoverage(week.cov
           </tr>
         </tbody>
       </table>
-    </div>
+    </TableScroll>
     <p class="admin-product__foot admin-metric-note">
       В когорты входят гости и аккаунты. Процент виден для когорт от пяти человек.
     </p>

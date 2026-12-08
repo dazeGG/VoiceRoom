@@ -158,10 +158,22 @@ export const PeopleQuery = Type.Object({
 });
 export type PeopleQuery = Static<typeof PeopleQuery>;
 export const PersonParams = Type.Object({ ref: PersonRef });
-const PersonSummary = Type.Object({
+const PersonIdentity = {
   ref: PersonRef,
   kind: PeopleKind,
-  label: Type.String(),
+  label: Type.String()
+};
+const PersonSummary = Type.Object(
+  {
+    ...PersonIdentity,
+    firstSeenWeek: DateKey,
+    lastSeenDate: DateKey,
+    activity: Type.Enum(['within_7_days', 'within_30_days', 'older'])
+  },
+  { additionalProperties: false }
+);
+const PersonMilestones = Type.Object({
+  ...PersonIdentity,
   voiceName: Nullable(Type.String()),
   accountRef: Nullable(PersonRef),
   firstSeenAt: Instant,
@@ -181,7 +193,7 @@ export const PeoplePage = Ok({
 });
 export type PeoplePage = Static<typeof PeoplePage>;
 export const PersonDetail = Ok({
-  person: PersonSummary,
+  person: PersonMilestones,
   detailFrom: Instant,
   actions: Type.Record(Action, Count),
   rooms: Type.Array(Type.Object({ ref: Type.String(), lastAt: Instant }))

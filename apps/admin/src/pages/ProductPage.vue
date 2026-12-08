@@ -4,7 +4,7 @@ import type { ProductDay } from '@voiceroom/shared/contracts/admin';
 import { fetchProductStats } from '../api/admin.ts';
 import { formatDay, formatHours } from '../format.ts';
 import { PRODUCT_PRESETS, productQuery, type TimeRange } from '../time-range.ts';
-import { EmptyState, Panel } from '../ui';
+import { EmptyState, Panel, TableScroll } from '../ui';
 import TimeChart from '../charts/TimeChart.vue';
 import type { ChartSeries } from '../charts/chart-series.ts';
 import Notice from '../Notice.vue';
@@ -147,7 +147,7 @@ const charts = computed<
     </div>
     <Panel title="Возвращаемость по неделе регистрации" flush>
       <EmptyState v-if="stats.retention.length === 0" title="Пока нет аккаунтов." compact />
-      <div v-else class="admin-product__scroll" role="region" aria-label="Таблица возвращаемости" tabindex="0">
+      <TableScroll v-else class="admin-product__scroll" label="Таблица возвращаемости">
         <table class="admin-product__table">
           <thead>
             <tr>
@@ -175,7 +175,7 @@ const charts = computed<
             </tr>
           </tbody>
         </table>
-      </div>
+      </TableScroll>
       <p class="admin-product__foot admin-metric-note">
         Доля аккаунтов недели, которые снова заходили в этот промежуток после регистрации; «—» — промежуток ещё не
         наступил. {{ trackingNote }} У более ранних недель проценты занижены.

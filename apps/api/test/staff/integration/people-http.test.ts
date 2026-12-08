@@ -4,7 +4,7 @@ import test from 'node:test';
 import { Pool } from 'pg';
 import { AccountDetail } from '@voiceroom/shared/contracts/admin';
 import { MetricsReport, PeoplePage, PersonDetail } from '@voiceroom/shared/contracts/metrics';
-import { calendarDate, DAY_MS, moscowDay } from '../../../src/domains/admin/metrics-calendar.policy.ts';
+import { calendarDate, DAY_MS, moscowDay, moscowWeek } from '../../../src/domains/admin/metrics-calendar.policy.ts';
 import { recordConversionIntake } from '../../../src/domains/admin/metrics-conversion.repository.ts';
 import { kyselyOn } from '../../../src/platform/db/kysely.ts';
 import { request, registerAccount, startApiServer } from '../../fakes/server-process.ts';
@@ -102,20 +102,28 @@ test(
     assert.equal(first.body.nextOffset, 1);
     const active = first.body.items[0];
     assert.ok(active);
-    assert.equal(active.voiceName, 'Current voice name');
+    assert.deepEqual(Object.keys(active).sort(), ['activity', 'firstSeenWeek', 'kind', 'label', 'lastSeenDate', 'ref']);
+    assert.equal(active.firstSeenWeek, calendarDate(moscowWeek(moscowDay(now - 400_000))));
+    assert.equal(active.lastSeenDate, calendarDate(moscowDay(now - 240_000)));
+    assert.equal(active.activity, 'within_7_days');
     assert.notEqual(active.label, guest);
     const following = await request(socketPath, options(`${guestsPath}&limit=1&offset=1&filter=all`), PeoplePage);
     assert.equal(following.body.nextOffset, null);
-    assert.ok(following.body.items[0]?.accountRef);
+    const linkedGuest = following.body.items[0];
+    assert.ok(linkedGuest);
+    assert.deepEqual(Object.keys(linkedGuest).sort(), Object.keys(active).sort());
     const onlyLinked = await request(socketPath, options(`${guestsPath}&filter=linked`), PeoplePage);
     assert.deepEqual(onlyLinked.body.items, following.body.items);
-    const linkedRef = onlyLinked.body.items[0]?.accountRef;
+    assert.equal((await db.selectFrom('admin_actions').select('id').execute()).length, 0);
+    const linkedDetail = await request(socketPath, options(`/api/admin/people/${linkedGuest.ref}`), PersonDetail);
+    const linkedRef = linkedDetail.body.person.accountRef;
     assert.ok(linkedRef && linkedRef !== account.id);
     const card = await request(socketPath, options(`/api/admin/accounts/${linkedRef}`), AccountDetail);
     assert.equal(card.body.account.login, 'converted');
     const accounts = await request(socketPath, options('/api/admin/people?kind=account'), PeoplePage);
     const operator = accounts.body.items.find(({ label }) => label === 'operator');
     assert.ok(operator);
+    assert.deepEqual(Object.keys(operator).sort(), Object.keys(active).sort());
     const onlyVoice = await request(socketPath, options(`${guestsPath}&filter=voice`), PeoplePage);
     assert.deepEqual(onlyVoice.body.items, [active]);
 
@@ -124,15 +132,17 @@ test(
     assert.equal(failedRange.headers['cache-control'], 'no-store');
     const oldDay = calendarDate(moscowDay(old));
     const oldList = await request(socketPath, options(`${guestsPath}&from=${oldDay}&to=${oldDay}`), PeoplePage);
-    assert.equal(oldList.body.items[0]?.expired, true);
+    assert.equal(oldList.body.items[0]?.activity, 'older');
     const expiredRef = oldList.body.items[0]?.ref;
     assert.ok(expiredRef);
     const individual = (ref: string) => options(`/api/admin/people/${ref}`);
     const stale = await request(socketPath, individual(expiredRef), PersonDetail);
+    assert.equal(stale.body.person.expired, true);
     assert.equal(stale.body.person.voiceName, null);
     assert.equal(stale.body.actions.voice, 0);
     assert.deepEqual(stale.body.rooms, []);
     const detail = await request(socketPath, individual(active.ref), PersonDetail);
+    assert.equal(detail.body.person.voiceName, 'Current voice name');
     assert.equal(detail.headers['cache-control'], 'no-store');
     assert.equal(detail.body.actions.voice, 1, 'cleanup has not run, but the old stay is outside the cutoff');
     assert.equal(detail.body.rooms.length, 1);
@@ -168,14 +178,14 @@ test(
         .execute();
     assert.deepEqual(
       await audits(),
-      [expiredRef, active.ref, operator.ref].map((ref) => ({
+      [linkedGuest.ref, expiredRef, active.ref, operator.ref].map((ref) => ({
         admin_user_id: admin.id,
         target_user_id: null,
         target_person_ref: ref
       }))
     );
     await request(socketPath, individual(`person-${'0'.repeat(64)}`));
-    assert.equal((await audits()).length, 3, 'missing records are not logged as reads');
+    assert.equal((await audits()).length, 4, 'missing records are not logged as reads');
     await pool.query(`
     CREATE FUNCTION fail_people_audit() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN RAISE EXCEPTION 'fixture audit failure'; END; $$;
@@ -187,6 +197,6 @@ test(
     assert.equal(failed.status, 500);
     assert.equal(failed.headers['cache-control'], 'no-store');
     assert.equal('person' in failed.body, false);
-    assert.equal((await audits()).length, 3);
+    assert.equal((await audits()).length, 4);
   }
 );

@@ -41,7 +41,7 @@ const product = useAdminResource(
 const metrics = useAdminResource(
   () => fetchMetrics(productQuery({ kind: 'preset', id: '14d' }, PRODUCT_PRESETS, Date.now())),
   [],
-  { failureText: 'Не удалось загрузить продуктовые метрики', refreshMs: REFRESH_MS }
+  { failureText: 'Не удалось загрузить продуктовые метрики', refreshMs: 300_000, refreshOnFocus: true }
 );
 const system = useAdminResource(
   () => {

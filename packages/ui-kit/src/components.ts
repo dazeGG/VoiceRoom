@@ -65,3 +65,4 @@ export * from './components/MascotIcon';
 export * from './components/AccountBadge';
 export * from './components/BrandIcon';
 export * from './components/WidgetLauncher';
+export * from './components/TableScroll';

@@ -36,7 +36,7 @@ type Stay = RoomEvent & { left: number };
 type Registration = { account: string; source: EntrySource; at: number };
 
 export type ConversionInput = {
-  opens: RoomEvent[];
+  opens: (RoomEvent & { attemptFrom?: number })[];
   attempts: RoomEvent[];
   stays: Stay[];
   creators: Creator[];
@@ -116,7 +116,6 @@ export function conversionWeeks(input: ConversionInput, asOf: number) {
   const links = new Map(strong.map((link) => [link.guest, link]));
   const strict = new Set(strong.filter((link) => link.funnelCreditFrozen).map((link) => link.account));
   const credited = new Set(strong.filter((link) => link.roomCreditFrozen).map((link) => link.account));
-  const lastEntry = new Map<string, Map<string, number>>();
 
   function forCreator(week: ReturnType<typeof totals>, person: string) {
     const key = resolve(person);
@@ -137,15 +136,6 @@ export function conversionWeeks(input: ConversionInput, asOf: number) {
 
   for (const open of [...input.opens].sort((a, b) => a.at - b.at || a.room.localeCompare(b.room))) {
     const person = resolve(open.person);
-    let roomEntries = lastEntry.get(open.room);
-    if (!roomEntries) {
-      roomEntries = new Map();
-      lastEntry.set(open.room, roomEntries);
-    }
-    const last = roomEntries.get(person);
-    if (last !== undefined && last + ENTRY_WINDOW_MS > open.at) continue;
-    roomEntries.set(person, open.at);
-
     const closes = open.at + ENTRY_WINDOW_MS;
     const through = Math.min(closes, asOf);
     const week = weekOf(open.at);
@@ -155,8 +145,7 @@ export function conversionWeeks(input: ConversionInput, asOf: number) {
       ?.find(
         (event) =>
           event.person === person &&
-          event.at >= open.at - LINK_DELAY_MS &&
-          (last === undefined || event.at >= last + ENTRY_WINDOW_MS) &&
+          event.at >= (open.attemptFrom ?? open.at - LINK_DELAY_MS) &&
           event.at <= through &&
           event.at < closes
       );

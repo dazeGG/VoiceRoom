@@ -17,7 +17,7 @@ import type { RoomMessages } from '../../platform/db/schema.ts';
 import { avatarColorForPeerId } from '../rooms/avatar-color.ts';
 import { toDate, toMillis } from '../../platform/epoch-millis.ts';
 import { normalizePositiveInt } from '../rooms/room.repository.ts';
-import { recordGuestMessage } from '../admin/metrics-guest-message.repository.ts';
+import { createGuestMessageCapture } from '../admin/metrics-guest-message.repository.ts';
 
 type MessageRow = Selectable<RoomMessages> & {
   avatar_color_key?: string | null;
@@ -89,6 +89,7 @@ const authorColumns = [
 ];
 
 export function createRoomChatRepository({ db, pool }: { db: Database; pool: pg.Pool }) {
+  const captureGuestMessage = createGuestMessageCapture(db);
   async function appendMessage<Replayed extends object = StoredRoomMessage>(
     roomId: string,
     message: AppendRoomMessageInput<Replayed> | null | undefined,
@@ -145,7 +146,7 @@ export function createRoomChatRepository({ db, pool }: { db: Database; pool: pg.
     const guest = !message?.authorUserId && normalizeGuestId(message?.metricsGuestId);
     if (guest && result && !('idempotencyReplay' in result)) {
       // Capture after the send commits. Metrics cannot fail or delay a send.
-      void recordGuestMessage(db, id, guest, toDate(createdAt)).catch(() => undefined);
+      void captureGuestMessage(id, guest, toDate(createdAt));
     }
     return result;
   }

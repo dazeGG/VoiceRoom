@@ -1,10 +1,21 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import test from 'node:test';
+import { Kysely, PostgresDialect } from 'kysely';
+import { createRoomStore } from '../../../src/app/room-store.ts';
+import { DAY_MS } from '../../../src/domains/admin/metrics-calendar.policy.ts';
+import {
+  recordConversionIntake,
+  recordRoomCreator,
+  recordVoiceAttempt
+} from '../../../src/domains/admin/metrics-conversion.repository.ts';
+import { eraseGuestMetrics } from '../../../src/domains/admin/metrics-history.repository.ts';
 import { createMetricsHistoryService } from '../../../src/domains/admin/metrics-history.service.ts';
 import { createMetricsReportService } from '../../../src/domains/admin/metrics-report.service.ts';
+import { readPerson } from '../../../src/domains/admin/people.repository.ts';
 import { runMigrations } from '../../../src/lib/migrate.ts';
 import { kyselyOn } from '../../../src/platform/db/kysely.ts';
+import type { DB } from '../../../src/platform/db/schema.ts';
 import { createTestDatabase } from '../../db-harness.ts';
 import { rollBackThrough } from '../../migration-steps.ts';
 
@@ -70,7 +81,7 @@ test(
   `);
     const addStay = (room: string, id: string | null, at: string, seconds: number) =>
       pool.query(
-        `INSERT INTO voice_sessions (room_id, guest_id, joined_at, left_at, room_kind) 
+        `INSERT INTO voice_sessions (room_id, guest_id, joined_at, left_at, room_kind)
       VALUES ($1,$2,$3::timestamptz,$3::timestamptz + $4 * interval '1 second','main')`,
         [room, id, at, seconds]
       );
@@ -133,11 +144,267 @@ test(
 
     await rollBackThrough(databaseUrl, '20261208140000_add_metrics_reporting');
     assert.deepEqual((await read())?.groups, mixed.groups);
-    assert.equal((await runMigrations({ databaseUrl, logger: silent })).length, 2);
+    assert.equal((await runMigrations({ databaseUrl, logger: silent })).length, 3);
     await assert.rejects(report.report('operator', { from: '2026-02-30', to: '2027-02-20' }), { statusCode: 400 });
     await assert.rejects(report.report('operator', { from: '2025-01-01', to: '2027-02-20' }), { statusCode: 400 });
   }
 );
+
+test('a fully frozen week reads only stored totals and anonymous coverage', { skip }, async (t) => {
+  const { pool, cleanup } = await createTestDatabase(t);
+  t.after(cleanup);
+  const opening = new Date('2026-12-07T10:00Z');
+  await recordConversionIntake(kyselyOn(pool), null, { kind: 'sighting' }, '', opening, 'synthetic');
+  const now = new Date('2027-04-04T10:00Z');
+  await createMetricsHistoryService({ pool }).scrubVoice(new Date('2027-01-03T00:00Z'), now);
+  const statements: string[] = [];
+  const db = new Kysely<DB>({
+    dialect: new PostgresDialect({ pool }),
+    log: (event) => {
+      if (event.level === 'query') statements.push(event.query.sql);
+    }
+  });
+  const report = createMetricsReportService({ database: () => db, staff: { can: async () => true }, now: () => +now });
+  const result = await report.report('operator', { from: '2026-12-07', to: '2026-12-13' });
+  assert.ok(result);
+  for (const series of [result.groups, result.activity, result.connected, result.retention, result.conversion]) {
+    assert.ok(series.length && series.every((row) => row.frozen));
+  }
+  const inputs = [
+    'users',
+    'user_activity_days',
+    'voice_sessions',
+    'direct_messages',
+    'room_messages',
+    'metrics_guest_messages',
+    'room_message_reactions',
+    'direct_message_reactions',
+    'rooms',
+    'room_memberships',
+    'metrics_person_milestones',
+    'metrics_strong_links',
+    'metrics_weak_links',
+    'metrics_room_creators',
+    'metrics_link_opens',
+    'metrics_voice_attempts',
+    'metrics_registration_sources'
+  ];
+  assert.deepEqual(
+    statements.filter((query) => inputs.some((table) => query.includes(`"${table}"`))),
+    []
+  );
+  statements.length = 0;
+  const beforeCapture = await report.report('operator', { from: '2026-11-02', to: '2026-11-08' });
+  assert.equal(beforeCapture?.groups[0]?.frozen, true);
+  assert.equal(beforeCapture?.conversion[0]?.coverage.observedFrom, null);
+  assert.ok(statements.every((query) => inputs.every((table) => !query.includes(`"${table}"`))));
+
+  statements.length = 0;
+  await report.report('operator', { from: '2027-04-04', to: '2027-04-04' });
+  const voiceReads = statements.filter((query) => query.includes('"voice_sessions"'));
+  assert.equal(voiceReads.length, 2, 'history and conversion each read confirmed stays');
+  for (const query of voiceReads) {
+    assert.match(query, /"joined_at" < \$\d+/);
+    assert.match(query, /"left_at" >=? \$\d+/);
+    assert.match(query, /"left_at" <= \$\d+/);
+  }
+});
+
+test('People detail restricts live input reads to the selected guest', { skip }, async (t) => {
+  const { pool, cleanup } = await createTestDatabase(t);
+  t.after(cleanup);
+  const guestId = randomUUID();
+  const otherGuestId = randomUUID();
+  const cutoff = new Date('2027-01-01T00:00Z');
+  const asOf = new Date('2027-02-01T00:00Z');
+  const secret = 'fixture-opaque-key';
+  const ref = `person-${createHash('sha256').update(`guest:${guestId}:${secret}`).digest('hex')}`;
+  const statements: { sql: string; parameters: readonly unknown[] }[] = [];
+  const db = new Kysely<DB>({
+    dialect: new PostgresDialect({ pool }),
+    log: (event) => {
+      if (event.level === 'query') statements.push(event.query);
+    }
+  });
+  for (const id of [guestId, otherGuestId]) {
+    await db
+      .insertInto('metrics_guest_messages')
+      .values({
+        message_id: `fixture-${id}`,
+        guest_id: id,
+        at: new Date(+asOf - DAY_MS)
+      })
+      .execute();
+  }
+  statements.length = 0;
+  const detail = await readPerson(db, ref, { asOf, cutoff, secret });
+  assert.equal(detail?.actions.message, 1);
+  const detailReads = statements.filter(
+    (query) =>
+      query.sql.startsWith('select') &&
+      (query.sql.includes('"voice_sessions"') || query.sql.includes('"metrics_guest_messages"'))
+  );
+  assert.equal(detailReads.length, 2);
+  assert.ok(detailReads.every((query) => query.parameters.includes(guestId)));
+});
+
+test('entry windows written or backfilled for days 0, 29 and 36 survive a scrub of day 0', { skip }, async (t) => {
+  const { pool, cleanup, databaseUrl } = await createTestDatabase(t);
+  t.after(cleanup);
+  const db = kyselyOn(pool);
+  const migration = '20261208160000_harden_metrics_reporting';
+  const start = Date.parse('2026-12-07T10:00Z');
+  const at = (day: number) => new Date(start + day * DAY_MS);
+  const roomId = 'window-room';
+  const legacyGuest = randomUUID();
+  const guest = randomUUID();
+  await db
+    .insertInto('users')
+    .values(['legacy', 'member'].map((id) => ({ id, login: id, password_hash: 'unused', created_at: at(28) })))
+    .execute();
+  await db
+    .insertInto('metrics_strong_links')
+    .values([
+      { guest_id: legacyGuest, account_id: 'legacy', at: at(28) },
+      { guest_id: guest, account_id: 'member', at: at(28) }
+    ])
+    .execute();
+  await rollBackThrough(databaseUrl, migration);
+  // The old writer stored opens for the linked account and guest independently.
+  await db
+    .insertInto('metrics_link_opens')
+    .values([
+      { namespace: 'guest', person_id: legacyGuest, room_id: roomId, at: at(0) },
+      { namespace: 'account', person_id: 'legacy', room_id: roomId, at: at(29) },
+      { namespace: 'guest', person_id: legacyGuest, room_id: roomId, at: at(36) }
+    ])
+    .execute();
+  assert.equal((await runMigrations({ databaseUrl, logger: silent })).length, 1);
+  const open = (namespace: 'guest' | 'account', person_id: string, day: number) =>
+    recordConversionIntake(db, { namespace, person_id }, { kind: 'link_open', roomId }, roomId, at(day), 'synthetic');
+  await open('guest', guest, 0);
+  await open('account', 'member', 29);
+  await open('account', 'member', 36);
+  assert.deepEqual(
+    await db
+      .selectFrom('metrics_link_opens')
+      .select(['at', 'starts_window'])
+      .where('person_id', 'in', [guest, 'member'])
+      .orderBy('at')
+      .execute(),
+    [
+      { at: at(0), starts_window: true },
+      { at: at(36), starts_window: true }
+    ]
+  );
+  const report = createMetricsReportService({
+    database: () => db,
+    staff: { can: async () => true },
+    now: () => +at(92)
+  });
+  const read = async () => (await report.report('operator', { from: '2027-01-04', to: '2027-01-17' }))?.conversion;
+  const before = await read();
+  assert.ok(before && before.every((row) => !row.frozen));
+  assert.deepEqual(
+    before.map((row) => row.funnel.entries),
+    [0, 2]
+  );
+  await createMetricsHistoryService({ pool }).scrubVoice(at(2), at(92));
+  assert.equal(
+    await db.selectFrom('metrics_link_opens').select('at').where('at', '=', at(0)).executeTakeFirst(),
+    undefined
+  );
+  const after = await read();
+  assert.ok(after && after.every((row) => !row.frozen));
+  assert.deepEqual(
+    after.map((row) => row.funnel.entries),
+    [0, 2]
+  );
+});
+
+test('guest message detail requires a guarded scrub or erasure and survives product deletions', { skip }, async (t) => {
+  const { pool, cleanup } = await createTestDatabase(t);
+  t.after(cleanup);
+  const db = kyselyOn(pool);
+  const rooms = createRoomStore({ pool });
+  const now = Date.parse('2027-02-20T12:00Z');
+  const at = new Date(now - 31 * DAY_MS);
+  const guestId = randomUUID();
+  const erasedGuest = randomUUID();
+  const guest = { namespace: 'guest', person_id: guestId } as const;
+  await db
+    .insertInto('users')
+    .values({ id: 'to-delete', login: 'to-delete', password_hash: 'unused', created_at: at })
+    .execute();
+  await rooms.createRoom({ roomId: 'temporary', isStatic: false, now: +at });
+  await rooms.createRoom({ roomId: 'deleted', isStatic: true, now: +at });
+  await rooms.createRoom({ roomId: 'retained', isStatic: true, now: +at });
+  for (const roomId of ['temporary', 'deleted', 'retained']) {
+    await rooms.appendMessage(roomId, { id: roomId, text: 'synthetic', createdAt: +at }, +at);
+    await db.insertInto('metrics_guest_messages').values({ message_id: roomId, guest_id: guestId, at }).execute();
+    await recordRoomCreator(db, roomId, guest, at);
+    await recordConversionIntake(db, guest, { kind: 'link_open', roomId }, roomId, at, 'synthetic');
+    await recordVoiceAttempt(db, guest, roomId, at);
+    await db
+      .insertInto('voice_sessions')
+      .values({
+        room_id: roomId,
+        guest_id: guestId,
+        joined_at: at,
+        left_at: new Date(+at + 60_000)
+      })
+      .execute();
+  }
+  await db.insertInto('metrics_guest_messages').values({ message_id: 'erased', guest_id: erasedGuest, at }).execute();
+  await db
+    .insertInto('metrics_registration_sources')
+    .values({ account_id: 'to-delete', source: 'unknown', at })
+    .execute();
+  for (const table of ['metrics_strong_links', 'metrics_weak_links'] as const) {
+    await db.insertInto(table).values({ account_id: 'to-delete', guest_id: randomUUID(), at }).execute();
+  }
+  await assert.rejects(
+    db.deleteFrom('metrics_guest_messages').execute(),
+    /Guest message history has not been materialized/
+  );
+  assert.equal(await rooms.softDeleteMessage('retained', 'retained'), true);
+  await db.updateTable('room_messages').set({ deleted_at: at }).where('id', '=', 'retained').execute();
+  assert.ok(await rooms.deleteRoom('deleted', +at + 1));
+  assert.equal(await rooms.pruneRooms(+at + DAY_MS), true);
+  await rooms.purgeDeleted({ now, olderThanMs: DAY_MS });
+  assert.equal(
+    (await db.selectFrom('rooms').select('id').where('id', 'in', ['temporary', 'deleted']).execute()).length,
+    0
+  );
+  assert.equal(
+    (
+      await db
+        .selectFrom('room_messages')
+        .select('id')
+        .where('id', 'in', ['temporary', 'deleted', 'retained'])
+        .execute()
+    ).length,
+    0
+  );
+  assert.ok(await rooms.getRoom('retained'));
+  assert.equal((await db.selectFrom('metrics_guest_messages').selectAll().execute()).length, 4);
+  assert.equal((await db.selectFrom('metrics_room_creators').selectAll().execute()).length, 3);
+  assert.equal((await db.selectFrom('metrics_link_opens').selectAll().execute()).length, 3);
+  assert.equal((await db.selectFrom('metrics_voice_attempts').selectAll().execute()).length, 3);
+  assert.equal(
+    (await db.selectFrom('voice_sessions').select('room_id').where('room_id', 'is not', null).execute()).length,
+    3
+  );
+  await db.deleteFrom('users').where('id', '=', 'to-delete').execute();
+  assert.equal((await db.selectFrom('metrics_registration_sources').selectAll().execute()).length, 0);
+  assert.equal((await db.selectFrom('metrics_strong_links').selectAll().execute()).length, 0);
+  assert.equal((await db.selectFrom('metrics_weak_links').selectAll().execute()).length, 0);
+  await eraseGuestMetrics(db, erasedGuest);
+  assert.equal((await db.selectFrom('metrics_guest_messages').selectAll().execute()).length, 3);
+  const before = new Date(+at + DAY_MS);
+  await createMetricsHistoryService({ pool }).scrubVoice(before, new Date(+before + 90 * DAY_MS));
+  assert.equal((await db.selectFrom('metrics_guest_messages').selectAll().execute()).length, 0);
+});
 
 test(
   'funnel requires ordered admission and five continuous minutes, with first-room credit and source maturity',

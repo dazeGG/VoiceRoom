@@ -1,15 +1,6 @@
 .admin-product {
   &__scroll {
-    max-inline-size: 100%;
     max-block-size: min(calc(var(--space-64) * 8), 70vh);
-    overflow: auto;
-    border-radius: inherit;
-    background: var(--vr-surface);
-
-    &:focus-visible {
-      outline: var(--space-2) solid var(--vr-accent);
-      outline-offset: calc(-1 * var(--space-2));
-    }
   }
 
   &__table {

@@ -8,7 +8,7 @@ import {
 } from '@voiceroom/shared/contracts/metrics';
 import TimeChart from '../../charts/TimeChart.vue';
 import { formatDay, formatHours } from '../../format.ts';
-import { EmptyState, ListItem, Panel } from '../../ui';
+import { EmptyState, ListItem, Panel, TableScroll } from '../../ui';
 import { ACTION_LABELS, coverageText, GROUP_LABELS, hasCoverage } from '../metric-report.ts';
 
 const props = defineProps<{ report: MetricsReport }>();
@@ -92,7 +92,7 @@ const groups = computed(() =>
     </div>
   </Panel>
   <Panel v-if="latest && hasActivity" :title="`Действия на ${formatDay(latest.date)}`" flush>
-    <div class="admin-product__scroll" role="region" aria-label="Действия по периодам" tabindex="0">
+    <TableScroll class="admin-product__scroll" label="Действия по периодам">
       <table class="admin-product__table">
         <thead>
           <tr>
@@ -121,6 +121,6 @@ const groups = computed(() =>
           </tr>
         </tbody>
       </table>
-    </div>
+    </TableScroll>
   </Panel>
 </template>

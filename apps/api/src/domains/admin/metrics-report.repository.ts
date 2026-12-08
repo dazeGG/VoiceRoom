@@ -14,6 +14,7 @@ import type { Database } from '../../platform/db/kysely.ts';
 import {
   calendarDate,
   calendarDay,
+  FIRST_DAY,
   METRICS_DEFINITION,
   METRICS_TIMEZONE,
   moscowDay,
@@ -21,12 +22,18 @@ import {
   moscowWeek,
   VOICE_COVERAGE_START
 } from './metrics-calendar.policy.ts';
-import { conversionRow, readConversion, withLateConversionCoverage } from './metrics-conversion-history.repository.ts';
+import {
+  conversionRow,
+  readConversion,
+  readConversionCoverage,
+  withLateConversionCoverage
+} from './metrics-conversion-history.repository.ts';
 import {
   connectedRow,
   meaningfulRow,
   range,
   readHistory,
+  readHistoryGuard,
   retentionRow,
   weeklyRow
 } from './metrics-history.repository.ts';
@@ -50,6 +57,16 @@ function reportRows<F extends { date: string }, A, R>(
   });
 }
 
+function unfrozen(dates: number[], frozen: { date: string }[]) {
+  const storedDates = new Set(frozen.map((row) => row.date));
+  return dates.filter((day) => !storedDates.has(calendarDate(day)));
+}
+
+function liveInputs<T>(input: T | null): T {
+  if (input === null) throw new Error('Missing live metrics inputs');
+  return input;
+}
+
 type ReportDays = { start: number; end: number; from: string; to: string };
 const dayText = sql<string>`to_char(day, 'YYYY-MM-DD')`.as('date');
 const weekText = sql<string>`to_char(week, 'YYYY-MM-DD')`.as('date');
@@ -65,9 +82,7 @@ export function readMetricsReport(db: Database, dates: ReportDays, asOf: Date): 
       const lastWeek = moscowWeek(end);
       const firstMonday = calendarDate(firstWeek);
       const lastMonday = calendarDate(lastWeek);
-      const [history, conversion, groups, activity, connected, cohorts, conversions] = await Promise.all([
-        readHistory(trx, asOf, { activityFrom: new Date(moscowMidnight(start - 29)) }),
-        readConversion(trx, asOf),
+      const [groups, activity, connected, cohorts, conversions, coverage, guard] = await Promise.all([
         trx
           .selectFrom('metrics_live_group_weeks')
           .selectAll()
@@ -108,11 +123,67 @@ export function readMetricsReport(db: Database, dates: ReportDays, asOf: Date): 
           .where('week', '>=', sql<Date>`${firstMonday}::date`)
           .where('week', '<=', sql<Date>`${lastMonday}::date`)
           .where('frozen_at', 'is not', null)
-          .execute()
+          .execute(),
+        readConversionCoverage(trx, asOf, { start: firstWeek, end: lastWeek }),
+        readHistoryGuard(trx)
       ]);
 
       const days = range(start, end);
       const weeks = range(firstWeek, lastWeek, 7);
+      const liveGroups = unfrozen(weeks, groups);
+      const liveActivity = unfrozen(days, activity);
+      const liveConnected = unfrozen(days, connected);
+      const liveCohorts = unfrozen(weeks, cohorts);
+      const coverageByDate = new Map(coverage.map((row) => [row.date, row]));
+      // Materialization starts with the first observed conversion week.
+      const untrackedConversion = (week: number) =>
+        moscowMidnight(week + 7) <= (guard?.conversion_before?.getTime() ?? -Infinity) &&
+        !coverageByDate.has(calendarDate(week));
+      const liveConversion = unfrozen(weeks, conversions).filter((week) => !untrackedConversion(week));
+      const conversionStart = liveConversion[0];
+      const conversionEnd = liveConversion.at(-1);
+      const [history, conversion] = await Promise.all([
+        (async () => {
+          if (!liveGroups.length && !liveActivity.length && !liveConnected.length && !liveCohorts.length) return null;
+          // Earlier surviving observations establish cohort membership. The guard preserves
+          // first sightings before the scrub horizon in the milestone table.
+          const earliestCohortInput = Math.min(
+            liveCohorts[0] ?? Infinity,
+            guard?.voice_before && guard.activity_day && !guard.voice_dirty && !guard.activity_dirty
+              ? Math.min(moscowDay(+guard.voice_before), calendarDay(guard.activity_day))
+              : FIRST_DAY
+          );
+          const activityFrom = (liveActivity[0] ?? Infinity) - 29;
+          const activityThrough = (liveActivity.at(-1) ?? -Infinity) + 1;
+          const cohortFrom = liveCohorts.length ? earliestCohortInput : Infinity;
+          const cohortThrough = (liveCohorts.at(-1) ?? -Infinity) + 7;
+          const retentionThrough = cohortThrough + 28;
+          const window = (from: number, through: number) =>
+            Number.isFinite(from)
+              ? {
+                  from: new Date(moscowMidnight(from)),
+                  through: new Date(moscowMidnight(Math.min(moscowDay(+asOf) + 1, through)))
+                }
+              : null;
+          return readHistory(trx, asOf, {
+            report: {
+              activity: window(Math.min(activityFrom, cohortFrom), Math.max(activityThrough, retentionThrough)),
+              connected: window(
+                Math.min((liveConnected[0] ?? Infinity) - 29, cohortFrom),
+                Math.max((liveConnected.at(-1) ?? -Infinity) + 1, cohortThrough)
+              ),
+              voice: window(
+                Math.min(liveGroups[0] ?? Infinity, activityFrom, cohortFrom),
+                Math.max((liveGroups.at(-1) ?? -Infinity) + 7, activityThrough, retentionThrough)
+              ),
+              cohorts: window(liveCohorts[0] ?? Infinity, cohortThrough)
+            }
+          });
+        })(),
+        conversionStart !== undefined && conversionEnd !== undefined
+          ? readConversion(trx, asOf, { start: conversionStart, end: conversionEnd, coverage })
+          : null
+      ]);
       const toGroups = (row: (typeof groups)[number] | ReturnType<typeof weeklyRow>, date: string, frozen: boolean) =>
         stored(MetricsGroups, {
           date,
@@ -132,6 +203,7 @@ export function readMetricsReport(db: Database, dates: ReportDays, asOf: Date): 
       const previousDate = calendarDate(previousWeek);
       const comparableThrough = moscowMidnight(previousWeek) + asOf.getTime() - moscowMidnight(currentWeek);
       const previousComparable =
+        history &&
         lastWeek === currentWeek &&
         firstWeek <= previousWeek &&
         moscowMidnight(previousWeek) >= VOICE_COVERAGE_START &&
@@ -155,12 +227,12 @@ export function readMetricsReport(db: Database, dates: ReportDays, asOf: Date): 
         to,
         timezone: METRICS_TIMEZONE,
         definitionVersion: METRICS_DEFINITION,
-        groups: reportRows(weeks, groups, (date) => weeklyRow(history, date, asOf), toGroups),
+        groups: reportRows(weeks, groups, (date) => weeklyRow(liveInputs(history), date, asOf), toGroups),
         previousComparable,
         activity: reportRows(
           days,
           activity,
-          (date) => meaningfulRow(history, date, asOf),
+          (date) => meaningfulRow(liveInputs(history), date, asOf),
           (row, date, frozen) => {
             const coverage = stored(
               Type.Object({ dau: MetricsCoverage, wau: MetricsCoverage, mau: MetricsCoverage }),
@@ -189,7 +261,7 @@ export function readMetricsReport(db: Database, dates: ReportDays, asOf: Date): 
         connected: reportRows(
           days,
           connected,
-          (date) => connectedRow(history, date, asOf),
+          (date) => connectedRow(liveInputs(history), date, asOf),
           (row, date, frozen) => ({
             date,
             frozen,
@@ -202,7 +274,7 @@ export function readMetricsReport(db: Database, dates: ReportDays, asOf: Date): 
         retention: reportRows(
           weeks,
           cohorts,
-          (date) => retentionRow(history, date, asOf),
+          (date) => retentionRow(liveInputs(history), date, asOf),
           (row, date, frozen) => {
             const coverage = stored(
               Type.Object({
@@ -235,7 +307,7 @@ export function readMetricsReport(db: Database, dates: ReportDays, asOf: Date): 
         conversion: reportRows(
           weeks,
           conversions,
-          (date) => conversionRow(conversion, date, asOf),
+          (date) => conversionRow(untrackedConversion(date) ? null : liveInputs(conversion), date, asOf),
           (row, date, frozen) => {
             const virality = stored(
               Type.Object({
@@ -250,9 +322,7 @@ export function readMetricsReport(db: Database, dates: ReportDays, asOf: Date): 
               frozen,
               asOf: row.as_of.toISOString(),
               matureAt: row.mature_at.toISOString(),
-              coverage: frozen
-                ? withLateConversionCoverage(coverage, conversionRow(conversion, calendarDay(date), asOf).coverage)
-                : coverage,
+              coverage: frozen ? withLateConversionCoverage(coverage, coverageByDate.get(date)) : coverage,
               funnel: row.funnel,
               registration: row.registration,
               sources: row.sources,

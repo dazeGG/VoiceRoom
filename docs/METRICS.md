@@ -31,7 +31,9 @@ and resolves the person from its session or the existing guest browser key.
 
 The conversion intake receives only an event kind, an optional random guest
 UUID, a room ID for room events and a coarse category when applicable. It
-keeps one valid entry per person and room for each 30-day window. Initial room
+keeps one valid entry per person and room for each 30-day window. Capture
+classifies the entry using the strong link available at the time and stores
+the earliest eligible attempt time. Cleanup cannot reopen a stored window. Initial room
 links and room links handed to a running desktop shell create entries, including
 those that use shallow navigation. Room creation, previews, reloads and returns
 leave the entry count unchanged. The caller marks an explicit action in the
@@ -88,8 +90,11 @@ respective conversion detail and links.
 The staff endpoint `GET /api/admin/metrics` requires `stats.view`. It accepts
 up to 366 inclusive Moscow dates and defaults to the latest 30. Weekly rows
 cover the calendar weeks intersecting those dates. A repeatable-read snapshot
-combines the current definitions for open periods with the stored totals,
-coverage and calculation time for frozen periods.
+reads stored totals, coverage and calculation time first. Live queries use
+the open periods and the dates needed for rolling windows, cohort returns,
+and funnel attribution. An entirely frozen report reads the stored rows and
+anonymous conversion coverage counters only. Overview refreshes this
+report every five minutes and when the window gains focus.
 
 | Screen | Measures |
 |---|---|
@@ -98,7 +103,7 @@ coverage and calculation time for frozen periods.
 | «Продукт» | First-observed account and guest cohorts with W1, W2 and W4 counts and denominators. An eligible return week with no return shows zero. An untracked or future week is unavailable, an incomplete one is provisional, and cohorts below five have counts without rates. |
 | «Продукт» | The 30-day voice and registration funnels, source counts and known/unknown creator summaries. The creator breakdown contains anonymous weekly rows sorted by the four counts. Creator numbers have no continuity across weeks. Older frozen rows may only have known/unknown totals. |
 | «Продукт» | Links to call history and feedback for loss, jitter and latency. Acquisition and desktop installation measures are reserved for later phases. |
-| «Люди» | Account and guest lists paginated by last observation, with up to 90 selected Moscow dates and filters for voice or a linked account. Detail shows milestones, coverage, recent qualifying actions and up to eight short room references. A named guest is shown under a pseudonym with the most recent in-window voice name if unlinked. Linked guests open the current account card through an opaque reference. |
+| «Люди» | Account and guest lists paginated by last observation, with up to 90 selected Moscow dates and filters for voice or a linked account. A row contains an opaque reference, kind, account display name or guest pseudonym, the Moscow week of first observation, the date of last observation and a recency bucket. Detail shows milestones, coverage, recent qualifying actions and up to eight short room references. Detail also shows the most recent in-window voice name for unlinked guests or an opaque reference to the current account card for linked guests. |
 
 Voice steps count distinct people and must occur in order within one room:
 valid link open, explicit attempt, confirmed admission, then five continuous
@@ -130,7 +135,9 @@ approximation. The reporting migration keeps acceptance fields, archived
 attribution and audit records through rollback.
 
 For a guest message, the chat repository uses the authenticated voice seat
-and captures the guest attribution after the message commits. The capture
-stores the action key and time without message content or a room identifier.
-It survives temporary room deletion, expires under the same materialize-before-
-scrub lock and is removed by guest erasure.
+and captures the guest attribution after the message commits. Capture stores
+the action key and time without message content or a room identifier. At most
+two captures run at once. They use 1.5-second SQL statement and lock timeouts
+and run independently of the maintenance advisory lock. The detail survives
+room and message deletion. The database guard permits deletion in guest
+erasure or in scheduled cleanup after materialization covers the cutoff.

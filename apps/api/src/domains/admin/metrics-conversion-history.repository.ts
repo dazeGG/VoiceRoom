@@ -15,37 +15,128 @@ import {
 } from './metrics-calendar.policy.ts';
 import { conversionTotals, conversionWeeks, ENTRY_WINDOW_MS, LINK_DELAY_MS } from './metrics-conversion.policy.ts';
 
-export async function readConversion(db: Database, asOf: Date) {
-  const [coverage, opens, attempts, stays, creators, links, registrations] = await Promise.all([
+export function readConversionCoverage(db: Database, asOf: Date, weeks?: { start: number; end: number }) {
+  return db
+    .selectFrom('metrics_conversion_coverage')
+    .selectAll()
+    .select(sql<string>`to_char(week, 'YYYY-MM-DD')`.as('date'))
+    .where('first_at', '<=', asOf)
+    .$call((query) =>
+      weeks
+        ? query
+            .where('week', '>=', sql<Date>`${calendarDate(weeks.start)}::date`)
+            .where('week', '<=', sql<Date>`${calendarDate(weeks.end)}::date`)
+        : query
+    )
+    .execute();
+}
+
+type CaptureCoverage = Awaited<ReturnType<typeof readConversionCoverage>>[number];
+
+export async function readConversion(
+  db: Database,
+  asOf: Date,
+  weeks?: { start: number; end: number; coverage: CaptureCoverage[] }
+) {
+  const start = weeks ? moscowMidnight(weeks.start) : 0;
+  const end = weeks ? moscowMidnight(weeks.end + 7) : +asOf;
+  const from = new Date(start - ENTRY_WINDOW_MS - LINK_DELAY_MS);
+  const through = new Date(end + ENTRY_WINDOW_MS);
+  const [coverage, opens, attempts, stays, registrations, firstCapture] = await Promise.all([
+    weeks?.coverage ?? readConversionCoverage(db, asOf),
     db
-      .selectFrom('metrics_conversion_coverage')
+      .selectFrom('metrics_link_opens')
       .selectAll()
-      .select(sql<string>`to_char(week, 'YYYY-MM-DD')`.as('date'))
-      .where('first_at', '<=', asOf)
+      .where('at', '<=', asOf)
+      .where('starts_window', '=', true)
+      .$if(weeks !== undefined, (query) => query.where('at', '>=', from).where('at', '<', new Date(end)))
       .execute(),
-    db.selectFrom('metrics_link_opens').selectAll().where('at', '<=', asOf).execute(),
-    db.selectFrom('metrics_voice_attempts').selectAll().where('at', '<=', asOf).orderBy('at').execute(),
+    db
+      .selectFrom('metrics_voice_attempts')
+      .selectAll()
+      .where('at', '<=', asOf)
+      .orderBy('at')
+      .$if(weeks !== undefined, (query) => query.where('at', '>=', from).where('at', '<', through))
+      .execute(),
     db
       .selectFrom('voice_sessions')
       .select(['room_id', 'guest_id', 'user_id', 'metrics_admitted_at', 'joined_at', 'left_at', 'metrics_left_at'])
       .where('metrics_admitted_at', 'is not', null)
       .where('room_id', 'is not', null)
       .where('left_at', '<=', asOf)
+      .$if(weeks !== undefined, (query) => query.where('left_at', '>', from).where('joined_at', '<', through))
       .orderBy('metrics_admitted_at')
       .execute(),
-    db.selectFrom('metrics_room_creators').selectAll().where('at', '<=', asOf).execute(),
-    db.selectFrom('metrics_strong_links').selectAll().where('at', '<=', asOf).execute(),
-    db.selectFrom('metrics_registration_sources').selectAll().where('at', '<=', asOf).execute()
+    db
+      .selectFrom('metrics_registration_sources')
+      .selectAll()
+      .where('at', '<=', asOf)
+      .$if(weeks !== undefined, (query) => query.where('at', '>=', new Date(start)).where('at', '<', new Date(end)))
+      .execute(),
+    weeks &&
+      db
+        .selectFrom('metrics_conversion_coverage')
+        .select('first_at')
+        .where('first_at', '<=', asOf)
+        .orderBy('week')
+        .limit(1)
+        .executeTakeFirst()
   ]);
+  const roomIds = [...new Set(opens.map((row) => row.room_id))];
+  const creators = await db
+    .selectFrom('metrics_room_creators')
+    .selectAll()
+    .where('at', '<=', asOf)
+    .$if(weeks !== undefined, (query) =>
+      query
+        .where('at', '>=', new Date(+asOf - CONVERSION_KEEP_MS))
+        .where((eb) =>
+          eb.or([
+            eb.and([eb('at', '>=', new Date(start)), eb('at', '<', new Date(end))]),
+            ...(roomIds.length ? [eb('room_id', 'in', roomIds)] : [])
+          ])
+        )
+    )
+    .execute();
+  const guests = new Set([
+    ...[...opens, ...attempts, ...creators].flatMap((row) =>
+      row.namespace === 'guest' && row.person_id ? [row.person_id] : []
+    ),
+    ...stays.flatMap((row) => (row.guest_id ? [row.guest_id] : []))
+  ]);
+  const links = await db
+    .selectFrom('metrics_strong_links')
+    .selectAll()
+    .where('at', '<=', asOf)
+    .$if(weeks !== undefined, (query) =>
+      query.where((eb) =>
+        eb.or([
+          ...(guests.size ? [eb('guest_id', 'in', [...guests])] : []),
+          ...(registrations.length
+            ? [
+                eb(
+                  'account_id',
+                  'in',
+                  registrations.map((row) => row.account_id)
+                )
+              ]
+            : [])
+        ])
+      )
+    )
+    .execute();
   const rowsByWeek = new Map(coverage.map((row) => [calendarDay(row.date), row]));
-  const mapEvent = (row: (typeof opens)[number]) => ({
+  const mapEvent = (row: (typeof attempts)[number]) => ({
     person: personKey(row.namespace === 'guest' ? 'guest' : 'account', row.person_id),
     room: row.room_id,
     at: row.at.getTime()
   });
-  const weeks = conversionWeeks(
+  const totals = conversionWeeks(
     {
-      opens: opens.map(mapEvent),
+      opens: opens.map((row) => ({
+        ...mapEvent(row),
+        attemptFrom: row.attempt_from?.getTime() ?? row.at.getTime() - LINK_DELAY_MS
+      })),
       attempts: attempts.map(mapEvent),
       stays: stays.flatMap((row) => {
         const person = row.user_id
@@ -86,21 +177,22 @@ export async function readConversion(db: Database, asOf: Date) {
   );
 
   const observedFrom = Math.min(
+    firstCapture?.first_at.getTime() ?? Infinity,
     ...coverage.map((row) => row.first_at.getTime()),
     ...creators.map((row) => row.at.getTime()),
     ...registrations.map((row) => row.at.getTime())
   );
-  return { weeks, rowsByWeek, observedFrom, stays };
+  return { weeks: totals, rowsByWeek, observedFrom, stays };
 }
 
 type Conversion = Awaited<ReturnType<typeof readConversion>>;
 
-export function conversionRow(conversion: Conversion, week: number, asOf: Date, freeze = false) {
+export function conversionRow(conversion: Conversion | null, week: number, asOf: Date, freeze = false) {
   const start = moscowMidnight(week);
   const end = moscowMidnight(week + 7);
   const matureAt = end + ENTRY_WINDOW_MS;
   const now = asOf.getTime();
-  const captured = conversion.rowsByWeek.get(week);
+  const captured = conversion?.rowsByWeek.get(week);
   return {
     week: calendarDate(week),
     definition_version: METRICS_DEFINITION,
@@ -109,7 +201,7 @@ export function conversionRow(conversion: Conversion, week: number, asOf: Date, 
     mature_at: new Date(matureAt),
     frozen_at: freeze ? asOf : null,
     coverage: {
-      ...metricsCoverage(start, end, conversion.observedFrom, now),
+      ...metricsCoverage(start, end, conversion?.observedFrom ?? Infinity, now),
       partial: true,
       provisional: matureAt > now,
       legacyClientsUntracked: true,
@@ -120,17 +212,18 @@ export function conversionRow(conversion: Conversion, week: number, asOf: Date, 
       attempts: captured?.attempts ?? 0,
       identifiedAttempts: captured?.identified_attempts ?? 0
     },
-    ...conversionTotals(conversion.weeks.get(week))
+    ...conversionTotals(conversion?.weeks.get(week))
   };
 }
 
 export function withLateConversionCoverage<T extends { sightings: number; linkOpens: number; attempts: number }>(
   frozen: T,
-  current: ReturnType<typeof conversionRow>['coverage']
+  current: CaptureCoverage | undefined
 ) {
+  if (!current) return frozen;
   const late =
     Math.max(0, current.sightings - frozen.sightings) +
-    Math.max(0, current.linkOpens - frozen.linkOpens) +
+    Math.max(0, current.link_opens - frozen.linkOpens) +
     Math.max(0, current.attempts - frozen.attempts);
   return late ? { ...frozen, late_records: late, partial: true } : frozen;
 }

@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue';
 import { ENTRY_SOURCES, type MetricsConversion } from '@voiceroom/shared/contracts/metrics';
 import { formatDay } from '../../format.ts';
-import { EmptyState, Panel, Select, Stat, Stats } from '../../ui';
+import { EmptyState, Panel, Select, Stat, Stats, TableScroll } from '../../ui';
 import { coverageText, hasCoverage, moscowMoment, SOURCE_LABELS } from '../metric-report.ts';
 
 const props = defineProps<{ weeks: MetricsConversion[] }>();
@@ -77,7 +77,7 @@ const creatorGroups = computed(() =>
       </Stats>
     </Panel>
     <Panel title="Приглашения и рост по создателям" flush>
-      <div class="admin-product__scroll" role="region" aria-label="Приглашения по создателям" tabindex="0">
+      <TableScroll class="admin-product__scroll" label="Приглашения по создателям">
         <table class="admin-product__table">
           <thead>
             <tr>
@@ -92,7 +92,7 @@ const creatorGroups = computed(() =>
             </tr>
           </tbody>
         </table>
-      </div>
+      </TableScroll>
       <p v-if="!week.virality.creators" class="admin-product__foot admin-metric-note">
         Разбивка по создателям недоступна за эту неделю.
       </p>

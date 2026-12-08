@@ -8,10 +8,12 @@ import { RoomCreated, RoomStatus } from '@voiceroom/shared/contracts/rooms';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import type { TSchema } from 'typebox';
+import { sql } from 'kysely';
 import { createTestDatabase } from '../../db-harness.ts';
 import { readHistory } from '../../../src/domains/admin/metrics-history.repository.ts';
 import { personKey } from '../../../src/domains/admin/metrics-activity.policy.ts';
 import { kyselyOn } from '../../../src/platform/db/kysely.ts';
+import { lockKeys, lockXact } from '../../../src/platform/db/locks.ts';
 import {
   cookieFrom,
   request,
@@ -415,6 +417,51 @@ test('chat API still protects active voice peer identities', async (t) => {
       history.actions.some((event) => event.person === personKey('guest', guestId) && event.action === 'message')
     );
     assert.ok(!JSON.stringify(valid.body).includes(guestId));
+
+    const maintenance = await pool.connect();
+    try {
+      await maintenance.query('BEGIN');
+      await lockXact(kyselyOn(maintenance), lockKeys.metricsHistory);
+      const send = (text: string) =>
+        postJson(socketPath, `/api/rooms/${created.body.roomId}/chat`, RoomMessageAnswer, {
+          peerId: PEER_ID,
+          sessionToken: TOKEN,
+          text
+        });
+      const withLockHeld = await send('capture while the history lock is held');
+      assert.equal(withLockHeld.status, 201);
+      const capturedUnderLock = () =>
+        db
+          .selectFrom('metrics_guest_messages')
+          .select('message_id')
+          .where('message_id', '=', withLockHeld.body.message.id)
+          .executeTakeFirst();
+      for (let attempt = 0; attempt < 40 && !(await capturedUnderLock()); attempt++) await setTimeout(10);
+      assert.ok(await capturedUnderLock(), 'capture does not wait on the history lock');
+
+      // Simulate slow analytics writes long enough to make capture concurrency observable.
+      await maintenance.query('LOCK TABLE metrics_guest_messages IN SHARE MODE');
+      const burst = Promise.all(Array.from({ length: 14 }, (_, index) => send(`burst ${index}`)));
+      const result = await Promise.race([burst, setTimeout(1200, null, { ref: false })]);
+      assert.ok(
+        result?.every((posted) => posted.status === 201),
+        'guest sends finish while metrics writes are blocked'
+      );
+      const { rows } = await sql<{ waiting: number }>`
+        SELECT count(*)::int AS waiting FROM pg_locks
+        WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database())
+          AND (relation = 'metrics_guest_messages'::regclass OR locktype = 'advisory') AND NOT granted
+      `.execute(db);
+      assert.equal(rows[0]?.waiting, 2, 'only two detached captures hold pool connections');
+      const status = await Promise.race([
+        getJson(socketPath, `/api/rooms/${created.body.roomId}/chat`, RoomChat),
+        setTimeout(750, null, { ref: false })
+      ]);
+      assert.equal(status?.status, 200, 'an ordinary read can get a pool connection during capture');
+    } finally {
+      await maintenance.query('ROLLBACK');
+      maintenance.release();
+    }
 
     await pool.query(`
       CREATE FUNCTION fail_guest_message_metrics() RETURNS trigger LANGUAGE plpgsql AS $$

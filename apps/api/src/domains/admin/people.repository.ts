@@ -3,8 +3,15 @@ import { sql } from 'kysely';
 import { OFFICIAL_ACCOUNT_ID } from '@voiceroom/shared/official-account';
 import type { PeoplePage, PeopleQuery, PersonDetail } from '@voiceroom/shared/contracts/metrics';
 import type { Database } from '../../platform/db/kysely.ts';
-import { personKey, voiceActivityDays } from './metrics-activity.policy.ts';
-import { DAY_MS, moscowDay, moscowMidnight, VOICE_COVERAGE_START } from './metrics-calendar.policy.ts';
+import { voiceActivityDays } from './metrics-activity.policy.ts';
+import {
+  calendarDate,
+  DAY_MS,
+  moscowDay,
+  moscowMidnight,
+  moscowWeek,
+  VOICE_COVERAGE_START
+} from './metrics-calendar.policy.ts';
 import { readHistory } from './metrics-history.repository.ts';
 
 type Summary = PeoplePage['items'][number];
@@ -28,11 +35,17 @@ function opaque(namespace: string, id: ReturnType<typeof sql.ref>, secret: strin
   return sql<string>`'person-' || encode(sha256(convert_to(${namespace} || ':' || ${id} || ':' || ${secret}, 'UTF8')), 'hex')`;
 }
 
-function project(row: PersonRow, cutoff: Date): Summary {
+function identity(row: Pick<PersonRow, 'ref' | 'kind' | 'account_name'>) {
   return {
     ref: row.ref,
     kind: row.kind,
-    label: row.account_name ?? row.ref.slice(7, 17),
+    label: row.account_name ?? row.ref.slice(7, 17)
+  };
+}
+
+function project(row: PersonRow, cutoff: Date): PersonDetail['person'] {
+  return {
+    ...identity(row),
     voiceName: row.voice_name,
     accountRef: row.account_ref,
     firstSeenAt: row.first_seen.toISOString(),
@@ -48,8 +61,9 @@ function project(row: PersonRow, cutoff: Date): Summary {
 
 type PeopleWindow = { asOf: Date; cutoff: Date; secret: string };
 
-function observations(kind: PeopleQuery['kind'], { asOf, cutoff, secret }: PeopleWindow) {
+function observations(kind: PeopleQuery['kind'], { asOf, cutoff, secret }: PeopleWindow, ref?: string) {
   const account = kind === 'account';
+  const person = (column: string) => (ref ? sql`AND ${opaque(kind, sql.ref(column), secret)} = ${ref}` : sql``);
   const identity = sql.ref(account ? 'v.user_id' : 'v.guest_id');
   const confirmed = sql<Date>`coalesce(v.metrics_admitted_at, v.joined_at)`;
   const firstConnectedDay = new Date(
@@ -60,11 +74,13 @@ function observations(kind: PeopleQuery['kind'], { asOf, cutoff, secret }: Peopl
     UNION ALL SELECT u.id, u.created_at, u.created_at, NULL, u.created_at, u.created_at, u.created_at,
       u.created_at < ${new Date(VOICE_COVERAGE_START)}
     FROM users u WHERE u.deleted_at IS NULL AND u.created_at <= ${asOf} AND u.id <> ${OFFICIAL_ACCOUNT_ID}
+      ${person('u.id')}
     UNION ALL SELECT d.user_id, d.day::timestamp AT TIME ZONE 'Europe/Moscow',
       d.day::timestamp AT TIME ZONE 'Europe/Moscow', NULL, NULL,
       d.day::timestamp AT TIME ZONE 'Europe/Moscow', d.day::timestamp AT TIME ZONE 'Europe/Moscow', true
     FROM user_activity_days d WHERE d.day >= (${firstConnectedDay} AT TIME ZONE 'Europe/Moscow')::date
       AND d.day <= (${asOf} AT TIME ZONE 'Europe/Moscow')::date
+      ${person('d.user_id')}
   `
     : sql``;
   return sql`
@@ -74,26 +90,29 @@ function observations(kind: PeopleQuery['kind'], { asOf, cutoff, secret }: Peopl
       FROM voice_sessions v
       LEFT JOIN rooms r ON r.id = v.room_id
       WHERE ${identity} IS NOT NULL AND v.joined_at >= ${cutoff} AND v.left_at <= ${asOf}
+        ${person(account ? 'v.user_id' : 'v.guest_id')}
         AND (NOT v.metrics_admission_tracked OR v.metrics_admitted_at IS NOT NULL)
         AND coalesce(v.metrics_room_kind, r.kind, v.room_kind, '') <> 'meet'
     ), sightings AS (
       SELECT person_id, first_seen_at AS first_seen, last_seen_at AS last_seen, first_voice_at AS first_voice,
         registered_at AS registered, source_from, source_through, coverage_partial AS partial
       FROM metrics_person_milestones WHERE namespace = ${kind} AND first_seen_at <= ${asOf}
+        ${person('person_id')}
       UNION ALL SELECT person_id, min(first_voice), max(left_at), min(first_voice), NULL, min(first_voice),
         max(left_at), bool_or(partial)
       FROM recent_voice GROUP BY person_id
       UNION ALL SELECT person_id, min(at), max(at), NULL, NULL, min(at), max(at), true
       FROM metrics_room_creators WHERE namespace = ${kind} AND person_id IS NOT NULL AND at >= ${cutoff} AND at <= ${asOf}
+      ${person('person_id')}
       GROUP BY person_id
       ${
         account
           ? sql``
           : sql`UNION ALL SELECT guest_id::text, min(at), max(at), NULL, NULL, min(at), max(at), true
-        FROM metrics_guest_messages WHERE at >= ${cutoff} AND at <= ${asOf} GROUP BY guest_id
+        FROM metrics_guest_messages WHERE at >= ${cutoff} AND at <= ${asOf} ${person('guest_id')} GROUP BY guest_id
         UNION ALL SELECT guest_id::text, greatest(first_seen_at, ${cutoff}), at, NULL, NULL,
           greatest(first_seen_at, ${cutoff}), at, true
-        FROM metrics_guest_sightings WHERE at >= ${cutoff} AND at <= ${asOf}`
+        FROM metrics_guest_sightings WHERE at >= ${cutoff} AND at <= ${asOf} ${person('guest_id')}`
       }
       ${initialAccounts}
     ), milestones AS (
@@ -104,10 +123,14 @@ function observations(kind: PeopleQuery['kind'], { asOf, cutoff, secret }: Peopl
     ), people AS (
       SELECT m.person_id AS id, ${opaque(kind, sql.ref('m.person_id'), secret)} AS ref, ${kind} AS kind,
         ${account ? sql`coalesce(nullif(u.display_name, ''), u.login)` : sql`NULL`} AS account_name,
-        CASE WHEN u.id IS NULL AND ${!account} THEN (
+        ${
+          ref && !account
+            ? sql`CASE WHEN u.id IS NULL THEN (
           SELECT guest_name FROM recent_voice v WHERE v.person_id = m.person_id
             AND nullif(v.guest_name, '') IS NOT NULL ORDER BY v.left_at DESC, v.guest_name LIMIT 1
-        ) END AS voice_name,
+        ) END`
+            : sql`NULL`
+        } AS voice_name,
         CASE WHEN u.id IS NOT NULL THEN ${opaque('account', sql.ref('u.id'), secret)} END AS account_ref,
         m.first_seen, m.last_seen, m.first_voice, m.registered, m.source_from, m.source_through, m.partial
       FROM milestones m
@@ -135,21 +158,30 @@ export async function listPeople(db: Database, query: PeopleQuery, window: Peopl
       : filter === 'linked' && kind === 'guest'
         ? sql`AND account_ref IS NOT NULL`
         : sql``;
-  const { rows } = await sql<PersonRow>`
+  const { rows } = await sql<Pick<PersonRow, 'ref' | 'kind' | 'account_name' | 'first_seen' | 'last_seen'>>`
     ${observations(kind, window)}
-    SELECT * FROM people WHERE last_seen >= ${from} AND last_seen < ${through} ${extra}
+    SELECT ref, kind, account_name, first_seen, last_seen
+    FROM people WHERE last_seen >= ${from} AND last_seen < ${through} ${extra}
     ORDER BY last_seen DESC, ref LIMIT ${limit + 1} OFFSET ${offset}
   `.execute(db);
   return {
-    items: rows.slice(0, limit).map((row) => project(row, window.cutoff)),
+    items: rows.slice(0, limit).map((row): Summary => {
+      const lastSeen = moscowDay(+row.last_seen);
+      const age = moscowDay(+window.asOf) - lastSeen;
+      return {
+        ...identity(row),
+        firstSeenWeek: calendarDate(moscowWeek(moscowDay(+row.first_seen))),
+        lastSeenDate: calendarDate(lastSeen),
+        activity: age < 7 ? 'within_7_days' : age < 30 ? 'within_30_days' : 'older'
+      };
+    }),
     nextOffset: rows.length > limit && offset + limit <= 10000 ? offset + limit : null
   };
 }
 
 async function findPerson(db: Database, ref: string, kind: PeopleQuery['kind'], window: PeopleWindow) {
-  const { rows } = await sql<PersonRow>`${observations(kind, window)} SELECT * FROM people WHERE ref = ${ref}`.execute(
-    db
-  );
+  const { rows } =
+    await sql<PersonRow>`${observations(kind, window, ref)} SELECT * FROM people WHERE ref = ${ref}`.execute(db);
   return rows[0];
 }
 
@@ -171,7 +203,7 @@ export async function readPerson(db: Database, ref: string, window: PeopleWindow
 
   if (!person.expired) {
     const [history, touches] = await Promise.all([
-      readHistory(db, asOf, { detailFrom: cutoff }),
+      readHistory(db, asOf, { detailFrom: cutoff, person: { namespace: row.kind, id: row.id } }),
       db
         .selectFrom('metrics_link_opens')
         .select(['room_id', 'at'])
@@ -199,12 +231,9 @@ export async function readPerson(db: Database, ref: string, window: PeopleWindow
         )
         .execute()
     ]);
-    const key = personKey(row.kind, row.id);
-    for (const action of history.actions) {
-      if (action.person === key) actions[action.action]++;
-    }
+    for (const action of history.actions) actions[action.action]++;
     for (const stay of history.stays) {
-      if (stay.person !== key || stay.kind === 'meet') continue;
+      if (stay.kind === 'meet') continue;
       if (voiceActivityDays(stay)) actions.voice++;
       if (stay.room) remember(stay.room, stay.left);
     }
