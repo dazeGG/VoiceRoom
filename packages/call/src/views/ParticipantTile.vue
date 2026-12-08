@@ -117,6 +117,7 @@ function handleKeydown(event: KeyboardEvent): void {
       'participant',
       `participant--${variant}`,
       {
+        'participant--static': staticTile,
         'participant--local': participant.isLocal,
         'participant--deafened': connected && participant.deafened,
         'participant--muted': connected && participant.muted,
