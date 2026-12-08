@@ -13,6 +13,7 @@ import {
 import type { Database } from '../../platform/db/kysely.ts';
 import {
   calendarDate,
+  calendarDay,
   METRICS_DEFINITION,
   METRICS_TIMEZONE,
   moscowDay,
@@ -20,7 +21,7 @@ import {
   moscowWeek,
   VOICE_COVERAGE_START
 } from './metrics-calendar.policy.ts';
-import { conversionRow, readConversion } from './metrics-conversion-history.repository.ts';
+import { conversionRow, readConversion, withLateConversionCoverage } from './metrics-conversion-history.repository.ts';
 import {
   connectedRow,
   meaningfulRow,
@@ -138,7 +139,7 @@ export function readMetricsReport(db: Database, dates: ReportDays, asOf: Date): 
         !groups.some((row) => row.date === previousDate)
           ? toGroups(
               weeklyRow(
-                { ...history, stays: history.stays.filter((stay) => stay.left <= comparableThrough) },
+                { ...history, stays: history.stays.filter((stay) => stay.closed <= comparableThrough) },
                 previousWeek,
                 asOf,
                 comparableThrough
@@ -243,12 +244,15 @@ export function readMetricsReport(db: Database, dates: ReportDays, asOf: Date): 
               }),
               row.virality
             );
+            const coverage = stored(MetricsConversion.properties.coverage, row.coverage);
             return stored(MetricsConversion, {
               date,
               frozen,
               asOf: row.as_of.toISOString(),
               matureAt: row.mature_at.toISOString(),
-              coverage: row.coverage,
+              coverage: frozen
+                ? withLateConversionCoverage(coverage, conversionRow(conversion, calendarDay(date), asOf).coverage)
+                : coverage,
               funnel: row.funnel,
               registration: row.registration,
               sources: row.sources,

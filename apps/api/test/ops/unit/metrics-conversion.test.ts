@@ -69,7 +69,7 @@ test('strict funnel requires ordered attempts, confirmed continuous overlap and 
   assert.equal(totals.virality.unknownCreators.linkedRegistrations, 2);
 });
 
-test('multiple tabs of the entrant cannot create activation and an attempt after admission is out of order', () => {
+test('an attempt after all admissions is out of order even when the link request arrived late', () => {
   const at = Date.parse('2027-01-04T12:00Z');
   const person = 'guest:person';
   const room = 'main';
@@ -79,11 +79,11 @@ test('multiple tabs of the entrant cannot create activation and an attempt after
   const totals = conversionTotals(
     conversionWeeks(
       {
-        opens: [{ ...match, at }],
+        opens: [{ ...match, at: at + 10_000 }],
         attempts: [{ ...match, at: at + 2_000 }],
         stays: [
           { ...before, left: at + 600_000 },
-          { ...match, at: at + 2_000, left: at + 600_000 }
+          { ...match, at: at + 1_500, left: at + 600_000 }
         ],
         creators: [],
         strong: [],
@@ -92,6 +92,29 @@ test('multiple tabs of the entrant cannot create activation and an attempt after
       at + DAY_MS
     ).get(week)
   );
-  assert.equal(totals.funnel.admissions, 1);
+  assert.equal(totals.funnel.attempts, 1);
+  assert.equal(totals.funnel.admissions, 0);
   assert.equal(totals.funnel.activations, 0);
+});
+
+test('a link received two minutes after the attempt can complete the voice funnel', () => {
+  const at = Date.parse('2027-01-04T12:00Z');
+  const entrant = { person: 'guest:entrant', room: 'main' };
+  const week = moscowWeek(moscowDay(at));
+  const input: ConversionInput = {
+    opens: [{ ...entrant, at: at + 120_000 }],
+    attempts: [{ ...entrant, at }],
+    stays: [entrant, { ...entrant, person: 'guest:peer' }].map((person) => ({
+      ...person,
+      at: at + 10,
+      left: at + 300_010
+    })),
+    creators: [],
+    strong: [],
+    registrations: []
+  };
+  const funnel = () => conversionTotals(conversionWeeks(input, at + DAY_MS).get(week)).funnel;
+  assert.deepEqual(funnel(), { entries: 1, attempts: 1, admissions: 1, activations: 1 });
+  input.opens = [{ ...entrant, at: at + 120_001 }];
+  assert.deepEqual(funnel(), { entries: 1, attempts: 0, admissions: 0, activations: 0 });
 });

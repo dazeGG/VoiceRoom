@@ -15,6 +15,7 @@ import { applyDesktopBoundaryToDocument } from '@/platform/desktop-boundary';
 import {
   buildAppRoomLink,
   consumeInAppRoomNavigation,
+  initialRoomEntryReason,
   launchAppLink,
   readOpenInAppSignals,
   shouldOfferOpenInApp
@@ -44,6 +45,7 @@ const loggingOut = ref(false);
 const guestContinuedInBrowser = ref(false);
 let guestAppLaunched = false;
 const inAppNavigation = ref(false);
+const explicitRoomEntry = ref(false);
 // Guests auto-join as soon as RoomPage mounts, so the offer is decided before
 // it renders. Signed-in users get the same offer from LobbyPage.
 const guestOpenInApp = computed(
@@ -73,6 +75,7 @@ function openGuestRoomInApp(): void {
 onMounted(() => {
   // Read before boundaryReady so the offer below never sees a stale mark.
   inAppNavigation.value = consumeInAppRoomNavigation();
+  explicitRoomEntry.value = initialRoomEntryReason() === 'join';
   const policy = applyDesktopBoundaryToDocument();
   desktopAllowed.value = policy.desktopAllowed;
   roomAllowed.value = policy.roomClientAllowed;
@@ -173,7 +176,7 @@ async function handleLogout(): Promise<void> {
     <RoomPage
       :key="`${roomId}:${session.user?.id ?? ''}`"
       :room-id="roomId"
-      :explicit-auto-join="guestContinuedInBrowser"
+      :explicit-auto-join="guestContinuedInBrowser || explicitRoomEntry"
       auto-join
     >
       <template #callSettings="{ open, close }">

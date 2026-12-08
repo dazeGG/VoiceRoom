@@ -112,6 +112,7 @@ export type FinishedVoiceSession = {
   admittedAt?: number;
   admissionTracked?: boolean;
   leftAt: number;
+  metricsLeftAt?: number;
   /** Its voice, minute by minute; none when it sent no stats. */
   minutes?: readonly VoiceMinuteSample[];
   events?: readonly StayEvent[];
@@ -177,6 +178,12 @@ export function createVoiceSessionRepository({
             metrics_admission_tracked: session.admissionTracked ?? false,
             metrics_admitted_at: session.admittedAt === undefined ? null : new Date(session.admittedAt),
             left_at: new Date(Math.max(session.leftAt, session.joinedAt)),
+            metrics_left_at:
+              session.metricsLeftAt === undefined
+                ? null
+                : new Date(
+                    Math.min(session.leftAt, Math.max(session.metricsLeftAt, session.admittedAt ?? session.joinedAt))
+                  ),
             join_timing: session.joinTiming ? JSON.stringify(session.joinTiming) : null
           }))
         )

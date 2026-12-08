@@ -1,6 +1,9 @@
 import { expect, test, vi } from 'vitest';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { foregroundEntrySource, startConversionCapture } from '@/platform/conversion-capture';
+import { createPinia, setActivePinia } from 'pinia';
+import { useLobbyRouting } from '@/features/home/model/use-lobby-routing';
+import { useRoomNavigationStore } from '@/features/home/model/room-navigation.store';
 import { setDesktopWindowVisible } from '@/platform/app-visibility';
 import { shallowPush } from '@/shared/utils/shallow-routing';
 import { stubFetch } from '../fixtures/fetch';
@@ -18,17 +21,21 @@ test('classifies only room links, the CTA marker, the desktop bridge, listed cam
   expect(guess('/app')).toBe('direct');
 });
 
-test('one visible sighting per load, another only after a long hidden interval, and no open on shallow navigation', async () => {
-  const routes = createRouter({
+function makeRouter() {
+  return createRouter({
     history: createMemoryHistory(),
     routes: [
       { path: '/app', component: {}, meta: { routeId: '/app' } },
       { path: '/r/:roomId', component: {}, meta: { routeId: '/r/[roomId]' } }
     ]
   });
+}
+
+test('one visible sighting per load, another only after thirty hidden minutes, and no referer on intake', async () => {
+  const routes = makeRouter();
   const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
-  const { calls } = stubFetch({ 'POST /api/metrics/conversion': { body: { ok: true } } });
+  const { calls, fetchMock } = stubFetch({ 'POST /api/metrics/conversion': { body: { ok: true } } });
   setDesktopWindowVisible(false);
   await routes.push('/r/first');
   const stop = startConversionCapture(routes);
@@ -36,6 +43,7 @@ test('one visible sighting per load, another only after a long hidden interval, 
     expect(calls).toHaveLength(0);
     setDesktopWindowVisible(true);
     expect(calls[0]?.body).toMatchObject({ kind: 'sighting', source: 'invite', roomId: 'first' });
+    expect(fetchMock.mock.calls[0]?.[1]?.referrerPolicy).toBe('no-referrer');
     setDesktopWindowVisible(false);
     clock.mockReturnValue(29 * 60_000);
     setDesktopWindowVisible(true);
@@ -44,15 +52,108 @@ test('one visible sighting per load, another only after a long hidden interval, 
     clock.mockReturnValue(59 * 60_000);
     setDesktopWindowVisible(true);
     expect(calls[1]?.body).toEqual({ kind: 'sighting', guestId: localStorage.getItem('voice-room:guest-id') });
-    await shallowPush(routes, '/r/preview');
-    expect(calls).toHaveLength(2);
-    await routes.push('/r/second');
-    expect(calls[2]?.body).toMatchObject({ kind: 'link_open', roomId: 'second' });
-    expect(Object.keys(calls[2]?.body ?? {}).sort()).toEqual(['guestId', 'kind', 'roomId']);
   } finally {
     stop();
     visibility.mockRestore();
     clock.mockRestore();
     setDesktopWindowVisible(true);
+  }
+});
+
+test('a desktop link records an open in a running shell with shallow routing', async () => {
+  const router = makeRouter();
+  await router.push('/app');
+  const { calls } = stubFetch({ 'POST /api/metrics/conversion': { body: { ok: true } } });
+  const stop = startConversionCapture(router);
+  setActivePinia(createPinia());
+  window.history.replaceState(null, '', '/app');
+  let onLink: (payload: unknown) => void = () => {};
+  vi.stubGlobal('voiceRoomDesktopLinks', {
+    onOpen(listener: (payload: unknown) => void) {
+      onLink = listener;
+    }
+  });
+  const routing = useLobbyRouting(
+    {
+      mode: 'friends',
+      openDm: vi.fn(async () => {}),
+      showHome: vi.fn(),
+      view: 'home',
+      selectedFriendId: null
+    },
+    { left: vi.fn() },
+    router
+  );
+  const stopRouting = routing.start();
+  try {
+    onLink({ kind: 'room', roomId: 'linked' });
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/r/linked'));
+    expect(useRoomNavigationStore().explicitJoin).toBe(false);
+    expect(calls.map(({ body }) => body)).toMatchObject([
+      { kind: 'sighting' },
+      { kind: 'link_open', roomId: 'linked' }
+    ]);
+  } finally {
+    stopRouting();
+    stop();
+    window.history.replaceState(null, '', '/app');
+  }
+});
+
+test('a shallow room preview never records a link open', async () => {
+  const router = makeRouter();
+  await router.push('/app');
+  const { calls } = stubFetch({ 'POST /api/metrics/conversion': { body: { ok: true } } });
+  const stop = startConversionCapture(router);
+  try {
+    await shallowPush(router, '/r/preview');
+    expect(calls.map(({ body }) => body)).toMatchObject([{ kind: 'sighting' }]);
+  } finally {
+    stop();
+    window.history.replaceState(null, '', '/app');
+  }
+});
+
+test.each([
+  ['being opened after creation', 'created'],
+  ['returning to a room', 'return']
+] as const)('a room %s only records the app sighting', async (_title, reason) => {
+  vi.resetModules();
+  const { markInAppRoomNavigation, initialRoomEntryReason } = await import('@/platform/open-in-app');
+  const { startConversionCapture: start } = await import('@/platform/conversion-capture');
+  const router = makeRouter();
+  await router.push('/r/room');
+  markInAppRoomNavigation(reason);
+  const { calls } = stubFetch({ 'POST /api/metrics/conversion': { body: { ok: true } } });
+  const stop = start(router);
+  try {
+    expect(initialRoomEntryReason()).toBe(reason);
+    expect(calls.map(({ body }) => body)).toMatchObject([{ kind: 'sighting' }]);
+    expect(calls[0]?.body).not.toHaveProperty('roomId');
+  } finally {
+    stop();
+  }
+});
+
+test('a browser reload on a room path has no link open', async () => {
+  vi.resetModules();
+  const navigationType = vi
+    .spyOn(performance, 'getEntriesByType')
+    .mockImplementation((type) =>
+      type === 'navigation'
+        ? [{ type: 'reload', name: '/r/room', startTime: 0, duration: 0, entryType: 'navigation', toJSON: () => ({}) }]
+        : []
+    );
+  const { startConversionCapture: start } = await import('@/platform/conversion-capture');
+  const router = makeRouter();
+  await router.push('/r/room');
+  const { calls } = stubFetch({ 'POST /api/metrics/conversion': { body: { ok: true } } });
+  const stop = start(router);
+  try {
+    expect(calls.map(({ body }) => body)).toMatchObject([{ kind: 'sighting' }]);
+    expect(calls[0]?.body).not.toHaveProperty('roomId');
+  } finally {
+    stop();
+    navigationType.mockRestore();
   }
 });

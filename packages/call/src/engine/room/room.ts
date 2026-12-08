@@ -212,9 +212,8 @@ export async function joinRoom(
   event?.preventDefault();
   if (state.joined || state.connecting) return;
 
-  if (explicit && state.roomId && !state.callId) getCallPorts().host.voiceJoinAttempt?.(state.roomId);
   const generation = ++joinAttemptGeneration;
-  const attempt = performJoinRoom(generation, onMissingMicrophone, onPrivateSeatRotated);
+  const attempt = performJoinRoom(generation, explicit, onMissingMicrophone, onPrivateSeatRotated);
   activeJoinAttempt = attempt;
   try {
     await attempt;
@@ -249,6 +248,7 @@ export async function reconnectRoomVoice(): Promise<void> {
 
 async function performJoinRoom(
   generation: number,
+  explicit: boolean,
   onMissingMicrophone?: () => void,
   onPrivateSeatRotated?: (seat: PrivateSeat) => void
 ): Promise<void> {
@@ -460,8 +460,20 @@ async function performJoinRoom(
       detachConnState();
       detachVoiceEvents();
     };
-    const joinSeat = () =>
-      realtime.join({ roomId: state.roomId, peerId: state.peerId, sessionToken: state.sessionToken, name }, callId);
+    let explicitSeatJoin = explicit && !callId;
+    const joinSeat = () => {
+      realtime.join(
+        {
+          roomId: state.roomId,
+          peerId: state.peerId,
+          sessionToken: state.sessionToken,
+          name,
+          ...(explicitSeatJoin && { explicit: true })
+        },
+        callId
+      );
+      explicitSeatJoin = false;
+    };
     const waitPrivateReceipt = () =>
       callId && waitForPrivateJoin
         ? waitForPrivateJoin(callId, state.sessionToken, AbortSignal.timeout(10_000))
@@ -886,7 +898,7 @@ export async function handleLeaveButtonClick(): Promise<void> {
  * the reload joins in the browser.
  */
 export async function rejoinRoomSignedIn(roomId: string): Promise<void> {
-  getCallPorts().platform.prepareRoomNavigation();
+  getCallPorts().platform.prepareRoomNavigation('return');
   try {
     if (state.joined || state.localStream || state.connecting) {
       playPeerCue('leave');

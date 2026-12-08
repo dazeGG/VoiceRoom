@@ -33,6 +33,8 @@ import { createFullRoomRealtime, type FullRoomRealtimeRuntime } from './full-roo
 import { sessionAvatarColorKey, sessionDisplayName } from './session.ts';
 import { directMessageFence } from '../domains/messaging/dm-message-fence.repository.ts';
 import { LOG_EVENTS } from '../lib/log-events.ts';
+import { kyselyOn, type Database } from '../platform/db/kysely.ts';
+import { recordGuestAdmission, recordVoiceAttempt } from '../domains/admin/metrics-conversion.repository.ts';
 
 export interface RealtimeHubDeps {
   config: ReturnType<typeof readApiConfig>;
@@ -61,6 +63,15 @@ export function createRealtimeHub(deps: RealtimeHubDeps) {
   const { config, services } = deps;
   // The room runtime takes the clock and timers of the app it starts with.
   let roomRuntime: FullRoomRealtimeRuntime | null = null;
+  let conversionWrites = 0;
+  function writeConversion(write: (db: Database) => Promise<void>): void {
+    const pool = services.getPool();
+    if (!pool || conversionWrites >= 2) return;
+    conversionWrites++;
+    void write(kyselyOn(pool))
+      .catch(() => deps.logger().warn('could not record voice conversion'))
+      .finally(() => conversionWrites--);
+  }
   /** The room runtime; the app starts it before it serves anything that reaches here. */
   function runtime(): FullRoomRealtimeRuntime {
     if (!roomRuntime) throw new Error('The realtime room runtime starts with the app');
@@ -73,6 +84,14 @@ export function createRealtimeHub(deps: RealtimeHubDeps) {
     liveKit: deps.liveKit,
     logger: deps.logger,
     findRoomBan,
+    voiceConversion: {
+      attempt(person, roomId, at) {
+        writeConversion((db) => recordVoiceAttempt(db, person, roomId, at));
+      },
+      guestAdmission(guestId, at) {
+        writeConversion((db) => recordGuestAdmission(db, guestId, at));
+      }
+    },
     onCallDeparture: (roomId, userId) => deps.onCallVoiceChange?.(roomId, userId, true),
     accountPresence: {
       onPresenceChange: (friendId, userId, online) => {

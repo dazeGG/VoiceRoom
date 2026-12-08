@@ -3,6 +3,7 @@ import { personKey } from './metrics-activity.policy.ts';
 import { DAY_MS, moscowDay, moscowWeek } from './metrics-calendar.policy.ts';
 
 export const ENTRY_WINDOW_MS = 30 * DAY_MS;
+export const LINK_DELAY_MS = 2 * 60_000;
 export const WEAK_LINK_WINDOW_MS = 90 * DAY_MS;
 const ACTIVATION_MS = 5 * 60_000;
 
@@ -151,9 +152,16 @@ export function conversionWeeks(input: ConversionInput, asOf: number) {
     const roomStays = stays.get(open.room) ?? [];
     const attempt = attempts
       .get(open.room)
-      ?.find((event) => event.person === person && event.at >= open.at && event.at <= through && event.at < closes);
+      ?.find(
+        (event) =>
+          event.person === person &&
+          event.at >= open.at - LINK_DELAY_MS &&
+          (last === undefined || event.at >= last + ENTRY_WINDOW_MS) &&
+          event.at <= through &&
+          event.at < closes
+      );
     const joined = roomStays.find(
-      (stay) => stay.person === person && stay.at >= open.at && stay.at <= through && stay.at < closes
+      (stay) => stay.person === person && stay.at >= open.at - LINK_DELAY_MS && stay.at <= through && stay.at < closes
     );
     const admitted =
       attempt && roomStays.find((stay) => stay.person === person && stay.at >= attempt.at && stay.at < closes);

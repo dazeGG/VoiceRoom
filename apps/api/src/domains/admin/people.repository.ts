@@ -69,7 +69,7 @@ function observations(kind: PeopleQuery['kind'], { asOf, cutoff, secret }: Peopl
     : sql``;
   return sql`
     WITH recent_voice AS (
-      SELECT ${identity}::text AS person_id, ${confirmed} AS first_voice, v.left_at,
+      SELECT ${identity}::text AS person_id, ${confirmed} AS first_voice, coalesce(v.metrics_left_at, v.left_at) AS left_at,
         v.guest_name, (NOT v.metrics_admission_tracked) AS partial
       FROM voice_sessions v
       LEFT JOIN rooms r ON r.id = v.room_id
@@ -90,7 +90,10 @@ function observations(kind: PeopleQuery['kind'], { asOf, cutoff, secret }: Peopl
         account
           ? sql``
           : sql`UNION ALL SELECT guest_id::text, min(at), max(at), NULL, NULL, min(at), max(at), true
-        FROM metrics_guest_messages WHERE at >= ${cutoff} AND at <= ${asOf} GROUP BY guest_id`
+        FROM metrics_guest_messages WHERE at >= ${cutoff} AND at <= ${asOf} GROUP BY guest_id
+        UNION ALL SELECT guest_id::text, greatest(first_seen_at, ${cutoff}), at, NULL, NULL,
+          greatest(first_seen_at, ${cutoff}), at, true
+        FROM metrics_guest_sightings WHERE at >= ${cutoff} AND at <= ${asOf}`
       }
       ${initialAccounts}
     ), milestones AS (

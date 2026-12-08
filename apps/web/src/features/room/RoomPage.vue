@@ -65,7 +65,7 @@ onMounted(() => {
       embedded: Boolean(props.embeddedRoomId),
       shell,
       autoJoin: props.autoJoin,
-      explicitAutoJoin: embedded.value || props.explicitAutoJoin
+      explicitAutoJoin: props.explicitAutoJoin
     });
   });
 });

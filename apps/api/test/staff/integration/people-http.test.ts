@@ -54,7 +54,15 @@ test(
       [linked, now - 600_000],
       [expired, old]
     ] as const) {
-      await recordConversionIntake(db, { namespace: 'guest', person_id: id }, { kind: 'sighting' }, '', new Date(at));
+      const input = id === expired ? ({ kind: 'link_open', roomId: room } as const) : ({ kind: 'sighting' } as const);
+      await recordConversionIntake(
+        db,
+        { namespace: 'guest', person_id: id },
+        input,
+        id === expired ? room : '',
+        new Date(at),
+        'test-address'
+      );
     }
     const addStay = (id: string, name: string, at: number) =>
       db

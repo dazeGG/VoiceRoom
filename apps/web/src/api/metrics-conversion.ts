@@ -11,7 +11,8 @@ export function reportConversion(input: MetricsIntake): void {
       Done,
       { ...input, ...(guestId && { guestId }) },
       {
-        bodySchema: MetricsIntake
+        bodySchema: MetricsIntake,
+        referrerPolicy: 'no-referrer'
       }
     )
     .catch(() => {});

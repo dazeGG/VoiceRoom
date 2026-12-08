@@ -11,6 +11,7 @@ import { createUserRepository } from '../../../src/domains/account/user.reposito
 import {
   recordConversionIntake,
   recordRoomCreator,
+  recordVoiceAttempt,
   recordWeakLink
 } from '../../../src/domains/admin/metrics-conversion.repository.ts';
 import { identityResolver } from '../../../src/domains/admin/metrics-conversion.policy.ts';
@@ -20,122 +21,258 @@ import { DAY_MS } from '../../../src/domains/admin/metrics-calendar.policy.ts';
 import { createVoiceSessionRepository } from '../../../src/domains/rooms/voice-session.repository.ts';
 import { kyselyOn } from '../../../src/platform/db/kysely.ts';
 import { runMigrations } from '../../../src/lib/migrate.ts';
+import { lockKeys, lockXact } from '../../../src/platform/db/locks.ts';
+import { createMetricsReportService } from '../../../src/domains/admin/metrics-report.service.ts';
 import { createTestDatabase } from '../../db-harness.ts';
 import { cookieFrom, getJson, postJson, startApiServer } from '../../fakes/server-process.ts';
 
 const skip = !process.env.TEST_DATABASE_URL;
 const password = 'conversion-password';
 
-test(
-  'valid foreground links, attempts, account resolution and successful room creation use the normal API',
-  { skip },
-  async (t) => {
-    const { socketPath, databaseUrl, beforeCleanup } = await startApiServer(t, { prefix: 'metrics-conversion-' });
-    const pool = new Pool({ connectionString: databaseUrl });
-    beforeCleanup(() => pool.end());
-    const db = kyselyOn(pool);
-    const guestId = randomUUID();
-    const creatorId = randomUUID();
-    const {
-      body: { roomId }
-    } = await postJson(socketPath, '/api/rooms', RoomCreated, { guestId: creatorId });
-    const report = (body: unknown, cookie?: string) =>
-      postJson(socketPath, '/api/metrics/conversion', Done, body, cookie);
+test('maintenance and a saturated intake do not delay or skip registration', { skip }, async (t) => {
+  const { socketPath, databaseUrl, beforeCleanup } = await startApiServer(t, { prefix: 'metrics-intake-' });
+  const pool = new Pool({ connectionString: databaseUrl });
+  beforeCleanup(() => pool.end());
+  const db = kyselyOn(pool);
+  const guestId = randomUUID();
+  const report = (body: unknown) => postJson(socketPath, '/api/metrics/conversion', Done, body);
+  const {
+    body: { roomId }
+  } = await postJson(socketPath, '/api/rooms', RoomCreated, {});
+  await report({ kind: 'link_open', guestId, roomId });
 
-    await getJson(socketPath, `/api/rooms/${roomId}/peers`, RoomPeers);
-    const opens = () => db.selectFrom('metrics_link_opens').selectAll().execute();
-    assert.equal((await opens()).length, 0);
-    await report({ kind: 'link_open', guestId, roomId: 'missing' });
-    assert.equal((await opens()).length, 0);
-    await report({ kind: 'link_open', guestId, roomId });
-    await report({ kind: 'link_open', guestId, roomId });
-    await report({ kind: 'voice_attempt', guestId, roomId });
-    assert.deepEqual(
-      (await opens()).map((row) => [row.namespace, row.person_id, row.room_id]),
-      [['guest', guestId, roomId]]
-    );
-    assert.equal(
-      (await db.selectFrom('metrics_voice_attempts').select('person_id').executeTakeFirst())?.person_id,
-      guestId
-    );
-
-    const owner = await postJson(socketPath, '/api/auth/register', Registered, { login: 'owner', password });
-    const cookie = cookieFrom(owner.setCookie);
-    await report({ kind: 'sighting', guestId, source: 'direct' }, cookie);
-    const temp = await postJson(socketPath, '/api/rooms', RoomCreated, { guestId: creatorId }, cookie);
-    assert.equal(temp.body.owned, false);
-    for (let i = 0; i < 50; i++) {
-      if ((await db.selectFrom('metrics_room_creators').select('room_id').execute()).length === 2) break;
-      await setTimeout(10);
+  const gate = await pool.connect();
+  const burst: ReturnType<typeof report>[] = [];
+  try {
+    await gate.query('BEGIN');
+    await lockXact(kyselyOn(gate), lockKeys.metricsHistory);
+    await gate.query('LOCK TABLE metrics_guest_intake_days IN ACCESS EXCLUSIVE MODE');
+    burst.push(...Array.from({ length: 16 }, () => report({ kind: 'sighting', guestId: randomUUID() })));
+    let waiting = 0;
+    for (let i = 0; i < 50 && waiting < 2; i++) {
+      const locks = await pool.query<{ n: number }>(`
+        SELECT count(*)::int AS n FROM pg_locks WHERE relation = 'metrics_guest_intake_days'::regclass AND NOT granted
+      `);
+      waiting = locks.rows[0]?.n ?? 0;
+      if (waiting < 2) await setTimeout(10);
     }
-    assert.deepEqual(
-      await db.selectFrom('metrics_room_creators').select(['namespace', 'person_id']).orderBy('namespace').execute(),
-      [
-        { namespace: 'account', person_id: owner.body.user.id },
-        { namespace: 'guest', person_id: creatorId }
-      ]
-    );
-    assert.equal(
-      (
-        await db
-          .selectFrom('metrics_person_milestones')
-          .select('person_id')
-          .where('namespace', '=', 'account')
-          .executeTakeFirst()
-      )?.person_id,
-      owner.body.user.id
-    );
-    const unexpected = await postJson(socketPath, '/api/metrics/conversion', Failure, {
-      kind: 'sighting',
-      source: 'direct',
-      url: 'https://example.test/secret'
-    });
-    assert.equal(unexpected.status, 400);
-
-    for (let i = 0; i < 26; i++) {
-      const response = await postJson(socketPath, '/api/metrics/conversion', i < 25 ? Done : Failure, {
-        kind: 'sighting'
-      });
-      assert.equal(response.status, i < 25 ? 200 : 429);
-    }
-
-    const loggedIn = await postJson(socketPath, '/api/auth/login', SignedIn, { login: 'owner', password, guestId });
-    assert.equal(loggedIn.status, 200);
-    const readLink = () => db.selectFrom('metrics_weak_links').selectAll().executeTakeFirst();
-    let link = await readLink();
-    for (let i = 0; i < 50 && !link; i++) {
-      await setTimeout(10);
-      link = await readLink();
-    }
-    assert.equal(link?.guest_id, guestId);
-    assert.equal(link?.account_id, owner.body.user.id);
-
+    assert.equal(waiting, 2);
+    const started = performance.now();
     const converted = await postJson(socketPath, '/api/auth/register', Registered, {
-      login: 'link-visitor',
+      login: 'registration-during-scrub',
       password,
       guestId
     });
+    assert.ok(performance.now() - started < 1200, 'registration should finish before the analytics timeout');
     assert.equal(converted.status, 201);
     assert.equal(converted.body.guestIdClaimed, true);
-    assert.equal(
-      (
-        await db
-          .selectFrom('metrics_strong_links')
-          .select('account_id')
-          .where('guest_id', '=', guestId)
-          .executeTakeFirst()
-      )?.account_id,
-      converted.body.user.id
-    );
-    const repeated = await postJson(socketPath, '/api/auth/register', Registered, {
-      login: 'repeat-visitor',
+  } finally {
+    await gate.query('ROLLBACK');
+    gate.release();
+    await Promise.all(burst);
+  }
+  assert.ok((await db.selectFrom('metrics_guest_sightings').selectAll().execute()).length <= 3);
+});
+
+test(
+  'the per-address Moscow-day budget only admits twenty new identities and a sighting alone cannot be claimed',
+  { skip },
+  async (t) => {
+    const { pool, cleanup } = await createTestDatabase(t);
+    t.after(cleanup);
+    const db = kyselyOn(pool);
+    const users = createUserRepository({ pool });
+    const beforeMidnight = new Date('2027-01-04T20:59:00Z');
+    const midnight = new Date('2027-01-04T21:00:00Z');
+    const guests = Array.from({ length: 21 }, () => randomUUID());
+    const admit = (id: string, input: Parameters<typeof recordConversionIntake>[2], at: Date, key = 'one-address') =>
+      recordConversionIntake(db, { namespace: 'guest', person_id: id }, input, input.roomId ?? '', at, key);
+    for (const id of guests) await admit(id, { kind: 'sighting' }, beforeMidnight);
+    const passiveId = guests[0] ?? '';
+    const rejectedId = guests.at(-1) ?? '';
+    const sightingIds = async () =>
+      (await db.selectFrom('metrics_guest_sightings').select('guest_id').execute()).map(({ guest_id }) => guest_id);
+    assert.equal((await sightingIds()).length, 20);
+    assert.ok(!(await sightingIds()).includes(rejectedId));
+    assert.deepEqual(await db.selectFrom('metrics_person_milestones').selectAll().execute(), []);
+    const passive = await users.createUser({
+      login: 'passive',
       password,
-      guestId
+      metricsGuestId: passiveId,
+      now: +beforeMidnight + 1
     });
-    assert.equal(repeated.status, 201);
-    assert.equal(repeated.body.guestIdClaimed, undefined);
+    assert.equal(passive.status, 'created');
+    assert.equal(passive.guestIdClaimed, false);
+
+    const link = { kind: 'link_open', roomId: 'room' } as const;
+    await admit(rejectedId, link, beforeMidnight);
+    assert.deepEqual(await db.selectFrom('metrics_link_opens').selectAll().execute(), []);
+    await admit(passiveId, link, midnight);
+    const promoted = await db
+      .selectFrom('metrics_person_milestones')
+      .selectAll()
+      .where('person_id', '=', passiveId)
+      .executeTakeFirstOrThrow();
+    assert.equal(+promoted.first_seen_at, +beforeMidnight);
+    assert.equal(+promoted.last_seen_at, +midnight);
+    const confirmed = await users.createUser({
+      login: 'confirmed',
+      password,
+      metricsGuestId: passiveId,
+      now: +midnight + 1
+    });
+    assert.equal(confirmed.status, 'created');
+    assert.equal(confirmed.guestIdClaimed, true);
+    await admit(rejectedId, link, midnight);
+    await admit(randomUUID(), link, beforeMidnight, 'other-address');
+    assert.equal((await sightingIds()).length, 22);
   }
 );
+
+test('a session that closes on day 66 updates its mature conversion week', { skip }, async (t) => {
+  const { pool, cleanup } = await createTestDatabase(t);
+  t.after(cleanup);
+  const db = kyselyOn(pool);
+  const start = Date.parse('2027-01-04T10:00Z');
+  const roomId = 'room';
+  const person = { namespace: 'guest', person_id: randomUUID() } as const;
+  const history = createMetricsHistoryService({ pool });
+  let now = start + 64 * DAY_MS;
+  const report = createMetricsReportService({ database: () => db, staff: { can: async () => true }, now: () => now });
+  const read = async () => (await report.report('operator', { from: '2027-01-04', to: '2027-01-04' }))?.conversion[0];
+  await recordConversionIntake(db, person, { kind: 'link_open', roomId }, roomId, new Date(start), 'test-address');
+  await recordVoiceAttempt(db, person, roomId, new Date(start + 1));
+  await history.scrubVoice(new Date(now - 90 * DAY_MS), new Date(now));
+  const beforeClose = await read();
+  assert.equal(beforeClose?.coverage.provisional, false);
+  assert.equal(beforeClose?.frozen, false);
+  assert.equal(beforeClose?.funnel.admissions, 0);
+
+  now = start + 66 * DAY_MS;
+  await db
+    .insertInto('voice_sessions')
+    .values(
+      [person.person_id, randomUUID()].map((guest_id) => ({
+        room_id: roomId,
+        guest_id,
+        joined_at: new Date(start + 100),
+        left_at: new Date(now),
+        metrics_admitted_at: new Date(start + 100),
+        metrics_admission_tracked: true
+      }))
+    )
+    .execute();
+  assert.deepEqual((await read())?.funnel, { entries: 1, attempts: 1, admissions: 1, activations: 1 });
+});
+
+test('foreground links, account resolution and successful room creation use the normal API', { skip }, async (t) => {
+  const { socketPath, databaseUrl, beforeCleanup } = await startApiServer(t, { prefix: 'metrics-conversion-' });
+  const pool = new Pool({ connectionString: databaseUrl });
+  beforeCleanup(() => pool.end());
+  const db = kyselyOn(pool);
+  const guestId = randomUUID();
+  const creatorId = randomUUID();
+  const {
+    body: { roomId }
+  } = await postJson(socketPath, '/api/rooms', RoomCreated, { guestId: creatorId });
+  const report = (body: unknown, cookie?: string) =>
+    postJson(socketPath, '/api/metrics/conversion', Done, body, cookie);
+
+  await getJson(socketPath, `/api/rooms/${roomId}/peers`, RoomPeers);
+  const opens = () => db.selectFrom('metrics_link_opens').selectAll().execute();
+  assert.equal((await opens()).length, 0);
+  await report({ kind: 'link_open', guestId, roomId: 'missing' });
+  assert.equal((await opens()).length, 0);
+  await report({ kind: 'link_open', guestId, roomId });
+  await report({ kind: 'link_open', guestId, roomId });
+  const retiredAttempt = await postJson(socketPath, '/api/metrics/conversion', Failure, {
+    kind: 'voice_attempt',
+    guestId,
+    roomId
+  });
+  assert.equal(retiredAttempt.status, 400);
+  assert.deepEqual(
+    (await opens()).map((row) => [row.namespace, row.person_id, row.room_id]),
+    [['guest', guestId, roomId]]
+  );
+  assert.equal(await db.selectFrom('metrics_voice_attempts').select('person_id').executeTakeFirst(), undefined);
+
+  const owner = await postJson(socketPath, '/api/auth/register', Registered, { login: 'owner', password });
+  const cookie = cookieFrom(owner.setCookie);
+  await report({ kind: 'sighting', guestId, source: 'direct' }, cookie);
+  const temp = await postJson(socketPath, '/api/rooms', RoomCreated, { guestId: creatorId }, cookie);
+  assert.equal(temp.body.owned, false);
+  for (let i = 0; i < 50; i++) {
+    if ((await db.selectFrom('metrics_room_creators').select('room_id').execute()).length === 2) break;
+    await setTimeout(10);
+  }
+  assert.deepEqual(
+    await db.selectFrom('metrics_room_creators').select(['namespace', 'person_id']).orderBy('namespace').execute(),
+    [
+      { namespace: 'account', person_id: owner.body.user.id },
+      { namespace: 'guest', person_id: creatorId }
+    ]
+  );
+  assert.equal(
+    (
+      await db
+        .selectFrom('metrics_person_milestones')
+        .select('person_id')
+        .where('namespace', '=', 'account')
+        .executeTakeFirst()
+    )?.person_id,
+    owner.body.user.id
+  );
+  const unexpected = await postJson(socketPath, '/api/metrics/conversion', Failure, {
+    kind: 'sighting',
+    source: 'direct',
+    url: 'https://example.test/secret'
+  });
+  assert.equal(unexpected.status, 400);
+
+  for (let i = 0; i < 27; i++) {
+    const response = await postJson(socketPath, '/api/metrics/conversion', i < 26 ? Done : Failure, {
+      kind: 'sighting'
+    });
+    assert.equal(response.status, i < 26 ? 200 : 429);
+  }
+
+  const loggedIn = await postJson(socketPath, '/api/auth/login', SignedIn, { login: 'owner', password, guestId });
+  assert.equal(loggedIn.status, 200);
+  const readLink = () => db.selectFrom('metrics_weak_links').selectAll().executeTakeFirst();
+  let link = await readLink();
+  for (let i = 0; i < 50 && !link; i++) {
+    await setTimeout(10);
+    link = await readLink();
+  }
+  assert.equal(link?.guest_id, guestId);
+  assert.equal(link?.account_id, owner.body.user.id);
+
+  const converted = await postJson(socketPath, '/api/auth/register', Registered, {
+    login: 'link-visitor',
+    password,
+    guestId
+  });
+  assert.equal(converted.status, 201);
+  assert.equal(converted.body.guestIdClaimed, true);
+  assert.equal(
+    (
+      await db
+        .selectFrom('metrics_strong_links')
+        .select('account_id')
+        .where('guest_id', '=', guestId)
+        .executeTakeFirst()
+    )?.account_id,
+    converted.body.user.id
+  );
+  const repeated = await postJson(socketPath, '/api/auth/register', Registered, {
+    login: 'repeat-visitor',
+    password,
+    guestId
+  });
+  assert.equal(repeated.status, 201);
+  assert.equal(repeated.body.guestIdClaimed, undefined);
+});
 
 test(
   'registration claims only observed guests, preserves milestones and source, and rolls back analytics failures',
@@ -153,28 +290,32 @@ test(
       { namespace: 'guest', person_id: guestId },
       { kind: 'link_open', roomId: 'room' },
       'room',
-      first
+      first,
+      'test-address'
     );
     await recordConversionIntake(
       db,
       { namespace: 'guest', person_id: guestId },
       { kind: 'sighting', source: 'campaign' },
       '',
-      new Date(registeredAt - 31 * DAY_MS)
+      new Date(registeredAt - 31 * DAY_MS),
+      'test-address'
     );
     await recordConversionIntake(
       db,
       { namespace: 'guest', person_id: guestId },
       { kind: 'sighting', source: 'invite', roomId: 'room' },
       'room',
-      first
+      first,
+      'test-address'
     );
     await recordConversionIntake(
       db,
       { namespace: 'guest', person_id: guestId },
       { kind: 'sighting', source: 'desktop' },
       '',
-      new Date(registeredAt - DAY_MS)
+      new Date(registeredAt + DAY_MS),
+      'test-address'
     );
 
     const old = await users.createUser({ login: 'taken', password });
@@ -209,6 +350,31 @@ test(
       .where('person_id', '=', id)
       .executeTakeFirstOrThrow();
     assert.equal(inherited.first_seen_at.getTime(), registeredAt - 31 * DAY_MS);
+    assert.equal(inherited.last_seen_at.getTime(), registeredAt + DAY_MS);
+    assert.equal(inherited.source_through.getTime(), registeredAt + DAY_MS);
+    const ownSeen = new Date(registeredAt + 60_000);
+    await recordConversionIntake(
+      db,
+      { namespace: 'account', person_id: id },
+      { kind: 'sighting' },
+      '',
+      ownSeen,
+      'test-address'
+    );
+    const accountPerson = { namespace: 'account', person_id: id } as const;
+    const accountEntries = [
+      { kind: 'link_open', roomId: 'another-room' },
+      { kind: 'sighting', source: 'invite', roomId: 'another-room' }
+    ] as const;
+    await Promise.all(
+      accountEntries.map((input, offset) =>
+        recordConversionIntake(db, accountPerson, input, input.roomId, new Date(+ownSeen - offset), 'test-address')
+      )
+    );
+    assert.equal(
+      (await db.selectFrom('metrics_link_opens').select('person_id').where('person_id', '=', id).execute()).length,
+      1
+    );
     assert.equal(
       (
         await db
@@ -220,7 +386,13 @@ test(
       'invite'
     );
     assert.equal(
-      (await db.selectFrom('metrics_link_opens').select('person_id').executeTakeFirst())?.person_id,
+      (
+        await db
+          .selectFrom('metrics_link_opens')
+          .select('person_id')
+          .where('namespace', '=', 'guest')
+          .executeTakeFirst()
+      )?.person_id,
       guestId
     );
 
@@ -239,7 +411,8 @@ test(
       { namespace: 'guest', person_id: linkOnly },
       { kind: 'link_open', roomId: 'room' },
       'room',
-      first
+      first,
+      'test-address'
     );
     await pool.query('ALTER TABLE metrics_registration_sources ADD CONSTRAINT fixture_failure CHECK (false) NOT VALID');
     const fallback = await users.createUser({
@@ -275,6 +448,14 @@ test(
       .where('person_id', '=', id)
       .executeTakeFirstOrThrow();
     assert.equal(erased.first_seen_at.getTime(), registeredAt);
+    assert.equal(erased.source_from.getTime(), registeredAt);
+    assert.equal(erased.last_seen_at.getTime(), ownSeen.getTime());
+    assert.equal(erased.source_through.getTime(), ownSeen.getTime());
+    await db.deleteFrom('users').where('id', '=', id).execute();
+    assert.equal(
+      await db.selectFrom('metrics_link_opens').select('at').where('person_id', '=', id).executeTakeFirst(),
+      undefined
+    );
 
     await db
       .updateTable('users')
@@ -300,8 +481,15 @@ test('guard freezes totals and preserves them across rollback while scrubbing at
   const start = Date.parse('2027-01-04T10:00Z');
   const at = (offset: number) => new Date(start + offset);
   const roomId = 'room';
-  await recordConversionIntake(db, entrant, { kind: 'sighting', source: 'invite', roomId }, roomId, at(0));
-  await recordConversionIntake(db, entrant, { kind: 'voice_attempt', roomId }, roomId, at(1));
+  await recordConversionIntake(
+    db,
+    entrant,
+    { kind: 'sighting', source: 'invite', roomId },
+    roomId,
+    at(0),
+    'test-address'
+  );
+  await recordVoiceAttempt(db, entrant, roomId, at(1));
   const stays = createVoiceSessionRepository({ pool });
   const defaults = {
     roomId,
@@ -354,13 +542,7 @@ test('guard freezes totals and preserves them across rollback while scrubbing at
     .executeTakeFirst();
   assert.equal(mark?.first_voice_at?.getTime(), start + 10);
 
-  await assert.rejects(
-    db.transaction().execute(async (trx) => {
-      await sql`SET LOCAL voiceroom.metrics_conversion_scrub = 'on'`.execute(trx);
-      await trx.deleteFrom('metrics_link_opens').execute();
-    }),
-    /Conversion history has not been materialized/
-  );
+  await assert.rejects(db.deleteFrom('metrics_link_opens').execute(), /Conversion history has not been materialized/);
   const history = createMetricsHistoryService({ pool });
   const readWeek = () =>
     db
@@ -393,4 +575,10 @@ test('guard freezes totals and preserves them across rollback while scrubbing at
   assert.deepEqual(await readWeek(), frozen);
   await runMigrations({ direction: 'up', databaseUrl });
   assert.deepEqual(await readWeek(), frozen);
+
+  await recordConversionIntake(db, entrant, { kind: 'link_open', roomId }, roomId, at(300), 'test-address');
+  const report = createMetricsReportService({ database: () => db, staff: { can: async () => true }, now: () => +asOf });
+  const late = (await report.report('operator', { from: '2027-01-04', to: '2027-01-04' }))?.conversion[0];
+  assert.deepEqual(late?.funnel, frozen.funnel);
+  assert.equal(late?.coverage.late_records, 1);
 });

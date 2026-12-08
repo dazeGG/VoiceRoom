@@ -351,10 +351,22 @@ export interface MetricsGuestErasures {
   guest_hash: Buffer;
 }
 
+export interface MetricsGuestIntakeDays {
+  address_key: string;
+  day: Timestamp;
+  identities: number;
+}
+
 export interface MetricsGuestMessages {
   at: Timestamp;
   guest_id: string;
   message_id: string;
+}
+
+export interface MetricsGuestSightings {
+  at: Timestamp;
+  first_seen_at: Timestamp;
+  guest_id: string;
 }
 
 export interface MetricsHistoryGuard {
@@ -407,7 +419,11 @@ export interface MetricsMeaningfulDays {
 }
 
 export interface MetricsPersonMilestones {
+  account_first_seen_at: Timestamp | null;
   account_first_voice_at: Timestamp | null;
+  account_last_seen_at: Timestamp | null;
+  account_source_from: Timestamp | null;
+  account_source_through: Timestamp | null;
   coverage_partial: boolean;
   first_seen_at: Timestamp;
   first_voice_at: Timestamp | null;
@@ -1034,6 +1050,7 @@ export interface VoiceSessions {
   metrics_admission_tracked: Generated<boolean>;
   metrics_admitted_at: Timestamp | null;
   metrics_late: Generated<boolean>;
+  metrics_left_at: Timestamp | null;
   metrics_room_kind: string | null;
   network: Json | null;
   os: string | null;
@@ -1136,7 +1153,9 @@ export interface DB {
   metrics_conversion_weeks: MetricsConversionWeeks;
   metrics_entry_sources: MetricsEntrySources;
   metrics_guest_erasures: MetricsGuestErasures;
+  metrics_guest_intake_days: MetricsGuestIntakeDays;
   metrics_guest_messages: MetricsGuestMessages;
+  metrics_guest_sightings: MetricsGuestSightings;
   metrics_history_guard: MetricsHistoryGuard;
   metrics_link_opens: MetricsLinkOpens;
   metrics_live_group_weeks: MetricsLiveGroupWeeks;

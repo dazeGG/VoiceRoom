@@ -8,6 +8,7 @@ import CallFeedbackCard from '@/features/call-feedback/CallFeedbackCard.vue';
 import { useCallFeedbackStore } from '@/features/call-feedback/call-feedback.store';
 import { useLeaveScreenStore } from '@/features/room/leave-screen.store';
 import { getDesktopBoundaryPolicy } from '@/platform/desktop-boundary';
+import { markInAppRoomNavigation } from '@/platform/open-in-app';
 import { APP_HOME } from '@/shared/app-home';
 import { createLogger, errorContext } from '@/shared/log';
 import { Button, Separator, Dialog } from '@voiceroom/ui-kit/components';
@@ -44,6 +45,7 @@ function goHome(): void {
 
 function rejoin(): void {
   feedback.skipCallFeedback();
+  markInAppRoomNavigation('return');
   window.location.href = `/r/${encodeURIComponent(leaveScreen.roomId)}`;
 }
 

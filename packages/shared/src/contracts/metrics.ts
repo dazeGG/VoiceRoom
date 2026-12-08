@@ -15,8 +15,7 @@ export const MetricsIntake = Type.Union([
     { kind: Type.Literal('sighting'), guestId, source: Type.Optional(EntrySource), roomId: Type.Optional(roomId) },
     { additionalProperties: false }
   ),
-  Type.Object({ kind: Type.Literal('link_open'), guestId, roomId }, { additionalProperties: false }),
-  Type.Object({ kind: Type.Literal('voice_attempt'), guestId, roomId }, { additionalProperties: false })
+  Type.Object({ kind: Type.Literal('link_open'), guestId, roomId }, { additionalProperties: false })
 ]);
 export type MetricsIntake = Static<typeof MetricsIntake>;
 

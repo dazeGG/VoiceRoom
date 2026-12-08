@@ -31,16 +31,33 @@ and resolves the person from its session or the existing guest browser key.
 
 The conversion intake receives only an event kind, an optional random guest
 UUID, a room ID for room events and a coarse category when applicable. It
-keeps one valid entry per person and room for each 30-day window. Lobby
-previews and shallow URL changes do not create an entry. Explicit voice
-actions create attempts. Successful roster admission supplies a timestamp on
+keeps one valid entry per person and room for each 30-day window. Initial room
+links and room links handed to a running desktop shell create entries, including
+those that use shallow navigation. Room creation, previews, reloads and returns
+leave the entry count unchanged. The caller marks an explicit action in the
+WebSocket join command. The API timestamps the attempt before admission. A
+link-open request may arrive up to two minutes after the attempt and still start
+its funnel. Successful roster admission supplies a timestamp on
 the closed stay. Guests automatically placed into voice on opening a link
 contribute to admissions for virality, while the strict funnel requires an
 explicit attempt. Automatic reconnects do not create an entry or attempt.
+When a disconnected seat closes after its reconnect reservation, activation and
+occupancy use the recorded loss time. The operational voice hours and history
+retain the original seat closure time.
 
-Registration claims an observed guest at most once inside the transaction
+There are at most two HTTP intake requests and two voice conversion writes in
+flight per API process. Excess HTTP requests are accepted without a write. The
+intake and registration claim run without the maintenance advisory lock. Their
+SQL statement and lock timeouts are both 1.5 seconds, and write failures are
+logged. Intake accepts at most 20 new guest IDs per address key and Moscow
+calendar date. A passive guest's first and last sightings stay in 90-day
+detail. A link open, confirmed voice, a message or room creation promotes the
+guest to a durable milestone.
+
+Registration claims a guest with a confirmed action at most once inside the transaction
 that creates the account. The account inherits the earliest sightings and
-voice milestones. The browser retires the guest key on a successful claim.
+voice milestones and keeps its own observation and source dates for guest
+erasure. The browser retires the guest key on a successful claim.
 The registration source is the first category observed on that guest in the
 preceding 30 days, or unknown if no eligible observation exists. A same-browser
 sign-in contributes to distinct-person counts only while exactly one account
@@ -54,13 +71,17 @@ Each linked registration can be credited to one earliest eligible room, and
 creator self-traffic is excluded when the creator is known. A deleted,
 untracked or expired creator is reported in the unknown bucket. Periods
 record collection coverage and mature 30 days after the end of the entry week.
+Open weeks keep reflecting late session closures after maturity. Freezing occurs
+when the cleanup horizon reaches required detail. Captures beyond a frozen week's
+snapshot appear in its late-record coverage.
 
 The same scrub transaction freezes conversion totals before advancing the
 conversion horizon and removing 90-day detail. Frozen weekly rows and
 anonymous event coverage counters contain no person or room identifiers.
 The minimal registration link stays with the milestones until erasure.
-Account deletion and guest erasure remove their respective conversion
-detail and any links attached to that person.
+The database refuses deletion of unfrozen conversion detail by default. Account
+deletion and guest erasure use transaction-local erasure mode to remove their
+respective conversion detail and links.
 
 ## Staff reporting
 
@@ -88,9 +109,10 @@ an eligible guest arrival once per creator in the entry week, with joined
 guests based on confirmed presence. A linked registration is credited to at
 most one eligible room. The strong link keeps completion flags once the
 corresponding weeks freeze so evidence removed by a later scrub cannot move
-credit to a second room. Weak links only deduplicate the headline distinct
-people counts at report time. They never assign an activity, cohort or credit
-to a different account.
+credit to a second room. Live-group concurrency resolves strong and then weak
+links at the report reference time before counting overlap. Frozen group totals
+are preserved. Weak links deduplicate distinct people without reassigning an
+activity, cohort or credit.
 
 People routes require `people.view`, granted to admins and superadmins.
 They send `Cache-Control: no-store`. Raw account, guest and room IDs, address

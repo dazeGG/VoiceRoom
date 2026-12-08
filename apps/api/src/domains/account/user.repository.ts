@@ -4,9 +4,9 @@
 import crypto from 'node:crypto';
 import { sql } from 'kysely';
 import type pg from 'pg';
-import type { StoredUser } from './user-records.ts';
-import { captureRegistration, recordWeakLink } from '../admin/metrics-conversion.repository.ts';
-import { lockKeys, tryLockXact } from '../../platform/db/locks.ts';
+import type { StoredUser, UserStoreLogger } from './user-records.ts';
+import { boundConversionSql, captureRegistration, recordWeakLink } from '../admin/metrics-conversion.repository.ts';
+import { createLogger } from '../../lib/logger.ts';
 import { kyselyOn, type Database } from '../../platform/db/kysely.ts';
 import { codeOf } from '../../platform/error-code.ts';
 import { hashPassword, verifyPassword } from '../../lib/password.ts';
@@ -39,7 +39,13 @@ export function lockUser(trx: Database, column: 'id' | 'login', value: string) {
   return trx.selectFrom('users').selectAll().where(column, '=', value).forUpdate().executeTakeFirst();
 }
 
-export function createUserRepository({ pool }: { pool: pg.Pool }) {
+export function createUserRepository({
+  pool,
+  logger = createLogger({ name: 'api' })
+}: {
+  pool: pg.Pool;
+  logger?: UserStoreLogger | undefined;
+}) {
   const db = kyselyOn(pool);
   const whatsNewSeenColumn = sql<string | null>`metadata->>'whatsNewSeen'`.as('whats_new_seen');
 
@@ -84,13 +90,17 @@ export function createUserRepository({ pool }: { pool: pg.Pool }) {
       if (metricsGuestId !== undefined) {
         const capture = await trx.savepoint('registration_metrics').execute();
         try {
-          if (await tryLockXact(capture, lockKeys.metricsHistory)) {
-            guestIdClaimed = await captureRegistration(capture, id, metricsGuestId, row.created_at);
-          }
+          await boundConversionSql(capture);
+          guestIdClaimed = await captureRegistration(capture, id, metricsGuestId, row.created_at);
+          // Releasing a savepoint preserves its settings. Restore the caller's
+          // defaults before committing the account.
+          await sql`SET LOCAL statement_timeout TO DEFAULT`.execute(capture);
+          await sql`SET LOCAL lock_timeout TO DEFAULT`.execute(capture);
           await capture.releaseSavepoint('registration_metrics').execute();
         } catch {
           guestIdClaimed = false;
           await capture.rollbackToSavepoint('registration_metrics').execute();
+          logger.warn('could not capture registration conversion');
         }
       }
       await trx.commit().execute();

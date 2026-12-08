@@ -5,9 +5,16 @@ import { reportConversion } from '@/api/metrics-conversion';
 import { APP_HOME, LEGACY_APP_HOME } from '@/shared/app-home';
 import { isShallowNavigation } from '@/shared/utils/shallow-routing';
 import { isAppVisible, onAppVisibilityChange } from './app-visibility';
+import { initialRoomEntryReason } from './open-in-app';
 
 const RETURN_AFTER_MS = 30 * 60_000;
 const CAMPAIGNS = new Set(['community', 'partner', 'launch']);
+let captureLink: ((roomId: string) => void) | undefined;
+
+/** The desktop shell supplies the link before the lobby mirrors the voice URL. */
+export function captureDesktopRoomLink(roomId: string): void {
+  captureLink?.(roomId);
+}
 
 export function foregroundEntrySource(url: URL, referrer: string, desktop: boolean, roomId: string): EntrySource {
   if (roomId) return 'invite';
@@ -40,7 +47,7 @@ export function startConversionCapture(router: Router): () => void {
     : (performance.getEntriesByType('visibility-state').findLast((entry) => entry.name === 'hidden')?.startTime ??
       performance.now());
   let pendingRoom = '';
-  let lastRoom = '';
+  let initial = true;
 
   function foreground() {
     if (!isAppVisible() || !allowed()) return;
@@ -63,15 +70,23 @@ export function startConversionCapture(router: Router): () => void {
 
   function captureRoute() {
     const route = router.currentRoute.value;
-    if (isShallowNavigation(route)) return;
-    const roomId = route.meta.routeId === '/r/[roomId]' ? normalizeRoomId(route.params.roomId) : '';
-    if (roomId !== lastRoom) {
-      lastRoom = roomId;
-      pendingRoom = roomId;
+    if (!route.matched.length) return;
+    if (initial) {
+      initial = false;
+      if (route.meta.routeId === '/r/[roomId]' && !isShallowNavigation(route) && initialRoomEntryReason() === 'link') {
+        pendingRoom = normalizeRoomId(route.params.roomId);
+      }
+    } else if (pendingRoom && !isShallowNavigation(route) && normalizeRoomId(route.params.roomId) !== pendingRoom) {
+      pendingRoom = '';
     }
     foreground();
   }
 
+  const openLink = (roomId: string) => {
+    pendingRoom = normalizeRoomId(roomId);
+    foreground();
+  };
+  captureLink = openLink;
   const stopRouter = router.afterEach((_to, _from, failure) => {
     if (!failure) captureRoute();
   });
@@ -81,6 +96,7 @@ export function startConversionCapture(router: Router): () => void {
   });
   captureRoute();
   return () => {
+    if (captureLink === openLink) captureLink = undefined;
     stopRouter();
     stopVisibility();
   };

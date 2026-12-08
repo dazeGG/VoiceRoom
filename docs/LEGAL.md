@@ -103,18 +103,29 @@ Call-feedback authorship follows its own retention. See [Product metrics history
 
 ## Conversion metrics privacy
 
-The web app reports foreground sightings, valid room-link opens and explicit
-voice join attempts. The API records who created a room separately from
-ownership. An account comes from the server session; a guest uses the
-existing random browser ID. Registration can link an observed guest browser
-to its new account and record the first coarse source seen in the prior 30
-days. Sign-in to an existing account records a same-browser observation used
-for distinct-person counts. Raw referrers, URLs, query values, invite secrets,
-content and media are excluded from the conversion payload and storage.
+The web app reports a sighting on its first visible open and when it returns
+after at least 30 minutes continuously out of view. A valid room-link open
+or an explicit voice join attempt records the room, time and either the
+account from the server session or the existing random guest browser ID.
+Events without an available ID contribute only to coverage counters.
+The API records who created a room separately from ownership. Registration
+can claim a guest ID once after a confirmed guest action such as a valid link
+open, voice admission, a message or room creation. Its source is the first
+coarse category observed for that guest in the preceding 30 days and may be
+unknown («неизвестный»). Sign-in to an existing account records a same-browser
+observation for distinct-person counts. A guest with live observations for
+more than one distinct account has no usable sign-in link until only one
+account remains. Conversion requests omit the HTTP referrer. Raw referrers,
+URLs, query values, invite secrets, content and media are excluded from
+conversion payloads and storage.
 
-Link opens, attempts, creator facts, source detail and same-browser sign-in
-observations expire after 90 days. The account-to-guest registration link is
-retained with the first-visit and first-voice milestones until account
-deletion or guest erasure. Weekly anonymous totals survive detail removal.
+Guest sightings without a confirmed action, link opens, attempts, creator
+facts, source detail and same-browser sign-in observations expire after
+90 days unless erased earlier. The address-key quota for new intake guest IDs
+uses the current Moscow date. Its daily counters are removed by cleanup on
+subsequent dates. The account-to-guest registration link and durable milestones
+remain until account deletion or guest erasure. Guest erasure removes inherited
+values from the account milestones while retaining the account's own observations.
+Weekly anonymous totals survive detail removal.
 The operator reviews the Russian privacy text and publishes it before
 enabling conversion collection in production.

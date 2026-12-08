@@ -39,7 +39,6 @@ export interface IdentityPort {
 
 export interface HostHooks {
   createRoom(): Promise<string>;
-  voiceJoinAttempt?(roomId: string): void;
   isDeletingRoom(): boolean;
   closeParticipantMenu(peerId?: string): void;
   showLeaveScreen(input: { roomId: string; isStatic: boolean; guest: boolean }): void;
@@ -88,7 +87,7 @@ export interface PlatformPort {
   isVisible(): boolean;
   windowState?(): AppWindowState;
   onVisibilityChange(listener: (visible: boolean) => void): () => void;
-  prepareRoomNavigation(): void;
+  prepareRoomNavigation(reason: 'created' | 'join' | 'return'): void;
   navigateToRoom(roomId: string, method?: 'assign'): void;
   goHome(): void;
   forceRelay(): boolean;

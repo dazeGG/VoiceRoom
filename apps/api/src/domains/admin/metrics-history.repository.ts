@@ -57,6 +57,7 @@ export function eraseGuestMetrics(db: Database, guestId: string) {
   const id = guestId.toLowerCase();
   return db.transaction().execute(async (trx) => {
     await lockXact(trx, lockKeys.metricsHistory);
+    await lockXact(trx, lockKeys.metricsGuest(id));
     await sql`LOCK TABLE voice_sessions IN SHARE ROW EXCLUSIVE MODE`.execute(trx);
     // The table lock orders erasure with stay inserts, including writes by the previous API.
     await trx
@@ -127,6 +128,7 @@ export async function readHistory(
         'stay.guest_id',
         'stay.joined_at',
         'stay.metrics_admitted_at',
+        'stay.metrics_left_at',
         'stay.left_at',
         'stay.metrics_room_kind',
         'stay.room_kind',
@@ -244,7 +246,8 @@ export async function readHistory(
           : null,
     joined: (row.metrics_admitted_at ?? row.joined_at).getTime(),
     scrubJoined: row.joined_at.getTime(),
-    left: row.left_at.getTime(),
+    left: (row.metrics_left_at ?? row.left_at).getTime(),
+    closed: row.left_at.getTime(),
     hadRoom: row.room_id !== null,
     hadAccount: row.user_id !== null,
     hadGuest: row.guest_id !== null
@@ -349,7 +352,7 @@ export function weeklyRow(history: History, week: number, asOf: Date, until = mo
   const from = moscowMidnight(week);
   const through = until;
   const totals = liveGroups(
-    history.stays.map((stay) => ({ ...stay, person: stay.person && history.resolveStrong(stay.person) })),
+    history.stays,
     Math.max(from, VOICE_COVERAGE_START),
     Math.min(through, asOf.getTime()),
     history.resolveDistinct
@@ -658,7 +661,11 @@ export async function materializeHistory(db: DatabaseTransaction, cutoffs: Histo
       .values(
         plan.milestones.slice(index, index + 1000).map((milestone) => ({
           ...milestone,
-          account_first_voice_at: milestone.namespace === 'account' ? milestone.first_voice_at : null
+          account_first_voice_at: milestone.namespace === 'account' ? milestone.first_voice_at : null,
+          account_first_seen_at: milestone.namespace === 'account' ? milestone.first_seen_at : null,
+          account_last_seen_at: milestone.namespace === 'account' ? milestone.last_seen_at : null,
+          account_source_from: milestone.namespace === 'account' ? milestone.source_from : null,
+          account_source_through: milestone.namespace === 'account' ? milestone.source_through : null
         }))
       )
       .onConflict((conflict) =>
@@ -666,6 +673,10 @@ export async function materializeHistory(db: DatabaseTransaction, cutoffs: Histo
           first_seen_at: sql`least(metrics_person_milestones.first_seen_at, excluded.first_seen_at)`,
           first_voice_at: sql`least(metrics_person_milestones.first_voice_at, excluded.first_voice_at)`,
           account_first_voice_at: sql`least(metrics_person_milestones.account_first_voice_at, excluded.account_first_voice_at)`,
+          account_first_seen_at: sql`least(metrics_person_milestones.account_first_seen_at, excluded.account_first_seen_at)`,
+          account_last_seen_at: sql`greatest(metrics_person_milestones.account_last_seen_at, excluded.account_last_seen_at)`,
+          account_source_from: sql`least(metrics_person_milestones.account_source_from, excluded.account_source_from)`,
+          account_source_through: sql`greatest(metrics_person_milestones.account_source_through, excluded.account_source_through)`,
           registered_at: sql`least(metrics_person_milestones.registered_at, excluded.registered_at)`,
           last_seen_at: sql`greatest(metrics_person_milestones.last_seen_at, excluded.last_seen_at)`,
           coverage_partial: sql`metrics_person_milestones.coverage_partial OR excluded.coverage_partial`,
@@ -681,7 +692,11 @@ export async function materializeHistory(db: DatabaseTransaction, cutoffs: Histo
         OR excluded.last_seen_at > metrics_person_milestones.last_seen_at
         OR (excluded.coverage_partial AND NOT metrics_person_milestones.coverage_partial)
         OR excluded.source_from < metrics_person_milestones.source_from
-        OR excluded.source_through > metrics_person_milestones.source_through`)
+        OR excluded.source_through > metrics_person_milestones.source_through
+        OR excluded.account_first_seen_at < metrics_person_milestones.account_first_seen_at
+        OR excluded.account_last_seen_at > metrics_person_milestones.account_last_seen_at
+        OR excluded.account_source_from < metrics_person_milestones.account_source_from
+        OR excluded.account_source_through > metrics_person_milestones.account_source_through`)
       )
       .execute();
   }

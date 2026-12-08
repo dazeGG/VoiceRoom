@@ -13,7 +13,7 @@ import {
   moscowWeek,
   METRICS_DEFINITION
 } from './metrics-calendar.policy.ts';
-import { conversionTotals, conversionWeeks, ENTRY_WINDOW_MS } from './metrics-conversion.policy.ts';
+import { conversionTotals, conversionWeeks, ENTRY_WINDOW_MS, LINK_DELAY_MS } from './metrics-conversion.policy.ts';
 
 export async function readConversion(db: Database, asOf: Date) {
   const [coverage, opens, attempts, stays, creators, links, registrations] = await Promise.all([
@@ -27,7 +27,7 @@ export async function readConversion(db: Database, asOf: Date) {
     db.selectFrom('metrics_voice_attempts').selectAll().where('at', '<=', asOf).orderBy('at').execute(),
     db
       .selectFrom('voice_sessions')
-      .select(['room_id', 'guest_id', 'user_id', 'metrics_admitted_at', 'joined_at', 'left_at'])
+      .select(['room_id', 'guest_id', 'user_id', 'metrics_admitted_at', 'joined_at', 'left_at', 'metrics_left_at'])
       .where('metrics_admitted_at', 'is not', null)
       .where('room_id', 'is not', null)
       .where('left_at', '<=', asOf)
@@ -59,7 +59,7 @@ export async function readConversion(db: Database, asOf: Date) {
                 person,
                 room: row.room_id,
                 at: row.metrics_admitted_at.getTime(),
-                left: row.left_at.getTime()
+                left: (row.metrics_left_at ?? row.left_at).getTime()
               }
             ]
           : [];
@@ -107,7 +107,7 @@ export function conversionRow(conversion: Conversion, week: number, asOf: Date, 
     timezone: METRICS_TIMEZONE,
     as_of: asOf,
     mature_at: new Date(matureAt),
-    frozen_at: freeze && matureAt <= now ? asOf : null,
+    frozen_at: freeze ? asOf : null,
     coverage: {
       ...metricsCoverage(start, end, conversion.observedFrom, now),
       partial: true,
@@ -124,6 +124,17 @@ export function conversionRow(conversion: Conversion, week: number, asOf: Date, 
   };
 }
 
+export function withLateConversionCoverage<T extends { sightings: number; linkOpens: number; attempts: number }>(
+  frozen: T,
+  current: ReturnType<typeof conversionRow>['coverage']
+) {
+  const late =
+    Math.max(0, current.sightings - frozen.sightings) +
+    Math.max(0, current.linkOpens - frozen.linkOpens) +
+    Math.max(0, current.attempts - frozen.attempts);
+  return late ? { ...frozen, late_records: late, partial: true } : frozen;
+}
+
 /** Runs under the history advisory lock before either scrub can remove inputs. */
 export async function materializeConversion(trx: DatabaseTransaction, cutoff: Date, asOf: Date) {
   const [conversion, frozen] = await Promise.all([
@@ -137,8 +148,11 @@ export async function materializeConversion(trx: DatabaseTransaction, cutoff: Da
   ]);
   const alreadyFrozen = new Set(frozen.map((row) => row.date));
   const through = conversion.stays.reduce(
-    (latest, stay) => (stay.joined_at < cutoff ? Math.max(latest, stay.left_at.getTime()) : latest),
-    cutoff.getTime() + ENTRY_WINDOW_MS
+    (latest, stay) =>
+      stay.joined_at < cutoff
+        ? Math.max(latest, (stay.metrics_left_at ?? stay.left_at).getTime() + LINK_DELAY_MS)
+        : latest,
+    cutoff.getTime() + LINK_DELAY_MS
   );
   const current = moscowWeek(moscowDay(asOf.getTime()));
   const first = moscowWeek(moscowDay(conversion.observedFrom));
@@ -173,17 +187,21 @@ export async function materializeConversion(trx: DatabaseTransaction, cutoff: Da
 }
 
 export async function scrubConversionDetails(trx: DatabaseTransaction, cutoff: Date) {
-  await sql`SET LOCAL voiceroom.metrics_conversion_scrub = 'on'`.execute(trx);
   for (const table of [
     'metrics_link_opens',
     'metrics_voice_attempts',
     'metrics_weak_links',
     'metrics_room_creators',
     'metrics_entry_sources',
-    'metrics_registration_sources'
+    'metrics_registration_sources',
+    'metrics_guest_sightings'
   ] as const) {
     await trx.deleteFrom(table).where('at', '<', cutoff).execute();
   }
+  await trx
+    .deleteFrom('metrics_guest_intake_days')
+    .where('day', '<', sql<Date>`${calendarDate(moscowDay(cutoff.getTime() + CONVERSION_KEEP_MS))}::date`)
+    .execute();
 }
 
 export const CONVERSION_KEEP_MS = 90 * DAY_MS;

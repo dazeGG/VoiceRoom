@@ -18,6 +18,7 @@ import { clearViewedScreenPeerReferences } from './room-runtime.ts';
 
 export interface RosterPeer extends PresencePeer {
   metricsAdmittedAt?: number;
+  metricsPresenceLostAt?: number;
   desktopVersion?: string | null;
   nativeVoicePreference?: NativeVoicePreference;
   nativeVoiceReceive?: true;

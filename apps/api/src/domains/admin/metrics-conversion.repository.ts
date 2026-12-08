@@ -15,6 +15,11 @@ export function metricsPerson(accountId: string | null, guestId: unknown): Metri
   return id ? { namespace: 'guest', person_id: id } : null;
 }
 
+export async function boundConversionSql(db: Database) {
+  await sql`SET LOCAL statement_timeout = '1500ms'`.execute(db);
+  await sql`SET LOCAL lock_timeout = '1500ms'`.execute(db);
+}
+
 async function observe(
   db: Database,
   person: MetricsPerson,
@@ -34,7 +39,11 @@ async function observe(
       registered_at: registeredAt,
       source_from: first,
       source_through: last,
-      coverage_partial: inherited?.partial ?? true
+      coverage_partial: inherited?.partial ?? true,
+      account_first_seen_at: person.namespace === 'account' ? at : null,
+      account_last_seen_at: person.namespace === 'account' ? at : null,
+      account_source_from: person.namespace === 'account' ? at : null,
+      account_source_through: person.namespace === 'account' ? at : null
     })
     .onConflict((conflict) =>
       conflict.columns(['namespace', 'person_id']).doUpdateSet({
@@ -44,7 +53,11 @@ async function observe(
         last_seen_at: sql`greatest(metrics_person_milestones.last_seen_at, excluded.last_seen_at)`,
         source_from: sql`least(metrics_person_milestones.source_from, excluded.source_from)`,
         source_through: sql`greatest(metrics_person_milestones.source_through, excluded.source_through)`,
-        coverage_partial: sql`metrics_person_milestones.coverage_partial OR excluded.coverage_partial`
+        coverage_partial: sql`metrics_person_milestones.coverage_partial OR excluded.coverage_partial`,
+        account_first_seen_at: sql`least(metrics_person_milestones.account_first_seen_at, excluded.account_first_seen_at)`,
+        account_last_seen_at: sql`greatest(metrics_person_milestones.account_last_seen_at, excluded.account_last_seen_at)`,
+        account_source_from: sql`least(metrics_person_milestones.account_source_from, excluded.account_source_from)`,
+        account_source_through: sql`greatest(metrics_person_milestones.account_source_through, excluded.account_source_through)`
       })
     )
     .execute();
@@ -65,7 +78,7 @@ async function erasedAfter(db: Database, guestId: string, at: Date): Promise<boo
     .selectFrom('metrics_guest_erasures')
     .select('erased_at')
     .where('guest_hash', '=', sql<Buffer>`sha256(convert_to(${guestId}, 'UTF8'))`)
-    .where('erased_at', '>', at)
+    .where('erased_at', '>=', at)
     .executeTakeFirst();
   return Boolean(marker);
 }
@@ -86,20 +99,92 @@ function markCapture(db: Database, at: Date) {
     .execute();
 }
 
+function guestSighting(db: Database, guestId: string) {
+  return db.selectFrom('metrics_guest_sightings').selectAll().where('guest_id', '=', guestId).executeTakeFirst();
+}
+
+function guestMilestone(db: Database, guestId: string) {
+  return db
+    .selectFrom('metrics_person_milestones')
+    .selectAll()
+    .where('namespace', '=', 'guest')
+    .where('person_id', '=', guestId)
+    .executeTakeFirst();
+}
+
+const NEW_GUESTS_PER_ADDRESS_DAY = 20;
+
+async function admitIntakeGuest(db: Database, guestId: string, addressKey: string, at: Date) {
+  await lockXact(db, lockKeys.metricsGuest(guestId));
+  if (await erasedAfter(db, guestId, at)) return false;
+  if (!(await guestSighting(db, guestId)) && !(await guestMilestone(db, guestId))) {
+    const admitted = await db
+      .insertInto('metrics_guest_intake_days')
+      .values({ day: calendarDate(moscowDay(at.getTime())), address_key: addressKey, identities: 1 })
+      .onConflict((conflict) =>
+        conflict
+          .columns(['day', 'address_key'])
+          .doUpdateSet((eb) => ({
+            identities: eb('metrics_guest_intake_days.identities', '+', 1)
+          }))
+          .where('metrics_guest_intake_days.identities', '<', NEW_GUESTS_PER_ADDRESS_DAY)
+      )
+      .returning('identities')
+      .executeTakeFirst();
+    if (!admitted) return false;
+  }
+  await db
+    .insertInto('metrics_guest_sightings')
+    .values({ guest_id: guestId, first_seen_at: at, at })
+    .onConflict((conflict) =>
+      conflict.column('guest_id').doUpdateSet({
+        first_seen_at: sql`least(metrics_guest_sightings.first_seen_at, excluded.first_seen_at)`,
+        at: sql`greatest(metrics_guest_sightings.at, excluded.at)`
+      })
+    )
+    .execute();
+  return true;
+}
+
+export async function observeGuestAction(db: Database, guestId: string, at: Date, voice: Date | null = null) {
+  const sighting = await guestSighting(db, guestId);
+  await observe(db, { namespace: 'guest', person_id: guestId }, at, {
+    first: earlier(sighting?.first_seen_at, at) ?? at,
+    last: later(sighting?.at, at) ?? at,
+    voice,
+    partial: true
+  });
+}
+
+export function recordGuestAdmission(db: Database, guestId: string, at: Date) {
+  return db.transaction().execute(async (trx) => {
+    await boundConversionSql(trx);
+    await lockXact(trx, lockKeys.metricsGuest(guestId));
+    if (!(await erasedAfter(trx, guestId, at))) await observeGuestAction(trx, guestId, at, at);
+  });
+}
+
 export function recordConversionIntake(
   db: Database,
   person: MetricsPerson | null,
   input: MetricsIntake,
   validRoomId: string,
-  at: Date
+  at: Date,
+  addressKey: string
 ) {
   return db.transaction().execute(async (trx) => {
-    await lockXact(trx, lockKeys.metricsHistory);
-    if (person?.namespace === 'account' && !(await activeAccount(trx, person.person_id))) return;
-    if (person?.namespace === 'guest' && (await erasedAfter(trx, person.person_id, at))) return;
+    await boundConversionSql(trx);
+    const opensRoom = Boolean(validRoomId && (input.kind === 'link_open' || input.source === 'invite'));
+    if (input.kind === 'link_open' && !opensRoom) return;
+    if (person?.namespace === 'account') {
+      if (!(await activeAccount(trx, person.person_id))) return;
+      if (opensRoom) await lockXact(trx, lockKeys.metricsAccountLink(person.person_id, validRoomId));
+    }
+    if (person?.namespace === 'guest' && !(await admitIntakeGuest(trx, person.person_id, addressKey, at))) return;
     if (input.kind === 'sighting') {
       if (person) {
-        await observe(trx, person, at);
+        if (person.namespace === 'account') await observe(trx, person, at);
+        else if (await guestMilestone(trx, person.person_id)) await observeGuestAction(trx, person.person_id, at);
         if (input.source) {
           const source: EntrySource = input.source === 'invite' && !validRoomId ? 'unknown' : input.source;
           await trx
@@ -111,18 +196,7 @@ export function recordConversionIntake(
       }
       await countIntake(trx, at, 'sighting', Boolean(person));
     }
-    if (!validRoomId) return;
-    if (input.kind === 'voice_attempt') {
-      if (person) {
-        await trx
-          .insertInto('metrics_voice_attempts')
-          .values({ ...person, room_id: validRoomId, at })
-          .onConflict((conflict) => conflict.doNothing())
-          .execute();
-      }
-      await countIntake(trx, at, 'attempt', Boolean(person));
-      return;
-    }
+    if (!opensRoom) return;
     if (person) {
       const firstInWindow = await trx
         .selectFrom('metrics_link_opens')
@@ -138,9 +212,28 @@ export function recordConversionIntake(
         .values({ ...person, room_id: validRoomId, at })
         .onConflict((conflict) => conflict.doNothing())
         .execute();
-      if (input.kind === 'link_open') await observe(trx, person, at);
+      if (person.namespace === 'guest') await observeGuestAction(trx, person.person_id, at);
+      else await observe(trx, person, at);
     }
     await countIntake(trx, at, 'link', Boolean(person));
+  });
+}
+
+export function recordVoiceAttempt(db: Database, person: MetricsPerson | null, roomId: string, at: Date) {
+  return db.transaction().execute(async (trx) => {
+    await boundConversionSql(trx);
+    if (person) {
+      if (person.namespace === 'guest') {
+        await lockXact(trx, lockKeys.metricsGuest(person.person_id));
+        if (await erasedAfter(trx, person.person_id, at)) return;
+      } else if (!(await activeAccount(trx, person.person_id))) return;
+      await trx
+        .insertInto('metrics_voice_attempts')
+        .values({ ...person, room_id: roomId, at })
+        .onConflict((conflict) => conflict.doNothing())
+        .execute();
+    }
+    await countIntake(trx, at, 'attempt', Boolean(person));
   });
 }
 
@@ -169,23 +262,17 @@ function countIntake(db: Database, at: Date, kind: 'sighting' | 'attempt' | 'lin
 export async function captureRegistration(
   db: Database,
   accountId: string,
-  guestId: string,
+  submittedGuestId: string,
   at: Date
 ): Promise<boolean> {
-  const guest = guestId
-    ? await db
-        .selectFrom('metrics_person_milestones')
-        .selectAll()
-        .where('namespace', '=', 'guest')
-        .where('person_id', '=', guestId)
-        .executeTakeFirst()
-    : undefined;
+  const guestId = normalizeGuestId(submittedGuestId);
+  const guest = guestId ? await guestMilestone(db, guestId) : undefined;
   const stays = guestId
     ? await db
         .selectFrom('voice_sessions')
-        .select((eb) => [
+        .select([
           sql<Date | null>`min(coalesce(metrics_admitted_at, joined_at))`.as('first'),
-          eb.fn.max('left_at').as('last')
+          sql<Date | null>`max(coalesce(metrics_left_at, left_at))`.as('last')
         ])
         .where('guest_id', '=', guestId)
         .where('user_id', 'is', null)
@@ -206,12 +293,13 @@ export async function captureRegistration(
   }
 
   if (claimed) {
-    const first = earlier(guest?.first_seen_at, stays?.first) ?? at;
+    const sighting = await guestSighting(db, guestId);
+    const first = earlier(earlier(guest?.first_seen_at, stays?.first), sighting?.first_seen_at) ?? at;
     const voice = earlier(guest?.first_voice_at, stays?.first);
     await observe(db, { namespace: 'account', person_id: accountId }, at, {
       first,
       voice,
-      last: later(stays?.last, guest?.last_seen_at) ?? at,
+      last: later(later(stays?.last, guest?.last_seen_at), sighting?.at) ?? at,
       partial: guest?.coverage_partial ?? true
     });
   }
@@ -232,7 +320,6 @@ export async function captureRegistration(
     .insertInto('metrics_registration_sources')
     .values({ account_id: accountId, at, source: source?.source ?? 'unknown' })
     .execute();
-  await markCapture(db, at);
   return claimed;
 }
 
@@ -266,11 +353,14 @@ export function recordRoomCreator(db: Database, roomId: string, person: MetricsP
       .values({ room_id: roomId, namespace: person?.namespace ?? null, person_id: person?.person_id ?? null, at })
       .onConflict((conflict) => conflict.column('room_id').doNothing())
       .execute();
+    if (person?.namespace === 'guest') await observeGuestAction(trx, person.person_id, at);
     await markCapture(trx, at);
   });
 }
 
 export async function eraseGuestConversion(db: Database, guestId: string) {
+  await sql`SET LOCAL voiceroom.metrics_erasure = 'on'`.execute(db);
+  await db.deleteFrom('metrics_guest_sightings').where('guest_id', '=', guestId).execute();
   await db.deleteFrom('metrics_link_opens').where('namespace', '=', 'guest').where('person_id', '=', guestId).execute();
   await db
     .deleteFrom('metrics_voice_attempts')
@@ -298,8 +388,10 @@ export async function eraseGuestConversion(db: Database, guestId: string) {
     await db
       .updateTable('metrics_person_milestones')
       .set({
-        first_seen_at: sql`coalesce(registered_at, first_seen_at)`,
-        source_from: sql`coalesce(registered_at, source_from)`,
+        first_seen_at: sql`coalesce(account_first_seen_at, registered_at, first_seen_at)`,
+        last_seen_at: sql`coalesce(account_last_seen_at, registered_at, last_seen_at)`,
+        source_from: sql`coalesce(account_source_from, registered_at, source_from)`,
+        source_through: sql`coalesce(account_source_through, registered_at, source_through)`,
         first_voice_at: sql`account_first_voice_at`
       })
       .where('namespace', '=', 'account')

@@ -12,6 +12,48 @@ const skip = !process.env.TEST_DATABASE_URL;
 const silent = { log() {}, info() {}, warn() {}, error() {} };
 const asOf = Date.parse('2027-02-20T12:00Z');
 
+test('one guest and account linked at the report time occupy a single place in a live group', { skip }, async (t) => {
+  const { pool, cleanup } = await createTestDatabase(t);
+  t.after(cleanup);
+  const db = kyselyOn(pool);
+  const guest = randomUUID();
+  const start = new Date('2027-02-18T12:00Z');
+  await pool.query(
+    "INSERT INTO users (id, login, password_hash, created_at) VALUES ('member','member','x','2026-10-12')"
+  );
+  await db
+    .insertInto('voice_sessions')
+    .values(
+      [{ guest_id: guest }, { user_id: 'member' }].map((person) => ({
+        ...person,
+        room_id: 'main-room',
+        room_kind: 'main',
+        joined_at: start,
+        left_at: new Date(+start + 900_000)
+      }))
+    )
+    .execute();
+  const service = createMetricsReportService({
+    database: () => db,
+    staff: { can: async () => true },
+    now: () => asOf
+  });
+  const groups = async () => (await service.report('operator', { from: '2027-02-18', to: '2027-02-20' }))?.groups[0];
+  assert.equal((await groups())?.rooms, 1);
+  await db.insertInto('metrics_weak_links').values({ guest_id: guest, account_id: 'member', at: start }).execute();
+  assert.equal((await groups())?.rooms, 0);
+  await db.transaction().execute(async (trx) => {
+    await trx
+      .updateTable('metrics_weak_links')
+      .set({ at: new Date('2026-10-12') })
+      .where('guest_id', '=', guest)
+      .execute();
+  });
+  assert.equal((await groups())?.rooms, 1);
+  await db.insertInto('metrics_strong_links').values({ guest_id: guest, account_id: 'member', at: start }).execute();
+  assert.equal((await groups())?.rooms, 0);
+});
+
 test(
   'one report uses live and frozen definitions, and distinguishes zero, provisional and unavailable',
   { skip },
@@ -91,7 +133,7 @@ test(
 
     await rollBackThrough(databaseUrl, '20261208140000_add_metrics_reporting');
     assert.deepEqual((await read())?.groups, mixed.groups);
-    assert.equal((await runMigrations({ databaseUrl, logger: silent })).length, 1);
+    assert.equal((await runMigrations({ databaseUrl, logger: silent })).length, 2);
     await assert.rejects(report.report('operator', { from: '2026-02-30', to: '2027-02-20' }), { statusCode: 400 });
     await assert.rejects(report.report('operator', { from: '2025-01-01', to: '2027-02-20' }), { statusCode: 400 });
   }

@@ -146,6 +146,7 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
   };
   registerMetricsConversionRoutes(app, ctx, {
     database: metricsDatabase,
+    addressKey: deps.services.ipKeyOf,
     roomExists: async (roomId) => roomAllowsSurface(await deps.getRoom(roomId), 'main')
   });
   registerRoomRoutes(app, ctx, {

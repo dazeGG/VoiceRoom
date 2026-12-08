@@ -273,7 +273,7 @@ async function handleCreate(payload: { name: string; isStatic: boolean }): Promi
   try {
     const roomId = await createRoom(payload);
     createDialogOpen.value = false;
-    routing.requestEnterRoom(roomId);
+    routing.requestEnterRoom(roomId, 'created');
     if (payload.isStatic) void rooms.refresh();
     toast(t('Комната создана'));
   } catch (error) {
@@ -390,6 +390,7 @@ function roomDeleted(): void {
           :key="embeddedRoomId"
           :embedded-room-id="embeddedRoomId"
           :auto-join="autoJoinRoomId === embeddedRoomId"
+          :explicit-auto-join="autoJoinRoomId === embeddedRoomId && navigation.explicitJoin"
           :settings-open="prompts.settingsOpen.value"
         />
       </div>

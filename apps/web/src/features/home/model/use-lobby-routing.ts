@@ -9,9 +9,11 @@ import { isRecord } from '@voiceroom/shared/guards';
 import { useRoomUiStore } from '@/features/room/room-ui.store';
 import { useFriendCallStore } from '@/features/friend-call/friend-call.store';
 import { bindDesktopLinks, type DesktopLink } from '@/platform/desktop-links';
+import { captureDesktopRoomLink } from '@/platform/conversion-capture';
 import {
   buildAppRoomLink,
   consumeInAppRoomNavigation,
+  initialRoomEntryReason,
   launchAppLink,
   readOpenInAppSignals,
   shouldOfferOpenInApp
@@ -55,6 +57,7 @@ export function useLobbyRouting(lobby: RoutingLobby, rooms: RoutingRooms, router
 
   /** Room waiting for "switch rooms?" while voice is connected elsewhere. */
   const pendingRoomSwitchId = ref('');
+  let pendingSwitchExplicit = false;
   /** Room a browser offered to open in the desktop app before joining voice. */
   const openInAppRoomId = ref('');
   /**
@@ -88,7 +91,7 @@ export function useLobbyRouting(lobby: RoutingLobby, rooms: RoutingRooms, router
       lobby.mode = 'rooms';
       openRoomInApp();
     } else if (initialRoomId) {
-      navigation.selectRoomForVoiceEntry(initialRoomId);
+      navigation.selectRoomForVoiceEntry(initialRoomId, initialRoomEntryReason() === 'join');
       lobby.mode = 'rooms';
     }
     const initialParams = new URLSearchParams(window.location.search);
@@ -142,7 +145,7 @@ export function useLobbyRouting(lobby: RoutingLobby, rooms: RoutingRooms, router
 
   // Every way into voice goes through here, so switching away from a live call
   // always gets the same question.
-  const requestEnterRoom = (roomId: string): void => {
+  const requestEnterRoom = (roomId: string, reason: 'join' | 'created' | 'link' = 'join'): void => {
     const needsConfirmation = shouldConfirmRoomSwitch({
       confirmEnabled: readRoomSwitchConfirmEnabled(),
       connectedRoomId: voiceSession.roomId,
@@ -150,15 +153,16 @@ export function useLobbyRouting(lobby: RoutingLobby, rooms: RoutingRooms, router
     });
     if (needsConfirmation) {
       pendingRoomSwitchId.value = roomId;
+      pendingSwitchExplicit = reason === 'join';
       return;
     }
-    void enterRoom(roomId);
+    void enterRoom(roomId, reason === 'join');
   };
 
   const resolveRoomSwitch = (proceed: boolean, dontAskAgain = false): void => {
     const roomId = pendingRoomSwitchId.value;
     pendingRoomSwitchId.value = '';
-    if (roomId && applyRoomSwitchDecision({ dontAskAgain, proceed })) void enterRoom(roomId);
+    if (roomId && applyRoomSwitchDecision({ dontAskAgain, proceed })) void enterRoom(roomId, pendingSwitchExplicit);
   };
 
   const openRoomInApp = (): void => {
@@ -241,12 +245,12 @@ export function useLobbyRouting(lobby: RoutingLobby, rooms: RoutingRooms, router
 
   // Explicit voice enter/switch path. Browsing a room uses previewRoom(); this
   // path may remount the room client because the user chose to enter voice here.
-  async function enterRoom(roomId: string): Promise<void> {
+  async function enterRoom(roomId: string, explicit: boolean): Promise<void> {
     if (calls.voice) {
       await calls.leave();
       if (calls.voice) return;
     }
-    navigation.selectRoomForVoiceEntry(roomId);
+    navigation.selectRoomForVoiceEntry(roomId, explicit);
     lobby.mode = 'rooms';
     pushState(roomPath(roomId));
   }
@@ -273,8 +277,10 @@ export function useLobbyRouting(lobby: RoutingLobby, rooms: RoutingRooms, router
   }
 
   const openDesktopLink = (link: DesktopLink): void => {
-    if (link.kind === 'room') requestEnterRoom(link.roomId);
-    else if (link.kind === 'mention') openRoomMessage(link.roomId, link.messageId);
+    if (link.kind === 'room') {
+      captureDesktopRoomLink(link.roomId);
+      requestEnterRoom(link.roomId, 'link');
+    } else if (link.kind === 'mention') openRoomMessage(link.roomId, link.messageId);
     else if (link.kind === 'dm') void lobby.openDm(link.dmId);
   };
 

@@ -69,6 +69,7 @@ test('a page opened on /r/:id goes back into that room and joins its voice', () 
   expect(lobby.mode).toBe('rooms');
   expect(roomNavigation.viewedRoomId).toBe('abc123');
   expect(roomNavigation.joinIntentRoomId).toBe('abc123');
+  expect(roomNavigation.explicitJoin).toBe(false);
 });
 
 test('a ?dm= link opens that conversation and gives the bare address back', () => {
@@ -86,6 +87,7 @@ test('a mention link previews its room on that message without joining voice', (
   expect(lobby.mode).toBe('rooms');
   expect(roomNavigation.viewedRoomId).toBe('abc123');
   expect(roomNavigation.joinIntentRoomId).toBeNull();
+  expect(roomNavigation.explicitJoin).toBe(false);
   expect(routing.previewAnchor.value).toEqual({ roomId: 'abc123', messageId: 'm1' });
   expect(navigation.replace).toHaveBeenCalledWith('/app');
 });
@@ -113,7 +115,15 @@ test('entering a room with no call running goes straight in and puts the room in
   expect(routing.pendingRoomSwitchId.value).toBe('');
   expect(lobby.mode).toBe('rooms');
   expect(roomNavigation.joinIntentRoomId).toBe('abc123');
+  expect(roomNavigation.explicitJoin).toBe(true);
   expect(navigation.push).toHaveBeenCalledWith('/r/abc123');
+});
+
+test('creating a room can enter voice without an explicit join intent', () => {
+  const { routing } = setup('/app');
+  routing.requestEnterRoom('created-room', 'created');
+  expect(roomNavigation.joinIntentRoomId).toBe('created-room');
+  expect(roomNavigation.explicitJoin).toBe(false);
 });
 
 test('entering another room during a call asks first; cancelling stays, confirming switches', () => {

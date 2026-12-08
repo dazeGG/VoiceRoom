@@ -103,7 +103,9 @@ export function liveGroups(
         rooms.set(stay.room, room);
       }
       if (excluded(stay.kind) || room.kind === null) room.kind = stay.kind;
-      if (stay.person !== null && end > start) room.intervals.push({ person: stay.person, from: start, to: end });
+      if (stay.person !== null && end > start) {
+        room.intervals.push({ person: resolveCount(stay.person), from: start, to: end });
+      }
     }
     if (stay.person === null && !excluded(stay.kind)) {
       unrecognized.push({ room: stay.room, milliseconds: end - start });
@@ -124,7 +126,7 @@ export function liveGroups(
     for (const summary of [headline, kinds[kind ?? 'unknown']]) {
       summary.rooms++;
       summary.milliseconds += milliseconds;
-      for (const member of people) summary.people.add(resolveCount(member));
+      for (const member of people) summary.people.add(member);
     }
   }
 

@@ -6,6 +6,8 @@ import type { Database } from './kysely.ts';
 
 export const lockKeys = {
   metricsHistory: 'voice-room:metrics-history',
+  metricsGuest: (guestId: string) => `voice-room:metrics-intake-guest:${guestId}`,
+  metricsAccountLink: (accountId: string, roomId: string) => `voice-room:metrics-intake-link:${accountId}:${roomId}`,
   pushTarget: (provider: string, target: string) => `voice-room:push-target:${provider}:${target}`,
   // Every ban writer takes this before roomBans (always admission first), so a ban and the
   // membership write for the same room wait for each other.
