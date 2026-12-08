@@ -1,3 +1,4 @@
+import { DesktopAdoptionReport } from '@voiceroom/shared/contracts/desktop-telemetry';
 import {
   AcquisitionReport,
   MetricsReport,
@@ -12,6 +13,8 @@ export const fetchMetrics = (query: MetricsRange) =>
   api.get(`/api/admin/metrics${search(query)}`, MetricsReport, 'Не удалось загрузить продуктовые метрики');
 export const fetchAcquisition = (query: MetricsRange) =>
   api.get(`/api/admin/metrics/acquisition${search(query)}`, AcquisitionReport, 'Статистика сайта недоступна');
+export const fetchDesktopAdoption = (query: MetricsRange) =>
+  api.get(`/api/admin/metrics/desktop${search(query)}`, DesktopAdoptionReport, 'Статистика Desktop недоступна');
 
 export const fetchPeople = (query: PeopleQuery) =>
   api.get(`/api/admin/people${search(query)}`, PeoplePage, 'Не удалось загрузить список людей');

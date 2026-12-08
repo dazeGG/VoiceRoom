@@ -1,0 +1,89 @@
+import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { TSchema } from 'typebox';
+import { Value } from 'typebox/value';
+import { isDesktopAppUserAgent } from '@voiceroom/shared/account-security';
+import { DesktopActivation, DesktopLifecycleFact } from '@voiceroom/shared/contracts/desktop-telemetry';
+import { Done, Failure } from '@voiceroom/shared/contracts/http';
+import type { ApiContext } from '../../app/context.ts';
+import { createRateLimiter } from '../../lib/rate-limit.ts';
+import type { Database, DatabaseTransaction } from '../../platform/db/kysely.ts';
+import { DomainError } from '../../platform/http/domain-error.ts';
+import { sendRateLimited } from '../../platform/http/http-kit.ts';
+import { hasValidSameOrigin } from '../../platform/http/origin-guard.mts';
+import { recordDesktopActivation, recordDesktopFact, writeDesktop } from './metrics-desktop.repository.ts';
+
+export function registerMetricsDesktopRoutes(
+  root: FastifyInstance,
+  ctx: ApiContext,
+  deps: {
+    database(): Database | null;
+    addressKey(ip: string): string | null;
+    origin: string;
+    now?: () => number;
+  }
+) {
+  const app = root.withTypeProvider<TypeBoxTypeProvider>();
+  const limiter = createRateLimiter({ limit: 120, windowMs: 60_000, maxEntries: 10_000 });
+  const now = deps.now ?? Date.now;
+  let inFlight = 0;
+  const options = <Body extends TSchema>(body: Body) => ({
+    bodyLimit: 1024,
+    // Keep unexpected fields out even with Fastify's global JSON field stripping.
+    validatorCompiler: () => (data: unknown) =>
+      Value.Check(body, data) ? { value: data } : { error: new Error('Invalid desktop metrics payload') },
+    schema: { body, response: { 200: Done, '4xx': Failure, '5xx': Failure } }
+  });
+
+  async function capture(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    run: (trx: DatabaseTransaction) => Promise<void>
+  ) {
+    reply.header('Cache-Control', 'no-store');
+    const rate = limiter.check(deps.addressKey(ctx.clientIp(request.raw)) ?? 'unknown');
+    if (!rate.allowed) return sendRateLimited(reply, { ...rate, code: 'rate_limited', message: 'Too many requests' });
+    const db = deps.database();
+    if (db && inFlight < 2) {
+      inFlight++;
+      try {
+        if (await writeDesktop(db, run)) return { ok: true as const };
+      } catch (error) {
+        if (error instanceof DomainError) throw error;
+        ctx.logger.warn('could not record desktop metrics intake');
+      } finally {
+        inFlight--;
+      }
+    }
+    throw new DomainError('internal_error', 503, 'Desktop metrics intake unavailable');
+  }
+
+  app.post('/api/metrics/desktop/lifecycle', options(DesktopLifecycleFact), (request, reply) => {
+    const at = new Date(request.body.at);
+    const nowAt = new Date(now());
+    if (!Number.isFinite(+at) || at.toISOString() !== request.body.at || +at > +nowAt + 5 * 60_000)
+      throw new DomainError('invalid_request', 400, 'Invalid desktop fact time');
+    return capture(request, reply, (trx) => recordDesktopFact(trx, request.body, at, nowAt));
+  });
+
+  app.post('/api/metrics/desktop/activation', options(DesktopActivation), (request, reply) =>
+    capture(request, reply, async (trx) => {
+      const { origin, 'user-agent': agent } = request.headers;
+      if (origin !== deps.origin || !hasValidSameOrigin(request.raw) || !isDesktopAppUserAgent(agent))
+        throw new DomainError('cross_origin_rejected', 403, 'Desktop bridge required');
+      const session = await ctx.resolveSession(request.raw);
+      if (
+        !session?.user ||
+        !session.session ||
+        !(await recordDesktopActivation(
+          trx,
+          request.body.installationId,
+          session.user.id,
+          session.session.tokenHash,
+          new Date(now())
+        ))
+      )
+        throw new DomainError('authentication_required', 401, 'Recent Desktop sign-in required');
+    })
+  );
+}

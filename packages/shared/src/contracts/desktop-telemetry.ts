@@ -1,4 +1,5 @@
 import { Type, type Static } from 'typebox';
+import { Nullable } from './http.ts';
 
 export const DESKTOP_PROCESS_TYPES = [
   'Browser',
@@ -67,3 +68,57 @@ export const ClientDesktopTelemetry = Type.Object(
   }
 );
 export type ClientDesktopTelemetry = Static<typeof ClientDesktopTelemetry>;
+
+const RandomId = Type.String({ pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' });
+const fact = {
+  installationId: RandomId,
+  factId: RandomId,
+  at: Type.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$' }),
+  version: Type.String({ maxLength: 64, pattern: '^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$' }),
+  platform: Type.Enum(DESKTOP_PLATFORMS),
+  arch: Type.Enum(['x64', 'arm64', 'ia32', 'arm', 'unknown'])
+};
+const strict = { additionalProperties: false };
+
+export const DesktopLifecycleFact = Type.Union([
+  Type.Object({ ...fact, kind: Type.Enum(['first_launch', 'launch', 'version_update']) }, strict),
+  Type.Object(
+    {
+      ...fact,
+      kind: Type.Literal('daily_use'),
+      shellVisible: Type.Boolean(),
+      inCall: Type.Boolean(),
+      trustedUsage: Type.Boolean()
+    },
+    strict
+  )
+]);
+export type DesktopLifecycleFact = Static<typeof DesktopLifecycleFact>;
+
+export const DesktopActivation = Type.Object({ installationId: RandomId }, strict);
+export type DesktopActivation = Static<typeof DesktopActivation>;
+
+const Count = Type.Integer({ minimum: 0 });
+const DateKey = Type.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' });
+export const DesktopAdoptionReport = Type.Object({
+  ok: Type.Literal(true),
+  from: DateKey,
+  to: DateKey,
+  siteDownloadClicks: Nullable(Count),
+  assetDownloads: Nullable(Type.Object({ version: Type.String(), count: Count })),
+  lifecycle: Nullable(
+    Type.Object({
+      trackingSince: DateKey,
+      partial: Type.Boolean(),
+      provisional: Type.Boolean(),
+      lateRecords: Count,
+      firstLaunches: Count,
+      launches: Count,
+      versionUpdates: Count,
+      matureInstallations: Count,
+      activatedWithin30Days: Count,
+      usedWithin30Days: Count
+    })
+  )
+});
+export type DesktopAdoptionReport = Static<typeof DesktopAdoptionReport>;

@@ -454,3 +454,101 @@ Pass when enabled swap growth is zero, the kernel and containers record no
 OOM, and enabled API p95 is at or below baseline for comparable request counts
 and mix. Repeat an unrepresentative window. The host acceptance result is
 pending an operator run.
+
+## Desktop lifecycle and adoption
+
+The packaged Desktop app owns a random UUIDv4 installation ID in Electron
+`userData`. The app creates a new ID after that storage is reset. The installer
+stays silent. The app checks «Отправлять анонимную статистику» (enabled by
+default) before collecting and again before every send, including queue drain
+and activation. Turning it off drops all pending statistics. On re-enable the
+client sends newly collected facts and does not reconstruct observations from
+when the setting was off.
+
+### Wire contract for VoiceRoomDesktop
+
+Both POST requests take JSON, with a 1 KiB body limit and a shared rate limit
+of 120 requests per minute per address key. The server does not store the
+address key in Desktop metrics. Successful ingestion or a duplicate returns
+`200 {"ok":true}`. Drop completed or rejected facts. On transport errors,
+`429` or `503`, retry within the applicable lifetime, subject to the setting,
+with backoff and the same payload. Schedule intake independently of sign-in,
+registration, launch, update and call handling.
+
+- `POST /api/metrics/desktop/lifecycle` sends one fact with credentials omitted.
+  Supply lowercase UUIDv4 `installationId` and `factId`, `at` as canonical UTC
+  ISO time with milliseconds, `version` as numeric major.minor.patch with an
+  optional prerelease suffix (up to 64 characters), `platform` from
+  `win32 | darwin | linux | unknown` and `arch` from
+  `x64 | arm64 | ia32 | arm | unknown`. Extra fields are rejected, as are
+  timestamps more than five minutes ahead of the server. Facts from before
+  coverage or outside the 90-day intake window are acknowledged and discarded.
+- `kind: "first_launch"` records the first launch once per installation.
+  `kind: "launch"` is a separate fact for each primary-process start,
+  including the first start. `kind: "version_update"` records a confirmed
+  update and gives the version actually running after the update. Generate
+  one stable random fact ID per observation and reuse it across retries.
+- `kind: "daily_use"` adds three booleans, `shellVisible`, `inCall` and
+  `trustedUsage`. Accumulate these locally for one Moscow date and send one
+  completed summary for the date. Use the time of the first qualifying
+  signal on that date as `at`, or any observation time on that date if all
+  three flags are false. A visible shell, a call or other trusted indication
+  of deliberate app use qualifies. A background process in the tray with
+  all flags false supplies only a daily observation. The server accepts at
+  most one summary per installation and Moscow date.
+- `POST /api/metrics/desktop/activation` takes only `{"installationId":"<uuidv4>"}`.
+  The hosted app sends it with its same-origin session cookie immediately
+  after a completed sign-in or registration, using the installation ID from
+  the trusted shell bridge. The server requires the configured site Origin,
+  the matching request host and the Desktop user-agent marker. The session
+  must be valid and issued to a Desktop user agent in the preceding 15 minutes.
+  The server resolves the account
+  from that session and uses the server's session creation time. During a
+  retry the hosted app must still have the same session and enabled setting.
+  The client owns the knowledge that this is the installation's first
+  eligible authentication. The server can verify the session and request
+  checks, while the platform marker and installation ID are client assertions.
+  The bridge must expose the ID only to the trusted hosted app. The pairing
+  is a metrics fact with no authorization effect. Repeats and later
+  pairings leave the first activation intact, including after account
+  erasure. Lifecycle facts and person activity remain independent.
+
+### Reporting, retention and erasure
+
+`GET /api/admin/metrics/desktop` requires `stats.view`. It accepts inclusive
+`from` and `to` Moscow dates, defaulting to 30 days and capped at 366 days.
+The adoption panel shows counts of observed first launches, primary launches
+and confirmed version updates in the selected dates. Activation and use count
+distinct installations in first-launch cohorts whose full 30-day observation
+window has elapsed, with timestamps in `[first launch, first launch + 30 days)`.
+The 30-day denominator excludes installations with an open window. Use
+requires at least one qualifying daily summary within the window. Coverage
+starts with deployment. The response identifies partial and provisional
+periods and counts late records affecting frozen dates.
+
+Site CTA clicks use the acquisition report for the selected dates. Asset
+downloads come from the cached GitHub release manifest and count published
+Desktop binaries in the latest release over that release's lifetime, outside
+the selected date filter. Missing sources report unavailable values. The
+three sources have independent totals and no cross-source identity.
+
+The first launch, first activation, last launch and last known version are
+kept until installation erasure. The activation table is the only link to an
+account. Soft and hard account deletion remove that row. The first activation
+timestamp remains on the installation to preserve its adoption milestone
+and prevent a later account from claiming it.
+
+The history cleanup transaction closes Moscow dates as their 90-day cutoff
+starts to remove detail. It writes anonymous totals before advancing the
+exact cutoff. A database guard requires the persisted day and cutoff before
+deleting the facts. Admitted late facts are deduplicated and increment the
+affected frozen day's coverage counter. Its totals stay fixed. Cleanup and
+operator erasure use the existing history advisory lock. The schema and guard
+survive migration rollback and reapplication.
+
+For installation erasure, run
+`npm --workspace @voiceroom/api run metrics:erase-desktop -- <installationId>`.
+The command deletes identifiable facts, milestones and any pairing in one
+transaction and reports the number of deleted installations. It keeps a
+SHA-256 hash of the random UUID and the erasure time to suppress retransmitted
+facts for that installation. Anonymous frozen totals remain available.

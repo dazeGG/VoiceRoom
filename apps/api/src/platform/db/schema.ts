@@ -340,6 +340,58 @@ export interface MetricsConversionWeeks {
   week: Timestamp;
 }
 
+export interface MetricsDesktopActivations {
+  account_id: string;
+  installation_id: string;
+}
+
+export interface MetricsDesktopDays {
+  activated: Generated<number>;
+  day: Timestamp;
+  definition_version: number;
+  first_launches: Generated<number>;
+  frozen_at: Timestamp;
+  late_records: Generated<number>;
+  launches: Generated<number>;
+  timezone: string;
+  used: Generated<number>;
+  version_updates: Generated<number>;
+}
+
+export interface MetricsDesktopErasures {
+  erased_at: Generated<Timestamp>;
+  installation_hash: Buffer;
+}
+
+export interface MetricsDesktopFacts {
+  arch: string;
+  at: Timestamp;
+  day: Generated<Timestamp>;
+  fact_id: string;
+  in_call: boolean | null;
+  installation_id: string;
+  kind: string;
+  platform: string;
+  shell_visible: boolean | null;
+  trusted_usage: boolean | null;
+  version: string;
+}
+
+export interface MetricsDesktopGuard {
+  detail_before: Timestamp | null;
+  observed_from: Generated<Timestamp>;
+  singleton: Generated<boolean>;
+}
+
+export interface MetricsDesktopInstallations {
+  first_activated_at: Timestamp | null;
+  first_launch_at: Timestamp | null;
+  id: string;
+  last_launch_at: Timestamp | null;
+  last_version: string | null;
+  last_version_at: Timestamp | null;
+}
+
 export interface MetricsEntrySources {
   at: Timestamp;
   namespace: string;
@@ -1171,6 +1223,12 @@ export interface DB {
   metrics_connected_days: MetricsConnectedDays;
   metrics_conversion_coverage: MetricsConversionCoverage;
   metrics_conversion_weeks: MetricsConversionWeeks;
+  metrics_desktop_activations: MetricsDesktopActivations;
+  metrics_desktop_days: MetricsDesktopDays;
+  metrics_desktop_erasures: MetricsDesktopErasures;
+  metrics_desktop_facts: MetricsDesktopFacts;
+  metrics_desktop_guard: MetricsDesktopGuard;
+  metrics_desktop_installations: MetricsDesktopInstallations;
   metrics_entry_sources: MetricsEntrySources;
   metrics_guest_erasures: MetricsGuestErasures;
   metrics_guest_intake_days: MetricsGuestIntakeDays;

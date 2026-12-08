@@ -37,6 +37,7 @@ import { registerPeerModerationRoutes } from '../domains/rooms/peer-moderation.r
 import { registerCallFeedbackRoutes } from '../domains/feedback/call-feedback.routes.ts';
 import { registerReportRoutes } from '../domains/reports/reports.routes.ts';
 import { registerMetricsConversionRoutes } from '../domains/admin/metrics-conversion.routes.ts';
+import { registerMetricsDesktopRoutes } from '../domains/admin/metrics-desktop.routes.ts';
 import { registerMetricsReportRoutes } from '../domains/admin/metrics-report.routes.ts';
 import { registerSiteCollectionRoutes } from '../domains/admin/site-collection.routes.ts';
 import { recordRoomCreator } from '../domains/admin/metrics-conversion.repository.ts';
@@ -93,6 +94,7 @@ export interface ApiRouteDeps {
     callFeedback: Parameters<typeof registerCallFeedbackRoutes>[2]['feedback'];
     admin: Parameters<typeof registerAdminRoutes>[2]['admin'];
     metricsReport: Parameters<typeof registerMetricsReportRoutes>[2]['metrics'];
+    desktopMetrics: Parameters<typeof registerMetricsReportRoutes>[2]['desktop'];
     siteAcquisition: Parameters<typeof registerMetricsReportRoutes>[2]['acquisition'];
     siteCollection: Parameters<typeof registerSiteCollectionRoutes>[2]['collect'];
     people: Parameters<typeof registerMetricsReportRoutes>[2]['people'];
@@ -152,6 +154,11 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
     database: metricsDatabase,
     addressKey: deps.services.ipKeyOf,
     roomExists: async (roomId) => roomAllowsSurface(await deps.getRoom(roomId), 'main')
+  });
+  registerMetricsDesktopRoutes(app, ctx, {
+    database: metricsDatabase,
+    addressKey: deps.services.ipKeyOf,
+    origin: deps.config.SITE_ORIGIN
   });
   registerRoomRoutes(app, ctx, {
     async recordCreator(roomId, person, at) {
@@ -278,6 +285,7 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
   });
   registerMetricsReportRoutes(app, ctx, {
     metrics: deps.domain.metricsReport,
+    desktop: deps.domain.desktopMetrics,
     acquisition: deps.domain.siteAcquisition,
     people: deps.domain.people,
     staffUserId

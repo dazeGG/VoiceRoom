@@ -16,6 +16,7 @@ import { createAdminAccountsService } from '../domains/admin/admin-accounts.serv
 import { callSince, createAdminRoomsService, isAdminPresenceRoom } from '../domains/admin/admin-rooms.service.ts';
 import { createAdminWidgetsService } from '../domains/admin/admin-widgets.service.ts';
 import { createMetricsReportService } from '../domains/admin/metrics-report.service.ts';
+import { createMetricsDesktopService } from '../domains/admin/metrics-desktop.service.ts';
 import { createSiteAcquisitionService } from '../domains/admin/site-acquisition.service.ts';
 import { createSiteCollection } from '../domains/admin/site-collection.service.ts';
 import { createPeopleService } from '../domains/admin/people.service.ts';
@@ -445,6 +446,15 @@ export function createDomainServices(deps: DomainServiceDeps) {
     callFeedback,
     admin,
     metricsReport,
+    desktopMetrics: createMetricsDesktopService({
+      staff,
+      database: () => {
+        const pool = services.getPool();
+        return pool && kyselyOn(pool);
+      },
+      acquisition: siteAcquisition,
+      release: desktopReleaseService
+    }),
     siteAcquisition,
     siteCollection,
     people,

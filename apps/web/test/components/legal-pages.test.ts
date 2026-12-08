@@ -145,3 +145,15 @@ test('the published policy describes the site tracker, privacy controls and eras
   expect(text).toContain('Записи событий и визитов удаляются через 90 дней');
   expect(text).toContain('Мы удалим записи, которые сможем связать с вашим визитом');
 });
+
+test('the published policy explains Desktop statistics, the activation link and the default-on opt-out', async () => {
+  const { container } = await renderWithApp(PrivacyPolicy);
+  expect(screen.getByRole('heading', { name: 'Статистика приложения для компьютера' })).toBeTruthy();
+  const text = container.textContent ?? '';
+  expect(text).toContain('случайный идентификатор установки');
+  expect(text).toContain('один раз связываем идентификатор установки с аккаунтом');
+  expect(text).toContain('«Отправлять анонимную статистику» включён по умолчанию');
+  expect(text).toContain('Приложение удалит данные, которые ещё не успело отправить');
+  expect(text).toContain('Подробные события и дневные сводки хранятся 90 дней');
+  expect(text).toContain('При удалении аккаунта мы удаляем его связь с установкой');
+});

@@ -10,6 +10,7 @@ import type {
 } from '@voiceroom/shared/contracts/metrics';
 import PeoplePage from '../src/pages/PeoplePage.vue';
 import ProductMetrics from '../src/pages/product/ProductMetrics.vue';
+import ProductDesktop from '../src/pages/product/ProductDesktop.vue';
 import OverviewMetrics from '../src/pages/overview/OverviewMetrics.vue';
 import OverviewPage from '../src/pages/OverviewPage.vue';
 import { allowedTabs } from '../src/tabs.ts';
@@ -21,6 +22,56 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+test('Desktop adoption renders the three sources and the cohort denominator independently', async () => {
+  const calls = stubApi({
+    'GET /api/admin/metrics/desktop': {
+      body: {
+        ok: true,
+        from: '2026-12-01',
+        to: '2026-12-07',
+        siteDownloadClicks: 0,
+        assetDownloads: { version: '2.1.0', count: 53 },
+        lifecycle: {
+          trackingSince: '2026-12-02',
+          partial: true,
+          provisional: true,
+          lateRecords: 2,
+          firstLaunches: 11,
+          launches: 34,
+          versionUpdates: 3,
+          matureInstallations: 9,
+          activatedWithin30Days: 2,
+          usedWithin30Days: 7
+        }
+      }
+    }
+  });
+  renderAsStaff(ProductDesktop, {
+    props: {
+      range: {
+        kind: 'custom',
+        from: Date.parse('2026-12-01T12:00:00+03:00'),
+        to: Date.parse('2026-12-07T12:00:00+03:00')
+      }
+    }
+  });
+  const panel = within(await screen.findByRole('region', { name: 'Desktop' }));
+  const totals = await panel.findByRole('list', { name: 'Скачивания и запуски Desktop' });
+  const values = within(totals)
+    .getAllByRole('listitem')
+    .map((item) => item.textContent?.trim());
+  expect(values).toEqual([
+    'Нажатия «Скачать» на сайте0',
+    'Скачивания файлов релиза53Версия 2.1.0 · за всё время',
+    'Наблюдаемые первые запуски11',
+    'Запуски основного процесса34',
+    'Подтверждённые обновления3'
+  ]);
+  expect(panel.getByText('Установки с полными 30 днями наблюдения')).toBeTruthy();
+  expect(panel.getByText('Для части периода 30 дней ещё не прошли.')).toBeTruthy();
+  expect(new URLSearchParams(calls[0]?.url.search).get('from')).toBe('2026-12-01');
 });
 
 test('Overview refreshes the aggregate on focus and every five minutes', async () => {

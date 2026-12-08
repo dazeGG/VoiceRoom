@@ -1,6 +1,7 @@
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { Value } from 'typebox/value';
+import { DesktopAdoptionReport } from '@voiceroom/shared/contracts/desktop-telemetry';
 import { Failure } from '@voiceroom/shared/contracts/http';
 import {
   AcquisitionReport,
@@ -14,11 +15,13 @@ import {
 import type { ApiContext } from '../../app/context.ts';
 import { DomainError } from '../../platform/http/domain-error.ts';
 import type { createMetricsReportService } from './metrics-report.service.ts';
+import type { createMetricsDesktopService } from './metrics-desktop.service.ts';
 import type { createPeopleService } from './people.service.ts';
 import type { createSiteAcquisitionService } from './site-acquisition.service.ts';
 
 type Deps = {
   metrics: ReturnType<typeof createMetricsReportService>;
+  desktop: ReturnType<typeof createMetricsDesktopService>;
   acquisition: ReturnType<typeof createSiteAcquisitionService>;
   people: ReturnType<typeof createPeopleService>;
   staffUserId(request: FastifyRequest, reply: FastifyReply): Promise<string | null>;
@@ -58,6 +61,19 @@ export function registerMetricsReportRoutes(root: FastifyInstance, _ctx: ApiCont
       const actor = await deps.staffUserId(request, reply);
       if (!actor) return reply;
       return (await deps.acquisition(actor, request.query)) ?? deny();
+    }
+  );
+
+  app.get(
+    '/api/admin/metrics/desktop',
+    {
+      onRequest: noStore,
+      schema: { querystring: MetricsRange, response: { 200: DesktopAdoptionReport, ...errors } }
+    },
+    async (request, reply) => {
+      const actor = await deps.staffUserId(request, reply);
+      if (!actor) return reply;
+      return (await deps.desktop(actor, request.query)) ?? deny();
     }
   );
 

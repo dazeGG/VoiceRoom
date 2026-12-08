@@ -12,6 +12,7 @@ import {
   scrubConversionDetails
 } from './metrics-conversion-history.repository.ts';
 import { createAdminStatsRepository } from './admin-stats.repository.ts';
+import { prepareDesktopScrub } from './metrics-desktop-history.repository.ts';
 import { calendarDate, calendarDay, DAY_MS, moscowDay, moscowMidnight } from './metrics-calendar.policy.ts';
 import { scrubGuestMessages } from './metrics-guest-message.repository.ts';
 import {
@@ -99,6 +100,7 @@ export function createMetricsHistoryService({ pool, now = Date.now }: { pool: pg
       await scrubCallAcceptances(trx, before);
       await scrubGuestMessages(trx, new Date(before));
       await prepareConversion(trx, cutoffs);
+      await prepareDesktopScrub(trx, asOf);
       return forgetRoomsBefore(trx, voiceBefore);
     });
   }
@@ -114,6 +116,7 @@ export function createMetricsHistoryService({ pool, now = Date.now }: { pool: pg
       await scrubCallAcceptances(trx, before);
       await scrubGuestMessages(trx, new Date(before));
       await prepareConversion(trx, cutoffs);
+      await prepareDesktopScrub(trx, asOf);
       await forgetActivityBefore(trx, activityBefore);
       await forgetAccountsBefore(trx, activityBefore);
     });

@@ -144,9 +144,9 @@ test(
     assert.equal(historicActivity.windows.dau.actions.message.people, 1);
     assert.equal(await db.selectFrom('metrics_guest_messages').select('message_id').executeTakeFirst(), undefined);
 
-    await rollBackThrough(databaseUrl, '20261208140000_add_metrics_reporting');
+    const rolledBack = await rollBackThrough(databaseUrl, '20261208140000_add_metrics_reporting');
     assert.deepEqual((await read())?.groups, mixed.groups);
-    assert.equal((await runMigrations({ databaseUrl, logger: silent })).length, 6);
+    assert.equal((await runMigrations({ databaseUrl, logger: silent })).length, rolledBack);
     await assert.rejects(report.report('operator', { from: '2026-02-30', to: '2027-02-20' }), { statusCode: 400 });
     await assert.rejects(report.report('operator', { from: '2025-01-01', to: '2027-02-20' }), { statusCode: 400 });
   }
@@ -392,7 +392,7 @@ test('entry windows written or backfilled for days 0, 29 and 36 survive a scrub 
       { guest_id: guest, account_id: 'member', at: at(28) }
     ])
     .execute();
-  await rollBackThrough(databaseUrl, migration);
+  const rolledBack = await rollBackThrough(databaseUrl, migration);
   // The old writer stored opens for the linked account and guest independently.
   await db
     .insertInto('metrics_link_opens')
@@ -402,7 +402,7 @@ test('entry windows written or backfilled for days 0, 29 and 36 survive a scrub 
       { namespace: 'guest', person_id: legacyGuest, room_id: roomId, at: at(36) }
     ])
     .execute();
-  assert.equal((await runMigrations({ databaseUrl, logger: silent })).length, 4);
+  assert.equal((await runMigrations({ databaseUrl, logger: silent })).length, rolledBack);
   const open = (namespace: 'guest' | 'account', person_id: string, day: number) =>
     recordConversionIntake(db, { namespace, person_id }, { kind: 'link_open', roomId }, roomId, at(day), 'synthetic');
   await open('guest', guest, 0);

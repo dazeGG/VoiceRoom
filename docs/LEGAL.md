@@ -151,3 +151,33 @@ and retains only non-identifying daily totals by source. Restore the retention
 schedule after any restore. Review and publish the Russian `/privacy` text on
 the public site and the app before enabling collection. The operator sets the
 policy effective date to the publication date.
+
+## Desktop statistics privacy
+
+Packaged Desktop uses a random installation UUID generated locally in
+`userData`. Lifecycle intake stores the event time, app version, platform and
+architecture for first launch, primary-process launches and confirmed version
+updates. A daily summary reports whether the shell was visible, a call took
+place or the shell detected deliberate use. Lifecycle intake carries no
+account data, URLs, invite secrets or message or call content. The address
+key used for rate limiting is not stored in Desktop metrics.
+
+At the first completed sign-in or registration with statistics enabled, the
+trusted shell and hosted-app bridge can pair the installation with the
+server-resolved account once to count activation. Lifecycle history remains
+installation-scoped. Tray time contributes no person activity. Authorized
+staff with `stats.view` see aggregate counts. Desktop statistics are processed
+on the VoiceRoom server.
+
+«Отправлять анонимную статистику» is on by default in packaged Desktop.
+Turning it off in the Desktop settings stops collection, queued sends and
+activation, and drops unsent data. Review and publish the Russian `/privacy`
+text before enabling collection in the packaged app.
+
+Identifiable events and daily summaries expire after 90 days. Anonymous
+aggregate history, along with first launch, first activation, last launch
+and last known version, persist. Account deletion removes the account link.
+Operators handle requests by installation UUID using the procedure in
+[METRICS.md](METRICS.md#reporting-retention-and-erasure). Installation
+erasure removes all installation detail and milestones. A hash of the UUID
+and the erasure time prevent queued facts from restoring those records.
