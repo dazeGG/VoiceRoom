@@ -94,6 +94,66 @@ test('friends answer a DM call, return from the rail, and see the completed call
   }
 });
 
+for (const capture of ['browser', 'desktop'] as const) {
+  test(`a friend can watch an encrypted screen shared through the ${capture} picker`, async ({
+    browser,
+    page,
+    baseURL
+  }) => {
+    const context = await browser.newContext({ ...(baseURL && { baseURL }), locale: 'ru-RU' });
+    try {
+      await page.addInitScript((useDesktopPicker) => {
+        let staged = !useDesktopPicker;
+        if (useDesktopPicker) {
+          window.voiceRoomDesktopCapture = {
+            async openPicker() {
+              staged = true;
+              return { profileId: 'balanced-30', streamAudioEnabled: false };
+            }
+          };
+        }
+        navigator.mediaDevices.getDisplayMedia = () => {
+          if (!staged) throw new Error('Desktop picker did not stage a capture source');
+          return navigator.mediaDevices.getUserMedia({ audio: false, video: true });
+        };
+      }, capture === 'desktop');
+      const recipient = await context.newPage();
+      const { callerName, recipientName } = await befriend(page, recipient);
+      await openFriendChat(page, recipientName);
+      await dm(page).getByRole('button', { name: 'Позвонить', exact: true }).click();
+      await recipient
+        .getByRole('region', { name: `${callerName} звонит вам` })
+        .getByRole('button', { name: 'Принять', exact: true })
+        .click();
+      await expect(
+        stage(page, recipientName).getByRole('button', { name: 'Звонок защищён сквозным шифрованием' })
+      ).toBeVisible({ timeout: 20_000 });
+      await expect(
+        stage(recipient, callerName).getByRole('button', { name: 'Звонок защищён сквозным шифрованием' })
+      ).toBeVisible({ timeout: 20_000 });
+
+      await page.bringToFront();
+      const start = controls(page).getByRole('button', { name: 'Показать экран', exact: true });
+      await start.click();
+      await expect(controls(page).getByRole('button', { name: 'Закончить стрим' })).toBeEnabled();
+
+      await recipient.bringToFront();
+      const watch = stage(recipient, callerName).getByRole('button', { name: 'Смотреть экран', exact: true });
+      await watch.click();
+      const screen = stage(recipient, callerName).locator('#screenVideo');
+      await expect
+        .poll(() => screen.evaluate((video) => (video instanceof HTMLVideoElement ? video.videoWidth : 0)))
+        .toBeGreaterThan(0);
+
+      await page.bringToFront();
+      await controls(page).getByRole('button', { name: 'Закончить стрим' }).click();
+      await expect(screen).toBeHidden();
+    } finally {
+      await context.close();
+    }
+  });
+}
+
 test('an expired attempt shows one missed call while the caller can still wait', async ({ browser, page, baseURL }) => {
   test.setTimeout(120_000);
   const context = await browser.newContext({ ...(baseURL && { baseURL }), locale: 'ru-RU' });
