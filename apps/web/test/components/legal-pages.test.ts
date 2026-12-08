@@ -41,9 +41,14 @@ test('the privacy policy names the operator, the contact and the retention perio
   expect(text).toContain('администрация сервиса видит, кто сейчас в звонках комнат');
   expect(text).toContain('Содержимое звонков мы не слушаем и не записываем');
   expect(text).toMatch(/История участия в звонках связана с вами 90 дней/);
-  // After them only counts and the time in calls are left, and the logs are capped.
   expect(text).toMatch(/в какие дни вы пользовались сервисом, — 90 дней/);
-  expect(text).toMatch(/остаётся только время\s+в звонке/);
+  expect(text).toContain('из записи удаляются комната, аккаунт, имя гостя');
+  expect(text).toMatch(/остаются время в звонке, тип комнаты и регион\s+сервера связи — для общей статистики/);
+  expect(text).toContain('Затем остаются только общие счётчики');
+  expect(text).toContain('по условному идентификатору аккаунта или браузера');
+  expect(text).toContain('даты первого и последнего известного посещения, первого входа в голос и регистрации');
+  expect(text).toContain('гостю — идентификатор браузера');
+  expect(text).toContain('Мы удаляем эти даты вместе с аккаунтом или по запросу.');
   expect(text).toMatch(/до 15 дней, включая время на автоматическую ротацию и очистку/);
   expect(text).toMatch(/сохраняются при обновлении сервиса/);
   expect(screen.getAllByRole('link', { name: 'support@voiceroom.ru' })[0]?.getAttribute('href')).toBe(

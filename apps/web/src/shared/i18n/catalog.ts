@@ -1098,7 +1098,7 @@ export const english = {
   'физическое лицо, плательщик налога на профессиональный доход (самозанятый)':
     'individual, payer of professional income tax (self-employed)',
   '1 ноября 2026 г.': 'November 1, 2026',
-  '10 ноября 2026 г.': 'November 10, 2026',
+  '8 декабря 2026 г.': 'December 8, 2026',
   Документы: 'Documents',
   'Редакция от': 'Editorial from',
   'LiveKit (сервер и клиент)': 'LiveKit (server and client)',
@@ -1196,11 +1196,11 @@ export const english = {
   'Токен устройства для уведомлений — пока действует сеанс, в котором он получен: удаляется при выходе из аккаунта и вместе с сеансом.':
     'Device token for notifications - while the session in which it was received is valid: deleted when logging out of the account and along with the session.',
   'История участия в звонках связана с вами': 'Call participation history is associated with you',
-  'дней. Затем из записи удаляются комната, аккаунт, имя гостя, идентификатор браузера или установки приложения, ключ адреса, клиент, операционная система, браузер и данные о связи; остаётся только время в звонке, без привязки к кому-либо, — для общей статистики.':
-    'days. The room, account, guest name, browser or app installation ID, address key, client, operating system, browser, and communication data are then removed from the record; All that remains is the time in the call, without reference to anyone, for general statistics.',
+  'дней. Затем из записи удаляются комната, аккаунт, имя гостя, идентификатор браузера или установки приложения, ключ адреса, клиент, операционная система, браузер и данные о связи; остаются время в звонке, тип комнаты и регион сервера связи — для общей статистики.':
+    'days. The room, account, guest name, browser or app installation ID, address key, client, operating system, browser and connection data are then removed from the record; the time in the call, the room type and the media server region remain, for aggregate statistics.',
   'Отметки о том, в какие дни вы пользовались сервисом, —': 'Marks on what days you used the service -',
-  'дней. Затем остаются только общие счётчики по дням (сколько людей заходило и с каких клиентов), без привязки к людям.':
-    'days. Then there are only general counters by day (how many people logged in and from which clients), without reference to people.',
+  'дней. Затем остаются только общие счётчики. Отдельно по условному идентификатору аккаунта или браузера мы храним даты первого и последнего известного посещения, первого входа в голос и регистрации, если она была. Мы удаляем эти даты вместе с аккаунтом или по запросу.':
+    'days. After that, only aggregate counts are kept. Separately, under a pseudonymous account or browser ID, we keep the dates of the first and last known visit, the first voice connection, and registration if it took place. We keep these dates until the account is deleted or erase them on request.',
   'Отзыв о звонке связан с вашим аккаунтом или идентификатором браузера':
     'Call review is associated with your account or browser ID',
   'дней или до удаления аккаунта, если оно раньше. Затем отзыв остаётся без автора — для статистики качества звонков.':
@@ -1245,8 +1245,8 @@ export const english = {
   'обжаловать наши действия в Роскомнадзоре (Федеральная служба по надзору в сфере связи, информационных технологий и массовых коммуникаций) или в суде.':
     'appeal our actions to Roskomnadzor (Federal Service for Supervision of Communications, Information Technologies and Mass Communications) or in court.',
   'Запросы направляйте на': 'Please send inquiries to',
-  'с адреса, по которому мы сможем с вами связаться, и укажите логин аккаунта. Мы ответим в течение':
-    'from the address where we can contact you, and indicate your account login. We will respond within',
+  'с адреса, по которому мы сможем с вами связаться, и укажите логин аккаунта (гостю — идентификатор браузера: мы подскажем, как его найти). Мы ответим в течение':
+    'from the address where we can contact you, and indicate your account login (a guest gives the browser ID: we will explain how to find it). We will respond within',
   'рабочих дней.': 'working days.',
   '8. Защита данных': '8. Data protection',
   'Соединение с сервисом шифруется (HTTPS). Доступ к серверу есть только у оператора и защищён ключами. Пароли хранятся в виде хэшей, IP-адреса в журналах сервера — в виде необратимых хэшей, в журнале медиасервера — в сокращённом виде.':
@@ -3167,7 +3167,7 @@ export const french: Record<MessageKey, string> = {
   'физическое лицо, плательщик налога на профессиональный доход (самозанятый)':
     "particulier assujetti à l'impôt sur le revenu professionnel (indépendant)",
   '1 ноября 2026 г.': '1er novembre 2026',
-  '10 ноября 2026 г.': '10 novembre 2026',
+  '8 декабря 2026 г.': '8 décembre 2026',
   Документы: 'Documents',
   'Редакция от': 'Éditorial de',
   'LiveKit (сервер и клиент)': 'LiveKit (serveur et client)',
@@ -3266,11 +3266,11 @@ export const french: Record<MessageKey, string> = {
   'Токен устройства для уведомлений — пока действует сеанс, в котором он получен: удаляется при выходе из аккаунта и вместе с сеансом.':
     "Jeton d'appareil pour les notifications - tant que la session dans laquelle il a été reçu est valide : supprimé lors de la déconnexion du compte et avec la session.",
   'История участия в звонках связана с вами': "L'historique de participation aux appels vous est associé",
-  'дней. Затем из записи удаляются комната, аккаунт, имя гостя, идентификатор браузера или установки приложения, ключ адреса, клиент, операционная система, браузер и данные о связи; остаётся только время в звонке, без привязки к кому-либо, — для общей статистики.':
-    "jours. Le salon, le compte, le nom de l'invité, l’identifiant du navigateur ou de l’installation de l’application, la clé d’adresse, le client, le système d'exploitation, le navigateur et les données de communication sont ensuite supprimés de l'enregistrement ; Il ne reste plus que le temps de l'appel, sans référence à personne, aux statistiques générales.",
+  'дней. Затем из записи удаляются комната, аккаунт, имя гостя, идентификатор браузера или установки приложения, ключ адреса, клиент, операционная система, браузер и данные о связи; остаются время в звонке, тип комнаты и регион сервера связи — для общей статистики.':
+    "jours. Le salon, le compte, le nom de l'invité, l’identifiant du navigateur ou de l’installation de l’application, la clé d’adresse, le client, le système d'exploitation, le navigateur et les données de connexion sont ensuite supprimés de l'enregistrement ; seuls le temps passé en appel, le type de salon et la région du serveur média sont conservés, pour les statistiques globales.",
   'Отметки о том, в какие дни вы пользовались сервисом, —': 'Marque les jours où vous avez utilisé le service -',
-  'дней. Затем остаются только общие счётчики по дням (сколько людей заходило и с каких клиентов), без привязки к людям.':
-    "jours. Ensuite, il n'y a que des compteurs généraux par jour (combien de personnes connectées et à partir de quels clients), sans référence aux personnes.",
+  'дней. Затем остаются только общие счётчики. Отдельно по условному идентификатору аккаунта или браузера мы храним даты первого и последнего известного посещения, первого входа в голос и регистрации, если она была. Мы удаляем эти даты вместе с аккаунтом или по запросу.':
+    'jours. Passé ce délai, seuls les totaux sont conservés. Séparément, sous un identifiant pseudonyme de compte ou de navigateur, nous conservons les dates de la première et de la dernière visite connues, de la première connexion vocale et, le cas échéant, de l’inscription. Nous conservons ces dates jusqu’à la suppression du compte ou les effaçons sur demande.',
   'Отзыв о звонке связан с вашим аккаунтом или идентификатором браузера':
     "La revue d'appel est associée à votre compte ou à votre identifiant de navigateur",
   'дней или до удаления аккаунта, если оно раньше. Затем отзыв остаётся без автора — для статистики качества звонков.':
@@ -3316,8 +3316,8 @@ export const french: Record<MessageKey, string> = {
   'обжаловать наши действия в Роскомнадзоре (Федеральная служба по надзору в сфере связи, информационных технологий и массовых коммуникаций) или в суде.':
     "faites appel de nos actions auprès du Roskomnadzor (Service fédéral de surveillance des communications, des technologies de l'information et des communications de masse) ou devant les tribunaux.",
   'Запросы направляйте на': 'Veuillez envoyer vos demandes à',
-  'с адреса, по которому мы сможем с вами связаться, и укажите логин аккаунта. Мы ответим в течение':
-    "depuis l'adresse à laquelle nous pouvons vous contacter, et indiquez votre identifiant de compte. Nous vous répondrons dans",
+  'с адреса, по которому мы сможем с вами связаться, и укажите логин аккаунта (гостю — идентификатор браузера: мы подскажем, как его найти). Мы ответим в течение':
+    "depuis l'adresse à laquelle nous pouvons vous contacter, et indiquez votre identifiant de compte (un invité indique l’identifiant du navigateur : nous vous expliquerons comment le trouver). Nous vous répondrons dans",
   'рабочих дней.': 'jours ouvrés.',
   '8. Защита данных': '8. Protection des données',
   'Соединение с сервисом шифруется (HTTPS). Доступ к серверу есть только у оператора и защищён ключами. Пароли хранятся в виде хэшей, IP-адреса в журналах сервера — в виде необратимых хэшей, в журнале медиасервера — в сокращённом виде.':

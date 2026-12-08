@@ -22,6 +22,19 @@ Facts the pages state (operator, contact address, retention periods) live in
 `apps/web/src/features/legal/legal-info.ts`. When the code changes a
 retention period, change it there too.
 
+Voice and activity detail is scrubbed after 90 days. Scrubbed stays retain their
+join and leave times, recorded room category, media region and region-switch
+flag. Non-identifying aggregate counts stay available. Pseudonymous milestones
+keep the first and last known sightings, first known voice connection and
+registration where available, with their observation window and a
+partial-coverage flag. Milestones remain until the applicable erasure.
+
+Account deletion removes account milestones and identifiable account detail.
+Guest erasure is a separate operation. It requires the browser's guest UUID
+and removes its guest milestones and closed stays. The service keeps a hash of
+the UUID and the erasure time to discard older stays that close later.
+Call-feedback authorship follows its own retention. See [Product metrics history](METRICS.md).
+
 ## Operator checklist
 
 1. **Server location.** 152-FZ part 5 art. 18 requires personal data of
