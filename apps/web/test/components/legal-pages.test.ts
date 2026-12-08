@@ -41,9 +41,14 @@ test('the privacy policy names the operator, the contact and the retention perio
   expect(text).toContain('администрация сервиса видит, кто сейчас в звонках комнат');
   expect(text).toContain('Содержимое звонков мы не слушаем и не записываем');
   expect(text).toMatch(/История участия в звонках связана с вами 90 дней/);
-  // After them only counts and the time in calls are left, and the logs are capped.
   expect(text).toMatch(/в какие дни вы пользовались сервисом, — 90 дней/);
-  expect(text).toMatch(/остаётся только время\s+в звонке/);
+  expect(text).toContain('из записи удаляются комната, аккаунт, имя гостя');
+  expect(text).toMatch(/остаются время в звонке, тип комнаты и регион\s+сервера связи — для общей статистики/);
+  expect(text).toContain('Затем остаются только общие счётчики');
+  expect(text).toContain('по условному идентификатору аккаунта или браузера');
+  expect(text).toContain('даты первого и последнего известного посещения, первого входа в голос и регистрации');
+  expect(text).toContain('гостю — идентификатор браузера');
+  expect(text).toContain('Мы удаляем эти даты вместе с аккаунтом или по запросу.');
   expect(text).toMatch(/до 15 дней, включая время на автоматическую ротацию и очистку/);
   expect(text).toMatch(/сохраняются при обновлении сервиса/);
   expect(screen.getAllByRole('link', { name: 'support@voiceroom.ru' })[0]?.getAttribute('href')).toBe(
@@ -112,4 +117,62 @@ test('the sign-up form links the terms and the policy, and the sign-in form does
 
   await renderWithApp(AuthDialog, { props: { ...props, mode: 'login' } });
   expect(screen.queryByText(/вам исполнилось 14 лет/)).toBeNull();
+});
+
+test('the privacy policy explains conversion data, both account links and their retention', async () => {
+  const { container } = await renderWithApp(PrivacyPolicy);
+  const text = container.textContent ?? '';
+  expect(text).toContain('Если вы открываете ссылку на существующую комнату или пытаетесь войти в голос');
+  expect(text).toContain('мы отмечаем, кто её создал: аккаунт или гостевой браузер.');
+  expect(text).toContain('При регистрации мы связываем аккаунт с ранее замеченным гостевым браузером.');
+  expect(text).toContain('категорию первого известного источника за последние 30 дней');
+  expect(text).toContain(
+    'При входе в существующий аккаунт мы отмечаем связь с гостевым браузером только для подсчёта числа людей.'
+  );
+  expect(text).toContain('отметки о входе с того же браузера хранятся 90 дней.');
+  expect(text).toContain('до удаления аккаунта или удаления данных гостя по запросу.');
+  expect(text).toContain(
+    'Сотрудники с доступом к разделу «Люди» видят даты первых действий и последнего посещения, число действий и короткие обозначения недавних комнат.'
+  );
+  expect(text).toContain(
+    'При каждом открытии карточки журнал фиксирует, кто её открыл, условный идентификатор человека и время.'
+  );
+  expect(text).toContain(
+    'Чтобы ограничить число новых гостевых браузеров и установок с одного адреса, мы временно храним ключ адреса и дневные счётчики.'
+  );
+  expect(text).toContain(
+    'Для статистики мы храним 90 дней идентификатор гостевого браузера и время отправки сообщения, а для принятого звонка — время и отметку о том, кто его принял: звонивший или получатель.'
+  );
+  expect(text).toContain(
+    'После удаления данных гостевого браузера или установки мы сохраняем только хэш идентификатора и время удаления, чтобы старые записи не появлялись снова.'
+  );
+});
+
+test('the published policy describes the site tracker, privacy controls and erasure', async () => {
+  const { container } = await renderWithApp(PrivacyPolicy);
+  expect(screen.getByRole('heading', { name: 'Статистика публичного сайта' })).toBeTruthy();
+  const text = container.textContent ?? '';
+  expect(text).toContain('нажатия «Скачать» и «Открыть в браузере»');
+  expect(text).toContain('Umami работает на нашем сервере в России');
+  expect(text).toContain('Для статистики мы не ставим cookies');
+  expect(text).toContain('Do Not Track (DNT) или Global Privacy Control (GPC)');
+  expect(text).toContain('Доступ к статистике есть у уполномоченных сотрудников');
+  expect(text).toContain('Записи событий и визитов удаляются через 90 дней');
+  expect(text).toContain('Мы удалим записи, которые сможем связать с вашим визитом');
+});
+
+test('the published policy explains Desktop statistics, the activation link and the default-on opt-out', async () => {
+  const { container } = await renderWithApp(PrivacyPolicy);
+  expect(screen.getByRole('heading', { name: 'Статистика приложения для компьютера' })).toBeTruthy();
+  const text = container.textContent ?? '';
+  expect(text).toContain('случайный идентификатор установки');
+  expect(text).toContain('мы временно храним ключ адреса и дневные счётчики');
+  expect(text).toContain('В счётчиках нет IP-адресов и идентификаторов браузеров или установок.');
+  expect(text).toContain('Счётчики за прошедшие дни удаляются при плановой очистке.');
+  expect(text).toContain('один раз связываем идентификатор установки с аккаунтом');
+  expect(text).toContain('«Отправлять анонимную статистику» включён по умолчанию');
+  expect(text).toContain('Приложение удалит данные, которые ещё не успело отправить');
+  expect(text).toContain('Подробные события и дневные сводки хранятся 90 дней с момента получения сервером');
+  expect(text).toContain('Сервер отклоняет записи, если с указанного в них времени прошло больше 7 дней.');
+  expect(text).toContain('При удалении аккаунта мы удаляем его связь с установкой');
 });

@@ -196,16 +196,21 @@ jobs:
     runs-on: ubuntu-latest
     env:
       FIXTURE: unit
-    steps: &api-lane
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+    steps:
+      - &api-checkout
+        uses: actions/checkout@v5
+      - &api-node
+        uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
-      - name: Collect raw V8 coverage for assigned tests
+      - &api-dependencies
+        run: npm ci
+      - &api-coverage
+        name: Collect raw V8 coverage for assigned tests
         run: node scripts/coverage/run-g08.mts --fixture "$FIXTURE"
-      - name: Upload fixture coverage and assignment
+      - &api-upload
+        name: Upload fixture coverage and assignment
         uses: actions/upload-artifact@v5
         with:
           name: g08-raw-${{ env.FIXTURE }}
@@ -238,7 +243,49 @@ jobs:
       # Admin-capable URL: the API test harness creates and drops a temporary
       # database per integration test, so it needs CREATE DATABASE privileges.
       TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
-    steps: *api-lane
+      TEST_UMAMI_ORIGIN: http://127.0.0.1:3033
+      TEST_UMAMI_DATABASE_URL: postgres://umami_owner:owner@127.0.0.1:5432/umami
+      TEST_UMAMI_READER_DATABASE_URL: postgres://umami_reader:reader@127.0.0.1:5432/umami
+      TEST_UMAMI_RETENTION_DATABASE_URL: postgres://umami_retention:retention@127.0.0.1:5432/umami
+    steps:
+      - *api-checkout
+      - name: Start the pinned Umami integration service
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          POSTGRES_NETWORK: ${{ job.services.postgres.network }}
+        run: |
+          set -euo pipefail
+          docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres <<'SQL'
+          CREATE ROLE umami_owner LOGIN PASSWORD 'owner';
+          CREATE ROLE umami_reader LOGIN PASSWORD 'reader';
+          CREATE ROLE umami_retention LOGIN PASSWORD 'retention';
+          CREATE DATABASE umami OWNER umami_owner;
+          REVOKE ALL ON DATABASE umami FROM PUBLIC;
+          GRANT CONNECT ON DATABASE umami TO umami_reader, umami_retention;
+          SQL
+
+          docker run --detach --name vr-ci-umami --network "$POSTGRES_NETWORK" \
+            --publish 127.0.0.1:3033:3000 \
+            --env DATABASE_URL=postgresql://umami_owner:owner@postgres:5432/umami \
+            --env APP_SECRET=synthetic-fixture-key --env DISABLE_TELEMETRY=1 \
+            --env DISABLE_BOT_CHECK=1 --env ENABLE_CLIENT_SALT=1 --env SALT_ROTATION=day \
+            --env TZ=Europe/Moscow \
+            --health-cmd 'curl --fail --silent http://127.0.0.1:3000/api/heartbeat' \
+            --health-interval 2s --health-timeout 2s --health-retries 30 \
+            ghcr.io/umami-software/umami:3.5.1@sha256:3a7d6bc4a873db874c0674fd38cddb2507d416dc7beccacd19e2d196d02222a0
+          for attempt in {1..75}; do
+            case "$(docker inspect --format '{{.State.Status}} {{.State.Health.Status}}' vr-ci-umami)" in
+              'running healthy') exit 0 ;;
+              'running unhealthy'|'exited '*) break ;;
+            esac
+            sleep 1
+          done
+          docker logs --tail 50 vr-ci-umami
+          exit 1
+      - *api-node
+      - *api-dependencies
+      - *api-coverage
+      - *api-upload
 
   # Stable required check: a selected but skipped or failed producer is not evidence.
   test:

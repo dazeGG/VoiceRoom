@@ -7,11 +7,9 @@
 
 import { VOICE_HISTORY_KEEP_DAYS } from '@voiceroom/shared/contracts/admin';
 import type { MaintenanceTask } from '../platform/maintenance.ts';
+import type { MetricsHistoryService } from '../domains/admin/metrics-history.service.ts';
+import { DAY_MS, calendarDate, moscowDay } from '../domains/admin/metrics-calendar.policy.ts';
 import { roomPruneTask } from './room-prune.ts';
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-/** Moscow keeps UTC+3 all year: its day is the UTC day three hours on. */
-const moscowDay = (at: number) => new Date(at + 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
 export interface ApiMaintenanceDeps {
   pruneRooms(): Promise<unknown>;
@@ -21,15 +19,10 @@ export interface ApiMaintenanceDeps {
   finalizeDueDeletions(): Promise<unknown>;
   linkPreviews(): { pruneExpired(): Promise<unknown> } | null;
   rooms(): { purgeDeleted?: (options: { olderThanMs: number }) => Promise<unknown> };
-  voiceSessions(): {
-    forgetRoomsBefore(cutoff: Date): Promise<unknown>;
-    forgetAccountsBefore(cutoffDay: string): Promise<unknown>;
-  } | null;
+  metricsHistory(): Pick<MetricsHistoryService, 'scrubVoice' | 'scrubActivity'> | null;
   callFeedback(): { forgetAuthorsBefore(cutoff: Date): Promise<unknown> } | null;
   staffSessions?: (() => { pruneSessions(now: Date): Promise<unknown> } | null) | undefined;
   roomBans(): { keyStoredAddresses(): Promise<unknown> } | null;
-  productStats(): { rollUp(cutoffDay: string, today: string): Promise<unknown> } | null;
-  activity(): { forgetBefore(cutoffDay: string): Promise<unknown> } | null;
   now?: () => number;
   retention: { intervalMs: number; keepDeletedMs: number };
 }
@@ -37,7 +30,9 @@ export interface ApiMaintenanceDeps {
 export function apiMaintenanceTasks(deps: ApiMaintenanceDeps): MaintenanceTask[] {
   const now = deps.now ?? Date.now;
   // The cutoff moves once a day, so the roll-up runs once a Moscow day (and at start).
-  let rolledUpOn = '';
+  let rolledUpOn: number | undefined;
+  let forgettingVoice = false;
+  let rollingUpActivity = false;
   return [
     roomPruneTask(() => deps.pruneRooms()),
     {
@@ -85,13 +80,6 @@ export function apiMaintenanceTasks(deps: ApiMaintenanceDeps): MaintenanceTask[]
       run: async () => deps.rooms().purgeDeleted?.({ olderThanMs: deps.retention.keepDeletedMs })
     },
     {
-      name: 'voice_history_forget',
-      label: 'voice-history-forget',
-      failureMessage: 'voice history forget timer failed',
-      enabled: () => Boolean(deps.voiceSessions()),
-      run: async () => deps.voiceSessions()?.forgetRoomsBefore(new Date(now() - VOICE_HISTORY_KEEP_DAYS * DAY_MS))
-    },
-    {
       // An answer about a call says who was in which room as long as a stay in
       // voice does, then keeps only the room and what was said.
       name: 'call_feedback_forget',
@@ -123,14 +111,38 @@ export function apiMaintenanceTasks(deps: ApiMaintenanceDeps): MaintenanceTask[]
       name: 'activity_rollup',
       label: 'activity-rollup',
       failureMessage: 'activity roll-up timer failed',
-      enabled: () => Boolean(deps.productStats()) && rolledUpOn !== moscowDay(now()),
+      enabled: () => !rollingUpActivity && Boolean(deps.metricsHistory()) && rolledUpOn !== moscowDay(now()),
       run: async () => {
-        const day = moscowDay(now());
-        const cutoffDay = moscowDay(now() - VOICE_HISTORY_KEEP_DAYS * DAY_MS);
-        await deps.productStats()?.rollUp(cutoffDay, day);
-        await deps.activity()?.forgetBefore(cutoffDay);
-        await deps.voiceSessions()?.forgetAccountsBefore(cutoffDay);
-        rolledUpOn = day;
+        if (rollingUpActivity) return;
+        const history = deps.metricsHistory();
+        if (!history) return;
+        const at = now();
+        const day = moscowDay(at);
+        const cutoffDay = calendarDate(day - VOICE_HISTORY_KEEP_DAYS);
+        rollingUpActivity = true;
+        try {
+          if ((await history.scrubActivity(cutoffDay, new Date(at))) !== null) rolledUpOn = day;
+        } finally {
+          rollingUpActivity = false;
+        }
+      }
+    },
+    {
+      name: 'voice_history_forget',
+      label: 'voice-history-forget',
+      failureMessage: 'voice history forget timer failed',
+      enabled: () => !forgettingVoice && Boolean(deps.metricsHistory()),
+      run: async () => {
+        if (forgettingVoice) return;
+        const history = deps.metricsHistory();
+        if (!history) return;
+        const at = now();
+        forgettingVoice = true;
+        try {
+          return await history.scrubVoice(new Date(at - VOICE_HISTORY_KEEP_DAYS * DAY_MS), new Date(at));
+        } finally {
+          forgettingVoice = false;
+        }
       }
     }
   ];

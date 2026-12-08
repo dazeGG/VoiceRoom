@@ -4,31 +4,45 @@ export const APP_LINK_SCHEME = 'voiceroom';
 export const DEV_APP_LINK_SCHEME = 'voiceroom-dev';
 
 const IN_APP_NAVIGATION_KEY = 'voice-room:in-app-room-navigation';
-let inAppNavigation: boolean | null = null;
+type InAppRoomNavigation = 'created' | 'join' | 'return';
+let inAppNavigation: InAppRoomNavigation | '' | null = null;
 
 /**
  * Marks a reload onto /r/:id that the web app started itself (joining by code,
  * a room redirect), so the next page joins in the browser instead of offering
  * the desktop app for a link the user never clicked.
  */
-export function markInAppRoomNavigation(): void {
+export function markInAppRoomNavigation(reason: InAppRoomNavigation = 'return'): void {
   try {
-    sessionStorage.setItem(IN_APP_NAVIGATION_KEY, '1');
+    sessionStorage.setItem(IN_APP_NAVIGATION_KEY, reason);
   } catch {
     // Without storage the page offers the app once more; nothing breaks.
   }
 }
 
 /** Reads the mark once per page load; every caller on that page gets the same answer. */
-export function consumeInAppRoomNavigation(): boolean {
+function readInAppRoomNavigation(): InAppRoomNavigation | '' {
   if (inAppNavigation !== null) return inAppNavigation;
   try {
-    inAppNavigation = sessionStorage.getItem(IN_APP_NAVIGATION_KEY) === '1';
+    const mark = sessionStorage.getItem(IN_APP_NAVIGATION_KEY);
+    inAppNavigation = mark === 'created' || mark === 'join' || mark === 'return' ? mark : '';
     sessionStorage.removeItem(IN_APP_NAVIGATION_KEY);
   } catch {
-    inAppNavigation = false;
+    inAppNavigation = '';
   }
   return inAppNavigation;
+}
+
+export function consumeInAppRoomNavigation(): boolean {
+  return Boolean(readInAppRoomNavigation());
+}
+
+export function initialRoomEntryReason(): InAppRoomNavigation | 'link' {
+  const reason = readInAppRoomNavigation();
+  if (reason) return reason;
+  const navigation = performance.getEntriesByType('navigation')[0];
+  if (navigation && 'type' in navigation && navigation.type !== 'navigate') return 'return';
+  return 'link';
 }
 
 const PRODUCTION_HOSTS = new Set(['voiceroom.ru', 'www.voiceroom.ru', PRODUCTION_APP_HOST]);

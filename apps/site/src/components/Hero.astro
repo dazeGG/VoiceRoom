@@ -4,6 +4,7 @@
 interface Link {
   href: string;
   label: string;
+  browserCta?: boolean;
 }
 interface Props {
   kicker: string;
@@ -31,7 +32,13 @@ const hasVisual = Astro.slots.has('visual');
           </a>
         )
       }
-      {secondary && <a class="site-button site-button--ghost" href={secondary.href}>{secondary.label}</a>}
+      {
+        secondary && (
+          <a class="site-button site-button--ghost" href={secondary.href} data-browser-cta={secondary.browserCta}>
+            {secondary.label}
+          </a>
+        )
+      }
     </div>
     {note && <p class="hero__note">{note}</p>}
   </div>

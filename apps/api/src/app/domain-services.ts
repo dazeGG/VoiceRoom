@@ -15,6 +15,12 @@ import { createAdminService } from '../domains/admin/admin.service.ts';
 import { createAdminAccountsService } from '../domains/admin/admin-accounts.service.ts';
 import { callSince, createAdminRoomsService, isAdminPresenceRoom } from '../domains/admin/admin-rooms.service.ts';
 import { createAdminWidgetsService } from '../domains/admin/admin-widgets.service.ts';
+import { createMetricsReportService } from '../domains/admin/metrics-report.service.ts';
+import { createMetricsDesktopService } from '../domains/admin/metrics-desktop.service.ts';
+import { createSiteAcquisitionService } from '../domains/admin/site-acquisition.service.ts';
+import { recordCollectionTransition } from '../domains/admin/site-acquisition.repository.ts';
+import { createSiteCollection } from '../domains/admin/site-collection.service.ts';
+import { createPeopleService } from '../domains/admin/people.service.ts';
 import { createSessionCookies } from '../domains/account/session-cookie.ts';
 import type { AdmissionService } from '../domains/admission/admission.service.ts';
 import { createAvatarsService } from '../domains/media/avatars.service.ts';
@@ -360,6 +366,21 @@ export function createDomainServices(deps: DomainServiceDeps) {
     startedAt: Date.now()
   });
 
+  const metricsDatabase = () => kyselyOn(required(services.getPool()));
+  const metricsReport = createMetricsReportService({ staff, database: metricsDatabase });
+  const siteAcquisition = createSiteAcquisitionService(staff, services.getSiteAcquisitionDatabase, metricsDatabase);
+  const siteCollection = createSiteCollection(config.SITE_ANALYTICS);
+  async function recordSiteCollectionStatus(enabled: boolean) {
+    const pool = services.getPool();
+    if (!pool) return;
+    try {
+      await recordCollectionTransition(kyselyOn(pool), enabled);
+    } catch (err) {
+      deps.logger().warn({ err }, 'site acquisition collection status could not be recorded');
+    }
+  }
+  const people = createPeopleService({ staff, database: metricsDatabase, secret: services.peopleReferenceSecret });
+
   const adminAccounts = createAdminAccountsService({
     staff,
     accounts: () => required(services.getAdminAccountsRepository()),
@@ -434,6 +455,20 @@ export function createDomainServices(deps: DomainServiceDeps) {
     reports,
     callFeedback,
     admin,
+    metricsReport,
+    desktopMetrics: createMetricsDesktopService({
+      staff,
+      database: () => {
+        const pool = services.getPool();
+        return pool && kyselyOn(pool);
+      },
+      acquisition: siteAcquisition,
+      release: desktopReleaseService
+    }),
+    siteAcquisition,
+    siteCollection,
+    recordSiteCollectionStatus,
+    people,
     adminAccounts,
     adminRooms,
     adminWidgets,

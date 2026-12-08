@@ -1,14 +1,17 @@
 .admin-product {
-  &__scroll {
-    max-inline-size: 100%;
-    overflow: auto;
-    border-radius: inherit;
-    background: var(--vr-surface);
+  &__quality,
+  &__quality-filters {
+    display: grid;
+    min-inline-size: 0;
+    gap: var(--space-12);
+  }
 
-    &:focus-visible {
-      outline: var(--space-2) solid var(--vr-accent);
-      outline-offset: calc(-1 * var(--space-2));
-    }
+  &__quality-filters {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-64) * 4)), 1fr));
+  }
+
+  &__scroll {
+    max-block-size: min(calc(var(--space-64) * 8), 70vh);
   }
 
   &__table {
@@ -24,6 +27,13 @@
       padding: var(--space-8) var(--space-12);
       text-align: start;
       white-space: nowrap;
+    }
+
+    thead {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 1;
+      background: var(--vr-surface);
     }
 
     thead th {
@@ -46,6 +56,18 @@
       inset-inline-start: 0;
       background: var(--vr-surface);
       font-weight: 400;
+    }
+
+    &--quality thead th:first-child {
+      position: sticky;
+      inset-inline-start: 0;
+      background: var(--vr-surface);
+    }
+
+    .admin-product__coverage {
+      min-inline-size: calc(var(--space-64) * 2);
+      max-inline-size: calc(var(--space-64) * 4);
+      white-space: normal;
     }
   }
 

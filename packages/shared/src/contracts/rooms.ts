@@ -94,7 +94,8 @@ export const CreateRoomBody = Type.Object({
   isStatic: Type.Optional(Type.Union([Type.Boolean(), Type.String(), Type.Number()])),
   name: Type.Optional(Type.String()),
   /** Proof of work when the server asks for one (GET /api/pow-challenge). */
-  proof: Type.Optional(Nullable(RoomProof))
+  proof: Type.Optional(Nullable(RoomProof)),
+  guestId: Type.Optional(Type.Unknown())
 });
 export type CreateRoomBody = Static<typeof CreateRoomBody>;
 

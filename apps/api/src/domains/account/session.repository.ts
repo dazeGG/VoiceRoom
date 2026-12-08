@@ -2,12 +2,13 @@
 // touching it at most hourly), listing and revoking an account's sessions.
 
 import { isOfficialAccount } from '@voiceroom/shared/official-account';
+import { DESKTOP_ACTIVATION_SESSION_MS } from '@voiceroom/shared/contracts/desktop-telemetry';
 import { lockUser } from './user.repository.ts';
 import { SessionIssuanceError, type CredentialProof } from './session-proof.ts';
 import { sql } from 'kysely';
 import type pg from 'pg';
 import { isUuid } from '@voiceroom/shared/validation';
-import { kyselyOn } from '../../platform/db/kysely.ts';
+import { kyselyOn, type DatabaseTransaction } from '../../platform/db/kysely.ts';
 import { epochMillis, toDate } from '../../platform/epoch-millis.ts';
 import { LOG_EVENTS } from '../../lib/log-events.ts';
 import { createLogger } from '../../lib/logger.ts';
@@ -271,3 +272,32 @@ export function createSessionRepository({
 }
 
 export type SessionRepository = ReturnType<typeof createSessionRepository>;
+
+export async function lockDesktopActivationSession(trx: DatabaseTransaction, sessionHash: string, now: Date) {
+  // Use the account-then-session lock order and serialize against account deletion.
+  const account = await trx
+    .selectFrom('users')
+    .selectAll()
+    .where('id', '=', trx.selectFrom('sessions').select('user_id').where('id', '=', sessionHash))
+    .where('deleted_at', 'is', null)
+    .forUpdate()
+    .executeTakeFirst();
+  if (!account || activeBlock(storedUser(account), +now)) return null;
+
+  const session = await trx
+    .selectFrom('sessions')
+    .select(['created_at', 'user_agent', 'desktop_activation_claimed'])
+    .where('user_id', '=', account.id)
+    .where('id', '=', sessionHash)
+    .where('expires_at', '>', now)
+    .where('created_at', '>=', new Date(+now - DESKTOP_ACTIVATION_SESSION_MS))
+    .where('created_at', '<=', now)
+    .forUpdate()
+    .executeTakeFirst();
+  if (!session || !isDesktopAppUserAgent(session.user_agent)) return null;
+  return { accountId: account.id, createdAt: session.created_at, claimed: session.desktop_activation_claimed };
+}
+
+export async function markDesktopActivationClaimed(trx: DatabaseTransaction, sessionHash: string) {
+  await trx.updateTable('sessions').set({ desktop_activation_claimed: true }).where('id', '=', sessionHash).execute();
+}

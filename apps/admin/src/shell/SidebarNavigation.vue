@@ -30,6 +30,7 @@ const emit = defineEmits<{ select: [tab: AdminTab, event: MouseEvent] }>();
 const icons = {
   overview: LayoutDashboard,
   product: TrendingUp,
+  people: Users,
   feedback: ThumbsUp,
   system: Server,
   accounts: Users,

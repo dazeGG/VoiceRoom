@@ -20,6 +20,7 @@ export function createVoiceStays(deps: {
     return {
       roomId: target.id,
       roomKind: target.kind ?? null,
+      ...(target.isStatic === undefined ? {} : { roomIsStatic: target.isStatic }),
       ...(target.mediaRegion ? { mediaRegion: target.mediaRegion, mediaSwitched: target.mediaSwitched ?? false } : {}),
       userId,
       guestName: userId ? null : peer.name || null,
@@ -31,6 +32,10 @@ export function createVoiceStays(deps: {
       browser: peer.browser ?? '',
       ip: peer.ip ?? '',
       joinedAt: peer.joinedAt,
+      admissionTracked: true,
+      ...(peer.metricsAdmittedAt !== undefined && { admittedAt: peer.metricsAdmittedAt }),
+      ...(peer.metricsPresenceLostAt !== undefined && { metricsLeftAt: peer.metricsPresenceLostAt }),
+      ...(peer.metricsPresenceGaps?.length && { metricsPresenceGaps: peer.metricsPresenceGaps }),
       leftAt,
       ...(peer.voice?.minutes.length ? { minutes: [...peer.voice.minutes] } : {}),
       ...(peer.voice?.events.length ? { events: [...peer.voice.events] } : {}),

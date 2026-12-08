@@ -18,8 +18,8 @@ export type DatabaseTransaction = Transaction<DB>;
 /** A pool or a client already inside a caller's transaction. */
 export type Queryable = Pick<pg.Pool, 'query'> | pg.PoolClient;
 
-export function createKysely(pool: pg.Pool): Database {
-  return new Kysely<DB>({ dialect: new PostgresDialect({ pool }) });
+export function createKysely<Schema = DB>(pool: pg.Pool): Kysely<Schema> {
+  return new Kysely<Schema>({ dialect: new PostgresDialect({ pool }) });
 }
 
 // Kysely asks its "pool" for a connection per query; this one always hands out

@@ -2,6 +2,7 @@
 // engine reads about a page (title, description, canonical address, sitemap)
 // comes from here, so a page cannot be added without them.
 
+import { SITE_CTA_QUERY } from '@voiceroom/shared/contracts/metrics';
 import { APP_HOME, START_ROOM_HREF } from '@voiceroom/shared/app-home';
 
 /** The public host. Caddy marks every other host noindex (CANONICAL_HOST, Caddyfile). */
@@ -9,6 +10,7 @@ export const SITE_ORIGIN = 'https://voiceroom.ru';
 
 /** Where the app starts. */
 export const APP_HREF = APP_HOME;
+export const BROWSER_CTA_HREF = `${APP_HREF}?${SITE_CTA_QUERY.key}=${SITE_CTA_QUERY.value}`;
 /** The app makes a temporary room as soon as it opens (apps/web/src/features/home/model/start-room-request.ts). */
 export { START_ROOM_HREF };
 

@@ -136,7 +136,7 @@ async function createTempRoom(): Promise<void> {
   try {
     const roomId = await createRoom({ isStatic: false });
     rememberGuestRoomCreated();
-    openRoom(roomId);
+    openRoom(roomId, 'created');
   } catch (error) {
     creatingTemp.value = false;
     showToast(error instanceof Error && error.message ? error.message : t('Не удалось создать комнату'));
@@ -151,7 +151,7 @@ function handleJoinRoom(): void {
     return;
   }
   joining.value = true;
-  openRoom(roomId);
+  openRoom(roomId, 'join');
 }
 
 async function handleLogout(): Promise<void> {
@@ -167,8 +167,8 @@ async function handleLogout(): Promise<void> {
   }
 }
 
-function openRoom(roomId: string): void {
-  markInAppRoomNavigation();
+function openRoom(roomId: string, reason: 'created' | 'join'): void {
+  markInAppRoomNavigation(reason);
   window.location.href = `/r/${encodeURIComponent(roomId)}`;
 }
 

@@ -402,7 +402,7 @@ export function subscribeCallAccountEvents(
 }
 
 export function joinVoiceRoom(
-  payload: { roomId: string; peerId: string; sessionToken: string; name: string },
+  { explicit, ...payload }: { roomId: string; peerId: string; sessionToken: string; name: string; explicit?: boolean },
   callId?: string,
   guest = false
 ): void {
@@ -440,10 +440,10 @@ export function joinVoiceRoom(
   };
   activeVoiceJoin = { target: join, guest };
   beginDesktopNativeVoiceConnection();
-  sendVoiceJoin(activeVoiceJoin);
+  sendVoiceJoin(activeVoiceJoin, undefined, explicit);
 }
 
-function sendVoiceJoin(join: VoiceJoin, requestId?: string): void {
+function sendVoiceJoin(join: VoiceJoin, requestId?: string, explicit?: boolean): void {
   if (join.callId) {
     const previous = activeCallJoin;
     const id = requestId ?? newId();
@@ -461,6 +461,7 @@ function sendVoiceJoin(join: VoiceJoin, requestId?: string): void {
     'room.join',
     {
       ...join.target,
+      ...(explicit && { explicit }),
       ...(guestAvatar && { guestAvatar }),
       ...(guestAvatarAccent && { guestAvatarAccent }),
       ...(nativeVoicePreference && { nativeVoicePreference })

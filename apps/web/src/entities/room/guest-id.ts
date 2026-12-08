@@ -7,6 +7,22 @@ import { normalizeGuestId } from '@voiceroom/shared/validation';
 
 const STORAGE_KEY = 'voice-room:guest-id';
 
+export function existingGuestBrowserId(): string {
+  try {
+    return normalizeGuestId(localStorage.getItem(STORAGE_KEY));
+  } catch {
+    return '';
+  }
+}
+
+export function retireGuestBrowserId(claimed: string): void {
+  try {
+    if (normalizeGuestId(localStorage.getItem(STORAGE_KEY)) === claimed) localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // Registration works even when browser storage is unavailable.
+  }
+}
+
 /** This browser's guest id, made on first use; empty when storage is unavailable. */
 export function guestBrowserId(): string {
   try {

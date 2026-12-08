@@ -311,12 +311,10 @@ export function createApiRuntime({
         finalizeDueDeletions: () => hub.accountLifecycle.finalizeDueDeletions(),
         linkPreviews: services.getLinkPreviewService,
         rooms: services.getRoomStore,
-        voiceSessions: services.getVoiceSessionRepository,
+        metricsHistory: services.getMetricsHistoryService,
         callFeedback: services.getCallFeedbackRepository,
         staffSessions: services.getStaffRepository,
         roomBans: () => services.getActiveBanService()?.repository ?? null,
-        productStats: services.getAdminStatsRepository,
-        activity: services.getActivityRepository,
         retention: { intervalMs: config.RETENTION_PURGE_INTERVAL_MS, keepDeletedMs: config.RETENTION_KEEP_DELETED_MS }
       })
     });
@@ -465,6 +463,8 @@ export function createApiRuntime({
     callRings = calls;
     app.addHook('onReady', hub.deliveryRelay.start);
     app.addHook('onClose', hub.deliveryRelay.stop);
+    app.addHook('onReady', () => domain.recordSiteCollectionStatus(domain.siteCollection !== null));
+    if (domain.siteCollection) app.addHook('onClose', () => domain.recordSiteCollectionStatus(false));
     app.addHook('onReady', async () => nativeVoice.start());
     app.addHook('onClose', nativeVoice.stop);
     const ringDelivery = createRingDeliveryRuntime({

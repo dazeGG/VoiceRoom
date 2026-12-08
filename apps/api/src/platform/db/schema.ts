@@ -56,7 +56,8 @@ export interface AdminActions {
   details: Generated<Json>;
   id: Generated<string>;
   reason: Generated<string>;
-  target_user_id: string;
+  target_person_ref: string | null;
+  target_user_id: string | null;
 }
 
 export interface CallFeedback {
@@ -301,6 +302,266 @@ export interface MessageSendIdempotency {
   response_body: Json | null;
   response_status: number | null;
   state: Generated<string>;
+}
+
+export interface MetricsConnectedDays {
+  as_of: Timestamp;
+  coverage: Json;
+  day: Timestamp;
+  definition_version: number;
+  mau: number;
+  timezone: string;
+  wau: number;
+}
+
+export interface MetricsConversionCoverage {
+  attempts: Generated<number>;
+  auxiliary_captures: Generated<number>;
+  first_at: Timestamp;
+  identified_attempts: Generated<number>;
+  identified_link_opens: Generated<number>;
+  identified_sightings: Generated<number>;
+  link_opens: Generated<number>;
+  sightings: Generated<number>;
+  week: Timestamp;
+}
+
+export interface MetricsConversionWeeks {
+  as_of: Timestamp;
+  coverage: Json;
+  definition_version: number;
+  frozen_at: Timestamp | null;
+  funnel: Json;
+  mature_at: Timestamp;
+  registration: Json;
+  sources: Json;
+  timezone: string;
+  virality: Json;
+  week: Timestamp;
+}
+
+export interface MetricsDesktopActivations {
+  account_id: string;
+  installation_id: string;
+}
+
+export interface MetricsDesktopDays {
+  activated: Generated<number>;
+  day: Timestamp;
+  definition_version: number;
+  first_launches: Generated<number>;
+  frozen_at: Timestamp | null;
+  late_records: Generated<number>;
+  launches: Generated<number>;
+  mature: Generated<number>;
+  timezone: string;
+  used: Generated<number>;
+  version_updates: Generated<number>;
+}
+
+export interface MetricsDesktopErasures {
+  erased_at: Generated<Timestamp>;
+  installation_hash: Buffer;
+}
+
+export interface MetricsDesktopFacts {
+  arch: string;
+  at: Timestamp;
+  day: Generated<Timestamp>;
+  fact_id: string;
+  in_call: boolean | null;
+  installation_id: string;
+  kind: string;
+  platform: string;
+  received_at: Timestamp;
+  shell_visible: boolean | null;
+  trusted_usage: boolean | null;
+  version: string;
+}
+
+export interface MetricsDesktopGuard {
+  capture_started_at: Timestamp | null;
+  detail_before: Timestamp | null;
+  observed_from: Generated<Timestamp>;
+  singleton: Generated<boolean>;
+}
+
+export interface MetricsDesktopInstallations {
+  first_activated_at: Timestamp | null;
+  first_launch_at: Timestamp | null;
+  first_launch_received_at: Timestamp | null;
+  id: string;
+  last_launch_at: Timestamp | null;
+  last_version: string | null;
+  last_version_at: Timestamp | null;
+}
+
+export interface MetricsDesktopIntakeDays {
+  address_key: string;
+  day: Timestamp;
+  installations: number;
+}
+
+export interface MetricsEntrySources {
+  at: Timestamp;
+  namespace: string;
+  person_id: string;
+  source: string;
+}
+
+export interface MetricsGuestErasures {
+  erased_at: Timestamp;
+  guest_hash: Buffer;
+}
+
+export interface MetricsGuestIntakeDays {
+  address_key: string;
+  day: Timestamp;
+  identities: number;
+}
+
+export interface MetricsGuestMessages {
+  at: Timestamp;
+  guest_id: string;
+  message_id: string;
+}
+
+export interface MetricsGuestSightings {
+  at: Timestamp;
+  first_seen_at: Timestamp;
+  guest_id: string;
+}
+
+export interface MetricsHistoryGuard {
+  accounts_scrubbed_through: Timestamp | null;
+  activity_before: Timestamp | null;
+  activity_dirty: Generated<boolean>;
+  as_of: Timestamp;
+  conversion_before: Timestamp | null;
+  marks_scrubbed_through: Timestamp | null;
+  quality_before: Timestamp | null;
+  rooms_scrubbed_through: Timestamp | null;
+  singleton: Generated<boolean>;
+  voice_before: Timestamp | null;
+  voice_dirty: Generated<boolean>;
+}
+
+export interface MetricsLinkOpens {
+  at: Timestamp;
+  attempt_from: Timestamp | null;
+  creator_namespace: string | null;
+  creator_ref: string | null;
+  namespace: string;
+  person_id: string;
+  room_id: string;
+  starts_window: Generated<boolean>;
+}
+
+export interface MetricsLiveGroupWeeks {
+  as_of: Timestamp;
+  coverage: Json;
+  definition_version: number;
+  overlap_seconds: number;
+  people_count: number;
+  room_count: number;
+  room_kinds: Json;
+  timezone: string;
+  unknown_person_seconds: number;
+  unknown_person_stays: number;
+  week: Timestamp;
+}
+
+export interface MetricsMeaningfulDays {
+  account_dau: number;
+  account_mau: number;
+  account_wau: number;
+  actions: Json;
+  as_of: Timestamp;
+  coverage: Json;
+  dau: number;
+  day: Timestamp;
+  definition_version: number;
+  mau: number;
+  timezone: string;
+  wau: number;
+}
+
+export interface MetricsPersonMilestones {
+  account_first_seen_at: Timestamp | null;
+  account_first_voice_at: Timestamp | null;
+  account_last_seen_at: Timestamp | null;
+  account_source_from: Timestamp | null;
+  account_source_through: Timestamp | null;
+  coverage_partial: boolean;
+  first_seen_at: Timestamp;
+  first_voice_at: Timestamp | null;
+  last_seen_at: Timestamp;
+  namespace: string;
+  person_id: string;
+  registered_at: Timestamp | null;
+  source_from: Timestamp;
+  source_through: Timestamp;
+}
+
+export interface MetricsRegistrationSources {
+  account_id: string;
+  at: Timestamp;
+  source: string;
+}
+
+export interface MetricsRetentionWeeks {
+  as_of: Timestamp;
+  cohort_size: number;
+  coverage: Json;
+  definition_version: number;
+  timezone: string;
+  w1: number | null;
+  w2: number | null;
+  w4: number | null;
+  week: Timestamp;
+}
+
+export interface MetricsRoomCreators {
+  at: Timestamp;
+  namespace: string | null;
+  person_id: string | null;
+  room_id: string;
+}
+
+export interface MetricsSiteCollectionTransitions {
+  at: Generated<Timestamp>;
+  enabled: boolean;
+}
+
+export interface MetricsStrongLinks {
+  account_id: string;
+  at: Timestamp;
+  funnel_credit_frozen: Generated<boolean>;
+  guest_id: string;
+  room_credit_frozen: Generated<boolean>;
+}
+
+export interface MetricsVoiceAttempts {
+  at: Timestamp;
+  namespace: string;
+  person_id: string;
+  room_id: string;
+}
+
+export interface MetricsVoiceQualityDays {
+  as_of: Timestamp;
+  breakdowns: Json;
+  coverage: Json;
+  day: Timestamp;
+  definition_version: number;
+  timezone: string;
+  totals: Json;
+}
+
+export interface MetricsWeakLinks {
+  account_id: string;
+  at: Timestamp;
+  guest_id: string;
 }
 
 export interface NativeVoiceCanonicalSeats {
@@ -642,6 +903,8 @@ export interface RoomRings {
   ended_at: Timestamp | null;
   ended_by_user_id: string | null;
   expires_at: Timestamp | null;
+  first_accepted_at: Timestamp | null;
+  first_accepted_side: string | null;
   first_connected_at: Timestamp | null;
   id: string;
   invite_message_id: string | null;
@@ -691,6 +954,7 @@ export interface RoomServerMutes {
 
 export interface Sessions {
   created_at: Generated<Timestamp>;
+  desktop_activation_claimed: Generated<boolean>;
   expires_at: Timestamp;
   id: string;
   last_seen_at: Generated<Timestamp>;
@@ -779,6 +1043,7 @@ export interface UserActivityDays {
   browser: Generated<boolean>;
   day: Timestamp;
   desktop_app: Generated<boolean>;
+  metrics_late: Generated<boolean>;
   mobile: Generated<boolean>;
   user_id: string;
 }
@@ -866,6 +1131,14 @@ export interface VoiceSessions {
   location: string | null;
   media_region: string | null;
   media_switched: boolean | null;
+  metrics_admission_tracked: Generated<boolean>;
+  metrics_admitted_at: Timestamp | null;
+  metrics_conversion_late: Generated<boolean>;
+  metrics_late: Generated<boolean>;
+  metrics_left_at: Timestamp | null;
+  metrics_presence_gaps: Json | null;
+  metrics_quality_late: Generated<boolean>;
+  metrics_room_kind: string | null;
   network: Json | null;
   os: string | null;
   room_id: string | null;
@@ -962,6 +1235,34 @@ export interface DB {
   message_delivery_leases: MessageDeliveryLeases;
   message_delivery_outbox: MessageDeliveryOutbox;
   message_send_idempotency: MessageSendIdempotency;
+  metrics_connected_days: MetricsConnectedDays;
+  metrics_conversion_coverage: MetricsConversionCoverage;
+  metrics_conversion_weeks: MetricsConversionWeeks;
+  metrics_desktop_activations: MetricsDesktopActivations;
+  metrics_desktop_days: MetricsDesktopDays;
+  metrics_desktop_erasures: MetricsDesktopErasures;
+  metrics_desktop_facts: MetricsDesktopFacts;
+  metrics_desktop_guard: MetricsDesktopGuard;
+  metrics_desktop_installations: MetricsDesktopInstallations;
+  metrics_desktop_intake_days: MetricsDesktopIntakeDays;
+  metrics_entry_sources: MetricsEntrySources;
+  metrics_guest_erasures: MetricsGuestErasures;
+  metrics_guest_intake_days: MetricsGuestIntakeDays;
+  metrics_guest_messages: MetricsGuestMessages;
+  metrics_guest_sightings: MetricsGuestSightings;
+  metrics_history_guard: MetricsHistoryGuard;
+  metrics_link_opens: MetricsLinkOpens;
+  metrics_live_group_weeks: MetricsLiveGroupWeeks;
+  metrics_meaningful_days: MetricsMeaningfulDays;
+  metrics_person_milestones: MetricsPersonMilestones;
+  metrics_registration_sources: MetricsRegistrationSources;
+  metrics_retention_weeks: MetricsRetentionWeeks;
+  metrics_room_creators: MetricsRoomCreators;
+  metrics_site_collection_transitions: MetricsSiteCollectionTransitions;
+  metrics_strong_links: MetricsStrongLinks;
+  metrics_voice_attempts: MetricsVoiceAttempts;
+  metrics_voice_quality_days: MetricsVoiceQualityDays;
+  metrics_weak_links: MetricsWeakLinks;
   native_voice_canonical_seats: NativeVoiceCanonicalSeats;
   native_voice_leases: NativeVoiceLeases;
   native_voice_media_leases: NativeVoiceMediaLeases;

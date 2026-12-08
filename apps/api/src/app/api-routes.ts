@@ -36,6 +36,12 @@ import { registerOpsRoutes } from '../domains/ops/ops.routes.ts';
 import { registerPeerModerationRoutes } from '../domains/rooms/peer-moderation.routes.ts';
 import { registerCallFeedbackRoutes } from '../domains/feedback/call-feedback.routes.ts';
 import { registerReportRoutes } from '../domains/reports/reports.routes.ts';
+import { registerMetricsConversionRoutes } from '../domains/admin/metrics-conversion.routes.ts';
+import { registerMetricsDesktopRoutes } from '../domains/admin/metrics-desktop.routes.ts';
+import { registerMetricsReportRoutes } from '../domains/admin/metrics-report.routes.ts';
+import { registerSiteCollectionRoutes } from '../domains/admin/site-collection.routes.ts';
+import { recordRoomCreator } from '../domains/admin/metrics-conversion.repository.ts';
+import { kyselyOn } from '../platform/db/kysely.ts';
 import { registerAdminRoutes } from '../domains/admin/admin.routes.ts';
 import { registerSupportRoutes } from '../domains/support/support.routes.ts';
 import { registerGuestAvatarRoutes } from '../domains/rooms/guest-avatar.routes.ts';
@@ -61,6 +67,7 @@ export interface ApiRouteDeps {
     | 'ROOM_CREATE_POW_TTL_MS'
     | 'CLIENT_LOG_INTAKE_ENABLED'
     | 'SITE_ORIGIN'
+    | 'SITE_ANALYTICS'
     | 'ADMIN_ORIGIN'
     | 'SESSION_COOKIE_SECURE'
     | 'ANDROID_MIN_VERSION'
@@ -86,6 +93,11 @@ export interface ApiRouteDeps {
     reports: Parameters<typeof registerReportRoutes>[2]['reports'];
     callFeedback: Parameters<typeof registerCallFeedbackRoutes>[2]['feedback'];
     admin: Parameters<typeof registerAdminRoutes>[2]['admin'];
+    metricsReport: Parameters<typeof registerMetricsReportRoutes>[2]['metrics'];
+    desktopMetrics: Parameters<typeof registerMetricsReportRoutes>[2]['desktop'];
+    siteAcquisition: Parameters<typeof registerMetricsReportRoutes>[2]['acquisition'];
+    siteCollection: Parameters<typeof registerSiteCollectionRoutes>[2]['collect'];
+    people: Parameters<typeof registerMetricsReportRoutes>[2]['people'];
     adminAccounts: Parameters<typeof registerAdminRoutes>[2]['accounts'];
     adminRooms: Parameters<typeof registerAdminRoutes>[2]['rooms'];
     adminWidgets: Parameters<typeof registerAdminRoutes>[2]['widgets'];
@@ -134,7 +146,26 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
       return true;
     });
   });
+  const metricsDatabase = () => {
+    const pool = deps.services.getPool();
+    return pool && kyselyOn(pool);
+  };
+  registerMetricsConversionRoutes(app, ctx, {
+    database: metricsDatabase,
+    addressKey: deps.services.ipKeyOf,
+    roomExists: async (roomId) => roomAllowsSurface(await deps.getRoom(roomId), 'main')
+  });
+  registerMetricsDesktopRoutes(app, ctx, {
+    database: metricsDatabase,
+    addressKey: deps.services.ipKeyOf,
+    sessionToken: deps.sessionToken,
+    origin: deps.config.SITE_ORIGIN
+  });
   registerRoomRoutes(app, ctx, {
+    async recordCreator(roomId, person, at) {
+      const db = metricsDatabase();
+      if (db) await recordRoomCreator(db, roomId, person, at);
+    },
     rooms: deps.domain.rooms,
     store: deps.services.getRoomStore,
     getRoom: async (roomId) => {
@@ -250,7 +281,20 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
     accounts: deps.domain.adminAccounts,
     rooms: deps.domain.adminRooms,
     widgets: deps.domain.adminWidgets,
+    resolvePeopleAccount: deps.domain.people.accountId,
     staffUserId
+  });
+  registerMetricsReportRoutes(app, ctx, {
+    metrics: deps.domain.metricsReport,
+    desktop: deps.domain.desktopMetrics,
+    acquisition: deps.domain.siteAcquisition,
+    people: deps.domain.people,
+    staffUserId
+  });
+  registerSiteCollectionRoutes(app, ctx, {
+    origin: deps.config.SITE_ANALYTICS.origin,
+    collect: deps.domain.siteCollection,
+    limiter: deps.limits.siteAnalytics
   });
   registerSupportRoutes(app, ctx, { support: deps.domain.support, staffUserId });
   registerMediaRoutes(app, ctx, {

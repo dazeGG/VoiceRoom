@@ -10,6 +10,7 @@ is an engineering summary, not legal advice.
 | Requirement | Where |
 | --- | --- |
 | Published personal data policy (152-FZ art. 18.1 part 2) | `/privacy` — `apps/web/src/features/legal/PrivacyPolicy.vue` |
+| Public-site analytics disclosure | The public site footer and app privacy links open the same `/privacy` policy |
 | Terms of use: minimum age 14, forbidden content, reports, intermediary liability | `/terms` — `TermsOfService.vue` |
 | Attribution required by CC BY 4.0 (Twemoji, DB-IP, Font Awesome) and other licences | `/licenses` — `Licenses.vue` |
 | Acceptance at sign-up | the notice above «Создать аккаунт» (Create an account) in `AuthDialog.vue` |
@@ -21,6 +22,19 @@ is an engineering summary, not legal advice.
 Facts the pages state (operator, contact address, retention periods) live in
 `apps/web/src/features/legal/legal-info.ts`. When the code changes a
 retention period, change it there too.
+
+Voice and activity detail is scrubbed after 90 days. Scrubbed stays retain their
+join and leave times, recorded room category, media region and region-switch
+flag. Non-identifying aggregate counts stay available. Pseudonymous milestones
+keep the first and last known sightings, first known voice connection and
+registration where available, with their observation window and a
+partial-coverage flag. Milestones remain until the applicable erasure.
+
+Account deletion removes account milestones and identifiable account detail.
+Guest erasure is a separate operation. It requires the browser's guest UUID
+and removes its guest milestones and closed stays. The service keeps a hash of
+the UUID and the erasure time to discard older stays that close later.
+Call-feedback authorship follows its own retention. See [Product metrics history](METRICS.md).
 
 ## Operator checklist
 
@@ -87,3 +101,94 @@ retention period, change it there too.
   `LOGGING.md` for installation, verification and delivery limits.
 - There is no account-level platform ban; restricting a violator's access is a
   manual database operation today.
+
+## Conversion metrics privacy
+
+The web app reports a sighting on its first visible open and when it returns
+after at least 30 minutes continuously out of view. A valid room-link open
+or an explicit voice join attempt records the room, time and either the
+account from the server session or the existing random guest browser ID.
+Events without an available ID contribute only to coverage counters.
+The API records who created a room separately from ownership. Registration
+can claim a guest ID once after a confirmed guest action such as a valid link
+open, voice admission, a message or room creation. Its source is the first
+coarse category observed for that guest in the preceding 30 days and may be
+unknown («неизвестный»). Sign-in to an existing account records a same-browser
+observation for distinct-person counts. A guest with live observations for
+more than one distinct account has no usable sign-in link until only one
+account remains. Conversion requests omit the HTTP referrer. Raw referrers,
+URLs, query values, invite secrets, content and media are excluded from
+conversion payloads and storage.
+
+Guest sightings without a confirmed action, link opens, attempts, creator
+facts, source detail, same-browser sign-in observations, guest message actions
+(guest browser ID and send time), and call acceptances (time and which side
+accepted) expire after 90 days unless erased earlier. The quota for new guest
+browser IDs temporarily keeps a keyed address and a daily count for the Moscow
+date. Scheduled cleanup deletes counts for past dates. The account-to-guest
+registration link and durable milestones
+remain until account deletion or guest erasure. Guest erasure removes inherited
+values from the account milestones while retaining the account's own observations.
+It keeps only a hash of the erased guest ID and the erasure time to prevent old
+records from reappearing.
+Weekly anonymous totals survive detail removal.
+Staff with `people.view` can see a person's milestones, action counts and short
+references for recent rooms. Each detail or linked account card opened from
+People records the staff actor, the person's pseudonymous reference and the time
+in the audit log.
+The operator reviews the Russian privacy text and publishes it before
+enabling conversion collection in production.
+
+## Public-site analytics privacy
+
+The public site's analytics uses self-hosted Umami on the VoiceRoom server in
+Russia. It counts views of approved public pages, coarse referral categories
+and clicks on «Скачать» and «Открыть в браузере». The browser buckets the
+referrer locally. It checks Do Not Track (DNT) and Global Privacy Control (GPC)
+before loading the tracker and before sending each event. No analytics cookies
+are set. A random key kept in the tab groups events from a visit. The edge and
+intake process an IP address transiently for the connection and rate limiting.
+The tracker omits browser cookies and HTTP referrers. The collector stores no
+raw IP addresses, full URLs, queries, fragments, raw referrers, device data or
+account identifiers in analytics.
+
+Authorized staff can see counts. The operator can access recent detail through
+the private dashboard and handle erasure requests by email when the visit can
+be identified. Scheduled cleanup deletes event and visit detail after 90 days
+and retains only non-identifying daily totals by source. Restore the retention
+schedule after any restore. Review and publish the Russian `/privacy` text on
+the public site and the app before enabling collection. The operator sets the
+policy effective date to the publication date.
+
+## Desktop statistics privacy
+
+Packaged Desktop uses a random installation UUID generated locally in
+`userData`. Lifecycle intake stores the reported and server receipt times, app version, platform and
+architecture for first launch, primary-process launches and confirmed version
+updates. A daily summary reports whether the shell was visible, a call took
+place or the shell detected deliberate use. Lifecycle intake carries no
+account data, URLs, invite secrets or message or call content. The intake
+quota stores a keyed address and a daily count of new installations without
+installation IDs or raw IP addresses. Scheduled cleanup deletes quota
+counters for past Moscow dates.
+
+At the first completed sign-in or registration with statistics enabled, the
+trusted shell and hosted-app bridge can pair the installation with the
+server-resolved account once to count activation. Lifecycle history remains
+installation-scoped. Tray time contributes no person activity. Authorized
+staff with `stats.view` see aggregate counts. Desktop statistics are processed
+on the VoiceRoom server.
+
+«Отправлять анонимную статистику» is on by default in packaged Desktop.
+Turning it off in the Desktop settings stops collection, queued sends and
+activation, and drops unsent data. Review and publish the Russian `/privacy`
+text before enabling collection in the packaged app.
+
+Identifiable events and daily summaries expire 90 days after server receipt.
+The server rejects lifecycle reports more than seven days old at receipt. Anonymous
+aggregate history, along with first launch, first activation, last launch
+and last known version, persist. Account deletion removes the account link.
+Operators handle requests by installation UUID using the procedure in
+[METRICS.md](METRICS.md#reporting-retention-and-erasure). Installation
+erasure removes all installation detail and milestones. A hash of the UUID
+and the erasure time prevent queued facts from restoring those records.

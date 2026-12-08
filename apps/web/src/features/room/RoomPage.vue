@@ -20,6 +20,7 @@ const props = withDefaults(
     embeddedRoomId?: string;
     roomId?: string;
     autoJoin?: boolean;
+    explicitAutoJoin?: boolean;
     settingsOpen?: boolean;
   }>(),
   { embeddedRoomId: '', roomId: '', autoJoin: false }
@@ -63,7 +64,8 @@ onMounted(() => {
       missingRoomLabel: getMissingRoomLabel(),
       embedded: Boolean(props.embeddedRoomId),
       shell,
-      autoJoin: props.autoJoin
+      autoJoin: props.autoJoin,
+      explicitAutoJoin: props.explicitAutoJoin
     });
   });
 });

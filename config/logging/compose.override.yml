@@ -48,3 +48,7 @@ services:
   livekit-gate:
     logging: !override
       <<: *persistent-logging
+  umami:
+    profiles: [site-analytics]
+    logging: !override
+      <<: *persistent-logging

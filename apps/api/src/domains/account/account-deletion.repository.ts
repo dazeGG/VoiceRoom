@@ -3,6 +3,7 @@ import { sql } from 'kysely';
 import type pg from 'pg';
 import type { Selectable } from 'kysely';
 import { kyselyOn, type Database } from '../../platform/db/kysely.ts';
+import { lockKeys, lockXact } from '../../platform/db/locks.ts';
 import { toDate } from '../../platform/epoch-millis.ts';
 import type { Json, JsonObject, Users } from '../../platform/db/schema.ts';
 import { verifyPassword } from '../../lib/password.ts';
@@ -145,6 +146,11 @@ function removePersonalData(trx: Database, userId: string) {
     trx.deleteFrom('account_login_events').where('user_id', '=', userId).execute(),
     trx.deleteFrom('voice_sessions').where('user_id', '=', userId).execute(),
     trx.deleteFrom('user_activity_days').where('user_id', '=', userId).execute(),
+    trx
+      .deleteFrom('metrics_person_milestones')
+      .where('namespace', '=', 'account')
+      .where('person_id', '=', userId)
+      .execute(),
     // Call feedback stays for the numbers but no longer says whose it was.
     trx.updateTable('call_feedback').set({ user_id: null }).where('user_id', '=', userId).execute()
   ]);
@@ -345,6 +351,7 @@ function createAccountDeletionRepository({ pool, now: clock = Date.now }: { pool
     now?: number;
   }): Promise<DeletionFinish> {
     return db.transaction().execute(async (trx): Promise<DeletionFinish> => {
+      await lockXact(trx, lockKeys.metricsHistory);
       const user = await lockUser(trx, 'id', userId);
       if (
         !user ||

@@ -30,6 +30,12 @@ import { createLiveKitAuthGateService } from '../../../src/domains/admission/liv
 import { createCredentialBoundaryService } from '../../../src/domains/admission/credential-boundary.service.ts';
 import { createGateCredentialRepository } from '../../../src/domains/admission/gate-credential.repository.ts';
 import { updateCallMessage } from '../../../src/domains/messaging/call-history.repository.ts';
+import { createCallRingRepository, CALL_RETENTION_MS } from '../../../src/domains/rings/call-rings.repository.ts';
+import { closeCall } from '../../../src/domains/rings/call-lifecycle.policy.ts';
+import { readHistory } from '../../../src/domains/admin/metrics-history.repository.ts';
+import { personKey } from '../../../src/domains/admin/metrics-activity.policy.ts';
+import { createMetricsHistoryService } from '../../../src/domains/admin/metrics-history.service.ts';
+import { DAY_MS } from '../../../src/domains/admin/metrics-calendar.policy.ts';
 import { kyselyOn } from '../../../src/platform/db/kysely.ts';
 import { checked } from '../../helpers/checked.ts';
 import { createLogger } from '../../../src/lib/logger.ts';
@@ -47,6 +53,73 @@ import { joinVoiceRoom, openWs, sendRawWs, waitForWsType, type WsSession } from 
 const basePath = '/api/call-rings';
 const grace = 30_000;
 const gateSecret = 'call-test-secret-for-credential-signing';
+
+test('confirmed acceptance is recorded before either seat connects and survives call-room cleanup', async (t) => {
+  const { boot, pool, advance } = await setup(t);
+  const api = await boot();
+  const caller = await api.account('precise-caller');
+  const callee = await api.account('precise-callee');
+  await befriend(api, caller, callee);
+  const started = (await start(api, caller, callee)).call;
+  const acceptedAt = advance(5000);
+  const accepted = await action(api, callee, started.id, 'accept');
+  assert.equal(accepted.call.firstConnectedAt, null);
+  const db = kyselyOn(pool);
+  const ring = await db.selectFrom('room_rings').selectAll().where('id', '=', started.id).executeTakeFirstOrThrow();
+  assert.equal(ring.first_accepted_at?.getTime(), acceptedAt);
+  assert.equal(ring.first_accepted_side, 'recipient');
+  const message = await callEntry(api, caller, callee, started.messageId);
+  assert.equal(message.call.firstConnectedAt, null);
+  assert.ok(!JSON.stringify(message.row).includes('callAcceptance'));
+
+  const repository = createCallRingRepository(pool, () => acceptedAt + 1);
+  const closed = await repository.update(started.id, null, (call, now) => ({
+    call: closeCall(call, now, 'ended', callee.id),
+    result: true
+  }));
+  assert.ok(closed);
+  assert.equal(await repository.prune(closed.call, acceptedAt + 1 + CALL_RETENTION_MS), true);
+
+  const legacyAt = acceptedAt + 6000;
+  await db
+    .insertInto('direct_messages')
+    .values({
+      id: randomUUID(),
+      sender_id: callee.id,
+      recipient_id: caller.id,
+      body: 'Voice call',
+      metadata: JSON.stringify({ kind: 'voice-call', call: { firstConnectedAt: legacyAt } }),
+      created_at: new Date(legacyAt - 1000)
+    })
+    .execute();
+  const history = await readHistory(db, new Date(legacyAt + 1));
+  assert.deepEqual(
+    history.actions
+      .filter((event) => event.action === 'call_answered')
+      .map(({ person, at }) => [person, at])
+      .sort(),
+    [
+      [personKey('account', callee.id), acceptedAt],
+      [personKey('account', caller.id), legacyAt]
+    ].sort()
+  );
+  assert.equal(history.legacyCallDays.size, 1);
+  const cutoff = new Date(legacyAt + 1);
+  const later = new Date(legacyAt + 91 * DAY_MS);
+  await createMetricsHistoryService({ pool }).scrubVoice(cutoff, later);
+  const frozen = await db
+    .selectFrom('metrics_meaningful_days')
+    .select('day')
+    .where((eb) => eb.and([eb('dau', '>=', 1), eb('account_dau', '>=', 1)]))
+    .execute();
+  assert.ok(frozen.length > 0);
+  const remaining = await readHistory(db, later);
+  assert.deepEqual(
+    remaining.actions.filter((event) => event.action === 'call_answered').map(({ at }) => at),
+    [legacyAt],
+    'the exact timestamp is scrubbed without falling back to an approximation'
+  );
+});
 
 async function setup(t: TestContext, envOverrides: Record<string, string> = {}) {
   const { pool, databaseUrl, cleanup } = await createTestDatabase(t);

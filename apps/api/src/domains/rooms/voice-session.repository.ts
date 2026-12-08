@@ -23,7 +23,8 @@ import type {
   VoiceTransport
 } from '@voiceroom/shared/contracts/realtime';
 import type { HeardCounts } from '@voiceroom/shared/voice-quality';
-import { kyselyOn } from '../../platform/db/kysely.ts';
+import { kyselyOn, type Database } from '../../platform/db/kysely.ts';
+import { classifyHistoryRoom } from './room-classification.policy.ts';
 
 /** One minute of a stay's voice, summed by the server from its stats polls (realtime/voice-track.ts). */
 export type VoiceMinuteSample = {
@@ -87,6 +88,7 @@ export type FinishedVoiceSession = {
   roomId: string;
   /** The kind of the room; null when the roster never learnt it. */
   roomKind?: 'main' | 'widget' | null;
+  roomIsStatic?: boolean | undefined;
   /** The room's media assignment when this stay ended. */
   mediaRegion?: RoomMediaRegion;
   /** The call changed its media assignment before this stay ended. */
@@ -107,7 +109,11 @@ export type FinishedVoiceSession = {
   /** The address the seat came from, in memory only. */
   ip: string;
   joinedAt: number;
+  admittedAt?: number;
+  admissionTracked?: boolean;
   leftAt: number;
+  metricsLeftAt?: number;
+  metricsPresenceGaps?: readonly (readonly [number, number])[];
   /** Its voice, minute by minute; none when it sent no stats. */
   minutes?: readonly VoiceMinuteSample[];
   events?: readonly StayEvent[];
@@ -134,7 +140,22 @@ export function createVoiceSessionRepository({
     const origins = await Promise.all(sessions.map((session) => describeAddress(session.ip)));
     // The ids are made here so the minutes find their stay without trusting the order rows come back in.
     const ids = sessions.map(() => crypto.randomUUID());
+    const classifications = new Map(
+      sessions.map((session) => [
+        session.roomId,
+        classifyHistoryRoom(session.roomKind ?? null, session.roomIsStatic ?? null)
+      ])
+    );
+    const unclassified = [...classifications].filter(([, kind]) => kind === null).map(([room]) => room);
     await db.transaction().execute(async (trx) => {
+      if (unclassified.length) {
+        const rooms = await trx
+          .selectFrom('rooms')
+          .select(['id', 'kind', 'is_static'])
+          .where('id', 'in', unclassified)
+          .execute();
+        for (const room of rooms) classifications.set(room.id, classifyHistoryRoom(room.kind, room.is_static));
+      }
       await trx
         .insertInto('voice_sessions')
         .values(
@@ -142,6 +163,7 @@ export function createVoiceSessionRepository({
             id: ids[index],
             room_id: session.roomId,
             room_kind: session.roomKind ?? null,
+            metrics_room_kind: classifications.get(session.roomId) ?? null,
             media_region: session.mediaRegion ?? null,
             media_switched: session.mediaSwitched ?? null,
             user_id: session.userId,
@@ -154,7 +176,18 @@ export function createVoiceSessionRepository({
             browser: session.browser || null,
             ip_key: origins[index]?.ipKey ?? null,
             joined_at: new Date(session.joinedAt),
+            metrics_admission_tracked: session.admissionTracked ?? false,
+            metrics_admitted_at: session.admittedAt === undefined ? null : new Date(session.admittedAt),
+            metrics_presence_gaps: session.metricsPresenceGaps?.length
+              ? JSON.stringify(session.metricsPresenceGaps)
+              : null,
             left_at: new Date(Math.max(session.leftAt, session.joinedAt)),
+            metrics_left_at:
+              session.metricsLeftAt === undefined
+                ? null
+                : new Date(
+                    Math.min(session.leftAt, Math.max(session.metricsLeftAt, session.admittedAt ?? session.joinedAt))
+                  ),
             join_timing: session.joinTiming ? JSON.stringify(session.joinTiming) : null
           }))
         )
@@ -187,67 +220,85 @@ export function createVoiceSessionRepository({
     });
   }
 
-  /**
-   * Clears the room of every stay that began before the cutoff (the indexed end),
-   * and with it whose and where from it was; answers how many.
-   */
-  async function forgetRoomsBefore(cutoff: Date): Promise<number> {
-    return db.transaction().execute(async (trx) => {
-      await trx
-        .deleteFrom('voice_call_events')
-        .where('stay_id', 'in', (eb) =>
-          eb.selectFrom('voice_sessions').select('id').where('room_id', 'is not', null).where('joined_at', '<', cutoff)
-        )
-        .execute();
-      await trx
-        .deleteFrom('voice_session_samples')
-        .where('stay_id', 'in', (eb) =>
-          eb.selectFrom('voice_sessions').select('id').where('room_id', 'is not', null).where('joined_at', '<', cutoff)
-        )
-        .execute();
-      const result = await trx
-        .updateTable('voice_sessions')
-        .set({
-          room_id: null,
-          guest_name: null,
-          guest_id: null,
-          client_id: null,
-          ip_key: null,
-          location: null,
-          network: null,
-          join_timing: null
-        })
-        .where('room_id', 'is not', null)
-        .where('joined_at', '<', cutoff)
-        .executeTakeFirst();
-      return Number(result.numUpdatedRows);
-    });
-  }
+  return Object.freeze({
+    recordSessions,
+    forgetRoomsBefore: (cutoff: Date) => db.transaction().execute((trx) => forgetRoomsBefore(trx, cutoff)),
+    forgetAccountsBefore: (cutoffDay: string) => forgetAccountsBefore(db, cutoffDay)
+  });
+}
 
-  /**
-   * Stays that began before the Moscow midnight of `cutoffDay` (YYYY-MM-DD)
-   * stop saying whose they were and from what device: only the time is left.
-   * Counted first by admin-stats rollUp; answers how many changed.
-   */
-  async function forgetAccountsBefore(cutoffDay: string): Promise<number> {
-    const result = await db
-      .updateTable('voice_sessions')
-      .set({ user_id: null, client: null, os: null, browser: null, desktop_version: null })
-      .where('joined_at', '<', sql<Date>`(${cutoffDay}::date)::timestamp AT TIME ZONE 'Europe/Moscow'`)
-      .where((eb) =>
-        eb.or([
-          eb('user_id', 'is not', null),
-          eb('client', 'is not', null),
-          eb('os', 'is not', null),
-          eb('browser', 'is not', null),
-          eb('desktop_version', 'is not', null)
-        ])
-      )
-      .executeTakeFirst();
-    return Number(result.numUpdatedRows);
-  }
+/** Clears a stay's room and guest detail after the history has been materialized. */
+export async function forgetRoomsBefore(trx: Database, cutoff: Date): Promise<number> {
+  const eligible = trx
+    .selectFrom('voice_sessions')
+    .select('id')
+    .where('room_id', 'is not', null)
+    .where('joined_at', '<', cutoff);
+  await trx.deleteFrom('voice_call_events').where('stay_id', 'in', eligible).execute();
+  await trx.deleteFrom('voice_session_samples').where('stay_id', 'in', eligible).execute();
+  const result = await trx
+    .updateTable('voice_sessions')
+    .set({
+      room_id: null,
+      guest_name: null,
+      guest_id: null,
+      client_id: null,
+      ip_key: null,
+      location: null,
+      network: null,
+      join_timing: null
+    })
+    .where('id', 'in', eligible)
+    .executeTakeFirst();
+  return Number(result.numUpdatedRows);
+}
 
-  return Object.freeze({ recordSessions, forgetRoomsBefore, forgetAccountsBefore });
+/**
+ * Stays that began before the Moscow midnight of `cutoffDay` (YYYY-MM-DD)
+ * stop saying whose they were and from what device: only the time is left.
+ * Counted first by admin-stats rollUp; answers how many changed.
+ */
+export async function forgetAccountsBefore(db: Database, cutoffDay: string): Promise<number> {
+  const result = await db
+    .updateTable('voice_sessions')
+    .set({ user_id: null, client: null, os: null, browser: null, desktop_version: null })
+    .where('joined_at', '<', sql<Date>`(${cutoffDay}::date)::timestamp AT TIME ZONE 'Europe/Moscow'`)
+    .where((eb) =>
+      eb.or([
+        eb('user_id', 'is not', null),
+        eb('client', 'is not', null),
+        eb('os', 'is not', null),
+        eb('browser', 'is not', null),
+        eb('desktop_version', 'is not', null)
+      ])
+    )
+    .executeTakeFirst();
+  return Number(result.numUpdatedRows);
+}
+
+export async function eraseGuestVoiceSessions(db: Database, guestId: string): Promise<number> {
+  const result = await db
+    .deleteFrom('voice_sessions')
+    .where('guest_id', '=', guestId)
+    .where('user_id', 'is', null)
+    .executeTakeFirst();
+  return Number(result.numDeletedRows);
+}
+
+export async function clearLateVoiceSessions(db: Database): Promise<void> {
+  await db
+    .updateTable('voice_sessions')
+    .set({ metrics_late: false, metrics_quality_late: false })
+    .where('metrics_late', '=', true)
+    .execute();
+}
+
+export async function clearLateConversionStays(db: Database): Promise<void> {
+  await db
+    .updateTable('voice_sessions')
+    .set({ metrics_conversion_late: false })
+    .where('metrics_conversion_late', '=', true)
+    .execute();
 }
 
 export type VoiceSessionRepository = ReturnType<typeof createVoiceSessionRepository>;

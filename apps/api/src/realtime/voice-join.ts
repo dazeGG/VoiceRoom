@@ -11,6 +11,7 @@ import type { ErrorCode } from '@voiceroom/shared/contracts/errors';
 import type { ClientCommands, PeerLeaveReason, RoomSnapshot } from '@voiceroom/shared/contracts/realtime';
 import type { ServerEnvelope } from '@voiceroom/shared/realtime';
 import { cleanGuestName, cleanName, isReservedPeerId, normalizeGuestId } from '@voiceroom/shared/validation';
+import { metricsPerson, type MetricsPerson } from '../domains/admin/metrics-conversion.repository.ts';
 import { avatarUrl } from '../lib/avatar-url.ts';
 import { LOG_EVENTS } from '../lib/log-events.ts';
 import type { SessionUser } from '../app/context.ts';
@@ -35,6 +36,11 @@ const SESSION_TERMINATED = 'Peer session was terminated';
 const INVALID_PEER_SESSION = 'Invalid peer session';
 const CLEANUP_INCOMPLETE = 'Previous transport cleanup is incomplete';
 type LeavePayload = { roomId: string; peerId: string; sessionToken?: string } | null;
+
+export interface VoiceConversionCapture {
+  attempt(person: MetricsPerson | null, roomId: string, at: Date): void;
+  guestAdmission(guestId: string, at: Date): void;
+}
 
 export interface VoiceJoinDeps {
   presenceRooms: Map<string, PresenceRoom>;
@@ -69,7 +75,7 @@ export interface VoiceJoinDeps {
   ) => Promise<void>;
 }
 
-export function createVoiceJoin(deps: VoiceJoinDeps) {
+export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversionCapture) {
   const {
     presenceRooms,
     wsRegistry,
@@ -207,6 +213,7 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
     if (connection.roomSurface === 'widget' && connection.widgetQuiesced) return { ok: false, code: 'room_not_found' };
     const joinRequestSequence = ++joinRequestSequenceCounter;
     const { roomId, peerId, sessionToken } = payload;
+    const attemptedAt = new Date();
     const name = sessionUser ? cleanName(sessionUser.displayName || sessionUser.login) : cleanGuestName(payload.name);
 
     // `auth-<userId>` is the API's own account peer id (shared/validation), so
@@ -279,6 +286,9 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
       }
 
       if (!room) throw new Error('Room disappeared after scope validation');
+      if (payload.explicit && scope === 'room' && room.kind === 'main' && leaseClaim.state === 'none') {
+        conversion?.attempt(metricsPerson(sessionUser?.id ?? null, payload.guestId), roomId, attemptedAt);
+      }
       const roomBan = await findRoomBan(roomId, sessionUser?.id, clientIp);
       if (claimedSessionWasTerminated()) {
         return { ok: false, code: 'superseded_join', message: SESSION_TERMINATED };
@@ -442,6 +452,9 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
         clientId: normalizeGuestId(payload.clientId) || normalizeGuestId(payload.guestId),
         ip: clientIp || '',
         joinedAt: previous?.joinedAt ?? Date.now(),
+        ...(previous?.metricsAdmittedAt !== undefined && { metricsAdmittedAt: previous.metricsAdmittedAt }),
+        ...(previous?.metricsPresenceLostAt !== undefined && { metricsPresenceLostAt: previous.metricsPresenceLostAt }),
+        ...(previous?.metricsPresenceGaps && { metricsPresenceGaps: previous.metricsPresenceGaps }),
         muted: Boolean(previous?.muted || persistedServerMuted),
         name: reconnecting && !sessionUser ? (previous?.name ?? name) : name,
         camera: previous?.camera ?? false,
@@ -566,6 +579,16 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
       ) {
         return supersededVoiceJoin(connection, roomId, transport.id);
       }
+      const admittedAt = Date.now();
+      if (peer.metricsAdmittedAt === undefined) {
+        peer.metricsAdmittedAt = admittedAt;
+        if (scope === 'room' && room.kind === 'main' && peer.guestId) {
+          conversion?.guestAdmission(peer.guestId, new Date(peer.metricsAdmittedAt));
+        }
+      } else if (peer.metricsPresenceLostAt !== undefined && peer.metricsPresenceLostAt < admittedAt) {
+        peer.metricsPresenceGaps = [...(peer.metricsPresenceGaps ?? []), [peer.metricsPresenceLostAt, admittedAt]];
+      }
+      delete peer.metricsPresenceLostAt;
       if (snapshot) {
         const capability = (room.kind ?? 'main') === 'main' ? nativeVoiceCapability?.(roomId, peerId) : undefined;
         const nativeVoice =

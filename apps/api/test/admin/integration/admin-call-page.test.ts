@@ -6,6 +6,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createMetricsHistoryService } from '../../../src/domains/admin/metrics-history.service.ts';
 import { Pool } from 'pg';
 import { SignedIn } from '@voiceroom/shared/contracts/account';
 import { Failure } from '@voiceroom/shared/contracts/http';
@@ -196,7 +197,7 @@ test('a finished call comes whole: its stays, what went on and the answers about
   assert.equal(await service.call('admin', '00000000-0000-4000-8000-000000000000'), undefined);
   assert.equal(await service.call('stranger', listed.id), null);
 
-  await createVoiceSessionRepository({ pool }).forgetRoomsBefore(new Date(NOW));
+  await createMetricsHistoryService({ pool }).scrubVoice(new Date(NOW), new Date(NOW + 90 * DAY));
   const { rows } = await pool.query<{ one: number }>('SELECT 1 AS one FROM voice_call_events');
   assert.equal(rows.length, 0, 'the events go with the history');
 });

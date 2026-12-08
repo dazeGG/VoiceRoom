@@ -4,12 +4,15 @@ import type { ProductDay } from '@voiceroom/shared/contracts/admin';
 import { fetchProductStats } from '../api/admin.ts';
 import { formatDay, formatHours } from '../format.ts';
 import { PRODUCT_PRESETS, productQuery, type TimeRange } from '../time-range.ts';
-import { EmptyState, Panel } from '../ui';
+import { EmptyState, Panel, TableScroll } from '../ui';
 import TimeChart from '../charts/TimeChart.vue';
 import type { ChartSeries } from '../charts/chart-series.ts';
 import Notice from '../Notice.vue';
 import TimeRangePicker from '../TimeRangePicker.vue';
 import { useAdminResource } from '../use-admin-resource.ts';
+import ProductMetrics from './product/ProductMetrics.vue';
+import ProductAcquisition from './product/ProductAcquisition.vue';
+import ProductDesktop from './product/ProductDesktop.vue';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -137,6 +140,9 @@ const charts = computed<
     />
     <span v-if="loading && stats" class="admin-metric-note">Обновляем…</span>
   </div>
+  <ProductAcquisition :range="range" />
+  <ProductDesktop :range="range" />
+  <ProductMetrics :range="range" />
   <Notice v-if="failure && !stats" :failure="failure" @retry="retry" />
   <p v-else-if="!stats" class="admin-metric-note" aria-busy="true">Загружаем…</p>
   <template v-else>
@@ -145,7 +151,7 @@ const charts = computed<
     </div>
     <Panel title="Возвращаемость по неделе регистрации" flush>
       <EmptyState v-if="stats.retention.length === 0" title="Пока нет аккаунтов." compact />
-      <div v-else class="admin-product__scroll" role="region" aria-label="Таблица возвращаемости" tabindex="0">
+      <TableScroll v-else class="admin-product__scroll" label="Таблица возвращаемости">
         <table class="admin-product__table">
           <thead>
             <tr>
@@ -173,7 +179,7 @@ const charts = computed<
             </tr>
           </tbody>
         </table>
-      </div>
+      </TableScroll>
       <p class="admin-product__foot admin-metric-note">
         Доля аккаунтов недели, которые снова заходили в этот промежуток после регистрации; «—» — промежуток ещё не
         наступил. {{ trackingNote }} У более ранних недель проценты занижены.

@@ -62,6 +62,7 @@ export type RequestOptions<BodySchema extends TSchema = TSchema> = {
   body?: unknown;
   /** The route's body contract from @voiceroom/shared/contracts; on the api.* writes it types `body`. */
   bodySchema?: BodySchema | undefined;
+  referrerPolicy?: ReferrerPolicy;
   signal?: AbortSignal | undefined;
   /** Extra request headers, such as an Idempotency-Key. */
   headers?: Record<string, string> | undefined;
@@ -120,14 +121,20 @@ export async function request<Schema extends TSchema>(
   schema: Schema,
   options: RequestOptions = {}
 ): Promise<Static<Schema>> {
-  const { body, bodySchema, signal, fallback = t(UNAVAILABLE) } = options;
+  const { body, bodySchema, signal, referrerPolicy, fallback = t(UNAVAILABLE) } = options;
   // The types already hold the body to its contract; this catches a value that
   // slipped past them. The server still decides, so the request goes out.
   if (bodySchema && !(body instanceof FormData) && !Value.Check(bodySchema, body)) {
     log.warn('request body outside the contract', { url, reason: firstMismatch(bodySchema, body) });
   }
   const headers: Record<string, string> = { Accept: 'application/json', ...options.headers };
-  const init: RequestInit = { method, headers, signal: signal ?? null, credentials: 'same-origin' };
+  const init: RequestInit = {
+    method,
+    headers,
+    signal: signal ?? null,
+    credentials: 'same-origin',
+    ...(referrerPolicy && { referrerPolicy })
+  };
   if (body instanceof FormData) init.body = body;
   else if (body !== undefined) {
     headers['Content-Type'] = 'application/json';

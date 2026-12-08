@@ -15,6 +15,7 @@ import { applyDesktopBoundaryToDocument } from '@/platform/desktop-boundary';
 import {
   buildAppRoomLink,
   consumeInAppRoomNavigation,
+  initialRoomEntryReason,
   launchAppLink,
   readOpenInAppSignals,
   shouldOfferOpenInApp
@@ -41,9 +42,10 @@ const desktopAllowed = ref(false);
 // signed-in phone gets the standalone room, never the desktop lobby.
 const roomAllowed = ref(false);
 const loggingOut = ref(false);
-const guestContinuedInBrowser = ref(false);
+const guestBrowserEntry = ref<'implicit' | 'explicit' | null>(null);
 let guestAppLaunched = false;
 const inAppNavigation = ref(false);
+const explicitRoomEntry = ref(false);
 // Guests auto-join as soon as RoomPage mounts, so the offer is decided before
 // it renders. Signed-in users get the same offer from LobbyPage.
 const guestOpenInApp = computed(
@@ -53,7 +55,7 @@ const guestOpenInApp = computed(
     !session.user &&
     !session.loadError &&
     Boolean(props.roomId) &&
-    !guestContinuedInBrowser.value &&
+    guestBrowserEntry.value === null &&
     !inAppNavigation.value &&
     shouldOfferOpenInApp(readOpenInAppSignals())
 );
@@ -67,12 +69,13 @@ watch(guestOpenInApp, (offer) => {
 function openGuestRoomInApp(): void {
   const link = buildAppRoomLink(props.roomId, window.location.hostname);
   if (link) launchAppLink(link);
-  else guestContinuedInBrowser.value = true;
+  else guestBrowserEntry.value = 'implicit';
 }
 
 onMounted(() => {
   // Read before boundaryReady so the offer below never sees a stale mark.
   inAppNavigation.value = consumeInAppRoomNavigation();
+  explicitRoomEntry.value = initialRoomEntryReason() === 'join';
   const policy = applyDesktopBoundaryToDocument();
   desktopAllowed.value = policy.desktopAllowed;
   roomAllowed.value = policy.roomClientAllowed;
@@ -168,9 +171,19 @@ async function handleLogout(): Promise<void> {
     @logout="handleLogout"
     @toast="showToast"
   />
-  <OpenInAppScreen v-else-if="guestOpenInApp" @retry="openGuestRoomInApp" @continue="guestContinuedInBrowser = true" />
+  <OpenInAppScreen
+    v-else-if="guestOpenInApp"
+    @retry="openGuestRoomInApp"
+    @continue="guestBrowserEntry = 'explicit'"
+    @dismiss="guestBrowserEntry = 'implicit'"
+  />
   <template v-else>
-    <RoomPage :key="`${roomId}:${session.user?.id ?? ''}`" :room-id="roomId" auto-join>
+    <RoomPage
+      :key="`${roomId}:${session.user?.id ?? ''}`"
+      :room-id="roomId"
+      :explicit-auto-join="guestBrowserEntry === 'explicit' || explicitRoomEntry"
+      auto-join
+    >
       <template #callSettings="{ open, close }">
         <GuestCallSettings v-if="open" @close="close" />
       </template>

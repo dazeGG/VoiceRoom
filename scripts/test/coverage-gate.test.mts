@@ -1051,6 +1051,40 @@ test('G08 web TypeScript producer measures actual auth and media decision files'
   globalThis.fetch = async (url) => response({ payload: url === '/api/auth/whats-new/seen' ? announcement : signedIn });
   assert.equal((await auth.register({ login: 'user', password: 'password' })).id, 'u1');
   assert.equal((await auth.login({ login: 'user', password: 'password' })).id, 'u1');
+  // A browser with a guest id offers it on sign-up and sign-in, and forgets it once claimed.
+  const guestId = crypto.randomUUID();
+  const storage = new Map([['voice-room:guest-id', guestId]]);
+  const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      removeItem: (key: string) => storage.delete(key)
+    }
+  });
+  t.after(() => {
+    if (originalStorage) Object.defineProperty(globalThis, 'localStorage', originalStorage);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+  });
+  const sent: unknown[] = [];
+  const answerWith = (payload: object) => {
+    globalThis.fetch = async (url, init) => {
+      if (url !== '/api/auth/whats-new/seen') sent.push(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
+      return response({ payload: url === '/api/auth/whats-new/seen' ? announcement : payload });
+    };
+  };
+  answerWith({ ...signedIn, guestIdClaimed: false });
+  await auth.register({ login: 'user', password: 'password' });
+  assert.equal(storage.get('voice-room:guest-id'), guestId);
+  await auth.login({ login: 'user', password: 'password' });
+  answerWith({ ...signedIn, guestIdClaimed: true });
+  await auth.register({ login: 'user', password: 'password' });
+  assert.equal(storage.has('voice-room:guest-id'), false);
+  assert.deepEqual(
+    sent.map((body) => (typeof body === 'object' && body && 'guestId' in body ? body.guestId : undefined)),
+    [guestId, guestId, guestId]
+  );
+  globalThis.fetch = async (url) => response({ payload: url === '/api/auth/whats-new/seen' ? announcement : signedIn });
   assert.equal((await auth.updateDisplayName('User')).id, 'u1');
   assert.equal((await auth.restoreAccount({ login: 'user', password: 'password' })).id, 'u1');
   assert.equal((await auth.uploadUserAvatar(new Blob(['avatar']))).id, 'u1');

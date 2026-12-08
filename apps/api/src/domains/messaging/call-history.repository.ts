@@ -1,10 +1,25 @@
 import { sql } from 'kysely';
 import type { CallMissedCount, CallMissedSeenBody, DirectMessageCall } from '@voiceroom/shared/contracts/rings';
 import type { Database } from '../../platform/db/kysely.ts';
+import type { CallAcceptance } from '../rings/call-rings.repository.ts';
 import { inviteKind, mapMessage } from '../social/social-records.ts';
 
 const missedOrder = sql<string>`(metadata#>>'{missedWatermark,order}')::bigint`;
 const missedAt = sql<string>`metadata#>>'{missedWatermark,missedAt}'`;
+
+export const confirmedAcceptance = sql<number | null>`
+  CASE WHEN jsonb_typeof(metadata#>'{callAcceptance,at}') = 'number'
+    THEN (metadata#>>'{callAcceptance,at}')::double precision END
+`;
+
+/** Call only under the history lock, after materializing the corresponding cutoff. */
+export async function scrubCallAcceptances(db: Database, cutoff: number) {
+  await db
+    .updateTable('direct_messages')
+    .set({ metadata: sql`jsonb_set(metadata, '{callAcceptance}', 'null'::jsonb)` })
+    .where(confirmedAcceptance, '<', cutoff)
+    .execute();
+}
 
 export async function nextMissedRevision(db: Database): Promise<number> {
   const row = await db
@@ -29,12 +44,20 @@ export async function updateCallMessage(
   db: Database,
   messageId: string,
   call: DirectMessageCall,
-  missedWatermark?: { order: number; missedAt: number }
+  missedWatermark?: { order: number; missedAt: number },
+  callAcceptance?: CallAcceptance
 ) {
-  const patch = JSON.stringify({ call, ...(missedWatermark ? { missedWatermark } : {}) });
+  const patch = JSON.stringify({
+    call,
+    ...(missedWatermark && { missedWatermark }),
+    ...(callAcceptance && { callAcceptance })
+  });
   const row = await db
     .updateTable('direct_messages')
-    .set({ metadata: sql`metadata || ${patch}::jsonb` })
+    .set({
+      metadata: sql`metadata || CASE WHEN metadata ? 'callAcceptance' THEN ${patch}::jsonb
+                                      ELSE ${patch}::jsonb - 'callAcceptance' END`
+    })
     .where('id', '=', messageId)
     .where('deleted_at', 'is', null)
     .where(inviteKind, '=', 'voice-call')

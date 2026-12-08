@@ -87,7 +87,7 @@ export interface PlatformPort {
   isVisible(): boolean;
   windowState?(): AppWindowState;
   onVisibilityChange(listener: (visible: boolean) => void): () => void;
-  prepareRoomNavigation(): void;
+  prepareRoomNavigation(reason: 'created' | 'join' | 'return'): void;
   navigateToRoom(roomId: string, method?: 'assign'): void;
   goHome(): void;
   forceRelay(): boolean;

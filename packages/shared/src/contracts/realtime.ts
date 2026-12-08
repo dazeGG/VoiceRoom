@@ -309,6 +309,7 @@ export const ClientCommandFrames = {
       guestAvatar: Type.Optional(GuestAvatar),
       guestAvatarAccent: Type.Optional(GuestAvatarAccent),
       guestId: Type.Optional(Type.String()),
+      explicit: Type.Optional(Type.Boolean()),
       /** The desktop shell's own version, available before the first stats poll. */
       desktopVersion: Type.Optional(Type.String({ pattern: DESKTOP_VERSION_PATTERN })),
       /** This renderer understands the native voice receive stage. */

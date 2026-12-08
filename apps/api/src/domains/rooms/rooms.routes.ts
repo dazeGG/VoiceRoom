@@ -36,6 +36,9 @@ import { avatarUrl } from '../../lib/avatar-url.ts';
 import type { RoomAccessRepository } from './room-access.repository.ts';
 import type { OwnerCheck, RoomsService } from './rooms.service.ts';
 import type { PowVerdict } from '../../lib/pow.ts';
+import type { MetricsPerson } from '../admin/metrics-conversion.repository.ts';
+import { metricsPerson } from '../admin/metrics-conversion.repository.ts';
+import { tryMetricsCapture } from '../admin/metrics-capture.policy.ts';
 import type { RateCheck } from '../../lib/rate-limit.ts';
 
 const answers = <Success>(success: Success) => ({ 200: success, '4xx': RoomFailure });
@@ -63,6 +66,7 @@ type RoomListStore = Pick<
 
 export interface RoomRoutesDeps {
   rooms: RoomsService;
+  recordCreator?(roomId: string, person: MetricsPerson | null, at: Date): Promise<unknown>;
   store(): RoomListStore;
   getRoom(roomId: string): Promise<LiveRoom | null>;
   findRoomBan(roomId: string, userId: string | null | undefined, ip: string): Promise<unknown>;
@@ -151,6 +155,16 @@ export function registerRoomRoutes(root: FastifyInstance, ctx: ApiContext, deps:
         return reply.code(503).send(failure('Room capacity is temporarily full', { code: 'room_full' }));
 
       const { room } = created;
+      const release = deps.recordCreator && tryMetricsCapture();
+      if (release) {
+        const actor = isStatic ? Promise.resolve(ownerId) : sessionUserId(request.raw);
+        void actor
+          .then((account) =>
+            deps.recordCreator?.(room.id, metricsPerson(account, request.body.guestId), new Date(room.createdAt))
+          )
+          .catch(() => ctx.logger.warn('could not record room creator'))
+          .finally(release);
+      }
       return reply.code(201).send({
         ok: true as const,
         avatarUrl: null,
