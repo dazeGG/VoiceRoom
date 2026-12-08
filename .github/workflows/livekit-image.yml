@@ -1,12 +1,8 @@
 name: Publish patched LiveKit image
 
+# Run by hand after changing the patch, then pin the new digest in docker-compose.yml.
 on:
   workflow_dispatch:
-  push:
-    branches: [feature/native-voice-recovery]
-    paths:
-      - .github/workflows/livekit-image.yml
-      - config/livekit/patches/0001-pending-tracks-lock.patch
 
 permissions:
   contents: read
