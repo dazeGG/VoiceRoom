@@ -37,6 +37,10 @@ export const ERROR_CODES = [
   'current_session',
   'login_alert_not_found',
 
+  // Avatar hats
+  'hat_not_available',
+  'hat_season_closed',
+
   // Friends and blocks
   'user_not_found',
   'invalid_user',

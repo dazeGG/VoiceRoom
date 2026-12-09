@@ -3,6 +3,7 @@
 
 import { Type, type Static } from 'typebox';
 import { Nullable } from './http.ts';
+import { HatFields } from './hats.ts';
 
 export const UserId = Type.String({
   pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
@@ -37,6 +38,7 @@ export const PublicUser = Type.Object({
   /** Older name of `doNotDisturb`, still sent where the account store builds the profile. */
   dnd: Type.Optional(Type.Boolean()),
   doNotDisturb: Type.Boolean(),
+  ...HatFields,
   id: Type.String(),
   login: Type.String(),
   presenceStatus: PresenceStatus
