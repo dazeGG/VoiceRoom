@@ -21,8 +21,16 @@ function moscowDate(now: number): { year: number; month: number; day: number } {
   return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate() };
 }
 
-/** 15 December 00:00 to 14 January 23:59 in Moscow. */
+let seasonForced = false;
+
+/** Development only (config NEW_YEAR_FORCE): treat every moment as inside the season. */
+export function forceHatSeason(forced: boolean): void {
+  seasonForced = forced;
+}
+
+/** 15 December 00:00 to 14 January 23:59 in Moscow, or always while forced. */
 export function isHatSeason(now: number): boolean {
+  if (seasonForced) return true;
   const { month, day } = moscowDate(now);
   return (
     (month === SEASON_START.month && day >= SEASON_START.day) || (month === SEASON_END.month && day <= SEASON_END.day)
@@ -33,7 +41,11 @@ export function isHatSeason(now: number): boolean {
 export function seasonStart(now: number): number {
   const { year, month } = moscowDate(now);
   const startYear = month <= SEASON_END.month ? year - 1 : year;
-  return Date.UTC(startYear, SEASON_START.month - 1, SEASON_START.day) - MOSCOW_OFFSET_MS;
+  const start = Date.UTC(startYear, SEASON_START.month - 1, SEASON_START.day) - MOSCOW_OFFSET_MS;
+  // A forced season out of its window counts from the last 15 December, so antlers time can add up.
+  return seasonForced && start > now
+    ? Date.UTC(startYear - 1, SEASON_START.month - 1, SEASON_START.day) - MOSCOW_OFFSET_MS
+    : start;
 }
 
 /** The stored hat, or null when it is not one of ours. */

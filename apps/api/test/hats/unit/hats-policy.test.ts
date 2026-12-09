@@ -5,6 +5,7 @@ import {
   earnsMidnight,
   earnsParty,
   exposedHat,
+  forceHatSeason,
   isHatSeason,
   resolveHatTimeZone,
   seasonStart
@@ -57,4 +58,18 @@ test('the party hat needs three people and the antlers ten hours', () => {
   assert.equal(earnsParty(3), true);
   assert.equal(earnsAntlers(599), false);
   assert.equal(earnsAntlers(600), true);
+});
+
+test('a forced season (development) shows hats and counts antlers from the last 15 December outside the window', () => {
+  const before = moscow('2026-12-09T12:00:00');
+  try {
+    forceHatSeason(true);
+    assert.equal(isHatSeason(before), true);
+    assert.equal(exposedHat('santa', before), 'santa');
+    assert.equal(seasonStart(before), moscow('2025-12-15T00:00:00'));
+  } finally {
+    forceHatSeason(false);
+  }
+  assert.equal(isHatSeason(before), false);
+  assert.equal(exposedHat('santa', before), null);
 });

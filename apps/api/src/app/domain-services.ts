@@ -46,6 +46,7 @@ import { createFriendsService } from '../domains/social/friends.service.ts';
 import { authorizeMessage, authorizeMessageEdit } from '../domains/social/contact.service.ts';
 import { recordPairMessage } from '../domains/social/dm-pair-state.repository.ts';
 import { createPrivacyService } from '../domains/social/privacy.service.ts';
+import { forceHatSeason } from '../domains/hats/hats.policy.ts';
 import { createHatsService } from '../domains/hats/hats.service.ts';
 import { kyselyOn } from '../platform/db/kysely.ts';
 import { transaction } from '../platform/db/pool.ts';
@@ -276,6 +277,7 @@ export function createDomainServices(deps: DomainServiceDeps) {
     },
     (userId, event) => hub.broadcastToUser(userId, event)
   );
+  forceHatSeason(config.NEW_YEAR_FORCE);
   const hats = createHatsService({
     db: () => {
       const pool = services.getPool();
