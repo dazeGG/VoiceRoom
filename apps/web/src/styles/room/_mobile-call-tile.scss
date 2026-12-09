@@ -6,7 +6,6 @@
 //   .mc-tile-backdrop                     -> .mobile-call-tile__backdrop
 //   .mc-tile-video                        -> .mobile-call-tile__video
 //   .mc-tile-hit                          -> .mobile-call-tile__hit
-//   .mc-tile-avatar                       -> .mobile-call-tile__avatar
 //   .mc-tile-name                         -> .mobile-call-tile__name
 //   .mc-tile-name-text                    -> .mobile-call-tile__name-text
 //   .mc-tile-icon                         -> .mobile-call-tile__icon
@@ -124,33 +123,6 @@
     outline: var(--space-2) solid var(--vr-accent);
     outline-offset: calc(-1 * var(--space-2));
   }
-}
-
-.mobile-call-tile__avatar {
-  position: relative;
-  display: grid;
-  width: max(28px, min(84px, 36cqmin));
-  aspect-ratio: 1;
-  place-items: center;
-  overflow: hidden;
-  border-radius: 50%;
-  background: var(--participant-pastel);
-  color: var(--participant-avatar-fg);
-  font-size: max(0.5625rem, min(1.6875rem, 11.5cqmin));
-  font-weight: 600;
-
-  > img {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-}
-
-.mobile-call-tile--bleed .mobile-call-tile__avatar {
-  width: max(28px, min(120px, 36cqmin));
-  font-size: max(0.5625rem, min(2.375rem, 11.5cqmin));
 }
 
 .mobile-call-tile__name {

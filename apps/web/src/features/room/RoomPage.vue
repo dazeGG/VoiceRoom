@@ -5,10 +5,13 @@ import { applyDesktopBoundaryToDocument, setRoomRouteActive } from '@/platform/d
 import { useSessionStore } from '@/features/auth/session.store';
 import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { useCallPageStore } from '@voiceroom/call/engine/core/call-page.store';
+import { useGuestTryOnStore } from '@/entities/hats/guest-try-on.store';
+import { useGuestHatClaim } from '@/entities/hats/use-guest-hat-claim';
 import { useMobileCallUiStore } from './mobile-call-ui.store';
 import { useRoomShell } from './shell';
 import { getMissingRoomLabel } from './adapters/web-peer-session';
 import LeaveScreen from './components/LeaveScreen.vue';
+import MidnightBanner from './components/MidnightBanner.vue';
 import MobileCallStage from './components/MobileCallStage.vue';
 import NotFoundScreen from './components/NotFoundScreen.vue';
 import RoomEntryErrorScreen from './components/RoomEntryErrorScreen.vue';
@@ -38,6 +41,8 @@ const session = useSessionStore();
 const appearance = useAppearanceStore();
 const callPage = useCallPageStore();
 const mobileCall = useMobileCallUiStore();
+const guestTryOn = useGuestTryOnStore();
+useGuestHatClaim();
 // In a call only a still garland hangs under the top bar: nothing moves next to the voice.
 const showGarland = computed(
   () => appearance.festiveDecor && callPage.screen === 'room' && !mobileCall.isMobileCallActive()
@@ -56,9 +61,11 @@ function closeSettings(): void {
 }
 
 let cleanup: (() => void) | undefined;
+let uninstallGuestTryOn: (() => void) | undefined;
 let mountedClient = false;
 
 onMounted(() => {
+  uninstallGuestTryOn = guestTryOn.install();
   const policy = applyDesktopBoundaryToDocument();
   if (!policy.roomClientAllowed) return;
 
@@ -82,6 +89,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  uninstallGuestTryOn?.();
   if (!mountedClient) return;
   mountedClient = false;
   cleanup?.();
@@ -93,6 +101,7 @@ onBeforeUnmount(() => {
   <div ref="roomRoot" :class="['app-shell', { 'room-embedded-shell': embedded }]">
     <RoomTopbar :language-in-settings="embedded" />
     <div v-if="showGarland" class="room-page__garland"><Garland :seed="7" /></div>
+    <MidnightBanner />
     <StartRoomScreen />
     <RoomStage :on-open-settings="settingsAction" :settings-open="showSettings" />
     <MobileCallStage :on-open-settings="settingsAction" :settings-open="showSettings" />

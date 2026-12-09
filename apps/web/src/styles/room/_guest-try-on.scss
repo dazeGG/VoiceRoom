@@ -1,0 +1,37 @@
+// GuestTryOn (features/room/components/GuestTryOn.vue): the «Примерить шапку» pill on a
+// guest's own tile and the popover under it. It only lays the kit parts out.
+
+.guest-try-on {
+  display: inline-flex;
+  margin-top: var(--space-6);
+}
+
+.guest-try-on__panel {
+  display: grid;
+  gap: var(--space-12);
+}
+
+.guest-try-on__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.guest-try-on__title {
+  font: 600 0.875rem/1.3 var(--font-ui);
+}
+
+.guest-try-on__about {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.guest-try-on__name {
+  font: 600 0.8125rem/1.3 var(--font-ui);
+}
+
+.guest-try-on__how {
+  color: var(--vr-text-2);
+  font: 400 0.75rem/1.4 var(--font-ui);
+}

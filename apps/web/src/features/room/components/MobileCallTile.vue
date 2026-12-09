@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { Pressable, Button } from '@voiceroom/ui-kit/components';
+import { Avatar, Pressable, Button } from '@voiceroom/ui-kit/components';
 // One person on the phone layout. The picture is never cropped: it is fitted
 // whole, and a blurred copy of the same frame fills the rest of the tile.
 import { t } from '@/shared/i18n';
 import { HeadphoneOff, MicOff, MonitorPlay } from '@lucide/vue';
-import { computed, ref, watch, type Directive } from 'vue';
+import { computed, watch, type Directive } from 'vue';
 import { presentRemoteCamera } from '@voiceroom/call/engine/services/livekit/remote-participants';
 import type { Participant } from '@voiceroom/call/engine/core/types';
 import { state as roomState } from '@voiceroom/call/engine/core/room-runtime.store';
@@ -28,11 +28,9 @@ const emit = defineEmits<{
   frame: [ratio: number | null];
 }>();
 
-// A new avatar gets a fresh attempt: only the URL that failed stays hidden.
-const failedAvatarUrl = ref<string | null>(null);
-
 const avatar = computed(() => getAvatarPresentation(participant));
-const imageFailed = computed(() => failedAvatarUrl.value !== null && failedAvatarUrl.value === avatar.value.src);
+// The kit Avatar draws the picture, the initials and the hat; a size per layout stands in for the old fluid one.
+const AVATAR_SIZES = { pip: 28, strip: 40, grid: 64, focus: 80, bleed: 96 } as const;
 const cameraStream = computed(() => participant.cameraStream);
 const mirrored = computed(() => participant.isLocal && roomState.cameraFacing !== 'environment');
 const canWatch = computed(() => !participant.isLocal && participant.screen);
@@ -147,10 +145,19 @@ function watchScreen(event: MouseEvent): void {
         muted
       ></video>
     </template>
-    <span v-else class="mobile-call-tile__avatar" aria-hidden="true">
-      <img v-if="avatar.src && !imageFailed" :src="avatar.src" alt="" @error="failedAvatarUrl = avatar.src" />
-      <template v-else>{{ avatar.initials }}</template>
-    </span>
+    <Avatar
+      v-else
+      class="mobile-call-tile__avatar"
+      :name="participant.name"
+      :src="avatar.src"
+      :size="AVATAR_SIZES[variant]"
+      :background="avatar.background"
+      :foreground="avatar.foreground"
+      :hat="participant.hat"
+      :hat-motion="participant.hatDrop ? 'putOn' : 'still'"
+    >
+      <template #fallback>{{ avatar.initials }}</template>
+    </Avatar>
     <!-- The whole tile is one button; the screen action below sits beside it, not inside. -->
     <Pressable inset class="mobile-call-tile__hit" :aria-label="spokenLabel" @click="emit('tap')"></Pressable>
     <div class="mobile-call-tile__name" aria-hidden="true">

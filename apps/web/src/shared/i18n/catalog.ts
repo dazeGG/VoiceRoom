@@ -865,6 +865,31 @@ export const english = {
   'За 10 часов в голосе с 15 декабря': 'For 10 hours in voice since 15 December',
   'Выбрать свою шапку': 'Pick your own hat',
   'Примерить шапку': 'Try on a hat',
+  'Примерьте шапку': 'Try on a hat',
+  Шапка: 'Hat',
+  'Создать аккаунт и надеть': 'Create an account and wear it',
+  'Доступна всем: наденется сразу после регистрации.': 'Free for everyone: it goes on right after you register.',
+  'За звонок втроём, и вы уже в таком. С аккаунтом она сразу ваша.':
+    'For a call of three: you are in one now. With an account it is yours at once.',
+  'За звонок втроём. Пока наденется Красная.': 'For a call of three. The red one goes on for now.',
+  'За 10 часов в голосе. Пока наденется Красная.': 'For 10 hours in voice. The red one goes on for now.',
+  'Зайти в голос 1 января до 8:00. Пока наденется Красная.':
+    'Join voice on 1 January before 8:00. The red one goes on for now.',
+  'Красная шапка наденется, когда вы вернётесь в звонок.': 'The red hat goes on when you are back in the call.',
+  'Вязаная шапка наденется, когда вы вернётесь в звонок.': 'The knitted hat goes on when you are back in the call.',
+  'Вы в звонке втроём — «Компания» наденется, когда вы вернётесь.':
+    'You are in a call of three: «Party» goes on when you are back.',
+  'Пока наденется Красная. «Компания» — за звонок втроём.':
+    'The red one goes on for now. «Party» is for a call of three.',
+  'Пока наденется Красная. Рожки — за 10 часов в голосе.':
+    'The red one goes on for now. The antlers are for 10 hours in voice.',
+  'Пока наденется Красная. «{p0}» — за голос 1 января до 8:00.':
+    'The red one goes on for now. «{p0}» is for voice on 1 January before 8:00.',
+  'Наденьте новогоднюю шапку': 'Put on a New Year hat',
+  'С аккаунтом её увидят все в звонке': 'With an account everyone in the call sees it',
+  'И шапка, которую вы примерили.': 'And the hat you tried on.',
+  'С Новым годом': 'Happy New Year',
+  'Хорошо, что встречаете его вместе.': 'Good that you are seeing it in together.',
   'Новогодние шапки': 'New Year hats',
   'Наденьте шапку — её увидят друзья в звонках и чатах.': 'Put on a hat: friends will see it in calls and chats.',
   'Выбрать шапку': 'Choose a hat',
@@ -2994,6 +3019,31 @@ export const french: Record<MessageKey, string> = {
   'За 10 часов в голосе с 15 декабря': 'Pour 10 heures en vocal depuis le 15 décembre',
   'Выбрать свою шапку': 'Choisir mon bonnet',
   'Примерить шапку': 'Essayer un bonnet',
+  'Примерьте шапку': 'Essayez un bonnet',
+  Шапка: 'Bonnet',
+  'Создать аккаунт и надеть': 'Créer un compte et le porter',
+  'Доступна всем: наденется сразу после регистрации.': 'Gratuit pour tous : il se met dès l’inscription.',
+  'За звонок втроём, и вы уже в таком. С аккаунтом она сразу ваша.':
+    'Pour un appel à trois : vous en êtes un. Avec un compte, il est à vous tout de suite.',
+  'За звонок втроём. Пока наденется Красная.': 'Pour un appel à trois. Le rouge se met en attendant.',
+  'За 10 часов в голосе. Пока наденется Красная.': 'Pour 10 heures en vocal. Le rouge se met en attendant.',
+  'Зайти в голос 1 января до 8:00. Пока наденется Красная.':
+    'Rejoindre le vocal le 1er janvier avant 8 h. Le rouge se met en attendant.',
+  'Красная шапка наденется, когда вы вернётесь в звонок.': 'Le bonnet rouge se met quand vous revenez dans l’appel.',
+  'Вязаная шапка наденется, когда вы вернётесь в звонок.': 'Le bonnet tricoté se met quand vous revenez dans l’appel.',
+  'Вы в звонке втроём — «Компания» наденется, когда вы вернётесь.':
+    'Vous êtes dans un appel à trois : « Compagnie » se met à votre retour.',
+  'Пока наденется Красная. «Компания» — за звонок втроём.':
+    'Le rouge se met en attendant. « Compagnie » s’obtient dans un appel à trois.',
+  'Пока наденется Красная. Рожки — за 10 часов в голосе.':
+    'Le rouge se met en attendant. Les bois s’obtiennent avec 10 heures en vocal.',
+  'Пока наденется Красная. «{p0}» — за голос 1 января до 8:00.':
+    'Le rouge se met en attendant. « {p0} » s’obtient en vocal le 1er janvier avant 8 h.',
+  'Наденьте новогоднюю шапку': 'Mettez un bonnet du Nouvel An',
+  'С аккаунтом её увидят все в звонке': 'Avec un compte, tout l’appel le voit',
+  'И шапка, которую вы примерили.': 'Et le bonnet que vous avez essayé.',
+  'С Новым годом': 'Bonne année',
+  'Хорошо, что встречаете его вместе.': 'C’est bien de le fêter ensemble.',
   'Новогодние шапки': 'Bonnets du Nouvel An',
   'Наденьте шапку — её увидят друзья в звонках и чатах.':
     'Mettez un bonnet : vos amis le verront dans les appels et les discussions.',

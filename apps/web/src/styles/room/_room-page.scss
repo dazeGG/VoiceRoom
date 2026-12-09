@@ -147,3 +147,14 @@ body.lobby--embedded .room-embedded-shell .topbar {
     height: var(--size-40);
   }
 }
+
+// The New Year midnight banner floats under the top bar and never pushes the tiles.
+.room-page__midnight {
+  position: absolute;
+  top: calc(var(--vr-room-head-h) + var(--space-16));
+  right: var(--space-24);
+  left: var(--space-24);
+  z-index: 2;
+  max-width: 640px;
+  margin-inline: auto;
+}

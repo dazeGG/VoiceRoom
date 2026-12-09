@@ -6,17 +6,20 @@ import AuthDialog from '@/features/auth/AuthDialog.vue';
 import type { AuthMode } from '@/features/auth/auth-mode';
 import CallFeedbackCard from '@/features/call-feedback/CallFeedbackCard.vue';
 import { useCallFeedbackStore } from '@/features/call-feedback/call-feedback.store';
+import { useGuestTryOnStore } from '@/entities/hats/guest-try-on.store';
+import { isNewYearSeason } from '@/shared/season/new-year';
 import { useLeaveScreenStore } from '@/features/room/leave-screen.store';
 import { getDesktopBoundaryPolicy } from '@/platform/desktop-boundary';
 import { markInAppRoomNavigation } from '@/platform/open-in-app';
 import { APP_HOME } from '@/shared/app-home';
 import { createLogger, errorContext } from '@/shared/log';
-import { Button, Separator, Dialog } from '@voiceroom/ui-kit/components';
+import { Avatar, Button, Separator, Dialog } from '@voiceroom/ui-kit/components';
 
 const log = createLogger('room:leave');
 
 const leaveScreen = useLeaveScreenStore();
 const feedback = useCallFeedbackStore();
+const tryOn = useGuestTryOnStore();
 
 const authMode = ref<AuthMode | null>(null);
 // The lobby is desktop-only, so a phone never leaves this page on its own.
@@ -29,6 +32,8 @@ onMounted(() => {
 });
 
 const offerAccount = computed(() => leaveScreen.guest && !accountCreated.value);
+// A guest who tried a hat on sees the last one here, as a picture only: the tile no longer wears it.
+const triedHat = computed(() => (offerAccount.value && isNewYearSeason() ? tryOn.lastTried : null));
 // "How was the call?" is the bottom of this window rather than a second one.
 const feedbackCall = computed(() => feedback.call);
 
@@ -80,6 +85,9 @@ async function afterAccountCreated(): Promise<void> {
   >
     <div class="leave-screen">
       <div class="leave-screen__card">
+        <span v-if="triedHat" class="leave-screen__avatar">
+          <Avatar :name="t('Гость')" :size="56" :hat="triedHat" />
+        </span>
         <h1 id="leaveScreenTitle" class="leave-screen__title">
           {{ accountCreated ? t('Аккаунт создан') : t('Вы вышли из комнаты') }}
         </h1>
@@ -89,6 +97,7 @@ async function afterAccountCreated(): Promise<void> {
           </p>
           <p v-else class="leave-screen__text">
             {{ t('С аккаунтом у вас будут свои постоянные комнаты, друзья и личные сообщения.') }}
+            <template v-if="triedHat">{{ t('И шапка, которую вы примерили.') }}</template>
           </p>
         </template>
         <p v-else class="leave-screen__text">

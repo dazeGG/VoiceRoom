@@ -1,4 +1,5 @@
 import {
+  ClaimGuestHatBody,
   MyHatsResponse,
   SetHeartHatBody,
   SetWornHatBody,
@@ -24,4 +25,9 @@ export async function putHeartHat(hat: HatId | null): Promise<MyHats> {
 /** Hides the sidebar card about hats on every device. */
 export async function postHatPromoHidden(): Promise<MyHats> {
   return (await api.post('/api/hats/promo-hidden', MyHatsResponse)).hats;
+}
+
+/** Sends the hat a guest tried on, once the account is back in the room; the server decides what is worn. */
+export async function postClaimHat(hat: HatId): Promise<MyHats> {
+  return (await api.post('/api/hats/claim', MyHatsResponse, { hat }, { bodySchema: ClaimGuestHatBody })).hats;
 }

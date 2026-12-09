@@ -25,6 +25,12 @@ const RULES: Record<HatId, () => string> = {
   midnight: () => t('Зайти в голос 1 января до 8:00')
 };
 
+/** The hat's name, e.g. «Рожки с гирляндой». */
+export const hatName = (hat: HatId): string => NAMES[hat]();
+
+/** How the hat is earned, e.g. «За звонок втроём». */
+export const hatRule = (hat: HatId): string => RULES[hat]();
+
 /** The card text for someone else's hat. Accounts get «Выбрать свою шапку»; guests «Примерить шапку» once the try-on is registered. */
 export function useHatHint() {
   const session = useSessionStore();

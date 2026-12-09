@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import type { HatId, MyHats } from '@voiceroom/shared/contracts/hats';
-import { fetchMyHats, postHatPromoHidden, putHeartHat, putWornHat } from '@/api/hats';
+import { fetchMyHats, postClaimHat, postHatPromoHidden, putHeartHat, putWornHat } from '@/api/hats';
 import { ApiError } from '@/api/client';
 import { getAppRealtime } from '@/api/realtime';
 import { t } from '@/shared/i18n';
@@ -65,6 +65,8 @@ export const useMyHatsStore = defineStore('my-hats', () => {
   const wear = (hat: HatId | null) => save(() => putWornHat(hat));
   const setHeart = (hat: HatId | null) => save(() => putHeartHat(hat));
   const hidePromo = () => save(() => postHatPromoHidden());
+  /** The hat a guest tried on, after registering; the server falls back to «Красная» for one not earned. */
+  const claim = (hat: HatId) => save(() => postClaimHat(hat));
 
   /** Loads the hats and follows `account.hats.updated`; `stop` undoes it at sign-out. */
   function start(): void {
@@ -84,5 +86,19 @@ export const useMyHatsStore = defineStore('my-hats', () => {
     failure.value = '';
   }
 
-  return { hats, saving, failure, shownHat, heartHat, unchosen, promoVisible, wear, setHeart, hidePromo, start, stop };
+  return {
+    hats,
+    saving,
+    failure,
+    shownHat,
+    heartHat,
+    unchosen,
+    promoVisible,
+    wear,
+    setHeart,
+    hidePromo,
+    claim,
+    start,
+    stop
+  };
 });
