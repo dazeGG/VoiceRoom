@@ -856,6 +856,12 @@ export const english = {
   'Скрывать панель звонка': 'Hide call controls',
   'Панель управления появляется, когда вы наводите курсор на звонок':
     'Call controls appear when you hover over the call',
+  'Новый год': 'New Year',
+  'Новогоднее оформление': 'New Year decor',
+  'Шапка у маскота, гирлянда и снег. Само выключится 15 января.':
+    'A hat on the mascot, a garland and snow. It switches itself off on 15 January.',
+  'Новогодние звуки': 'New Year sounds',
+  'Праздничные мелодии звонка и звуки интерфейса': 'Festive call melodies and interface sounds',
   'Не удалось открыть папку логов': 'Failed to open log folder',
   'Не удалось скопировать информацию о системе': 'Failed to copy system information',
   'Не удалось сохранить оверлей': 'Failed to save overlay',
@@ -2950,6 +2956,12 @@ export const french: Record<MessageKey, string> = {
   'Скрывать панель звонка': 'Masquer les commandes d’appel',
   'Панель управления появляется, когда вы наводите курсор на звонок':
     'Les commandes apparaissent lorsque vous survolez l’appel',
+  'Новый год': 'Nouvel An',
+  'Новогоднее оформление': 'Décor du Nouvel An',
+  'Шапка у маскота, гирлянда и снег. Само выключится 15 января.':
+    'Un bonnet sur la mascotte, une guirlande et de la neige. Le décor se désactive tout seul le 15 janvier.',
+  'Новогодние звуки': 'Sons du Nouvel An',
+  'Праздничные мелодии звонка и звуки интерфейса': 'Mélodies d’appel et sons d’interface de fête',
   'Не удалось открыть папку логов': "Échec de l'ouverture du dossier des journaux",
   'Не удалось скопировать информацию о системе': 'Échec de la copie des informations système',
   'Не удалось сохранить оверлей': "Échec de l'enregistrement de la superposition",

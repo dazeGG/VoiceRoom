@@ -44,7 +44,21 @@
 
 @use 'pkg:@voiceroom/ui-kit/styles/mixins';
 
+.voice-home__decor {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.voice-home__tree {
+  position: absolute;
+  right: var(--space-40);
+  bottom: 0;
+  line-height: 0;
+}
+
 .voice-home {
+  position: relative;
   flex: 1;
   overflow: auto;
   padding: var(--space-32) var(--space-40);

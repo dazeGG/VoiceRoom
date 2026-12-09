@@ -76,6 +76,22 @@
   mask: url('/voiceroom-mascot.svg') center / contain no-repeat;
 }
 
+.sidebar__brand-mascot {
+  display: grid;
+  width: var(--size-24);
+  height: var(--size-24);
+  flex: none;
+  place-items: center;
+}
+
+// The garland hangs from the header onto the list without taking any room.
+.sidebar__garland {
+  position: relative;
+  z-index: 1;
+  height: 0;
+  flex: none;
+}
+
 .sidebar__brand-name {
   min-width: 0;
   overflow: hidden;

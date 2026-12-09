@@ -10,12 +10,15 @@ import {
   Button,
   ContextMenu,
   Ellipsis,
-  Pressable
+  LightTree,
+  Pressable,
+  Snowfall
 } from '@voiceroom/ui-kit/components';
 import { t } from '@/shared/i18n';
 import { BellOff, Plus, ShieldCheck, UserPlus, X } from '@lucide/vue';
 import { computed, ref, shallowRef } from 'vue';
 import type { OwnedRoom } from '@/api/auth';
+import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { useRoomPresenceStore } from '@/entities/room/room-presence.store';
 import { RoomMenuContent } from '@/shared/components/room-menu';
 import { useNotificationPreferencesStore } from '@/shared/notifications/preferences.store';
@@ -25,6 +28,7 @@ import { roomDisplayName } from '../../model/rooms';
 import { useLobby } from '../../model/lobby-context';
 
 const lobby = useLobby();
+const appearance = useAppearanceStore();
 const roomPresence = useRoomPresenceStore();
 const { notificationPreferences } = useNotificationPreferencesStore();
 
@@ -133,6 +137,11 @@ function closeRoomContextMenu(): void {
 </script>
 
 <template>
+  <!-- The New Year layer fills the main area behind the list; nothing in it moves a control. -->
+  <div v-if="appearance.festiveDecor" class="voice-home__decor" aria-hidden="true">
+    <Snowfall />
+    <span class="voice-home__tree"><LightTree :size="240" /></span>
+  </div>
   <div class="voice-home">
     <div class="voice-home__content">
       <div class="voice-home__head">

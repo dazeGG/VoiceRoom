@@ -4,6 +4,8 @@ import {
   IconButton,
   Avatar,
   DropdownMenu,
+  Garland,
+  MascotIcon,
   MenuLabel,
   MenuRadioGroup,
   MenuRadioItem,
@@ -16,6 +18,7 @@ import { computed, ref } from 'vue';
 import type { AuthUser } from '@/api/auth';
 import EmojiText from '@/shared/chat/EmojiText.vue';
 import BetaMark from '@/shared/components/BetaMark.vue';
+import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { useNotificationPreferencesStore } from '@/shared/notifications/preferences.store';
 import { normalizePresenceStatus, type PresenceStatus } from '@/shared/presence';
 import { displayNameOf } from '@/shared/utils/display-name';
@@ -29,6 +32,7 @@ import VoiceCallWidget from './VoiceCallWidget.vue';
 import SupportShortcut from './SupportShortcut.vue';
 
 const lobby = useLobby();
+const appearance = useAppearanceStore();
 const preferences = useNotificationPreferencesStore();
 const { notificationPreferences } = preferences;
 const chatMenu = defineModel<FriendMenuTarget | null>('chatMenu', { required: true });
@@ -114,7 +118,10 @@ async function selectStatus(value: string | undefined, close: () => void): Promi
     <div class="sidebar__top">
       <Tooltip :text="t('Главная')" side="bottom"
         ><Pressable class="sidebar__head" @click="emit('goHome')">
-          <span class="sidebar__brand-mark" role="img" aria-label="VoiceRoom"></span>
+          <span v-if="appearance.festiveDecor" class="sidebar__brand-mascot" role="img" aria-label="VoiceRoom">
+            <MascotIcon variant="still" festive :size="24" />
+          </span>
+          <span v-else class="sidebar__brand-mark" role="img" aria-label="VoiceRoom"></span>
           <span class="sidebar__brand-name">VoiceRoom</span>
           <BetaMark /></Pressable
       ></Tooltip>
@@ -128,6 +135,8 @@ async function selectStatus(value: string | undefined, close: () => void): Promi
         >
       </IconButton>
     </div>
+
+    <div v-if="appearance.festiveDecor" class="sidebar__garland"><Garland :seed="11" /></div>
 
     <div class="sidebar__scroll">
       <ChatNavigation

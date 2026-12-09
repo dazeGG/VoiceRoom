@@ -1,7 +1,11 @@
 <script setup lang="ts">
+import { Garland } from '@voiceroom/ui-kit/components';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { applyDesktopBoundaryToDocument, setRoomRouteActive } from '@/platform/desktop-boundary';
 import { useSessionStore } from '@/features/auth/session.store';
+import { useAppearanceStore } from '@/shared/appearance/appearance.store';
+import { useCallPageStore } from '@voiceroom/call/engine/core/call-page.store';
+import { useMobileCallUiStore } from './mobile-call-ui.store';
 import { useRoomShell } from './shell';
 import { getMissingRoomLabel } from './adapters/web-peer-session';
 import LeaveScreen from './components/LeaveScreen.vue';
@@ -31,6 +35,13 @@ const roomRoot = ref<HTMLElement>();
 const embedded = computed(() => Boolean(props.embeddedRoomId));
 const shell = useRoomShell();
 const session = useSessionStore();
+const appearance = useAppearanceStore();
+const callPage = useCallPageStore();
+const mobileCall = useMobileCallUiStore();
+// In a call only a still garland hangs under the top bar: nothing moves next to the voice.
+const showGarland = computed(
+  () => appearance.festiveDecor && callPage.screen === 'room' && !mobileCall.isMobileCallActive()
+);
 const localSettingsAvailable = computed(() => session.loaded && !session.user && Boolean(slots.callSettings));
 const localSettingsOpen = ref(false);
 const settingsAction = computed(() => (localSettingsAvailable.value ? openSettings : undefined));
@@ -81,6 +92,7 @@ onBeforeUnmount(() => {
 <template>
   <div ref="roomRoot" :class="['app-shell', { 'room-embedded-shell': embedded }]">
     <RoomTopbar :language-in-settings="embedded" />
+    <div v-if="showGarland" class="room-page__garland"><Garland :seed="7" /></div>
     <StartRoomScreen />
     <RoomStage :on-open-settings="settingsAction" :settings-open="showSettings" />
     <MobileCallStage :on-open-settings="settingsAction" :settings-open="showSettings" />

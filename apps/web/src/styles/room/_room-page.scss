@@ -55,6 +55,15 @@ body.screen--room .topbar {
   container-type: inline-size;
 }
 
+.room-page__garland {
+  position: absolute;
+  top: calc(var(--vr-room-head-h) - 1px);
+  right: 0;
+  left: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
 .room-layout {
   display: contents;
 

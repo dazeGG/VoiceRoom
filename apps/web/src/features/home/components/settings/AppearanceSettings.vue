@@ -23,6 +23,14 @@ const dockAutoHide = computed({
   set: (enabled: boolean) =>
     props.guest ? appearance.setGuestDockAutoHide(enabled) : appearance.setDockAutoHide(enabled)
 });
+const newYearDecor = computed({
+  get: () => appearance.newYearDecor,
+  set: (enabled: boolean) => appearance.setNewYearDecor(enabled)
+});
+const newYearSounds = computed({
+  get: () => appearance.newYearSounds,
+  set: (enabled: boolean) => appearance.setNewYearSounds(enabled)
+});
 function setTheme(value: string | null): void {
   if (isThemeId(value)) theme.setTheme(value);
 }
@@ -61,6 +69,21 @@ function setTheme(value: string | null): void {
           </RadioGroupItem>
         </template>
       </RadioGroup>
+    </SettingsGroup>
+    <SettingsGroup v-if="appearance.newYearSeason" :heading="t('Новый год')">
+      <SettingRow
+        :label="t('Новогоднее оформление')"
+        :description="t('Шапка у маскота, гирлянда и снег. Само выключится 15 января.')"
+      >
+        <template #control>
+          <Switch v-model="newYearDecor" v-bind="{ ariaLabel: t('Новогоднее оформление') }" />
+        </template>
+      </SettingRow>
+      <SettingRow :label="t('Новогодние звуки')" :description="t('Праздничные мелодии звонка и звуки интерфейса')">
+        <template #control>
+          <Switch v-model="newYearSounds" v-bind="{ ariaLabel: t('Новогодние звуки') }" />
+        </template>
+      </SettingRow>
     </SettingsGroup>
     <SettingsGroup :heading="t('Звонок')">
       <SettingRow
