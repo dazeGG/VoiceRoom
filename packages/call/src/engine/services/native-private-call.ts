@@ -14,6 +14,7 @@ import type {
   PrivateSeat
 } from '../native-private-api';
 import { getInstalledCallPorts } from '../ports';
+import { getCueSet } from '../media/cue-files';
 import { state } from '../core/room-runtime.store';
 import { GATE_THRESHOLD_MIN_DB, type NoiseMode } from '../core/config';
 import {
@@ -219,6 +220,19 @@ class PrivateSession {
       payload
     });
   }
+  // An older desktop rejects a payload with the extra `set` key; remember that and send the plain cue.
+  private cueSetAccepted = true;
+  private async sendCue(cue: PrivateMediaCue, volume: number) {
+    if (this.cueSetAccepted) {
+      try {
+        return await this.command('private-media-cue', { cue, volume, set: getCueSet() });
+      } catch (error) {
+        if (!this.current) throw error;
+        this.cueSetAccepted = false;
+      }
+    }
+    return this.command('private-media-cue', { cue, volume });
+  }
   playCue(cue: PrivateMediaCue, volume: number, fallback: () => void): boolean {
     if (!this.candidate.mixed || !this.current) return false;
     if (volume === 0) return true;
@@ -231,7 +245,7 @@ class PrivateSession {
       if (!this.binding || !this.agreed) return;
       if (this.mediaTask) await this.mediaTask;
       if (!this.current || !this.playoutQualified) return;
-      const result = await this.command('private-media-cue', { cue, volume });
+      const result = await this.sendCue(cue, volume);
       if (!result.handled && this.current) await fencedCue();
     };
     void play().catch(() => (this.current ? fencedCue() : undefined));

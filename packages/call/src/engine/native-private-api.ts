@@ -4,6 +4,7 @@ import type { OwnerMediaSnapshot } from './desktop-capabilities';
 import type { NativeVoiceMediaSource } from '@voiceroom/shared/contracts/admission';
 import type { NoiseMode } from './core/config';
 import type { PrivateMediaIntent } from './media/private-media-profiles';
+import type { CueSet } from './media/cue-files';
 
 export type PrivateAdmission = PrivateCallBootstrap;
 export type PrivateSeat = PrivateCallBrowser['voiceAdmission'];
@@ -25,7 +26,7 @@ export interface PrivateCallApi {
 }
 
 interface PrivateCommands {
-  'private-media-cue': [{ cue: PrivateMediaCue; volume: number }, { handled: boolean }];
+  'private-media-cue': [{ cue: PrivateMediaCue; volume: number; set?: CueSet }, { handled: boolean }];
   'private-media-open': [
     PrivateMediaIntent,
     (
