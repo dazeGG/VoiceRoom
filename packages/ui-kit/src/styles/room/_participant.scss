@@ -106,6 +106,15 @@
   font-weight: 600;
 }
 
+// A hat rises above the head: the avatar stops clipping and the face moves down by 0.14 of its size.
+.participant__avatar:has(> .ui-avatar-hat) {
+  overflow: visible;
+}
+
+.participant__ring:has(.ui-avatar-hat) {
+  translate: 0 14%;
+}
+
 .participant__avatar > img {
   position: absolute;
   inset: 0;

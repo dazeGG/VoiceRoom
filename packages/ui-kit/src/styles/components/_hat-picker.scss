@@ -1,0 +1,81 @@
+// HatPicker: vertical option cards for the New Year hats. Each card is a tile
+// radio of the RadioGroup; the heart toggle sits over its corner as a sibling,
+// because a button cannot live inside a radio button.
+
+.ui-hat-picker {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.ui-hat-choice {
+  position: relative;
+  display: grid;
+  min-width: 0;
+}
+
+.ui-hat-choice .ui-hat-choice__radio {
+  // Beats the tile's two-row grid: the card stacks its parts and centres them.
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-6);
+  padding: var(--space-8) var(--space-8) var(--space-12);
+  border-radius: var(--radius-12);
+  text-align: center;
+
+  &[aria-checked='true'] {
+    border-color: var(--vr-accent);
+    background: var(--vr-accent-soft);
+  }
+}
+
+.ui-hat-choice__preview {
+  display: grid;
+  place-items: center;
+  // Room for the hat that rises above the 44 px avatar.
+  padding: var(--space-24) 0 var(--space-4);
+  line-height: 0;
+
+  &--locked {
+    opacity: 0.4;
+    filter: grayscale(1);
+  }
+}
+
+.ui-hat-choice__label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  font: 600 0.8125rem/1.3 var(--font-ui);
+}
+
+.ui-hat-choice__lock {
+  flex: none;
+  width: var(--icon-12);
+  height: var(--icon-12);
+  color: var(--vr-text-muted);
+}
+
+.ui-hat-choice__hint {
+  color: var(--vr-text-muted);
+  font: 400 0.75rem/1.35 var(--font-ui);
+}
+
+.ui-hat-choice__progress {
+  align-self: stretch;
+  margin-top: var(--space-2);
+}
+
+.ui-hat-choice__heart {
+  position: absolute;
+  top: var(--space-6);
+  right: var(--space-6);
+
+  &[aria-pressed='true'] {
+    color: var(--vr-accent);
+
+    svg {
+      fill: currentcolor;
+    }
+  }
+}

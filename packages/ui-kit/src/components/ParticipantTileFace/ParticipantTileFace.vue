@@ -34,6 +34,8 @@ defineSlots<{
       class="participant__avatar"
       :name="name"
       :src="avatarSrc"
+      :hat="hat"
+      :hat-motion="hatMotion"
       background="var(--participant-pastel)"
       foreground="var(--participant-avatar-fg)"
     >

@@ -1,0 +1,193 @@
+// AvatarHat: the New Year hat layer inside an Avatar. Everything is placed in
+// avatar diameters (percentages of the parent .ui-avatar box, whatever its size), measured on
+// the design canvas. The layer never takes pointer events and never clips.
+
+.ui-avatar-hat {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.ui-avatar-hat__art {
+  position: absolute;
+  display: block;
+  left: calc(var(--hat-left) * 100%);
+  top: calc(var(--hat-top) * 100%);
+  width: calc(var(--hat-width) * 100%);
+  transform-origin: var(--hat-origin);
+}
+
+.ui-avatar-hat__img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: none;
+  border-radius: 0;
+  user-select: none;
+  transform-origin: var(--hat-origin);
+}
+
+.ui-avatar-hat__fx {
+  position: absolute;
+  left: -40%;
+  top: -90%;
+  width: 180%;
+  height: 200%;
+  overflow: visible;
+}
+
+.ui-avatar-hat__tone--coral {
+  fill: var(--vr-festive-hat-coral);
+}
+
+.ui-avatar-hat__tone--gold {
+  fill: var(--vr-festive-hat-gold);
+}
+
+.ui-avatar-hat__tone--ice {
+  fill: var(--vr-festive-hat-ice);
+}
+
+.ui-avatar-hat__tone--volt {
+  fill: var(--vr-festive-hat-volt);
+}
+
+.ui-avatar-hat__glow {
+  opacity: 0.5;
+}
+
+.ui-avatar-hat__core {
+  fill: var(--vr-festive-star-core);
+}
+
+.ui-avatar-hat__star,
+.ui-avatar-hat__confetto,
+.ui-avatar-hat__bulb {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+// Put on: drop from above, settle with a small bounce, then the effects fade in.
+.ui-avatar-hat--putOn .ui-avatar-hat__art {
+  animation: ui-avatar-hat-put-on 1.2s cubic-bezier(0.3, 1.3, 0.5, 1) 1 both;
+}
+
+.ui-avatar-hat--putOn .ui-avatar-hat__fx {
+  animation: ui-avatar-hat-fx-in 1.2s linear 1 both;
+}
+
+.ui-avatar-hat--loop .ui-avatar-hat__img--sway {
+  animation: ui-avatar-hat-sway 3.4s ease-in-out infinite;
+}
+
+.ui-avatar-hat--loop .ui-avatar-hat__star {
+  animation: ui-avatar-hat-spark 1.8s ease-in-out var(--fx-delay, 0s) infinite;
+}
+
+.ui-avatar-hat--loop .ui-avatar-hat__confetto {
+  animation: ui-avatar-hat-confetti 2.2s linear var(--fx-delay, 0s) infinite;
+}
+
+.ui-avatar-hat--loop .ui-avatar-hat__bulb {
+  animation: ui-avatar-hat-bulb 1.4s ease-in-out var(--fx-delay, 0s) infinite;
+}
+
+@keyframes ui-avatar-hat-put-on {
+  0% {
+    transform: translateY(-38%) rotate(-10deg);
+    opacity: 0;
+  }
+
+  10% {
+    opacity: 1;
+  }
+
+  20% {
+    transform: translateY(5%) rotate(3deg);
+  }
+
+  27% {
+    transform: translateY(-2%) rotate(-1deg);
+  }
+
+  33%,
+  100% {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@keyframes ui-avatar-hat-fx-in {
+  0%,
+  30% {
+    opacity: 0;
+  }
+
+  40%,
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes ui-avatar-hat-sway {
+  0%,
+  100% {
+    transform: rotate(-2.2deg);
+  }
+
+  50% {
+    transform: rotate(2.2deg);
+  }
+}
+
+@keyframes ui-avatar-hat-spark {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.75);
+  }
+
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes ui-avatar-hat-confetti {
+  0% {
+    transform: translateY(-8px) rotate(0);
+    opacity: 0;
+  }
+
+  15% {
+    opacity: 1;
+  }
+
+  100% {
+    transform: translateY(26px) rotate(160deg);
+    opacity: 0;
+  }
+}
+
+@keyframes ui-avatar-hat-bulb {
+  0%,
+  100% {
+    opacity: 0.9;
+  }
+
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-avatar-hat--putOn .ui-avatar-hat__art,
+  .ui-avatar-hat--putOn .ui-avatar-hat__fx,
+  .ui-avatar-hat--loop .ui-avatar-hat__img--sway,
+  .ui-avatar-hat--loop .ui-avatar-hat__star,
+  .ui-avatar-hat--loop .ui-avatar-hat__confetto,
+  .ui-avatar-hat--loop .ui-avatar-hat__bulb {
+    animation: none;
+  }
+}

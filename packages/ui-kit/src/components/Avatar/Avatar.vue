@@ -5,6 +5,7 @@ import { computed } from 'vue';
 import { avatarInitial } from '@voiceroom/ui-kit/avatar-initial';
 import { getAvatarColor } from '@voiceroom/ui-kit/avatar-colors';
 
+import AvatarHat from '../AvatarHat/AvatarHat.vue';
 import MascotIcon from '../MascotIcon/MascotIcon.vue';
 import type { AvatarProps } from './types';
 
@@ -19,7 +20,9 @@ const props = withDefaults(defineProps<AvatarProps>(), {
   showDot: false,
   dnd: false,
   afk: false,
-  brand: false
+  brand: false,
+  hat: null,
+  hatMotion: 'still'
 });
 
 const presence = computed(() => (props.dnd ? 'dnd' : props.afk ? 'afk' : props.online ? 'online' : 'offline'));
@@ -56,6 +59,7 @@ defineSlots<{ fallback?(): unknown }>();
         avatarInitial(name)
       }}</slot></AvatarFallback
     >
+    <AvatarHat v-if="hat" :key="hat" :hat="hat" :motion="hatMotion" />
     <span
       v-if="showDot"
       :class="[

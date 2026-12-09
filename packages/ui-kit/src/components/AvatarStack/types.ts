@@ -1,3 +1,5 @@
+import type { HatId } from '@voiceroom/shared/contracts/hats';
+
 export interface AvatarStackItem {
   id: string;
   label: string;
@@ -6,6 +8,7 @@ export interface AvatarStackItem {
   foreground?: string;
   shadow?: string;
   src?: string | null;
+  hat?: HatId | null;
 }
 
 export interface AvatarStackProps {

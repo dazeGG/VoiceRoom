@@ -47,6 +47,11 @@
   --vr-festive-star-core: oklch(98% 0.03 125);
   --vr-festive-drift: oklch(90% 0.012 240);
   --vr-festive-hat: oklch(60% 0.19 22);
+  // The effects on the earned avatar hats: the three theme accents and gold, fixed so a hat looks the same in every theme.
+  --vr-festive-hat-volt: oklch(90% 0.19 125);
+  --vr-festive-hat-ice: oklch(84% 0.12 220);
+  --vr-festive-hat-coral: oklch(75% 0.15 35);
+  --vr-festive-hat-gold: oklch(86% 0.13 85);
 
   --vr-online: var(--vr-accent);
   --vr-away: oklch(80% 0.12 80);
