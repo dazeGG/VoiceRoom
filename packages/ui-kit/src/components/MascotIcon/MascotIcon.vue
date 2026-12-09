@@ -3,7 +3,7 @@ import { useId } from 'vue';
 
 import type { MascotIconProps } from './types';
 
-withDefaults(defineProps<MascotIconProps>(), { variant: 'blink', size: 44, tone: 'accent' });
+withDefaults(defineProps<MascotIconProps>(), { variant: 'blink', size: 44, tone: 'accent', festive: false });
 
 const uid = useId();
 const maskId = `mascot-band-${uid}`;
@@ -12,7 +12,11 @@ const headPath = 'M20 38 L20 10 L41 29 L59 29 L80 10 L80 38 Q85 46 85 56 Q85 86 
 
 <template>
   <svg
-    :class="['ui-mascot-icon', `ui-mascot-icon--${variant}`, { 'ui-mascot-icon--brand': tone === 'brand' }]"
+    :class="[
+      'ui-mascot-icon',
+      `ui-mascot-icon--${variant}`,
+      { 'ui-mascot-icon--brand': tone === 'brand', 'ui-mascot-icon--festive': festive && variant !== 'scare' }
+    ]"
     viewBox="0 0 100 100"
     :width="size"
     :height="size"
@@ -41,6 +45,14 @@ const headPath = 'M20 38 L20 10 L41 29 L59 29 L80 10 L80 38 Q85 46 85 56 Q85 86 
       <g class="ui-mascot-icon__eyes">
         <circle cx="38" cy="55" r="6.5" class="ui-mascot-icon__eye" />
         <circle cx="62" cy="55" r="6.5" class="ui-mascot-icon__eye" />
+      </g>
+      <g v-if="festive" class="ui-mascot-icon__hat" transform="translate(63 30) rotate(16)">
+        <path
+          class="ui-mascot-icon__hat-cap"
+          d="M-24 -4 C-18 -30 6 -44 26 -36 C34 -33 40 -24 38 -14 C30 -22 22 -20 22 -4 Z"
+        />
+        <rect class="ui-mascot-icon__hat-trim" x="-28" y="-6.5" width="56" height="13" rx="6.5" />
+        <circle class="ui-mascot-icon__hat-trim" cx="38" cy="-14" r="7" />
       </g>
     </template>
   </svg>

@@ -35,6 +35,19 @@
   // The VoiceRoom volt itself; themes change the accent, never the brand.
   --vr-brand: oklch(90% 0.19 125);
 
+  // The New Year layer (Garland, Snowfall, LightTree, the festive MascotIcon).
+  // Festive colours do not follow the theme: the season is a layer over any theme.
+  --vr-festive-bulb-red: oklch(78% 0.15 25);
+  --vr-festive-bulb-amber: oklch(85% 0.14 85);
+  --vr-festive-bulb-ice: oklch(80% 0.12 220);
+  --vr-festive-bulb-lime: oklch(90% 0.19 125);
+  --vr-festive-bulb-violet: oklch(78% 0.12 320);
+  --vr-festive-warm: oklch(92% 0.07 85);
+  --vr-festive-gold: oklch(86% 0.12 80);
+  --vr-festive-star-core: oklch(98% 0.03 125);
+  --vr-festive-drift: oklch(90% 0.012 240);
+  --vr-festive-hat: oklch(60% 0.19 22);
+
   --vr-online: var(--vr-accent);
   --vr-away: oklch(80% 0.12 80);
   --vr-dnd: oklch(64% 0.18 25);

@@ -1,0 +1,66 @@
+// Slow snow behind the content. The layer fills its positioned parent; every flake
+// is placed by --x/--y (percent of the layer) and falls from above the top edge to
+// below the bottom edge. Reduced motion leaves the flakes where --y puts them.
+.ui-snowfall {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  container-type: size;
+  pointer-events: none;
+}
+
+.ui-snowfall__flake {
+  position: absolute;
+  top: calc(var(--y) * 1cqh);
+  left: calc(var(--x) * 1%);
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  background: var(--vr-text);
+  opacity: var(--alpha);
+  animation: ui-snowfall-drop var(--duration) linear var(--delay) infinite;
+}
+
+.ui-snowfall__crystal {
+  position: absolute;
+  top: calc(var(--y) * 1cqh);
+  left: calc(var(--x) * 1%);
+  width: var(--size);
+  height: var(--size);
+  color: var(--vr-text);
+  opacity: 0.2;
+  transform: rotate(var(--turn));
+  animation: ui-snowfall-drop-turning var(--duration) linear var(--delay) infinite;
+}
+
+.ui-snowfall__crystal-arm {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 1.2;
+}
+
+@keyframes ui-snowfall-drop {
+  from {
+    transform: translate3d(0, calc(-1cqh * var(--y) - var(--space-12)), 0);
+  }
+  to {
+    transform: translate3d(var(--sway), calc(100cqh - 1cqh * var(--y)), 0);
+  }
+}
+
+@keyframes ui-snowfall-drop-turning {
+  from {
+    transform: translate3d(0, calc(-1cqh * var(--y) - var(--space-32)), 0) rotate(var(--turn));
+  }
+  to {
+    transform: translate3d(var(--sway), calc(100cqh - 1cqh * var(--y)), 0) rotate(calc(var(--turn) + 180deg));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-snowfall__flake,
+  .ui-snowfall__crystal {
+    animation: none;
+  }
+}

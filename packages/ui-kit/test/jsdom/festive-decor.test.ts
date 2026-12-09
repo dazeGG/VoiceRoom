@@ -1,0 +1,107 @@
+import { render } from '@testing-library/vue';
+import { expect, test } from 'vitest';
+import { Garland, LightTree, MascotIcon, Snowfall } from '@voiceroom/ui-kit/components';
+import garlandCss from '../../src/styles/components/_garland.scss?inline';
+import lightTreeCss from '../../src/styles/components/_light-tree.scss?inline';
+import snowfallCss from '../../src/styles/components/_snowfall.scss?inline';
+
+// What the stylesheet does for a user who asks for reduced motion: the rules inside
+// `@media (prefers-reduced-motion: reduce)` that switch an animation off.
+function stilledUnderReducedMotion(css: string): string[] {
+  const style = document.createElement('style');
+  style.textContent = css;
+  document.head.append(style);
+  try {
+    const stilled: string[] = [];
+    for (const rule of Array.from(style.sheet?.cssRules ?? [])) {
+      if (!(rule instanceof CSSMediaRule) || !rule.conditionText.includes('prefers-reduced-motion')) continue;
+      for (const inner of Array.from(rule.cssRules)) {
+        if (inner instanceof CSSStyleRule && inner.style.getPropertyValue('animation') === 'none') {
+          stilled.push(...inner.selectorText.split(',').map((selector) => selector.trim()));
+        }
+      }
+    }
+    return stilled;
+  } finally {
+    style.remove();
+  }
+}
+
+const wireOf = (container: Element) => container.querySelector('.ui-garland__wire')?.getAttribute('d');
+
+test('a garland is decorative, hangs a bulb on every swag and is still by default', () => {
+  const { container } = render(Garland);
+  const svg = container.querySelector('svg');
+
+  expect(svg?.getAttribute('aria-hidden')).toBe('true');
+  expect(container.querySelectorAll('.ui-garland__bulb').length).toBeGreaterThan(50);
+  expect(svg?.classList.contains('ui-garland--twinkle')).toBe(false);
+});
+
+test('a garland seed fixes its shape: the same seed repeats it and another seed changes it', () => {
+  const first = render(Garland, { props: { seed: 7 } });
+  const same = render(Garland, { props: { seed: 7 } });
+  const other = render(Garland, { props: { seed: 11 } });
+
+  expect(wireOf(first.container)).toBe(wireOf(same.container));
+  expect(wireOf(other.container)).not.toBe(wireOf(first.container));
+});
+
+test('a garland twinkles only when asked, and reduced motion stills the twinkle', () => {
+  const { container } = render(Garland, { props: { twinkle: true } });
+
+  expect(container.querySelector('svg')?.classList.contains('ui-garland--twinkle')).toBe(true);
+  expect(stilledUnderReducedMotion(garlandCss)).toContain('.ui-garland--twinkle .ui-garland__lit');
+});
+
+test('snowfall is decorative and drops the requested number of dots plus the crystals', () => {
+  const { container } = render(Snowfall, { props: { count: 12 } });
+
+  expect(container.firstElementChild?.getAttribute('aria-hidden')).toBe('true');
+  expect(container.querySelectorAll('.ui-snowfall__flake')).toHaveLength(12);
+  expect(container.querySelectorAll('.ui-snowfall__crystal').length).toBeGreaterThan(0);
+});
+
+test('snowfall can drop crystals and reduced motion stops every flake', () => {
+  const { container } = render(Snowfall, { props: { crystals: false } });
+
+  expect(container.querySelectorAll('.ui-snowfall__crystal')).toHaveLength(0);
+  expect(stilledUnderReducedMotion(snowfallCss)).toEqual(
+    expect.arrayContaining(['.ui-snowfall__flake', '.ui-snowfall__crystal'])
+  );
+});
+
+test('the light tree is decorative, scales with its size and keeps the drift optional', () => {
+  const view = render(LightTree, { props: { size: 110 } });
+  const svg = view.container.querySelector('svg');
+
+  expect(svg?.getAttribute('aria-hidden')).toBe('true');
+  expect(svg?.getAttribute('width')).toBe('110');
+  expect(svg?.getAttribute('height')).toBe('140');
+  expect(view.container.querySelector('.ui-light-tree__drift')).not.toBeNull();
+
+  const bare = render(LightTree, { props: { drift: false } });
+  expect(bare.container.querySelector('.ui-light-tree__drift')).toBeNull();
+});
+
+test('the light tree twinkles by default and reduced motion stills the lights', () => {
+  const { container } = render(LightTree);
+
+  expect(container.querySelector('svg')?.classList.contains('ui-light-tree--twinkle')).toBe(true);
+  expect(container.querySelectorAll('.ui-light-tree__twinkle').length).toBeGreaterThan(0);
+  expect(stilledUnderReducedMotion(lightTreeCss)).toContain('.ui-light-tree--twinkle .ui-light-tree__twinkle');
+
+  const still = render(LightTree, { props: { twinkle: false } });
+  expect(still.container.querySelector('svg')?.classList.contains('ui-light-tree--twinkle')).toBe(false);
+});
+
+test('a festive mascot wears the hat; the plain one and the scare variant do not', () => {
+  const festive = render(MascotIcon, { props: { variant: 'still', festive: true } });
+  const plain = render(MascotIcon, { props: { variant: 'still' } });
+  const scare = render(MascotIcon, { props: { variant: 'scare', festive: true } });
+
+  expect(festive.container.querySelector('.ui-mascot-icon__hat')).not.toBeNull();
+  expect(festive.container.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+  expect(plain.container.querySelector('.ui-mascot-icon__hat')).toBeNull();
+  expect(scare.container.querySelector('.ui-mascot-icon__hat')).toBeNull();
+});
