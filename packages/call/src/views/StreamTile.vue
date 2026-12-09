@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { Pressable } from '@voiceroom/ui-kit/components';
+import { Avatar, Pressable } from '@voiceroom/ui-kit/components';
 import { t } from '@voiceroom/ui-kit/i18n';
 import { iconLg } from '@voiceroom/ui-kit/icon-defaults';
 import { Monitor } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
+import type { HatId } from '@voiceroom/shared/contracts/hats';
 import type { Participant } from '../engine/core/types';
 import type { CallAvatar } from './types';
 
 const props = defineProps<{
-  participant: Pick<Participant, 'id' | 'name' | 'isLocal'>;
+  participant: Pick<Participant, 'id' | 'name' | 'isLocal'> & { hat?: HatId | null | undefined };
   avatar: CallAvatar;
   profileMeta: string;
   hasPreview: boolean;
@@ -23,12 +24,9 @@ const emit = defineEmits<{
 }>();
 
 const videoEl = ref<HTMLVideoElement | null>(null);
-// A new avatar gets a fresh attempt: only the URL that failed stays hidden.
-const failedAvatarUrl = ref<string | null>(null);
 
 const isIdle = computed(() => !props.hasPreview);
 const isActive = computed(() => props.hasPreview || props.isSubscribed);
-const avatarImageFailed = computed(() => failedAvatarUrl.value !== null && failedAvatarUrl.value === props.avatar.src);
 const ariaLabel = computed(() =>
   props.hasPreview
     ? t('Развернуть стрим {p0}', { p0: props.participant.name })
@@ -91,16 +89,15 @@ watch(
     ></Pressable>
     <span v-if="isCollapsed || isIdle" :class="['stream-tile__copy', { 'stream-tile__copy--idle': !isCollapsed }]">
       <span class="stream-tile__plate">
-        <span
-          class="stream-tile__mini-avatar"
-          :style="{ '--avatar-bg': avatar.background, '--avatar-fg': avatar.foreground }"
-          aria-hidden="true"
-          ><img
-            v-if="avatar.src && !avatarImageFailed"
-            :src="avatar.src"
-            alt=""
-            @error="failedAvatarUrl = avatar.src"
-          /><template v-else>{{ avatar.initials }}</template></span
+        <Avatar
+          :name="participant.name"
+          :src="avatar.src"
+          :background="avatar.background"
+          :foreground="avatar.foreground"
+          :hat="participant.hat"
+          :size="16"
+        >
+          <template #fallback>{{ avatar.initials }}</template> </Avatar
         >{{ t('Стрим') }}
       </span>
     </span>

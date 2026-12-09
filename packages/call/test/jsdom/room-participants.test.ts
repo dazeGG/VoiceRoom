@@ -9,6 +9,8 @@ import {
   clearAllSpeaking,
   createParticipant,
   detachLiveKitParticipant,
+  HAT_DROP_MS,
+  markHatDrop,
   syncLocalHat,
   syncPeers,
   updateParticipant,
@@ -184,4 +186,16 @@ test('the local tile follows the hat the account chose without waiting for the s
   expect(state.self.hat).toBe('santa');
   syncLocalHat(null);
   expect(state.self.hat).toBeNull();
+});
+
+test('a joiner’s hat drops once: the mark is set for a moment and then lets go', () => {
+  const peer = createParticipant({ id: 'ada', name: 'Ада', hat: 'knit' });
+  expect(peer.hatDrop).toBe(false);
+
+  markHatDrop(peer);
+  expect(peer.hatDrop).toBe(true);
+  vi.advanceTimersByTime(HAT_DROP_MS - 1);
+  expect(peer.hatDrop).toBe(true);
+  vi.advanceTimersByTime(1);
+  expect(peer.hatDrop).toBe(false);
 });

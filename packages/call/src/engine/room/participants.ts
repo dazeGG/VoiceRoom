@@ -62,6 +62,7 @@ function createParticipantModel(peerInfo: PeerInfo, isLocal: boolean): Participa
     cameraStream: null,
     deafened: Boolean(peerInfo.deafened),
     hat: peerInfo.hat ?? null,
+    hatDrop: false,
     id: peerInfo.id,
     isLocal,
     joinedAt: peerInfo.joinedAt ?? Date.now(),
@@ -141,6 +142,17 @@ export function syncPeers(peerIds: string[]): void {
       clearPeerJoinCue(peerId);
     }
   }
+}
+
+/** How long a joiner's hat keeps its drop: a tile that appears in this time plays it, a later layout remount does not. */
+export const HAT_DROP_MS = 2500;
+
+/** The person just joined the call (or I did): their tile plays the hat's put-on once. */
+export function markHatDrop(participant: Participant): void {
+  participant.hatDrop = true;
+  setTimeout(() => {
+    participant.hatDrop = false;
+  }, HAT_DROP_MS);
 }
 
 function isParticipant(value: object): value is Participant {

@@ -30,6 +30,8 @@ export interface Participant {
   deafened: boolean;
   /** The New Year hat on the avatar; the server sends none outside the season. */
   hat: HatId | null;
+  /** True for a moment after this person joined the call while I was in it (and after I joined): the hat drops once. */
+  hatDrop: boolean;
   id: string;
   isLocal: boolean;
   joinedAt: number;

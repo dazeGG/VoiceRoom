@@ -16,13 +16,16 @@ const {
   screenRequesting,
   viewing,
   contextMenu,
-  staticTile
+  staticTile,
+  hatHint = null
 } = defineProps<{
   participant: Pick<
     Participant,
     'id' | 'name' | 'isLocal' | 'deafened' | 'muted' | 'screen' | 'speaking' | 'cameraStream' | 'statusLabel'
-  > & { hat?: HatId | null | undefined };
+  > & { hat?: HatId | null | undefined; hatDrop?: boolean | undefined };
   avatar: CallAvatar;
+  /** The card about someone else's hat; none on your own tile. */
+  hatHint?: ParticipantTileFaceProps['hatHint'] | null;
   variant?: 'grid' | 'focus' | 'strip';
   state?: ParticipantTileFaceProps['state'];
   viewing: boolean;
@@ -35,6 +38,7 @@ const {
 const emit = defineEmits<{
   activate: [];
   watchScreen: [];
+  hatAction: [];
   contextMenu: [x: number, y: number, tile: HTMLElement | null];
 }>();
 
@@ -153,10 +157,12 @@ function handleKeydown(event: KeyboardEvent): void {
       :initials="avatar.initials"
       :avatar-src="avatar.src"
       :hat="participant.hat"
-      hat-motion="putOn"
+      :hat-hint="hatHint ?? undefined"
+      :hat-motion="participant.hatDrop ? 'putOn' : 'still'"
       :local="participant.isLocal"
       :status-label="participant.statusLabel"
       :state="state"
+      @hat-action="emit('hatAction')"
     >
       <template #name
         ><slot name="name">{{ participant.name }}</slot></template

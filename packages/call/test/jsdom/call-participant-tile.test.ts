@@ -2,6 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { ParticipantTile } from '@voiceroom/call/views';
+import { stubMatchMedia } from '../../../../apps/web/test/helpers/match-media';
+import { stubOverlayDom } from '../../../../apps/web/test/helpers/overlay-dom';
 
 test('a disconnected participant presents a placeholder until active media and actions return', async () => {
   const view = render(ParticipantTile, {
@@ -96,4 +98,58 @@ test('a static tile opens an opted-in context menu without activating', async ()
   await userEvent.click(tile);
   await fireEvent.keyDown(tile, { key: 'Enter' });
   expect(view.emitted('activate')).toBeUndefined();
+});
+
+const hatProps = {
+  participant: {
+    id: 'friend',
+    name: 'Аня',
+    isLocal: false,
+    speaking: false,
+    muted: false,
+    deafened: false,
+    screen: false,
+    cameraStream: null,
+    statusLabel: '',
+    hat: 'antlers' as const
+  },
+  avatar: { initials: 'А', src: null, background: 'var(--avatar-blue-bg)', foreground: 'var(--avatar-blue-ink)' },
+  viewing: false,
+  mirrored: false,
+  screenRequesting: false
+};
+const hatLayer = (container: Element) => container.querySelector('.ui-avatar-hat');
+
+test('the hat drops only on the tile of someone who just joined, and stays still otherwise', async () => {
+  const view = render(ParticipantTile, {
+    props: { ...hatProps, participant: { ...hatProps.participant, hatDrop: true } }
+  });
+  expect(hatLayer(view.container)?.classList.contains('ui-avatar-hat--putOn')).toBe(true);
+
+  const still = render(ParticipantTile, { props: hatProps });
+  expect(hatLayer(still.container)?.classList.contains('ui-avatar-hat--still')).toBe(true);
+});
+
+test('hovering someone else’s hat opens its card and the link reaches the app; the loop stays off in a call', async () => {
+  stubOverlayDom();
+  stubMatchMedia();
+  const view = render(ParticipantTile, {
+    props: {
+      ...hatProps,
+      hatHint: { label: 'Рожки с гирляндой', rule: 'За 10 часов в голосе', actionLabel: 'Выбрать свою шапку' }
+    }
+  });
+  const trigger = view.container.querySelector('.ui-hat-hint');
+  if (!trigger) throw new Error('the hat hint trigger is missing');
+  await userEvent.hover(trigger);
+  const card = await screen.findByRole('dialog', { name: 'Рожки с гирляндой' });
+  expect(card.textContent).toContain('За 10 часов в голосе');
+  expect(hatLayer(view.container)?.classList.contains('ui-avatar-hat--loop')).toBe(false);
+  await userEvent.click(screen.getByRole('button', { name: 'Выбрать свою шапку' }));
+  expect(view.emitted('hatAction')).toEqual([[]]);
+});
+
+test('a tile without a hint draws no hint wrapper', () => {
+  const view = render(ParticipantTile, { props: hatProps });
+  expect(view.container.querySelector('.ui-hat-hint')).toBeNull();
 });

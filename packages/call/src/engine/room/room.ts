@@ -27,7 +27,7 @@ import { applyServerMicrophoneMute, resetPushToTalkState, syncDeferredBrowserMic
 import { stopLocalScreenStream } from '../services/screen-share-service';
 import { stopLocalCamera } from '../services/camera-service';
 import { closeScreenView, refreshScreenStage } from '../ui/screen-view';
-import { createParticipant, removeAudioElements, updatePeerStatus } from './participants';
+import { createParticipant, markHatDrop, removeAudioElements, updatePeerStatus } from './participants';
 import {
   connectNativeOwner,
   connectLiveKitRoom,
@@ -356,6 +356,7 @@ async function performJoinRoom(
       avatarUrl: getCallPorts().identity.current().profile?.avatarUrl || '',
       hat: getCallPorts().identity.current().profile?.hat ?? null
     });
+    markHatDrop(state.self);
     updatePeerStatus(state.self);
 
     const realtime = getCallPorts().transport.realtime;
