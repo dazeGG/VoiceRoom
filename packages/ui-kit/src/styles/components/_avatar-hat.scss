@@ -191,3 +191,9 @@
     animation: none;
   }
 }
+
+// Ghost: the red hat faded and grey, the invitation on a guest's own tile.
+.ui-avatar-hat--ghost .ui-avatar-hat__img {
+  opacity: 0.3;
+  filter: grayscale(1) brightness(1.8);
+}

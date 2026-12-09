@@ -1,8 +1,8 @@
-import type { HatId } from '@voiceroom/shared/contracts/hats';
+import type { AvatarHatKind } from '../AvatarHat/types';
 
 export interface HatHintProps {
   /** The hat; with none (or `disabled`) the slot is drawn bare, so one markup serves avatars with and without a hint. */
-  hat?: HatId | null | undefined;
+  hat?: AvatarHatKind | null | undefined;
   disabled?: boolean | undefined;
   /** The hat's name, e.g. «Рожки с гирляндой». */
   label?: string | undefined;

@@ -20,6 +20,7 @@ const meta = {
           '- Sizes and placement are in avatar diameters, so the hat fits every avatar size.',
           '- `still` in calls and lists. `putOn` drops and bounces once, then stays still; choosing another hat plays it again. `loop` is the earned hats’ own effect: «Компания» confetti and sway, «Рожки с гирляндой» glowing bulbs without sway, «Новогодняя ночь» stars and sway.',
           '- Use `loop` on a profile card, in the picker and on hover only; never in a call.',
+          '- `ghost` is the red hat faded and grey, never animated: the invitation on a guest’s own tile to try a hat on.',
           '- Reduced motion turns every motion off.'
         ].join('\n')
       }
@@ -44,6 +45,7 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {};
 export const PutOn: Story = { args: { motion: 'putOn' } };
 export const Loop: Story = { args: { hat: 'party', motion: 'loop' } };
+export const Ghost: Story = { args: { hat: 'ghost' } };
 
 export const EveryHatAtEverySize: Story = {
   render: (args) => ({

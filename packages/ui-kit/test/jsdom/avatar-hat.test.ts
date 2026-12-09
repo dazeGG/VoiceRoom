@@ -147,3 +147,15 @@ test('a stack shows the hat of the person who wears one', () => {
   expect(container.querySelectorAll('.ui-avatar-hat')).toHaveLength(1);
   expect(container.querySelector('.ui-avatar-hat')?.getAttribute('data-hat')).toBe('knit');
 });
+
+test('the ghost is the faded red hat: decorative, still and never swaying', () => {
+  const { container } = render(Avatar, { props: { name: 'Гоша', hat: 'ghost', hatMotion: 'loop' } });
+  const hat = layer(container);
+
+  expect(hat?.getAttribute('aria-hidden')).toBe('true');
+  expect(hat?.getAttribute('data-hat')).toBe('ghost');
+  expect(hat?.classList.contains('ui-avatar-hat--ghost')).toBe(true);
+  expect(hat?.classList.contains('ui-avatar-hat--loop')).toBe(false);
+  expect(hat?.querySelector('img')?.getAttribute('src')).toBe(HAT_ART.santa);
+  expect(hat?.querySelector('.ui-avatar-hat__img--sway')).toBeNull();
+});

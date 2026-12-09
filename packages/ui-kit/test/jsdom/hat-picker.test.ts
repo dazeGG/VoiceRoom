@@ -94,3 +94,18 @@ test('a disabled picker blocks the choice and the heart', async () => {
   expect(view.emitted('update:modelValue')).toBeUndefined();
   expect(view.emitted('update:heart')).toBeUndefined();
 });
+
+test('the compact picker is a row of avatar-only radios with no heart, hint or progress', async () => {
+  const view = renderPicker({
+    compact: true,
+    options: options.filter((option) => option.value !== 'none')
+  });
+
+  expect(screen.getAllByRole('radio')).toHaveLength(5);
+  expect(screen.queryByRole('button', { name: 'Любимая' })).toBeNull();
+  expect(screen.queryByText('За звонок втроём')).toBeNull();
+  expect(screen.queryByRole('progressbar')).toBeNull();
+  await userEvent.click(screen.getByRole('radio', { name: 'Вязаная' }));
+  expect(view.emitted('update:modelValue')).toEqual([['knit']]);
+  expect(view.container.querySelector('.ui-avatar-hat--putOn')).toBeNull();
+});

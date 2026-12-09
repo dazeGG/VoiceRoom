@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import type { HatId } from '@voiceroom/shared/contracts/hats';
 
 import {
   ANTLER_BULBS,
@@ -15,7 +16,9 @@ import type { AvatarHatProps } from './types';
 
 const props = withDefaults(defineProps<AvatarHatProps>(), { motion: 'still' });
 
-const placement = computed(() => HAT_PLACEMENT[props.hat]);
+// The ghost is the red hat faded and grey; it never moves.
+const art = computed<HatId>(() => (props.hat === 'ghost' ? 'santa' : props.hat));
+const placement = computed(() => HAT_PLACEMENT[art.value]);
 const artStyle = computed(() => {
   const origin = hatOrigin(placement.value);
   return {
@@ -25,7 +28,7 @@ const artStyle = computed(() => {
     '--hat-origin': `${origin.x.toFixed(2)}% ${origin.y.toFixed(2)}%`
   };
 });
-const sways = computed(() => props.motion === 'loop' && SWAYING_HATS.includes(props.hat));
+const sways = computed(() => props.motion === 'loop' && props.hat !== 'ghost' && SWAYING_HATS.includes(art.value));
 const bulbs = computed(() =>
   ANTLER_BULBS.map(([x, y, tone], i) => ({ x: x * 100, y: y * 100, tone, delay: -((i * 0.37) % 1.4) }))
 );
@@ -33,10 +36,18 @@ const stars = computed(() => MIDNIGHT_STARS.map((star) => ({ ...star, d: starPat
 </script>
 
 <template>
-  <span :class="['ui-avatar-hat', `ui-avatar-hat--${motion}`]" :data-hat="hat" aria-hidden="true">
+  <span
+    :class="[
+      'ui-avatar-hat',
+      `ui-avatar-hat--${hat === 'ghost' ? 'still' : motion}`,
+      { 'ui-avatar-hat--ghost': hat === 'ghost' }
+    ]"
+    :data-hat="hat"
+    aria-hidden="true"
+  >
     <span class="ui-avatar-hat__art" :style="artStyle">
       <img
-        :src="HAT_ART[hat]"
+        :src="HAT_ART[art]"
         alt=""
         draggable="false"
         :class="['ui-avatar-hat__img', { 'ui-avatar-hat__img--sway': sways }]"

@@ -26,6 +26,7 @@ const meta = {
           '- A locked card is disabled, shows a lock, how to earn it and, when `progress` is set, a progress bar.',
           '- The heart on a card marks the hat that stays on the profile card after the season. Only hats the person can wear offer it.',
           '- `v-model` is the chosen card (`none` for no hat); `v-model:heart` is the hat with the heart.',
+          '- `compact` makes a row of small avatar-only cells for a popover: no heart, hint or progress, nothing moves. Name the cards by `label` and put the chosen card’s text next to it.',
           '- Set `disabled` while a change is being saved.'
         ].join('\n')
       }
@@ -45,3 +46,15 @@ type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
 export const Saving: Story = { args: { disabled: true } };
+
+export const Compact: Story = {
+  args: {
+    compact: true,
+    options: options.filter((option) => option.value !== 'none').map((o) => ({ value: o.value, label: o.label }))
+  },
+  render: (args) => ({
+    components: { HatPicker },
+    setup: () => ({ args, chosen: ref('santa') }),
+    template: '<div style="width: 280px"><HatPicker v-bind="args" v-model="chosen" aria-label="Шапка" /></div>'
+  })
+};

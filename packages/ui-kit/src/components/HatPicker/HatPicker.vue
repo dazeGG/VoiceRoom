@@ -10,7 +10,7 @@ import RadioGroup from '../RadioGroup/RadioGroup.vue';
 import RadioGroupItem from '../RadioGroup/RadioGroupItem.vue';
 import type { HatPickerOption, HatPickerProps } from './types';
 
-withDefaults(defineProps<HatPickerProps>(), { colorKey: '', src: null, disabled: false });
+const props = withDefaults(defineProps<HatPickerProps>(), { colorKey: '', src: null, disabled: false, compact: false });
 
 // How long the chosen card's hat plays its put-on before the card settles back.
 const PUT_ON_MS = 1300;
@@ -27,6 +27,7 @@ let droppingTimer: ReturnType<typeof setTimeout> | undefined;
 function choose(next: string | null): void {
   if (next === null || next === model.value) return;
   model.value = next;
+  if (props.compact) return;
   droppingValue.value = next;
   clearTimeout(droppingTimer);
   droppingTimer = setTimeout(() => (droppingValue.value = null), PUT_ON_MS);
@@ -35,6 +36,7 @@ function choose(next: string | null): void {
 onBeforeUnmount(() => clearTimeout(droppingTimer));
 
 function motionOf(option: HatPickerOption): 'still' | 'putOn' | 'loop' {
+  if (props.compact) return 'still';
   if (droppingValue.value === option.value) return 'putOn';
   return option.loops && !option.locked ? 'loop' : 'still';
 }
@@ -53,7 +55,7 @@ function toggleHeart(option: HatPickerOption): void {
   <RadioGroup
     :model-value="model"
     variant="tile"
-    class="ui-hat-picker"
+    :class="['ui-hat-picker', { 'ui-hat-picker--compact': compact }]"
     :disabled="disabled"
     @update:model-value="choose"
   >
@@ -69,17 +71,17 @@ function toggleHeart(option: HatPickerOption): void {
               :name="name"
               :color-key="colorKey"
               :src="src"
-              :size="44"
+              :size="compact ? 32 : 44"
               :hat="hatOf(option)"
               :hat-motion="motionOf(option)"
             />
           </span>
-          <span class="ui-hat-choice__label">
+          <span v-if="!compact" class="ui-hat-choice__label">
             <Lock v-if="option.locked" class="ui-hat-choice__lock" aria-hidden="true" />{{ option.label }}
           </span>
-          <span v-if="option.hint" class="ui-hat-choice__hint">{{ option.hint }}</span>
+          <span v-if="option.hint && !compact" class="ui-hat-choice__hint">{{ option.hint }}</span>
           <Progress
-            v-if="option.locked && option.progress != null"
+            v-if="!compact && option.locked && option.progress != null"
             class="ui-hat-choice__progress"
             :label="option.hint ?? option.label"
             hide-label
@@ -88,7 +90,7 @@ function toggleHeart(option: HatPickerOption): void {
           />
         </RadioGroupItem>
         <IconButton
-          v-if="hatOf(option) && !option.locked"
+          v-if="!compact && hatOf(option) && !option.locked"
           class="ui-hat-choice__heart"
           :label="heartLabel"
           :size="24"

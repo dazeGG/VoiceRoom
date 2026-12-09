@@ -21,7 +21,9 @@ export interface HatPickerProps {
   colorKey?: string | null | undefined;
   src?: string | null | undefined;
   /** Accessible name of the heart toggle on a card, e.g. «Любимая». */
-  heartLabel: string;
+  heartLabel?: string | undefined;
+  /** Small avatar-only cells in one row, for a popover: no heart, hint or progress; the name stays the accessible label and nothing moves. */
+  compact?: boolean | undefined;
   /** Blocks every choice while a change is being saved. */
   disabled?: boolean | undefined;
 }

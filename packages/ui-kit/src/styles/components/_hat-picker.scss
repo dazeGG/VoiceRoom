@@ -79,3 +79,17 @@
     }
   }
 }
+
+// Compact: one row of small avatar-only cells for the guest try-on popover.
+.ui-hat-picker--compact {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-6);
+
+  .ui-hat-choice__radio {
+    padding: var(--space-4) var(--space-4) var(--space-8);
+  }
+
+  .ui-hat-choice__preview {
+    padding-block-start: var(--space-12);
+  }
+}

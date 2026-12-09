@@ -1,2 +1,2 @@
 export { default as AvatarHat } from './AvatarHat.vue';
-export type { AvatarHatMotion, AvatarHatProps } from './types';
+export type { AvatarHatKind, AvatarHatMotion, AvatarHatProps } from './types';
