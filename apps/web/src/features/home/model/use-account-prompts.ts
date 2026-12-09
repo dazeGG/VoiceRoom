@@ -5,6 +5,7 @@
 
 import { t } from '@/shared/i18n';
 import { computed, ref, watch } from 'vue';
+import { useHatSectionStore } from '@/entities/hats/hat-section.store';
 import { fetchAccountSecurity, markAppPromptSeen, snoozeRecoveryCodesReminder, type AuthUser } from '@/api/auth';
 import { shouldOpenAppPrompt } from '@/features/room/room-cta';
 import { readOpenInAppSignals, shouldOfferOpenInApp } from '@/platform/open-in-app';
@@ -67,6 +68,16 @@ export function useAccountPrompts(options: {
     settingsOpen.value = true;
   };
 
+  // Something offered hats («Выбрать шапку»): the profile settings open and the hat section scrolls itself into view.
+  const hatSection = useHatSectionStore();
+  watch(
+    () => hatSection.pending,
+    (pending) => {
+      if (pending) openSettings();
+    },
+    { immediate: true }
+  );
+
   const openSecuritySettings = (highlight: SecurityHighlight = null): void => {
     securityHighlight.value = highlight;
     settingsTab.value = 'security';
@@ -81,6 +92,7 @@ export function useAccountPrompts(options: {
   const closeSettings = (): void => {
     settingsOpen.value = false;
     securityHighlight.value = null;
+    hatSection.consume();
     // Codes may have been created meanwhile.
     void refreshRecoveryCodesReminder();
   };

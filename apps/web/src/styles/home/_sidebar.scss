@@ -128,7 +128,8 @@
   padding: var(--space-4) var(--space-8);
 }
 
-.sidebar__support {
+.sidebar__support,
+.sidebar__hat-promo {
   position: relative;
   display: grid;
   justify-items: start;
@@ -150,6 +151,13 @@
     color: var(--vr-text-2);
     font-size: 13px;
   }
+}
+
+// The hats rise above their avatars: leave room over the row.
+.sidebar__hat-promo-preview {
+  display: flex;
+  gap: var(--space-12);
+  padding-block-start: var(--space-12);
 }
 
 .sidebar__support-hide {

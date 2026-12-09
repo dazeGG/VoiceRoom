@@ -17,7 +17,7 @@ import type { CallSnapshot } from '@voiceroom/shared/contracts/rings';
 import RoomCallTimer from './RoomCallTimer.vue';
 import RoomMediaRegionControl from './RoomMediaRegionControl.vue';
 
-defineProps<{
+const props = defineProps<{
   duo?: boolean;
   friendCall?: { peer: CallSnapshot['caller']; subtitle: string; timed: boolean };
 }>();
@@ -30,6 +30,13 @@ const voiceSession = useVoiceSessionStore();
 const session = useSessionStore();
 const guest = computed(() => !session.user);
 
+// The friend's hat comes from their seat in the call: a ring carries none.
+const friendPeerHat = computed(() => {
+  const peerId = props.friendCall?.peer.id;
+  if (!peerId) return null;
+  for (const seat of roomClientState.peers.values()) if (seat.accountUserId === peerId) return seat.hat;
+  return null;
+});
 const heading = computed(() => roomClientState.roomName || roomClientState.roomId);
 const unread = computed(() => panels.getRoomUnreadCount());
 const viewLabel = computed(() => (mobileCall.view === 'grid' ? t('Фокус на говорящем') : t('Сетка')));
@@ -70,6 +77,7 @@ function handleInviteClick(): void {
       :src="friendCall.peer.avatarUrl"
       :color-key="friendCall.peer.avatarColorKey"
       :background="friendCall.peer.avatarAccent || undefined"
+      :hat="friendPeerHat"
       :size="32"
     />
     <div class="mobile-call-topbar__copy">

@@ -137,7 +137,7 @@ function verifyDeployArtifacts(outDir: string) {
   assert.ok(readdirSync(outDir).includes('voiceroom-icon.svg'));
   assert.ok(readdirSync(join(outDir, 'rnnoise')).includes('rnnoise.wasm'));
   for (const { video, poster } of WHATS_NEW_SLIDES) {
-    assert.ok(statSync(join(outDir, video)).size > 0, video);
+    if (video) assert.ok(statSync(join(outDir, video)).size > 0, video);
     assert.ok(statSync(join(outDir, poster)).size > 0, poster);
   }
 }
@@ -222,6 +222,7 @@ test('the dev server serves audio and story video at browser module and fetch UR
       assert.deepEqual(bytes, readFileSync(join(voiceAssetDirectory, path)));
     }
     for (const { video } of WHATS_NEW_SLIDES) {
+      if (!video) continue;
       const response = await getAsset(video);
       assert.equal(response.statusCode, 200, video);
       assert.equal(response.headers['content-type'], 'video/mp4', video);

@@ -3,14 +3,18 @@ import {
   Tooltip,
   IconButton,
   Avatar,
+  Badge,
   DropdownMenu,
   Garland,
   MascotIcon,
+  MenuItem,
   MenuLabel,
   MenuRadioGroup,
   MenuRadioItem,
+  MenuSeparator,
   Pressable
 } from '@voiceroom/ui-kit/components';
+import { useHatSectionStore } from '@/entities/hats/hat-section.store';
 import { useMyHatsStore } from '@/entities/hats/my-hats.store';
 import { t } from '@/shared/i18n';
 import { Bell, LayoutDashboard, Settings } from '@lucide/vue';
@@ -30,6 +34,7 @@ import SidebarDownload from '../SidebarDownload.vue';
 import ChatContextMenu from './ChatContextMenu.vue';
 import ChatNavigation from './ChatNavigation.vue';
 import VoiceCallWidget from './VoiceCallWidget.vue';
+import HatPromo from './HatPromo.vue';
 import SupportShortcut from './SupportShortcut.vue';
 
 const lobby = useLobby();
@@ -37,6 +42,7 @@ const appearance = useAppearanceStore();
 const preferences = useNotificationPreferencesStore();
 const { notificationPreferences } = preferences;
 const myHats = useMyHatsStore();
+const hatSection = useHatSectionStore();
 const chatMenu = defineModel<FriendMenuTarget | null>('chatMenu', { required: true });
 
 const props = withDefaults(
@@ -149,6 +155,7 @@ async function selectStatus(value: string | undefined, close: () => void): Promi
       />
     </div>
 
+    <HatPromo :user="user" />
     <SupportShortcut :user-id="user.id" :hidden="user.feedbackCardHidden ?? false" />
 
     <VoiceCallWidget v-if="activeVoice" :voice="activeVoice" />
@@ -197,6 +204,22 @@ async function selectStatus(value: string | undefined, close: () => void): Promi
               </template>
             </MenuRadioItem>
           </MenuRadioGroup>
+          <template v-if="myHats.hats?.season">
+            <MenuSeparator />
+            <MenuItem :label="t('Новогодняя шапка')" @select="hatSection.request">
+              <template #icon>
+                <Avatar
+                  :name="selfName"
+                  :src="user.avatarUrl"
+                  :color-key="user.avatarColorKey"
+                  hat="santa"
+                  :size="16"
+                />
+              </template>
+              {{ t('Новогодняя шапка') }}
+              <Badge v-if="myHats.unchosen" variant="dot" size="sm" />
+            </MenuItem>
+          </template>
         </template>
       </DropdownMenu>
       <div class="sidebar__profile-actions">

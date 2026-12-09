@@ -29,6 +29,8 @@
   align-items: center;
   gap: var(--space-4);
   inline-size: 100%;
+  // A hat rises about 14px above a 32px avatar; the scroll container must not clip it on the first row.
+  padding-block-start: var(--space-16);
   overflow-y: auto;
 }
 

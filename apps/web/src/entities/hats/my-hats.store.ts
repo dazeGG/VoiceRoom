@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import type { HatId, MyHats } from '@voiceroom/shared/contracts/hats';
-import { fetchMyHats, putHeartHat, putWornHat } from '@/api/hats';
+import { fetchMyHats, postHatPromoHidden, putHeartHat, putWornHat } from '@/api/hats';
 import { ApiError } from '@/api/client';
 import { getAppRealtime } from '@/api/realtime';
 import { t } from '@/shared/i18n';
@@ -19,6 +19,11 @@ export const useMyHatsStore = defineStore('my-hats', () => {
   /** The hat other people see on me: the worn one, only while the server says it is the season. */
   const shownHat = computed<HatId | null>(() => (hats.value?.season ? hats.value.worn : null));
   const heartHat = computed<HatId | null>(() => hats.value?.heart ?? null);
+
+  /** In the season and no hat chosen yet: the profile menu offers hats and shows a dot. */
+  const unchosen = computed(() => Boolean(hats.value?.season && hats.value.worn === null));
+  /** The sidebar card: the same, until it is dismissed (or a hat is chosen, which the server counts as an answer). */
+  const promoVisible = computed(() => unchosen.value && !hats.value?.promoHidden);
 
   function apply(next: MyHats): void {
     version += 1;
@@ -59,6 +64,7 @@ export const useMyHatsStore = defineStore('my-hats', () => {
 
   const wear = (hat: HatId | null) => save(() => putWornHat(hat));
   const setHeart = (hat: HatId | null) => save(() => putHeartHat(hat));
+  const hidePromo = () => save(() => postHatPromoHidden());
 
   /** Loads the hats and follows `account.hats.updated`; `stop` undoes it at sign-out. */
   function start(): void {
@@ -78,5 +84,5 @@ export const useMyHatsStore = defineStore('my-hats', () => {
     failure.value = '';
   }
 
-  return { hats, saving, failure, shownHat, heartHat, wear, setHeart, start, stop };
+  return { hats, saving, failure, shownHat, heartHat, unchosen, promoVisible, wear, setHeart, hidePromo, start, stop };
 });

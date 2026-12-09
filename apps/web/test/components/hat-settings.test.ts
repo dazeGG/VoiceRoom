@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { MyHats } from '@voiceroom/shared/contracts/hats';
 import HatSettings from '@/features/home/components/settings/HatSettings.vue';
+import { useHatSectionStore } from '@/entities/hats/hat-section.store';
 import { useMyHatsStore } from '@/entities/hats/my-hats.store';
 import { defined } from '../helpers/assert.ts';
 import { stubFetch } from '../fixtures/fetch';
@@ -74,4 +75,18 @@ test('the section stays hidden out of the season and before the hats are loaded'
   store.hats = hats({ season: false });
   await Promise.resolve();
   expect(screen.queryByRole('radiogroup')).toBeNull();
+});
+
+test('a request for the hat section scrolls it into view once and is answered', async () => {
+  const scrollIntoView = vi.fn();
+  Element.prototype.scrollIntoView = scrollIntoView;
+  const { pinia } = await renderWithApp(HatSettings, { props });
+  useMyHatsStore(pinia).hats = hats();
+  await screen.findByRole('radio', { name: 'Красная' });
+  const section = useHatSectionStore(pinia);
+
+  section.request();
+
+  await vi.waitFor(() => expect(scrollIntoView).toHaveBeenCalledOnce());
+  expect(section.pending).toBe(false);
 });

@@ -3,10 +3,10 @@
 // new" and the desktop app prompt, all driven by AccountPrompts.
 import type { AuthUser, OwnedRoom } from '@/api/auth';
 import type { PublicUser } from '@/api/friends';
+import { useHatSectionStore } from '@/entities/hats/hat-section.store';
 import AppBenefitsModal from '@/shared/components/AppBenefitsModal.vue';
 import type { AccountPrompts, SecurityHighlight } from '../model/use-account-prompts';
 import type { ToastOptions } from '../model/toasts.store';
-import type { WhatsNewAction } from '../model/whats-new';
 import LoginAlertDialog from './LoginAlertDialog.vue';
 import SettingsModal from './SettingsModal.vue';
 import WhatsNewDialog from './WhatsNewDialog.vue';
@@ -22,6 +22,7 @@ const props = defineProps<{
 // The refs the dialogs write back through v-model and their open-change events.
 const { settingsTab, loginAlertOpen, whatsNewOpen } = props.prompts;
 
+const hatSection = useHatSectionStore();
 const emit = defineEmits<{ toast: [message: string, options?: ToastOptions]; logout: []; writeDeveloper: [] }>();
 </script>
 
@@ -46,7 +47,7 @@ const emit = defineEmits<{ toast: [message: string, options?: ToastOptions]; log
   />
   <WhatsNewDialog
     :paused="prompts.loginAlertOpen.value"
-    @act="(action: WhatsNewAction) => (action === 'privacy' ? prompts.openPrivacySettings() : emit('writeDeveloper'))"
+    @act="hatSection.request"
     @open-change="(open: boolean) => (whatsNewOpen = open)"
   />
   <AppBenefitsModal :open="prompts.appPromptOpen.value" @close="prompts.closeAppPrompt" />

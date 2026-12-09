@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Pressable } from '@voiceroom/ui-kit/components';
+import { Avatar, Pressable } from '@voiceroom/ui-kit/components';
 import { t } from '@/shared/i18n';
 import { computed } from 'vue';
 import type { RoomPeer } from '@/api/rooms';
@@ -34,11 +34,13 @@ const avatar = computed(() =>
     >
     <span class="stream-tile__copy">
       <span class="stream-tile__plate">
-        <span
-          class="stream-tile__mini-avatar"
-          :style="{ '--avatar-bg': avatar.background, '--avatar-fg': avatar.foreground }"
-          aria-hidden="true"
-          >{{ avatar.initials }}</span
+        <Avatar
+          :name="peer.name?.trim() || t('Гость')"
+          :background="avatar.background"
+          :foreground="avatar.foreground"
+          :size="16"
+        >
+          <template #fallback>{{ avatar.initials }}</template> </Avatar
         >{{ t('Стрим') }}
       </span>
     </span>

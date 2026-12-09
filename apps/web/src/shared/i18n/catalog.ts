@@ -861,6 +861,18 @@ export const english = {
   'Новый год': 'New Year',
   'Новогоднее оформление': 'New Year decor',
   'Новогодняя шапка': 'New Year hat',
+  Бесплатная: 'Free',
+  'За 10 часов в голосе с 15 декабря': 'For 10 hours in voice since 15 December',
+  'Выбрать свою шапку': 'Pick your own hat',
+  'Примерить шапку': 'Try on a hat',
+  'Новогодние шапки': 'New Year hats',
+  'Наденьте шапку — её увидят друзья в звонках и чатах.': 'Put on a hat: friends will see it in calls and chats.',
+  'Выбрать шапку': 'Choose a hat',
+  'Пять новогодних шапок на аватарках: красная, вязаная, «Компания», рожки с гирляндой и «Новогодняя ночь»':
+    'Five New Year hats on avatars: red, knitted, “Company”, antlers with lights and “New Year’s night”',
+  'Новый год в VoiceRoom': 'New Year in VoiceRoom',
+  'Шапки на аватарках, гирлянда со снегом и новогодние звуки. Всё до 14 января, а декор и звуки выключаются в «Внешнем виде».':
+    'Hats on avatars, a garland with snow and New Year sounds. All of it runs until 14 January, and the decor and sounds can be switched off in «Appearance».',
   'Её видят все: в звонках, чатах и списках друзей.': 'Everyone sees it: in calls, chats and friend lists.',
   'После 14 января в профиле останется только шапка с сердечком.':
     'After 14 January only the hat with the heart stays on your profile.',
@@ -2978,6 +2990,19 @@ export const french: Record<MessageKey, string> = {
   'Новый год': 'Nouvel An',
   'Новогоднее оформление': 'Décor du Nouvel An',
   'Новогодняя шапка': 'Bonnet du Nouvel An',
+  Бесплатная: 'Gratuit',
+  'За 10 часов в голосе с 15 декабря': 'Pour 10 heures en vocal depuis le 15 décembre',
+  'Выбрать свою шапку': 'Choisir mon bonnet',
+  'Примерить шапку': 'Essayer un bonnet',
+  'Новогодние шапки': 'Bonnets du Nouvel An',
+  'Наденьте шапку — её увидят друзья в звонках и чатах.':
+    'Mettez un bonnet : vos amis le verront dans les appels et les discussions.',
+  'Выбрать шапку': 'Choisir un bonnet',
+  'Пять новогодних шапок на аватарках: красная, вязаная, «Компания», рожки с гирляндой и «Новогодняя ночь»':
+    'Cinq bonnets du Nouvel An sur les avatars : rouge, tricoté, « En bande », bois avec guirlande et « Nuit du Nouvel An »',
+  'Новый год в VoiceRoom': 'Le Nouvel An dans VoiceRoom',
+  'Шапки на аватарках, гирлянда со снегом и новогодние звуки. Всё до 14 января, а декор и звуки выключаются в «Внешнем виде».':
+    'Des bonnets sur les avatars, une guirlande avec de la neige et des sons du Nouvel An. Tout dure jusqu’au 14 janvier ; le décor et les sons se désactivent dans « Apparence ».',
   'Её видят все: в звонках, чатах и списках друзей.':
     'Tout le monde le voit : dans les appels, les discussions et les listes d’amis.',
   'После 14 января в профиле останется только шапка с сердечком.':

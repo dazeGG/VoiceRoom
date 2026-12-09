@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { isDeletedAccountLogin } from '@voiceroom/shared/account-security';
+import { useHatHint } from '@/entities/hats/hat-hint';
 import { useMyHatsStore } from '@/entities/hats/my-hats.store';
 import { isOfficialAccount } from '@voiceroom/shared/official-account';
 import { badgeOf } from '@/shared/badges';
-import { EmptyState, AccountBadge, Avatar, Button, Pressable } from '@voiceroom/ui-kit/components';
+import { EmptyState, AccountBadge, Avatar, Button, HatHint, Pressable } from '@voiceroom/ui-kit/components';
 // One open thread: its messages and its compose field. The DM view mounts it
 // per peer, so opening another thread starts from a clean slate — no editing,
 // reply or menu carried over, the thread's own draft and reactions loaded.
@@ -67,6 +68,8 @@ interface Day {
 const lobby = useLobby();
 const { pushToast } = useToastsStore();
 const myHats = useMyHatsStore();
+const { hatHint, hatAction } = useHatHint();
+const peerHint = computed(() => hatHint(peer?.hat));
 const { openProfileCardFor } = useProfileCardUiStore();
 // The view is mounted per peer, like the reaction store below.
 const outbox = lobby.outboxFor(peerId);
@@ -418,16 +421,27 @@ function onMenuImage(action: (image: NonNullable<typeof menuImage.value>) => voi
               :aria-label="group.fromMe ? t('Ваш профиль') : t('Профиль {p0}', { p0: peerName })"
               @click="openProfile($event, group.fromMe)"
             >
-              <Avatar
-                class="dm-group__avatar"
-                :name="group.fromMe ? selfName : peerName"
-                :src="group.fromMe ? self.avatarUrl : peer?.avatarUrl"
-                :color-key="group.fromMe ? self.avatarColorKey : peer?.avatarColorKey"
-                :background="(group.fromMe ? self.avatarAccent : peer?.avatarAccent) || undefined"
-                :brand="!group.fromMe && official"
-                :hat="group.fromMe ? myHats.shownHat : peer?.hat"
-                :size="32"
-              />
+              <HatHint
+                v-slot="{ motion }"
+                :hat="group.fromMe ? undefined : peer?.hat"
+                :label="peerHint?.label"
+                :rule="peerHint?.rule"
+                :action-label="peerHint?.actionLabel"
+                :focusable="false"
+                @action="hatAction"
+              >
+                <Avatar
+                  class="dm-group__avatar"
+                  :name="group.fromMe ? selfName : peerName"
+                  :src="group.fromMe ? self.avatarUrl : peer?.avatarUrl"
+                  :color-key="group.fromMe ? self.avatarColorKey : peer?.avatarColorKey"
+                  :background="(group.fromMe ? self.avatarAccent : peer?.avatarAccent) || undefined"
+                  :brand="!group.fromMe && official"
+                  :hat="group.fromMe ? myHats.shownHat : peer?.hat"
+                  :hat-motion="motion"
+                  :size="32"
+                />
+              </HatHint>
             </Pressable>
             <div class="dm-group__main">
               <div class="dm-group__meta">

@@ -20,3 +20,8 @@ export async function putWornHat(hat: HatId | null): Promise<MyHats> {
 export async function putHeartHat(hat: HatId | null): Promise<MyHats> {
   return (await api.put('/api/hats/heart', MyHatsResponse, { hat }, { bodySchema: SetHeartHatBody })).hats;
 }
+
+/** Hides the sidebar card about hats on every device. */
+export async function postHatPromoHidden(): Promise<MyHats> {
+  return (await api.post('/api/hats/promo-hidden', MyHatsResponse)).hats;
+}

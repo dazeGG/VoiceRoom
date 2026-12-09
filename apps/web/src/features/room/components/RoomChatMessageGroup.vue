@@ -12,7 +12,8 @@ import MessageBubble from '@/shared/chat/MessageBubble.vue';
 import type { MessageMenuState } from '@/shared/chat/message-menu-state';
 import type { ReactionStore } from '@/shared/chat/reaction-store';
 import StructuredMessageContent from '@/shared/chat/StructuredMessageContent.vue';
-import { AccountBadge, Avatar, Pressable } from '@voiceroom/ui-kit/components';
+import { AccountBadge, Avatar, HatHint, Pressable } from '@voiceroom/ui-kit/components';
+import { useHatHint } from '@/entities/hats/hat-hint';
 import { clockTime } from '@/shared/utils/date-format';
 import { mentionsUser, type ChatGroup } from '../room-chat-view';
 
@@ -34,6 +35,9 @@ const emit = defineEmits<{
 }>();
 
 const session = useSessionStore();
+const { hatHint, hatAction } = useHatHint();
+// Someone else's hat tells how it is earned; your own does not.
+const hint = computed(() => (props.group.self ? undefined : hatHint(props.group.hat)));
 const profileLabel = computed(() =>
   props.group.self ? t('Ваш профиль') : t('Профиль {p0}', { p0: props.group.name })
 );
@@ -50,6 +54,37 @@ const profileLabel = computed(() =>
       @click="emit('openProfile', $event)"
       @contextmenu="emit('authorMenu', $event)"
     >
+      <HatHint
+        v-slot="{ motion }"
+        :hat="group.hat"
+        :label="hint?.label"
+        :rule="hint?.rule"
+        :action-label="hint?.actionLabel"
+        :focusable="false"
+        @action="hatAction"
+      >
+        <Avatar
+          class="room-chat-group__avatar"
+          :name="group.name"
+          :src="group.avatarUrl"
+          :background="group.avatarBackground"
+          :foreground="group.avatarForeground"
+          :hat="group.hat"
+          :hat-motion="motion"
+          :size="32"
+        />
+      </HatHint>
+    </Pressable>
+    <HatHint
+      v-else
+      v-slot="{ motion }"
+      :hat="group.hat"
+      :label="hint?.label"
+      :rule="hint?.rule"
+      :action-label="hint?.actionLabel"
+      :focusable="false"
+      @action="hatAction"
+    >
       <Avatar
         class="room-chat-group__avatar"
         :name="group.name"
@@ -57,19 +92,10 @@ const profileLabel = computed(() =>
         :background="group.avatarBackground"
         :foreground="group.avatarForeground"
         :hat="group.hat"
+        :hat-motion="motion"
         :size="32"
       />
-    </Pressable>
-    <Avatar
-      v-else
-      class="room-chat-group__avatar"
-      :name="group.name"
-      :src="group.avatarUrl"
-      :background="group.avatarBackground"
-      :foreground="group.avatarForeground"
-      :hat="group.hat"
-      :size="32"
-    />
+    </HatHint>
     <div class="room-chat-group__main">
       <div class="room-chat-group__meta">
         <Pressable

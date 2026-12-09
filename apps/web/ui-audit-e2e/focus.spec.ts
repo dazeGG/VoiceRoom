@@ -138,8 +138,6 @@ test('radio arrows select next period', async ({ page }) => {
 test('story final slide keeps reverse focus inside', async ({ page }) => {
   await page.goto('http://127.0.0.1:15180/test/browser/');
   await expect(page.locator('.stories__stage')).toBeFocused();
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Shift+Tab');
   expect(await page.locator('.stories__card').evaluate((el) => el.contains(document.activeElement))).toBe(true);
 });
@@ -208,9 +206,7 @@ test('popover outside click keeps destination focus', async ({ page }) => {
 test('story hands focus to appearance dialog', async ({ page }) => {
   await page.goto('http://127.0.0.1:15180/test/browser/');
   await expect(page.locator('.stories__stage')).toBeFocused();
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowRight');
-  await page.getByRole('button', { name: 'Настроить', exact: true }).click();
+  await page.getByRole('button', { name: 'Выбрать шапку', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Appearance', exact: true });
   await expect(dialog).toBeVisible();
   await expect(page.locator('.stories__card')).toHaveCount(0);

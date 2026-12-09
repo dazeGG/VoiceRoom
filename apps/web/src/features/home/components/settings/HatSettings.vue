@@ -3,9 +3,10 @@
 // hat other people see on the avatar, and the heart that keeps one hat on the
 // profile card after the season. Shown in the season (or under the client
 // override) once the account's hats are loaded.
-import { computed } from 'vue';
+import { computed, useTemplateRef, watch, type ComponentPublicInstance } from 'vue';
 import { Callout, HatPicker, SettingsGroup, type HatPickerOption } from '@voiceroom/ui-kit/components';
 import { ANTLERS_GOAL_MINUTES, isHatId, type HatId } from '@voiceroom/shared/contracts/hats';
+import { useHatSectionStore } from '@/entities/hats/hat-section.store';
 import { useMyHatsStore } from '@/entities/hats/my-hats.store';
 import { t } from '@/shared/i18n';
 import { isNewYearSeason } from '@/shared/season/new-year';
@@ -13,7 +14,22 @@ import { isNewYearSeason } from '@/shared/season/new-year';
 const props = defineProps<{ name: string; src: string | null; colorKey: string }>();
 
 const myHats = useMyHatsStore();
+const section = useHatSectionStore();
+const root = useTemplateRef<ComponentPublicInstance>('root');
 const visible = computed(() => myHats.hats !== null && (myHats.hats.season || isNewYearSeason()));
+
+// Something offered hats: this section is what the person came for, so it scrolls to the top of the dialog.
+watch(
+  [() => section.pending, root],
+  ([pending, group]) => {
+    if (!pending || !group) return;
+    const element: unknown = group.$el;
+    if (element instanceof HTMLElement && typeof element.scrollIntoView === 'function')
+      element.scrollIntoView({ block: 'start' });
+    section.consume();
+  },
+  { flush: 'post', immediate: true }
+);
 
 const options = computed<HatPickerOption[]>(() => {
   const hats = myHats.hats;
@@ -60,6 +76,7 @@ function setHeart(hat: HatId | null): void {
 <template>
   <SettingsGroup
     v-if="visible"
+    ref="root"
     :heading="t('Новогодняя шапка')"
     :description="t('Её видят все: в звонках, чатах и списках друзей.')"
   >

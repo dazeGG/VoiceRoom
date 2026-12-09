@@ -16,7 +16,7 @@ import { WHATS_NEW_SLIDES, WHATS_NEW_SLIDE_MS, shouldShowWhatsNew, type WhatsNew
 const props = withDefaults(defineProps<{ paused?: boolean }>(), { paused: false });
 
 const emit = defineEmits<{
-  /** A slide's extra button: open the privacy settings or the chat with the developer. */
+  /** A slide's extra button: open the hat section of the profile settings. */
   act: [action: WhatsNewAction];
   /** Lets the lobby hold back other prompts while the story is on screen. */
   openChange: [open: boolean];
@@ -30,11 +30,10 @@ watch(open, (isOpen) => emit('openChange', isOpen), { immediate: true });
 
 const slides = WHATS_NEW_SLIDES;
 const actionLabels: Record<WhatsNewAction, () => string> = {
-  privacy: () => t('Настроить'),
-  support: () => t('Написать')
+  hats: () => t('Выбрать шапку')
 };
-const selectedVideo = ref<string>();
-const slide = computed(() => slides.find((item) => item.video === selectedVideo.value) ?? slides[0]);
+const selectedPoster = ref<string>();
+const slide = computed(() => slides.find((item) => item.poster === selectedPoster.value) ?? slides[0]);
 const index = computed(() => slides.indexOf(slide.value));
 const last = computed(() => index.value === slides.length - 1);
 // The last slide has run its time and stays up until the reader closes it.
@@ -171,7 +170,7 @@ function finish(action?: WhatsNewAction): void {
 function step(delta: number): void {
   const next = slides[index.value + delta];
   if (!next) return;
-  selectedVideo.value = next.video;
+  selectedPoster.value = next.poster;
   playing.value = false;
   ended.value = false;
 }
@@ -243,7 +242,7 @@ function onHover(event: PointerEvent, value: boolean): void {
           @focusout="onFocusOut"
         >
           <div class="stories__progress" aria-hidden="true">
-            <span v-for="(item, i) in slides" :key="item.video" class="stories__segment">
+            <span v-for="(item, i) in slides" :key="item.poster" class="stories__segment">
               <span
                 v-if="i < index || (i === index && (ended || reducedMotion))"
                 class="stories__fill stories__fill--full"
@@ -275,8 +274,9 @@ function onHover(event: PointerEvent, value: boolean): void {
             @blur="initialStageFocus = false"
             @pointerdown="onPointerDown"
           >
-            <div :key="slide.video" class="stories__slide">
+            <div :key="slide.poster" class="stories__slide">
               <video
+                v-if="slide.video"
                 :key="String(reducedMotion)"
                 ref="videoEl"
                 class="stories__image"
@@ -292,6 +292,15 @@ function onHover(event: PointerEvent, value: boolean): void {
                 playsinline
                 @playing="playing = true"
                 @waiting="playing = false"
+              />
+              <img
+                v-else
+                class="stories__image"
+                :src="slide.poster"
+                :alt="slide.alt"
+                width="816"
+                height="612"
+                @load="playing = true"
               />
               <DialogTitle as="h2" class="stories__title">{{ slide.title }}</DialogTitle>
               <DialogDescription as="p" class="stories__text">{{ slide.text }}</DialogDescription>
