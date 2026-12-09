@@ -19,7 +19,8 @@ export function roomPeerAvatarItems(peers: RoomPeerSummary[]): AvatarStackItem[]
       initials: avatar.initials,
       label: avatar.label,
       shadow: avatar.shadow,
-      src: avatar.src
+      src: avatar.src,
+      hat: peer.hat ?? null
     };
   });
 }

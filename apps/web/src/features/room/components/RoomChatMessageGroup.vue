@@ -56,6 +56,7 @@ const profileLabel = computed(() =>
         :src="group.avatarUrl"
         :background="group.avatarBackground"
         :foreground="group.avatarForeground"
+        :hat="group.hat"
         :size="32"
       />
     </Pressable>
@@ -66,6 +67,7 @@ const profileLabel = computed(() =>
       :src="group.avatarUrl"
       :background="group.avatarBackground"
       :foreground="group.avatarForeground"
+      :hat="group.hat"
       :size="32"
     />
     <div class="room-chat-group__main">

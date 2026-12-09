@@ -11,6 +11,8 @@ import { useCallEntry } from '@/features/friend-call/use-call-entry';
 import EmojiText from '@/shared/chat/EmojiText.vue';
 import ReportMessageDialog from '@/shared/chat/ReportMessageDialog.vue';
 import { formatNumber, getLocale, t } from '@/shared/i18n';
+import { isNewYearSeason } from '@/shared/season/new-year';
+import { cardHat } from '@/shared/season/profile-hat';
 import { createLogger, errorContext } from '@/shared/log';
 import { useNotificationPreferencesStore } from '@/shared/notifications/preferences.store';
 import { displayNameOf } from '@/shared/utils/display-name';
@@ -143,6 +145,8 @@ function addFriend(): void {
             :src="peer.avatarUrl"
             :color-key="peer.avatarColorKey"
             :background="peer.avatarAccent || undefined"
+            :hat="cardHat(peer)"
+            :hat-motion="isNewYearSeason() ? 'loop' : 'still'"
             :size="80"
           />
         </span>
@@ -220,7 +224,8 @@ function addFriend(): void {
                 name: displayNameOf(friend),
                 src: friend.avatarUrl,
                 colorKey: friend.avatarColorKey,
-                background: friend.avatarAccent || undefined
+                background: friend.avatarAccent || undefined,
+                hat: friend.hat
               }"
               @activate="void lobby.openDm(friend.id)"
             />

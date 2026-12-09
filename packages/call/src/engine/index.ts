@@ -63,7 +63,7 @@ export { setMicrophoneVolume } from './services/microphone-service';
 export { setMicrophoneMode } from './ui/controls';
 export { switchNoiseMode } from './ui/devices';
 export { NOISE_MODE_SELECT_OPTIONS, useRoomDeviceUiStore } from './core/room-device-ui.store';
-export { syncLocalProfile } from './room/participants';
+export { syncLocalHat, syncLocalProfile } from './room/participants';
 export { getDisplayName, getRememberedGuestName } from './ui/names';
 export { publishGuestAvatar, rememberGuestName } from './room/presence';
 export { useVoiceSessionStore } from './core/voice-session.store';

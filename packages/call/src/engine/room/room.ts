@@ -353,7 +353,8 @@ async function performJoinRoom(
       name,
       avatarAccent: getCallPorts().identity.current().profile?.avatarAccent || '',
       avatarColorKey: getCallPorts().identity.current().profile?.avatarColorKey || '',
-      avatarUrl: getCallPorts().identity.current().profile?.avatarUrl || ''
+      avatarUrl: getCallPorts().identity.current().profile?.avatarUrl || '',
+      hat: getCallPorts().identity.current().profile?.hat ?? null
     });
     updatePeerStatus(state.self);
 

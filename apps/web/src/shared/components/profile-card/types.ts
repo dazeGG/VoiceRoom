@@ -1,3 +1,4 @@
+import type { HatId } from '@voiceroom/shared/contracts/hats';
 import type { Relationship } from '@voiceroom/shared/contracts/social';
 import type { PresenceStatus } from '@/shared/presence';
 
@@ -13,6 +14,10 @@ export interface ProfileCardPerson {
   avatarColorKey: string;
   avatarAccent: string | null;
   createdAt?: number | null;
+  /** The hat worn in the season; the card shows it only then. */
+  hat?: HatId | null | undefined;
+  /** The hat with the heart: all the card shows once the season is over. */
+  heartHat?: HatId | null | undefined;
   presence: PresenceStatus;
 }
 

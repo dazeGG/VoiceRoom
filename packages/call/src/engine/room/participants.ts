@@ -10,6 +10,7 @@ import {
 import { STREAM_CUE_DEDUPE_MS } from '../core/config';
 import { recordPeerCount } from './call-quality';
 import { clearPeerJoinCue, playStreamCue, playStreamViewerCue } from '../media/cues';
+import type { HatId } from '@voiceroom/shared/contracts/hats';
 import type { Participant, PeerInfo } from '../core/types';
 
 const watchedRemoteScreenTracks = new WeakSet<MediaStreamTrack>();
@@ -60,6 +61,7 @@ function createParticipantModel(peerInfo: PeerInfo, isLocal: boolean): Participa
     camera: false,
     cameraStream: null,
     deafened: Boolean(peerInfo.deafened),
+    hat: peerInfo.hat ?? null,
     id: peerInfo.id,
     isLocal,
     joinedAt: peerInfo.joinedAt ?? Date.now(),
@@ -199,6 +201,7 @@ export function updateParticipant(peerInfo: PeerInfo): void {
   if (Object.hasOwn(peerInfo, 'avatarColorKey'))
     participant.avatarColorKey = peerInfo.avatarColorKey || participant.avatarColorKey;
   if (Object.hasOwn(peerInfo, 'avatarUrl')) participant.avatarUrl = peerInfo.avatarUrl || '';
+  if (Object.hasOwn(peerInfo, 'hat')) participant.hat = peerInfo.hat ?? null;
   if (Object.hasOwn(peerInfo, 'name')) participant.name = peerInfo.name || participant.name;
   if (Object.hasOwn(peerInfo, 'deafened')) participant.deafened = Boolean(peerInfo.deafened);
   if (Object.hasOwn(peerInfo, 'muted')) participant.muted = Boolean(peerInfo.muted);
@@ -573,6 +576,11 @@ export function getParticipantById(peerId: string): Participant | null {
 
 export function getAllParticipants(): Participant[] {
   return [...(state.self ? [state.self] : []), ...state.peers.values()];
+}
+
+/** The local tile wears the hat the signed-in account chose, without waiting for the server to echo it. */
+export function syncLocalHat(hat: HatId | null): void {
+  if (state.self?.isLocal) state.self.hat = hat;
 }
 
 /** The local tile shows an avatar changed in the lobby's settings without a rejoin. */

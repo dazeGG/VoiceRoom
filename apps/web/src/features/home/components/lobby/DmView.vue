@@ -203,6 +203,7 @@ const drop = new AttachmentDrop({
             :color-key="headerPeer.avatarColorKey"
             :background="headerPeer.avatarAccent || undefined"
             :brand="official"
+            :hat="peer?.hat"
             :size="40"
             :online="presence === 'online'"
             :afk="presence === 'away'"

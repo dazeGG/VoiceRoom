@@ -3,6 +3,7 @@ import { t } from '@voiceroom/ui-kit/i18n';
 import { Button, ParticipantTileFace, type ParticipantTileFaceProps } from '@voiceroom/ui-kit/components';
 import { MonitorPlay } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
+import type { HatId } from '@voiceroom/shared/contracts/hats';
 import { presentRemoteCamera } from '../engine/services/livekit/remote-participants';
 import type { Participant } from '../engine/core/types';
 import { keepVideoFitted } from '../engine/ui/video-fit';
@@ -20,7 +21,7 @@ const {
   participant: Pick<
     Participant,
     'id' | 'name' | 'isLocal' | 'deafened' | 'muted' | 'screen' | 'speaking' | 'cameraStream' | 'statusLabel'
-  >;
+  > & { hat?: HatId | null | undefined };
   avatar: CallAvatar;
   variant?: 'grid' | 'focus' | 'strip';
   state?: ParticipantTileFaceProps['state'];
@@ -151,6 +152,8 @@ function handleKeydown(event: KeyboardEvent): void {
       :name="participant.name"
       :initials="avatar.initials"
       :avatar-src="avatar.src"
+      :hat="participant.hat"
+      hat-motion="putOn"
       :local="participant.isLocal"
       :status-label="participant.statusLabel"
       :state="state"

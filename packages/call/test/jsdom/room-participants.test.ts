@@ -9,7 +9,9 @@ import {
   clearAllSpeaking,
   createParticipant,
   detachLiveKitParticipant,
+  syncLocalHat,
   syncPeers,
+  updateParticipant,
   updatePeerStatus
 } from '@voiceroom/call/engine/room/participants';
 import { METER_INTERVAL_MS, startMeters, stopMeters } from '@voiceroom/call/engine/media/meters';
@@ -158,4 +160,28 @@ test('a remote tile shows no placeholder while its voice connects, only a real v
   self.voiceIssue = 'голос не подключен';
   updatePeerStatus(self);
   expect(self.statusLabel).toBe('');
+});
+
+test('a participant wears the hat its peer carries and follows a take-off or a change', () => {
+  const peer = createParticipant({ id: 'ada', name: 'Ада', hat: 'knit' });
+  expect(peer.hat).toBe('knit');
+  expect(createParticipant({ id: 'bob', name: 'Боб' }).hat).toBeNull();
+
+  updateParticipant({ id: 'ada', hat: 'party' });
+  expect(state.peers.get('ada')?.hat).toBe('party');
+
+  // A peer update that says nothing about hats leaves the hat alone; null takes it off.
+  updateParticipant({ id: 'ada', name: 'Ада Л.' });
+  expect(state.peers.get('ada')?.hat).toBe('party');
+  updateParticipant({ id: 'ada', hat: null });
+  expect(state.peers.get('ada')?.hat).toBeNull();
+});
+
+test('the local tile follows the hat the account chose without waiting for the server', () => {
+  state.self = createParticipant({ id: 'me', name: 'Я', isLocal: true });
+
+  syncLocalHat('santa');
+  expect(state.self.hat).toBe('santa');
+  syncLocalHat(null);
+  expect(state.self.hat).toBeNull();
 });

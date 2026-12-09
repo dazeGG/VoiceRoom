@@ -1,4 +1,5 @@
 import type { RemoteParticipant } from 'livekit-client';
+import type { HatId } from '@voiceroom/shared/contracts/hats';
 import type { PublicPeer } from '@voiceroom/shared/contracts/rooms';
 import type { VoiceMeter } from '../media/meters';
 
@@ -27,6 +28,8 @@ export interface Participant {
   camera: boolean;
   cameraStream: MediaStream | null;
   deafened: boolean;
+  /** The New Year hat on the avatar; the server sends none outside the season. */
+  hat: HatId | null;
   id: string;
   isLocal: boolean;
   joinedAt: number;

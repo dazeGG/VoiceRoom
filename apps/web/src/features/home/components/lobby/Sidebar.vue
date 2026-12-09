@@ -11,6 +11,7 @@ import {
   MenuRadioItem,
   Pressable
 } from '@voiceroom/ui-kit/components';
+import { useMyHatsStore } from '@/entities/hats/my-hats.store';
 import { t } from '@/shared/i18n';
 import { Bell, LayoutDashboard, Settings } from '@lucide/vue';
 import { isLocalSpeaking } from '@voiceroom/call/engine';
@@ -35,6 +36,7 @@ const lobby = useLobby();
 const appearance = useAppearanceStore();
 const preferences = useNotificationPreferencesStore();
 const { notificationPreferences } = preferences;
+const myHats = useMyHatsStore();
 const chatMenu = defineModel<FriendMenuTarget | null>('chatMenu', { required: true });
 
 const props = withDefaults(
@@ -160,6 +162,7 @@ async function selectStatus(value: string | undefined, close: () => void): Promi
               :src="user.avatarUrl"
               :color-key="user.avatarColorKey"
               :background="user.avatarAccent || undefined"
+              :hat="myHats.shownHat"
               :size="32"
               :online="selfPresence === 'online'"
               :afk="selfPresence === 'away'"

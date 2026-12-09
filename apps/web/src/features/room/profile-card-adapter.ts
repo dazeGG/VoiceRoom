@@ -30,6 +30,7 @@ export function participantProfilePerson(social: RoomSocial, participant: Partic
     avatarUrl: participant.avatarUrl || null,
     avatarColorKey: participant.avatarColorKey || '',
     avatarAccent: participant.avatarAccent || null,
+    hat: participant.hat,
     presence: userId ? presenceFor(social, userId) : 'online'
   };
 }
@@ -43,6 +44,7 @@ export function roomMessageProfilePerson(social: RoomSocial, message: ChatMessag
     avatarUrl: message.avatarUrl || null,
     avatarColorKey: message.avatarColorKey || '',
     avatarAccent: message.avatarAccent || null,
+    hat: message.hat,
     presence: userId ? presenceFor(social, userId) : 'online'
   };
 }
@@ -69,6 +71,8 @@ export function mentionProfilePerson(
       avatarUrl: member.avatarUrl,
       avatarColorKey: member.avatarColorKey || '',
       avatarAccent: member.avatarAccent,
+      hat: member.hat,
+      heartHat: member.heartHat,
       presence: presenceFor(social, userId)
     };
   }

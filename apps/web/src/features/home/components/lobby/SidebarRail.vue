@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { isOfficialAccount } from '@voiceroom/shared/official-account';
+import { useMyHatsStore } from '@/entities/hats/my-hats.store';
 import { Avatar, Badge, IconButton } from '@voiceroom/ui-kit/components';
 import { Users } from '@lucide/vue';
 import { isLocalSpeaking } from '@voiceroom/call/engine';
@@ -20,6 +21,7 @@ const emit = defineEmits<{ openPeople: [] }>();
 const lobby = useLobby();
 const calls = useFriendCallStore();
 const preferences = useNotificationPreferencesStore();
+const myHats = useMyHatsStore();
 const chats = computed(() =>
   lobby.conversations.map(({ peer, unreadCount, muted, isFriend }) => ({
     peer,
@@ -65,6 +67,7 @@ const chats = computed(() =>
           :color-key="peer.avatarColorKey"
           :background="peer.avatarAccent"
           :brand="isOfficialAccount(peer)"
+          :hat="peer.hat"
           :online="presence === 'online'"
           :afk="presence === 'away'"
           :dnd="presence === 'dnd'"
@@ -91,6 +94,7 @@ const chats = computed(() =>
         :src="user.avatarUrl"
         :color-key="user.avatarColorKey"
         :background="user.avatarAccent"
+        :hat="myHats.shownHat"
         :size="32"
       />
     </div>

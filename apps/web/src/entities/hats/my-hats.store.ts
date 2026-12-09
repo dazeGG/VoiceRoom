@@ -1,0 +1,82 @@
+import { defineStore } from 'pinia';
+import { computed, ref } from 'vue';
+import type { HatId, MyHats } from '@voiceroom/shared/contracts/hats';
+import { fetchMyHats, putHeartHat, putWornHat } from '@/api/hats';
+import { ApiError } from '@/api/client';
+import { getAppRealtime } from '@/api/realtime';
+import { t } from '@/shared/i18n';
+
+/** What an account can wear, what it wears and what carries the heart; the picker and every own avatar read it. */
+export const useMyHatsStore = defineStore('my-hats', () => {
+  const hats = ref<MyHats | null>(null);
+  const saving = ref(false);
+  const failure = ref('');
+  // Bumped by every change from the server so an older answer never overwrites a newer one.
+  let version = 0;
+  let stopRealtime: (() => void) | undefined;
+  let loadController: AbortController | undefined;
+
+  /** The hat other people see on me: the worn one, only while the server says it is the season. */
+  const shownHat = computed<HatId | null>(() => (hats.value?.season ? hats.value.worn : null));
+  const heartHat = computed<HatId | null>(() => hats.value?.heart ?? null);
+
+  function apply(next: MyHats): void {
+    version += 1;
+    hats.value = next;
+  }
+
+  function messageOf(error: unknown): string {
+    return error instanceof ApiError ? error.message : t('Не удалось сохранить шапку');
+  }
+
+  async function load(): Promise<void> {
+    loadController?.abort();
+    const controller = new AbortController();
+    loadController = controller;
+    const seen = version;
+    try {
+      const loaded = await fetchMyHats(controller.signal);
+      if (!controller.signal.aborted && seen === version) apply(loaded);
+    } catch {
+      // The picker simply stays hidden until a change from the server or the next sign-in brings the hats.
+    }
+  }
+
+  async function save(action: () => Promise<MyHats>): Promise<boolean> {
+    if (saving.value) return false;
+    saving.value = true;
+    failure.value = '';
+    try {
+      apply(await action());
+      return true;
+    } catch (error) {
+      failure.value = messageOf(error);
+      return false;
+    } finally {
+      saving.value = false;
+    }
+  }
+
+  const wear = (hat: HatId | null) => save(() => putWornHat(hat));
+  const setHeart = (hat: HatId | null) => save(() => putHeartHat(hat));
+
+  /** Loads the hats and follows `account.hats.updated`; `stop` undoes it at sign-out. */
+  function start(): void {
+    stop();
+    stopRealtime = getAppRealtime().subscribe((event) => {
+      if (event.type === 'account.hats.updated') apply(event.payload.hats);
+    });
+    void load();
+  }
+
+  function stop(): void {
+    stopRealtime?.();
+    stopRealtime = undefined;
+    loadController?.abort();
+    version += 1;
+    hats.value = null;
+    failure.value = '';
+  }
+
+  return { hats, saving, failure, shownHat, heartHat, wear, setHeart, start, stop };
+});

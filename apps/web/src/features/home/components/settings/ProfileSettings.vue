@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Button, ControlGroup, FileDrop, IconButton, SettingsGroup, Tag } from '@voiceroom/ui-kit/components';
+import { useMyHatsStore } from '@/entities/hats/my-hats.store';
 import { Copy, Pencil, Trash2, Upload } from '@lucide/vue';
 import { iconSm } from '@voiceroom/ui-kit/icon-defaults';
 import { t } from '@/shared/i18n';
@@ -11,6 +12,7 @@ import { copyText } from '@/shared/utils/clipboard';
 import { displayNameOf } from '@/shared/utils/display-name';
 import type { useProfileDraft } from '../../model/use-profile-draft';
 import type { ToastOptions } from '../../model/toasts.store';
+import HatSettings from './HatSettings.vue';
 import ProfileNameEditor from './ProfileNameEditor.vue';
 
 // The profile is edited on the card others see: the avatar and its controls,
@@ -21,6 +23,7 @@ const props = defineProps<{
   /** Kept by the settings dialog, so the edits survive a look at another tab. */
   draft: UnwrapNestedRefs<ReturnType<typeof useProfileDraft>>;
 }>();
+const myHats = useMyHatsStore();
 
 /** The display name being edited; the draft above owns it. */
 const name = defineModel<string>('name', { required: true });
@@ -44,6 +47,8 @@ const person = computed<ProfileCardPerson | null>(() => {
     avatarColorKey: user.avatarColorKey,
     avatarAccent: user.avatarAccent,
     createdAt: user.createdAt,
+    hat: myHats.shownHat,
+    heartHat: myHats.heartHat,
     presence: user.doNotDisturb ? 'dnd' : user.presenceStatus
   };
 });
@@ -161,6 +166,12 @@ async function removeAvatar(): Promise<void> {
         </ProfileCard>
       </FileDrop>
     </SettingsGroup>
+    <HatSettings
+      v-if="person && user && !draft.guestProfile"
+      :name="person.name"
+      :src="person.avatarUrl"
+      :color-key="person.avatarColorKey"
+    />
   </div>
 
   <AvatarCropDialog

@@ -92,6 +92,7 @@ function select(result: SearchResult): void {
               :src="result.user.avatarUrl"
               :color-key="result.user.avatarColorKey"
               :background="result.user.avatarAccent"
+              :hat="result.user.hat"
               :size="36"
             />
           </template>

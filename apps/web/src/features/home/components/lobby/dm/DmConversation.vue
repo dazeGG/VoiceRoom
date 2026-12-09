@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { isDeletedAccountLogin } from '@voiceroom/shared/account-security';
+import { useMyHatsStore } from '@/entities/hats/my-hats.store';
 import { isOfficialAccount } from '@voiceroom/shared/official-account';
 import { badgeOf } from '@/shared/badges';
 import { EmptyState, AccountBadge, Avatar, Button, Pressable } from '@voiceroom/ui-kit/components';
@@ -65,6 +66,7 @@ interface Day {
 
 const lobby = useLobby();
 const { pushToast } = useToastsStore();
+const myHats = useMyHatsStore();
 const { openProfileCardFor } = useProfileCardUiStore();
 // The view is mounted per peer, like the reaction store below.
 const outbox = lobby.outboxFor(peerId);
@@ -256,6 +258,8 @@ function profilePerson(fromMe: boolean): ProfileCardPerson | null {
         avatarColorKey: self.avatarColorKey,
         avatarAccent: self.avatarAccent,
         createdAt: self.createdAt,
+        hat: myHats.shownHat,
+        heartHat: myHats.heartHat,
         presence: 'online'
       }
     : peer && {
@@ -266,6 +270,8 @@ function profilePerson(fromMe: boolean): ProfileCardPerson | null {
         avatarColorKey: peer.avatarColorKey,
         avatarAccent: peer.avatarAccent,
         createdAt: peer.createdAt,
+        hat: peer.hat,
+        heartHat: peer.heartHat,
         presence
       };
 }
@@ -419,6 +425,7 @@ function onMenuImage(action: (image: NonNullable<typeof menuImage.value>) => voi
                 :color-key="group.fromMe ? self.avatarColorKey : peer?.avatarColorKey"
                 :background="(group.fromMe ? self.avatarAccent : peer?.avatarAccent) || undefined"
                 :brand="!group.fromMe && official"
+                :hat="group.fromMe ? myHats.shownHat : peer?.hat"
                 :size="32"
               />
             </Pressable>

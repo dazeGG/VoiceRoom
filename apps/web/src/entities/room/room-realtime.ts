@@ -433,6 +433,7 @@ export function joinVoiceRoom(
     nativeVoicePolicyUpdates: true,
     nativeVoiceOwnerV2: true,
     nativeVoiceMixedV1: true,
+    ...clientTimeZone(),
     ...(globalThis.RTCRtpReceiver?.getCapabilities?.('video')?.codecs.some(
       (codec) => codec.mimeType.toLowerCase() === 'video/h264'
     ) && { nativeVoiceH264Receive: true }),
@@ -442,6 +443,12 @@ export function joinVoiceRoom(
   activeVoiceJoin = { target: join, guest };
   beginDesktopNativeVoiceConnection();
   sendVoiceJoin(activeVoiceJoin, undefined, explicit);
+}
+
+/** The IANA zone the 1 January hat reads; left out when the browser has none. */
+function clientTimeZone(): { timeZone?: string } {
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return timeZone ? { timeZone } : {};
 }
 
 function sendVoiceJoin(join: VoiceJoin, requestId?: string, explicit?: boolean): void {

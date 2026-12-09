@@ -3,7 +3,9 @@ import EmojiText from '@/shared/chat/EmojiText.vue';
 import { badgeOf } from '@/shared/badges';
 import { t } from '@/shared/i18n';
 import { Check, MessageSquare, Pencil, UserMinus, UserPlus } from '@lucide/vue';
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { isNewYearSeason } from '@/shared/season/new-year';
+import { cardHat } from '@/shared/season/profile-hat';
 import { AccountBadge, Avatar, Button, Ellipsis, Pressable } from '@voiceroom/ui-kit/components';
 import { iconSm } from '@voiceroom/ui-kit/icon-defaults';
 import { dayMonthYear, monthYear } from '@/shared/utils/date-format';
@@ -30,6 +32,22 @@ const friendsSinceLabel = computed(() => {
   if (props.relationship !== 'friend' || !props.friendsSince) return '';
   return dayMonthYear(props.friendsSince);
 });
+// In the season the earned hats play their effect on the card; out of season the heart hat does it while the pointer is on it.
+const hat = computed(() => cardHat(props.person));
+const pointerOver = ref(false);
+// A hat put on while the card is open drops once.
+const dropping = ref(false);
+let droppingTimer: ReturnType<typeof setTimeout> | undefined;
+watch(hat, (next, previous) => {
+  clearTimeout(droppingTimer);
+  dropping.value = Boolean(next) && next !== previous;
+  if (dropping.value) droppingTimer = setTimeout(() => (dropping.value = false), 1300);
+});
+onBeforeUnmount(() => clearTimeout(droppingTimer));
+const hatMotion = computed(() => {
+  if (dropping.value) return 'putOn';
+  return isNewYearSeason() || pointerOver.value ? 'loop' : 'still';
+});
 const memberSinceLabel = computed(() => (props.person.createdAt == null ? '' : monthYear(props.person.createdAt)));
 </script>
 
@@ -43,7 +61,7 @@ const memberSinceLabel = computed(() => (props.person.createdAt == null ? '' : m
     <div class="profile-card__banner"></div>
     <div class="profile-card__body">
       <div class="profile-card__top">
-        <span class="profile-card__avatar">
+        <span class="profile-card__avatar" @pointerenter="pointerOver = true" @pointerleave="pointerOver = false">
           <component
             :is="onAvatarClick ? Pressable : 'span'"
             :class="{ 'profile-card__avatar-button': onAvatarClick }"
@@ -54,6 +72,8 @@ const memberSinceLabel = computed(() => (props.person.createdAt == null ? '' : m
               :src="person.avatarUrl"
               :color-key="person.avatarColorKey"
               :background="person.avatarAccent || undefined"
+              :hat="hat"
+              :hat-motion="hatMotion"
               :size="size === 'lg' ? 80 : 56"
               :online="person.presence === 'online'"
               :afk="person.presence === 'away'"

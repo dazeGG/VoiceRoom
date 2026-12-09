@@ -14,6 +14,7 @@ export function participant(overrides: Partial<Participant> = {}): Participant {
     camera: false,
     cameraStream: null,
     deafened: false,
+    hat: null,
     id: 'peer',
     isLocal: false,
     joinedAt: 0,
