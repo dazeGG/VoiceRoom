@@ -111,6 +111,8 @@ export function createDmThreadRepository({ pool }: { pool: pg.Pool }) {
         'users.created_at',
         'users.display_name',
         'users.dnd',
+        'users.hat_heart',
+        'users.hat_worn',
         'users.id',
         'users.login',
         'users.presence_status'

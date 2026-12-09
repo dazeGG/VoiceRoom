@@ -16,6 +16,7 @@ import { createMessageProjection } from '../domains/messaging/message-projection
 import { createReplyRepository } from '../domains/messaging/reply.repository.ts';
 import { publicChatMessage } from '../domains/messaging/room-chat-views.ts';
 import { createNotificationDispatch } from '../domains/notifications/notification-dispatch.ts';
+import type { HatsService } from '../domains/hats/hats.service.ts';
 import { createAccountLifecycle } from '../domains/account/account-lifecycle.ts';
 import { gatePrincipalForPeer, type GatePrincipalPeer } from '../domains/admission/gate-principal.ts';
 import type { ActiveBanRecord } from '../domains/moderation/active-ban.repository.ts';
@@ -48,6 +49,8 @@ export interface RealtimeHubDeps {
   onCallVoiceChange?(roomId: string, userId: string, departed: boolean): void;
   /** Removes a stored avatar file (the avatars service, built after the hub). */
   removeAvatar(key: string | null | undefined, log: Pick<FastifyBaseLogger, 'error'> | undefined): Promise<void>;
+  /** The New Year hats service (built after the hub); absent in apps that do not earn hats. */
+  hats?(): Pick<HatsService, 'voiceJoined' | 'staysRecorded'> | null;
 }
 
 /** What starting the realtime layer for an app needs from it. */
@@ -93,6 +96,9 @@ export function createRealtimeHub(deps: RealtimeHubDeps) {
         writeConversion((db) => recordGuestAdmission(db, guestId, at));
       }
     },
+    voiceHats: {
+      joined: (input) => void deps.hats?.()?.voiceJoined(input)
+    },
     onCallDeparture: (roomId, userId) => deps.onCallVoiceChange?.(roomId, userId, true),
     accountPresence: {
       onPresenceChange: (friendId, userId, online) => {
@@ -115,6 +121,7 @@ export function createRealtimeHub(deps: RealtimeHubDeps) {
   const voiceStays = createVoiceStays({
     rooms: () => presenceRooms.values(),
     sessions: services.getVoiceSessionRepository,
+    afterRecorded: (sessions) => void deps.hats?.()?.staysRecorded(sessions.map((session) => session.userId)),
     logger: deps.logger
   });
   const messageProjection = createMessageProjection({

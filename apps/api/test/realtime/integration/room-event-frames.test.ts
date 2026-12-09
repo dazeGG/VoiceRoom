@@ -253,7 +253,7 @@ const EXPECTED: Record<string, Record<string, string[]>> = {
   'watcher previews the empty room': {},
   'owner joins': {
     watcher: [
-      'room.peer.joined roomId="<room>" peer={accountUserId="<user:owner>" id="owner-peer" name="frames-owner"}'
+      'room.peer.joined roomId="<room>" peer={accountUserId="<user:owner>" id="owner-peer" name="frames-owner" hat=null}'
     ]
   },
   'guest joins': {
@@ -267,23 +267,23 @@ const EXPECTED: Record<string, Record<string, string[]>> = {
   },
   'kicked and banned accounts join': {
     owner: [
-      'room.peer.joined roomId="<room>" peer={accountUserId="<user:kicked>" id="kicked-peer" name="frames-kicked"}',
-      'room.peer.joined roomId="<room>" peer={accountUserId="<user:banned>" id="banned-peer" name="frames-banned"}'
+      'room.peer.joined roomId="<room>" peer={accountUserId="<user:kicked>" id="kicked-peer" name="frames-kicked" hat=null}',
+      'room.peer.joined roomId="<room>" peer={accountUserId="<user:banned>" id="banned-peer" name="frames-banned" hat=null}'
     ],
     guest: [
-      'room.peer.joined roomId="<room>" peer={accountUserId="<user:kicked>" id="kicked-peer" name="frames-kicked"}',
-      'room.peer.joined roomId="<room>" peer={accountUserId="<user:banned>" id="banned-peer" name="frames-banned"}'
+      'room.peer.joined roomId="<room>" peer={accountUserId="<user:kicked>" id="kicked-peer" name="frames-kicked" hat=null}',
+      'room.peer.joined roomId="<room>" peer={accountUserId="<user:banned>" id="banned-peer" name="frames-banned" hat=null}'
     ],
     dual: [
-      'room.peer.joined roomId="<room>" peer={accountUserId="<user:kicked>" id="kicked-peer" name="frames-kicked"}',
-      'room.peer.joined roomId="<room>" peer={accountUserId="<user:banned>" id="banned-peer" name="frames-banned"}'
+      'room.peer.joined roomId="<room>" peer={accountUserId="<user:kicked>" id="kicked-peer" name="frames-kicked" hat=null}',
+      'room.peer.joined roomId="<room>" peer={accountUserId="<user:banned>" id="banned-peer" name="frames-banned" hat=null}'
     ],
     kicked: [
-      'room.peer.joined roomId="<room>" peer={accountUserId="<user:banned>" id="banned-peer" name="frames-banned"}'
+      'room.peer.joined roomId="<room>" peer={accountUserId="<user:banned>" id="banned-peer" name="frames-banned" hat=null}'
     ],
     watcher: [
-      'room.peer.joined roomId="<room>" peer={accountUserId="<user:kicked>" id="kicked-peer" name="frames-kicked"}',
-      'room.peer.joined roomId="<room>" peer={accountUserId="<user:banned>" id="banned-peer" name="frames-banned"}'
+      'room.peer.joined roomId="<room>" peer={accountUserId="<user:kicked>" id="kicked-peer" name="frames-kicked" hat=null}',
+      'room.peer.joined roomId="<room>" peer={accountUserId="<user:banned>" id="banned-peer" name="frames-banned" hat=null}'
     ]
   },
   'guest mutes': {
@@ -366,62 +366,62 @@ const EXPECTED: Record<string, Record<string, string[]>> = {
   },
   'kicked account renames its profile': {
     owner: [
-      'room.peer.updated roomId="<room>" peer={accountUserId="<user:kicked>" id="kicked-peer" name="Kicked renamed"}'
+      'room.peer.updated roomId="<room>" peer={accountUserId="<user:kicked>" id="kicked-peer" name="Kicked renamed" hat=null}'
     ],
     guest: [
-      'room.peer.updated roomId="<room>" peer={accountUserId="<user:kicked>" id="kicked-peer" name="Kicked renamed"}'
+      'room.peer.updated roomId="<room>" peer={accountUserId="<user:kicked>" id="kicked-peer" name="Kicked renamed" hat=null}'
     ],
     dual: [
-      'room.peer.updated roomId="<room>" peer={accountUserId="<user:kicked>" id="kicked-peer" name="Kicked renamed"}'
+      'room.peer.updated roomId="<room>" peer={accountUserId="<user:kicked>" id="kicked-peer" name="Kicked renamed" hat=null}'
     ],
     kicked: [
-      'room.peer.updated roomId="<room>" peer={accountUserId="<user:kicked>" id="kicked-peer" name="Kicked renamed"}'
+      'room.peer.updated roomId="<room>" peer={accountUserId="<user:kicked>" id="kicked-peer" name="Kicked renamed" hat=null}'
     ],
     banned: [
-      'room.peer.updated roomId="<room>" peer={accountUserId="<user:kicked>" id="kicked-peer" name="Kicked renamed"}'
+      'room.peer.updated roomId="<room>" peer={accountUserId="<user:kicked>" id="kicked-peer" name="Kicked renamed" hat=null}'
     ],
     watcher: [
-      'room.peer.updated roomId="<room>" peer={accountUserId="<user:kicked>" id="kicked-peer" name="Kicked renamed"}'
+      'room.peer.updated roomId="<room>" peer={accountUserId="<user:kicked>" id="kicked-peer" name="Kicked renamed" hat=null}'
     ]
   },
   'kicked account uploads an avatar': {
     owner: [
-      'room.peer.updated roomId="<room>" peer={accountUserId="<user:kicked>" avatarAccent="#193c71" avatarUrl="<avatar>" id="kicked-peer" name="Kicked renamed"}'
+      'room.peer.updated roomId="<room>" peer={accountUserId="<user:kicked>" avatarAccent="#193c71" avatarUrl="<avatar>" id="kicked-peer" name="Kicked renamed" hat=null}'
     ],
     guest: [
-      'room.peer.updated roomId="<room>" peer={accountUserId="<user:kicked>" avatarAccent="#193c71" avatarUrl="<avatar>" id="kicked-peer" name="Kicked renamed"}'
+      'room.peer.updated roomId="<room>" peer={accountUserId="<user:kicked>" avatarAccent="#193c71" avatarUrl="<avatar>" id="kicked-peer" name="Kicked renamed" hat=null}'
     ],
     dual: [
-      'room.peer.updated roomId="<room>" peer={accountUserId="<user:kicked>" avatarAccent="#193c71" avatarUrl="<avatar>" id="kicked-peer" name="Kicked renamed"}'
+      'room.peer.updated roomId="<room>" peer={accountUserId="<user:kicked>" avatarAccent="#193c71" avatarUrl="<avatar>" id="kicked-peer" name="Kicked renamed" hat=null}'
     ],
     kicked: [
-      'room.peer.updated roomId="<room>" peer={accountUserId="<user:kicked>" avatarAccent="#193c71" avatarUrl="<avatar>" id="kicked-peer" name="Kicked renamed"}'
+      'room.peer.updated roomId="<room>" peer={accountUserId="<user:kicked>" avatarAccent="#193c71" avatarUrl="<avatar>" id="kicked-peer" name="Kicked renamed" hat=null}'
     ],
     banned: [
-      'room.peer.updated roomId="<room>" peer={accountUserId="<user:kicked>" avatarAccent="#193c71" avatarUrl="<avatar>" id="kicked-peer" name="Kicked renamed"}'
+      'room.peer.updated roomId="<room>" peer={accountUserId="<user:kicked>" avatarAccent="#193c71" avatarUrl="<avatar>" id="kicked-peer" name="Kicked renamed" hat=null}'
     ],
     watcher: [
-      'room.peer.updated roomId="<room>" peer={accountUserId="<user:kicked>" avatarAccent="#193c71" avatarUrl="<avatar>" id="kicked-peer" name="Kicked renamed"}'
+      'room.peer.updated roomId="<room>" peer={accountUserId="<user:kicked>" avatarAccent="#193c71" avatarUrl="<avatar>" id="kicked-peer" name="Kicked renamed" hat=null}'
     ]
   },
   'owner server-mutes the banned account': {
     owner: [
-      'room.peer.updated roomId="<room>" peer={accountUserId="<user:banned>" id="banned-peer" muted=true name="frames-banned" serverMuted=true}'
+      'room.peer.updated roomId="<room>" peer={accountUserId="<user:banned>" id="banned-peer" muted=true name="frames-banned" serverMuted=true hat=null}'
     ],
     guest: [
-      'room.peer.updated roomId="<room>" peer={accountUserId="<user:banned>" id="banned-peer" muted=true name="frames-banned" serverMuted=true}'
+      'room.peer.updated roomId="<room>" peer={accountUserId="<user:banned>" id="banned-peer" muted=true name="frames-banned" serverMuted=true hat=null}'
     ],
     dual: [
-      'room.peer.updated roomId="<room>" peer={accountUserId="<user:banned>" id="banned-peer" muted=true name="frames-banned" serverMuted=true}'
+      'room.peer.updated roomId="<room>" peer={accountUserId="<user:banned>" id="banned-peer" muted=true name="frames-banned" serverMuted=true hat=null}'
     ],
     kicked: [
-      'room.peer.updated roomId="<room>" peer={accountUserId="<user:banned>" id="banned-peer" muted=true name="frames-banned" serverMuted=true}'
+      'room.peer.updated roomId="<room>" peer={accountUserId="<user:banned>" id="banned-peer" muted=true name="frames-banned" serverMuted=true hat=null}'
     ],
     banned: [
-      'room.peer.updated roomId="<room>" peer={accountUserId="<user:banned>" id="banned-peer" muted=true name="frames-banned" serverMuted=true}'
+      'room.peer.updated roomId="<room>" peer={accountUserId="<user:banned>" id="banned-peer" muted=true name="frames-banned" serverMuted=true hat=null}'
     ],
     watcher: [
-      'room.peer.updated roomId="<room>" peer={accountUserId="<user:banned>" id="banned-peer" muted=true name="frames-banned" serverMuted=true}'
+      'room.peer.updated roomId="<room>" peer={accountUserId="<user:banned>" id="banned-peer" muted=true name="frames-banned" serverMuted=true hat=null}'
     ]
   },
   'owner renames the room': {

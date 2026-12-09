@@ -37,6 +37,8 @@ test('G45-A01 directory is membership-gated, cursor-bound to room/query and dedu
           avatarColorKey: 'blue',
           avatarUrl: null,
           avatarAccent: null,
+          hat: null,
+          heartHat: null,
           role: 'member' as const,
           joinedAt: null,
           cursorTuple: { createdAtMicros: '2', id: 'u' }

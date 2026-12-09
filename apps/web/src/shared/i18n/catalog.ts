@@ -2355,7 +2355,7 @@ export const french: Record<MessageKey, string> = {
   'Сеанс не найден': 'Session introuvable',
   'Чтобы завершить этот сеанс, выйдите из аккаунта': 'Pour terminer cette session, veuillez vous déconnecter',
   'Вход не найден или на него уже ответили': 'Connexion introuvable ou déjà répondue',
-  'Эта шапка вам пока недоступна': "Ce bonnet ne vous est pas encore disponible",
+  'Эта шапка вам пока недоступна': 'Ce bonnet ne vous est pas encore disponible',
   'Новогодний сезон закончился': 'La saison du Nouvel An est terminée',
   'Пользователь не найден': 'Utilisateur introuvable',
   'Неверный пользователь': 'Utilisateur invalide',

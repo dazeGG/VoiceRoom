@@ -17,7 +17,7 @@ import {
 } from '../realtime/room-runtime.ts';
 import type { CallRoomStore } from '../realtime/runtime-types.ts';
 import { createWsHandler } from '../realtime/ws-handler.ts';
-import type { VoiceConversionCapture } from '../realtime/voice-join.ts';
+import type { VoiceConversionCapture, VoiceHatsCapture } from '../realtime/voice-join.ts';
 import type { readApiConfig } from './config.ts';
 import type { LiveKit } from './livekit.ts';
 
@@ -51,6 +51,7 @@ export function createCallRealtime(deps: {
   logger(this: void): FastifyBaseLogger;
   findRoomBan?: RoomRuntimeDeps['findRoomBan'];
   voiceConversion?: VoiceConversionCapture;
+  voiceHats?: VoiceHatsCapture;
   maxGuestConnections?: number;
   onCallDeparture?(roomId: string, userId: string): void;
   accountPresence?: Pick<Parameters<typeof createConnectionRegistry>[0], 'getFriendIds' | 'onPresenceChange'>;
@@ -137,7 +138,8 @@ export function createCallRealtime(deps: {
         reconnecting: (roomId, userId) => callReconnecting?.(roomId, userId),
         scheduleRemoval: (roomId, userId, peerId, liveSeat) => seatCleanup.schedule(roomId, userId, peerId, liveSeat)
       },
-      deps.voiceConversion
+      deps.voiceConversion,
+      deps.voiceHats
     );
     return roomRuntime;
   }

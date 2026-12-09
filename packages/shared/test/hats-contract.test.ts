@@ -68,7 +68,7 @@ test('request bodies take a hat or null, and the claim needs a hat', () => {
   assert.equal(Value.Check(SetWornHatBody, { hat: 'antlers' }), true);
   assert.equal(Value.Check(SetWornHatBody, { hat: 'x' }), false);
   assert.equal(Value.Check(SetHeartHatBody, { hat: 'midnight' }), true);
-  assert.equal(Value.Check(ClaimGuestHatBody, { hat: 'santa', timeZone: 'Europe/Berlin' }), true);
+  assert.equal(Value.Check(ClaimGuestHatBody, { hat: 'santa' }), true);
   assert.equal(Value.Check(ClaimGuestHatBody, { hat: null }), false);
   assert.equal(Value.Check(MyHatsResponse, { ok: true, hats }), true);
   assert.equal(

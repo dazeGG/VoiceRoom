@@ -1054,6 +1054,12 @@ export interface UserBlocks {
   created_at: Generated<Timestamp>;
 }
 
+export interface UserHatEarnings {
+  earned_at: Generated<Timestamp>;
+  hat: string;
+  user_id: string;
+}
+
 export interface UserNotifications {
   actor_user_id: string;
   body: Generated<string>;
@@ -1095,6 +1101,8 @@ export interface Users {
   deletion_requested_at: Timestamp | null;
   display_name: Generated<string>;
   dnd: Generated<boolean>;
+  hat_heart: string | null;
+  hat_worn: string | null;
   id: string;
   login: string;
   messages_from: Generated<string>;
@@ -1304,6 +1312,7 @@ export interface DB {
   system_snapshots: SystemSnapshots;
   user_activity_days: UserActivityDays;
   user_blocks: UserBlocks;
+  user_hat_earnings: UserHatEarnings;
   user_notifications: UserNotifications;
   user_reports: UserReports;
   users: Users;

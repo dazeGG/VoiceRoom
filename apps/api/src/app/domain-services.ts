@@ -46,6 +46,7 @@ import { createFriendsService } from '../domains/social/friends.service.ts';
 import { authorizeMessage, authorizeMessageEdit } from '../domains/social/contact.service.ts';
 import { recordPairMessage } from '../domains/social/dm-pair-state.repository.ts';
 import { createPrivacyService } from '../domains/social/privacy.service.ts';
+import { createHatsService } from '../domains/hats/hats.service.ts';
 import { kyselyOn } from '../platform/db/kysely.ts';
 import { transaction } from '../platform/db/pool.ts';
 import { createRingService } from '../domains/rings/ring.service.ts';
@@ -275,6 +276,29 @@ export function createDomainServices(deps: DomainServiceDeps) {
     },
     (userId, event) => hub.broadcastToUser(userId, event)
   );
+  const hats = createHatsService({
+    db: () => {
+      const pool = services.getPool();
+      if (!pool) throw databaseUnavailable();
+      return kyselyOn(pool);
+    },
+    notify: (userId, event) => hub.broadcastToUser(userId, event),
+    profileChanged: async (userId) => {
+      const user = await services.getUserStore().getUserById(userId);
+      if (!user) return;
+      hub.roomLifecycle.refreshActiveProfile(user);
+      await hub.broadcastUserProfileToFriends(user, { log: deps.logger() });
+    },
+    peopleInCall: (userId) => {
+      let people = 0;
+      for (const room of hub.presenceRooms.values()) {
+        const seated = [...room.peers.values()].some((peer) => peer.accountUserId === userId);
+        if (seated) people = Math.max(people, room.peers.size);
+      }
+      return people;
+    },
+    reportFailure: (error) => deps.logger().error({ err: error }, 'failed to evaluate New Year hats')
+  });
   const deviceTokens = createDeviceTokenService({
     tokens: services.getDeviceTokens,
     enabled: () => config.RUSTORE_PUSH.enabled,
@@ -446,6 +470,7 @@ export function createDomainServices(deps: DomainServiceDeps) {
     account: accountService,
     friends: friendsService,
     privacy,
+    hats,
     rings,
     directMessages,
     deleteConversation: conversationDeletion.remove,

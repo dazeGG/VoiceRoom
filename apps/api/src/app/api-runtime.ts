@@ -118,7 +118,8 @@ export function createApiRuntime({
     defaultMediaRegion: liveKit.defaultRegion,
     onVoiceRosterChange: () => nativeVoice.rosterChanged(),
     onCallVoiceChange: (roomId, userId, departed) => callRings?.rosterChanged(roomId, userId, departed),
-    removeAvatar: (key, log) => domain.avatars.removeFile(key, log)
+    removeAvatar: (key, log) => domain.avatars.removeFile(key, log),
+    hats: () => domain.hats
   });
 
   /** The accounts with an open realtime socket, once per socket. */

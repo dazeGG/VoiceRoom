@@ -12,6 +12,7 @@ import { isRecord } from '@voiceroom/shared/guards';
 import { normalizeGuestId } from '@voiceroom/shared/validation';
 import { Value } from 'typebox/value';
 import { transaction } from '../../platform/db/pool.ts';
+import { cleanHat } from '../hats/hats.policy.ts';
 import { kyselyOn, type Database } from '../../platform/db/kysely.ts';
 import type { RoomMessages } from '../../platform/db/schema.ts';
 import { avatarColorForPeerId } from '../rooms/avatar-color.ts';
@@ -23,6 +24,7 @@ type MessageRow = Selectable<RoomMessages> & {
   avatar_color_key?: string | null;
   avatar_key?: string | null;
   avatar_accent?: string | null;
+  hat_worn?: string | null;
 };
 export type StoredRoomMessage = ReturnType<typeof mapMessage>;
 
@@ -56,6 +58,7 @@ function mapMessage(row: MessageRow) {
   const linkPreview = linkPreviewOf(row.metadata);
   return {
     avatarAccent: row.avatar_accent || null,
+    ...(row.hat_worn === undefined ? {} : { hat: cleanHat(row.hat_worn) }),
     createdAt: toMillis(row.created_at),
     expiresAt: row.expires_at ? toMillis(row.expires_at) : null,
     id: row.id,
@@ -85,7 +88,8 @@ const authorColumns = [
   sql<string>`COALESCE(NULLIF(u.display_name, ''), u.login, m.name)`.as('name'),
   sql<string | null>`COALESCE(u.avatar_color_key, rpi.avatar_color_key)`.as('avatar_color_key'),
   sql<string | null>`u.avatar_key`.as('avatar_key'),
-  sql<string | null>`u.avatar_accent`.as('avatar_accent')
+  sql<string | null>`u.avatar_accent`.as('avatar_accent'),
+  sql<string | null>`u.hat_worn`.as('hat_worn')
 ];
 
 export function createRoomChatRepository({ db, pool }: { db: Database; pool: pg.Pool }) {

@@ -34,11 +34,11 @@ export const PARTY_MIN_PEOPLE = 3;
 export const DEFAULT_HAT_TIME_ZONE = 'Europe/Moscow';
 
 export function isHatId(value: unknown): value is HatId {
-  return typeof value === 'string' && (HAT_IDS as readonly string[]).includes(value);
+  return HAT_IDS.some((id) => id === value);
 }
 
 export function isFreeHat(hat: HatId): boolean {
-  return (FREE_HAT_IDS as readonly string[]).includes(hat);
+  return FREE_HAT_IDS.some((id) => id === hat);
 }
 
 /** What an account can wear: the free hats and the ones it earned. */
@@ -70,9 +70,6 @@ export type MyHats = Static<typeof MyHats>;
 export const MyHatsResponse = Ok({ hats: MyHats });
 export type MyHatsResponse = Static<typeof MyHatsResponse>;
 
-/** An IANA zone name such as Europe/Berlin; the server validates it and falls back to Europe/Moscow. */
-const TimeZone = Type.Optional(Type.String({ maxLength: 64 }));
-
 /** PUT /api/hats/worn: null takes the hat off. Only the season allows a change. */
 export const SetWornHatBody = Type.Object({ hat: Nullable(HatId) });
 export type SetWornHatBody = Static<typeof SetWornHatBody>;
@@ -87,7 +84,7 @@ export type SetHeartHatBody = Static<typeof SetHeartHatBody>;
  * while the account is in a call of three or more. Answers the current hats
  * unchanged once the account has a worn hat or the season is over.
  */
-export const ClaimGuestHatBody = Type.Object({ hat: HatId, timeZone: TimeZone });
+export const ClaimGuestHatBody = Type.Object({ hat: HatId });
 export type ClaimGuestHatBody = Static<typeof ClaimGuestHatBody>;
 
 /** Sent to every socket of the account when its hats change (chosen, heart, or newly earned). */
