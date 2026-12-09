@@ -188,6 +188,19 @@ test('the local tile follows the hat the account chose without waiting for the s
   expect(state.self.hat).toBeNull();
 });
 
+test('a hat put on during the call drops once; the same hat again or a take-off does not', () => {
+  state.self = createParticipant({ id: 'me', name: 'Я', isLocal: true });
+  expect(state.self.hatDrop).toBe(false);
+
+  syncLocalHat('party');
+  expect(state.self.hatDrop).toBe(true);
+  vi.advanceTimersByTime(HAT_DROP_MS);
+  syncLocalHat('party');
+  expect(state.self.hatDrop).toBe(false);
+  syncLocalHat(null);
+  expect(state.self.hatDrop).toBe(false);
+});
+
 test('a joiner’s hat drops once: the mark is set for a moment and then lets go', () => {
   const peer = createParticipant({ id: 'ada', name: 'Ада', hat: 'knit' });
   expect(peer.hatDrop).toBe(false);

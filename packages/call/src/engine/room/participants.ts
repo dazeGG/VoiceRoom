@@ -592,7 +592,10 @@ export function getAllParticipants(): Participant[] {
 
 /** The local tile wears the hat the signed-in account chose, without waiting for the server to echo it. */
 export function syncLocalHat(hat: HatId | null): void {
-  if (state.self?.isLocal) state.self.hat = hat;
+  if (!state.self?.isLocal) return;
+  // A hat put on during the call (chosen, or claimed after registering) lands once, like one worn on joining.
+  if (hat && hat !== state.self.hat) markHatDrop(state.self);
+  state.self.hat = hat;
 }
 
 /** The local tile shows an avatar changed in the lobby's settings without a rejoin. */

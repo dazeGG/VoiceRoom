@@ -92,7 +92,7 @@ function toggleHeart(option: HatPickerOption): void {
         <IconButton
           v-if="!compact && hatOf(option) && !option.locked"
           class="ui-hat-choice__heart"
-          :label="heartLabel"
+          :label="heartLabel ?? ''"
           :size="24"
           :tooltip="false"
           :disabled="disabled"

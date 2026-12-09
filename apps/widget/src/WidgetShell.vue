@@ -54,6 +54,7 @@ const participants = computed(() =>
     self: peer.isLocal,
     muted: peer.isLocal ? isMicrophoneShownMuted() || peer.serverMuted : peer.muted || peer.serverMuted,
     speaking: peer.speaking,
+    hat: peer.hat ?? null,
     cameraStream: entry.cameraAllowed && peer.camera ? peer.cameraStream : null
   }))
 );

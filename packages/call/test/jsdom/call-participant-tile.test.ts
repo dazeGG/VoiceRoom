@@ -153,3 +153,36 @@ test('a tile without a hint draws no hint wrapper', () => {
   const view = render(ParticipantTile, { props: hatProps });
   expect(view.container.querySelector('.ui-hat-hint')).toBeNull();
 });
+
+test('a tile draws the participant’s hat, or what the viewer sees in its place, and offers the try-on slot', () => {
+  const view = render(ParticipantTile, {
+    props: {
+      participant: {
+        id: 'me',
+        name: 'Гоша',
+        isLocal: true,
+        speaking: false,
+        muted: false,
+        deafened: false,
+        screen: false,
+        cameraStream: null,
+        statusLabel: '',
+        hat: 'knit'
+      },
+      avatar: { initials: 'Г', src: null, background: 'var(--avatar-blue-bg)', foreground: 'var(--avatar-blue-ink)' },
+      viewing: false,
+      mirrored: false,
+      screenRequesting: false
+    },
+    slots: { tryon: '<button type="button">Примерить шапку</button>' }
+  });
+  const hat = () => view.container.querySelector('.ui-avatar-hat')?.getAttribute('data-hat');
+
+  expect(hat()).toBe('knit');
+  expect(screen.getByRole('button', { name: 'Примерить шапку' })).toBeTruthy();
+  return view.rerender({ hatView: 'ghost' }).then(async () => {
+    expect(hat()).toBe('ghost');
+    await view.rerender({ hatView: null });
+    expect(hat()).toBe('knit');
+  });
+});

@@ -4,6 +4,7 @@ import { Button, ParticipantTileFace, type ParticipantTileFaceProps } from '@voi
 import { MonitorPlay } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
 import type { HatId } from '@voiceroom/shared/contracts/hats';
+import type { AvatarHatKind } from '@voiceroom/ui-kit/components';
 import { presentRemoteCamera } from '../engine/services/livekit/remote-participants';
 import type { Participant } from '../engine/core/types';
 import { keepVideoFitted } from '../engine/ui/video-fit';
@@ -17,7 +18,8 @@ const {
   viewing,
   contextMenu,
   staticTile,
-  hatHint = null
+  hatHint = null,
+  hatView = null
 } = defineProps<{
   participant: Pick<
     Participant,
@@ -26,6 +28,8 @@ const {
   avatar: CallAvatar;
   /** The card about someone else's hat; none on your own tile. */
   hatHint?: ParticipantTileFaceProps['hatHint'] | null;
+  /** What to draw on the avatar instead of the participant's own hat (a guest's ghost or try-on, seen by them only); none means the participant's own. */
+  hatView?: AvatarHatKind | null;
   variant?: 'grid' | 'focus' | 'strip';
   state?: ParticipantTileFaceProps['state'];
   viewing: boolean;
@@ -45,6 +49,8 @@ const emit = defineEmits<{
 defineSlots<{
   name?(): unknown;
   badge?(): unknown;
+  /** Beside the screen action under the name, e.g. the guest's «Примерить шапку». */
+  tryon?(): unknown;
 }>();
 
 const tile = ref<HTMLElement | null>(null);
@@ -156,7 +162,7 @@ function handleKeydown(event: KeyboardEvent): void {
       :name="participant.name"
       :initials="avatar.initials"
       :avatar-src="avatar.src"
-      :hat="participant.hat"
+      :hat="hatView ?? participant.hat"
       :hat-hint="hatHint ?? undefined"
       :hat-motion="participant.hatDrop ? 'putOn' : 'still'"
       :local="participant.isLocal"
@@ -179,6 +185,7 @@ function handleKeydown(event: KeyboardEvent): void {
         <template #icon><MonitorPlay aria-hidden="true" /></template>
         <span>{{ screenActionLabel }}</span>
       </Button>
+      <slot name="tryon" />
     </ParticipantTileFace>
   </div>
 </template>
