@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 // Plain TypeScript (ESLint and type-coverage) cannot read Vue SFCs.
 // vue-tsc resolves each component itself and checks its actual props.
 declare module '*.vue' {

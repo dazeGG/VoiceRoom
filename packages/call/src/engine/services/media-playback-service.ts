@@ -19,6 +19,7 @@ import {
 
 import { createLogger, errorContext } from '../diagnostics';
 import { nativeReceiveRoute } from '../core/native-receive-route';
+import { preloadCueSet } from '../media/cue-files';
 
 const log = createLogger('room:playback');
 
@@ -163,6 +164,7 @@ function shouldAttemptAudioUnlock(): boolean {
 
 export async function unlockAudio(): Promise<void> {
   await unlockAudioBus();
+  preloadCueSet(getSharedAudioContext());
   // Voices on the direct path are unmuted media elements: a play() the
   // browser refused before this gesture has to be retried now.
   syncRemoteAudioPlayback();

@@ -1,4 +1,11 @@
-import { NOTIFICATION_VOLUME_BOOST, PEER_JOIN_CUE_DEDUPE_MS, STREAM_VIEWER_CUE_DEDUPE_MS } from '../core/config';
+import { watch } from 'vue';
+import {
+  NOTIFICATION_VOLUME_BOOST,
+  PEER_JOIN_CUE_DEDUPE_MS,
+  RECORDED_CUE_GAIN,
+  STREAM_VIEWER_CUE_DEDUPE_MS
+} from '../core/config';
+import { getCueBuffer, whenCueSettled, type CueFileId } from './cue-files';
 import { getInstalledCallPorts } from '../ports';
 import { state } from '../core/room-runtime.store';
 import {
@@ -27,6 +34,79 @@ function getCueGain(value: number): number {
   return value * NOTIFICATION_VOLUME_BOOST;
 }
 
+interface RecordedPlayback {
+  loop?: boolean;
+  signal?: AbortSignal | undefined;
+}
+
+// A recorded cue goes through the same 'sfx' bus as the oscillator cues, so the
+// notification volume and the native-owner silence apply. A loop also follows the
+// suppression state (do not disturb, deafen) for as long as it plays.
+function playBuffer(context: AudioContext, buffer: AudioBuffer, { loop = false, signal }: RecordedPlayback): void {
+  if (signal?.aborted) return;
+  const source = context.createBufferSource();
+  const gain = context.createGain();
+  source.buffer = buffer;
+  source.loop = loop;
+  gain.gain.value = RECORDED_CUE_GAIN;
+  source.connect(gain);
+  gain.connect(getAudioBusInput('sfx'));
+  const stopWatching = loop
+    ? watch(
+        isCuePlaybackSuppressed,
+        (suppressed) => {
+          gain.gain.value = suppressed ? 0 : RECORDED_CUE_GAIN;
+        },
+        { immediate: true }
+      )
+    : undefined;
+  const stop = () => {
+    try {
+      source.stop();
+    } catch {
+      // Already stopped.
+    }
+  };
+  signal?.addEventListener('abort', stop, { once: true });
+  source.addEventListener('ended', () => {
+    stopWatching?.();
+    signal?.removeEventListener('abort', stop);
+    source.disconnect();
+    gain.disconnect();
+  });
+  source.start();
+}
+
+/** Plays the recorded file when it is decoded and the context runs; otherwise runs the oscillator cue. */
+function playRecorded(id: CueFileId, fallback: () => void, stopSignal?: AbortSignal): void {
+  try {
+    const context = getSharedAudioContext();
+    const buffer = getCueBuffer(context, id);
+    if (buffer) {
+      if (context.state === 'running') playBuffer(context, buffer, { signal: stopSignal });
+      else if (!stopSignal) queueAudioUnlock();
+      return;
+    }
+  } catch (error) {
+    log.warn(`${id} recording unavailable`, errorContext(error));
+  }
+  fallback();
+}
+
+/** Starts a seamless loop of a recorded cue; false when the file is not ready, so the caller falls back. */
+function startRecordedLoop(id: CueFileId, signal: AbortSignal): boolean {
+  try {
+    const context = getSharedAudioContext();
+    const buffer = getCueBuffer(context, id);
+    if (!buffer || context.state !== 'running') return false;
+    playBuffer(context, buffer, { loop: true, signal });
+    return true;
+  } catch (error) {
+    log.warn(`${id} loop unavailable`, errorContext(error));
+    return false;
+  }
+}
+
 function playCallCue(cue: PrivateMediaCue, play: () => void, allowDeafened = false) {
   const suppressed = () =>
     allowDeafened
@@ -45,6 +125,11 @@ interface CueNote {
   start?: number;
   duration?: number;
   type?: OscillatorType;
+}
+
+function playSequenceCue(id: CueFileId, notes: CueNote[], label: string): void {
+  if (isCuePlaybackSuppressed()) return;
+  playRecorded(id, () => playCueSequence(notes, label));
 }
 
 function playCueSequence(notes: CueNote[], label: string, stopSignal?: AbortSignal): void {
@@ -91,7 +176,8 @@ function playCueSequence(notes: CueNote[], label: string, stopSignal?: AbortSign
 }
 
 export function playDirectMessageCue(): void {
-  playCueSequence(
+  playSequenceCue(
+    'dm',
     [
       { frequency: 660, peak: 0.03, duration: 0.105 },
       { frequency: 880, peak: 0.026, start: 0.075, duration: 0.12 }
@@ -107,7 +193,8 @@ export function playVoiceLostCue(): void {
   const now = Date.now();
   if (now - lastVoiceLostCueAt < VOICE_LOST_CUE_DEDUPE_MS) return;
   lastVoiceLostCueAt = now;
-  playCueSequence(
+  playSequenceCue(
+    'voice-lost',
     [
       { frequency: 620, peak: 0.027, duration: 0.075, type: 'triangle' },
       { frequency: 410, peak: 0.024, duration: 0.085, type: 'triangle' },
@@ -132,7 +219,8 @@ export function playRoomChatMessageCue(messageId?: string): void {
     if (roomChatCueTimes.has(messageId)) return;
     roomChatCueTimes.set(messageId, now);
   }
-  playCueSequence(
+  playSequenceCue(
+    'room-chat',
     [
       { frequency: 587, peak: 0.026, duration: 0.095 },
       { frequency: 784, peak: 0.024, start: 0.065, duration: 0.11 }
@@ -142,7 +230,8 @@ export function playRoomChatMessageCue(messageId?: string): void {
 }
 
 export function playFriendRequestCue(): void {
-  playCueSequence(
+  playSequenceCue(
+    'friend-request',
     [
       { frequency: 523, peak: 0.028, duration: 0.11 },
       { frequency: 659, peak: 0.03, start: 0.085, duration: 0.11 },
@@ -153,7 +242,8 @@ export function playFriendRequestCue(): void {
 }
 
 export function playFriendAcceptedCue(): void {
-  playCueSequence(
+  playSequenceCue(
+    'friend-accepted',
     [
       { frequency: 587, peak: 0.028, duration: 0.1 },
       { frequency: 740, peak: 0.03, start: 0.08, duration: 0.11 },
@@ -163,7 +253,7 @@ export function playFriendAcceptedCue(): void {
   );
 }
 
-export function playRingCue(stopSignal?: AbortSignal): void {
+function playRingOscillators(stopSignal?: AbortSignal): void {
   if (stopSignal?.aborted) return;
   playCueSequence(
     [
@@ -177,11 +267,31 @@ export function playRingCue(stopSignal?: AbortSignal): void {
   );
 }
 
+export function playRingCue(stopSignal?: AbortSignal): void {
+  if (stopSignal?.aborted || isCuePlaybackSuppressed()) return;
+  playRecorded('ring', () => playRingOscillators(stopSignal), stopSignal);
+}
+
+// The ringtone file loops without gaps until the signal aborts. While it is not
+// decoded yet, or could not be, the old oscillator ring repeats every 3 s and the
+// loop takes over as soon as the file is ready.
 export function startCallRinger(signal: AbortSignal): void {
   if (signal.aborted) return;
-  playRingCue(signal);
-  const interval = setInterval(() => playRingCue(signal), 3_000);
+  const tick = () => {
+    if (signal.aborted) return;
+    if (startRecordedLoop('ringtone', signal)) clearInterval(interval);
+    else playRingOscillators(signal);
+  };
+  const interval = setInterval(tick, 3_000);
   signal.addEventListener('abort', () => clearInterval(interval), { once: true });
+  tick();
+}
+
+/** The caller's `ringback` loop while the call rings; no oscillator exists for it, so it waits for the file. */
+export async function startCallRingback(signal: AbortSignal): Promise<void> {
+  if (signal.aborted || startRecordedLoop('ringback', signal)) return;
+  await whenCueSettled('ringback');
+  if (!signal.aborted) startRecordedLoop('ringback', signal);
 }
 
 export async function waitForCallRingerAudio(signal: AbortSignal): Promise<boolean> {
@@ -251,7 +361,7 @@ function shouldPlayStreamViewerCue(type: 'join' | 'leave'): boolean {
 }
 
 export function playPeerCue(type: 'join' | 'leave'): void {
-  playCallCue(`peer-${type}`, () => renderPeerCue(type));
+  playCallCue(`peer-${type}`, () => playRecorded(`peer-${type}`, () => renderPeerCue(type)));
 }
 
 function renderPeerCue(type: 'join' | 'leave'): void {
@@ -293,7 +403,9 @@ function renderPeerCue(type: 'join' | 'leave'): void {
 }
 
 export function playMicCue(muted: boolean): void {
-  playCallCue(muted ? 'mic-mute' : 'mic-unmute', () => renderMicCue(muted));
+  playCallCue(muted ? 'mic-mute' : 'mic-unmute', () =>
+    playRecorded(muted ? 'mic-mute' : 'mic-unmute', () => renderMicCue(muted))
+  );
 }
 
 function renderMicCue(muted: boolean): void {
@@ -342,7 +454,11 @@ function renderMicCue(muted: boolean): void {
 }
 
 export function playOutputCue(muted: boolean): void {
-  playCallCue(muted ? 'output-mute' : 'output-unmute', () => renderOutputCue(muted), true);
+  playCallCue(
+    muted ? 'output-mute' : 'output-unmute',
+    () => playRecorded(muted ? 'output-mute' : 'output-unmute', () => renderOutputCue(muted)),
+    true
+  );
 }
 
 function renderOutputCue(muted: boolean): void {
@@ -383,7 +499,7 @@ function renderOutputCue(muted: boolean): void {
 }
 
 export function playStreamCue(type: 'start' | 'stop'): void {
-  playCallCue(`stream-${type}`, () => renderStreamCue(type));
+  playCallCue(`stream-${type}`, () => playRecorded(`stream-${type}`, () => renderStreamCue(type)));
 }
 
 function renderStreamCue(type: 'start' | 'stop'): void {
@@ -427,7 +543,7 @@ function renderStreamCue(type: 'start' | 'stop'): void {
 export function playStreamViewerCue(type: 'join' | 'leave'): void {
   if (isCuePlaybackSuppressed()) return;
   if (!shouldPlayStreamViewerCue(type)) return;
-  playCallCue(`stream-viewer-${type}`, () => renderStreamViewerCue(type));
+  playCallCue(`stream-viewer-${type}`, () => playRecorded(`stream-viewer-${type}`, () => renderStreamViewerCue(type)));
 }
 
 function renderStreamViewerCue(type: 'join' | 'leave'): void {

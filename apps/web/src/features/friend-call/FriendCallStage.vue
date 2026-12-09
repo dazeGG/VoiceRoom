@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, watchEffect } from 'vue';
+import { computed, onBeforeUnmount, watch, watchEffect } from 'vue';
 import { Maximize2, Minimize2, Mic, MicOff, Phone, PhoneOff } from '@lucide/vue';
 import { Avatar, Button, Callout, IconButton } from '@voiceroom/ui-kit/components';
 import { useVoiceSessionStore } from '@voiceroom/call/engine';
@@ -19,6 +19,7 @@ import FriendCallTiles from './FriendCallTiles.vue';
 import FriendCallSecurity from './FriendCallSecurity.vue';
 import type { FriendCallStatus } from './use-friend-call-status';
 import { callPeer, useFriendCallStore } from './friend-call.store';
+import { ringbackOnThisDevice } from './call-ringer';
 
 const { call, status, portrait, expanded } = defineProps<{
   call: CallSnapshot;
@@ -43,6 +44,20 @@ const showPlaceholder = computed(
 const canRingAgain = computed(() => call.allowedActions.includes('re-ring'));
 const dockAutoHides = computed(
   () => canAutoHideDock.value && !portrait && hasEngine.value && !showPlaceholder.value && status.deadline === undefined
+);
+
+// The caller hears the ringback while their own attempt rings; every other phase,
+// and closing this view, aborts it.
+const ringsBack = computed(() => status.ringing && call.attemptInviterUserId === calls.userId);
+watch(
+  ringsBack,
+  (rings, _, onCleanup) => {
+    if (!rings) return;
+    const controller = new AbortController();
+    onCleanup(() => controller.abort());
+    void ringbackOnThisDevice(controller.signal);
+  },
+  { immediate: true }
 );
 
 watchEffect(() => {

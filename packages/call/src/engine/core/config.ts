@@ -20,6 +20,16 @@ export const GATE_HOLD_MS = 140;
 export const GATE_PROCESSOR_BUFFER_SIZE = 2048;
 export const GATE_RELEASE_MS = 160;
 export const NOTIFICATION_VOLUME_BOOST = 5;
+// Recorded cue files play at unity gain. The files are loudness-matched to the
+// oscillator cues AFTER NOTIFICATION_VOLUME_BOOST (the reference RMS in the sound
+// manifest is the boosted cue: the DM cue peaks at 0.03 * 5 = 0.15, about -16.5 dBFS,
+// against -17.3 dBFS for its file), so boosting a file again would play it about
+// 14 dB too loud. Files share the 'sfx' bus, which applies the notification volume.
+export const RECORDED_CUE_GAIN = 1;
+// One-line revert: false plays the old oscillators for the 15 short UI cues of the
+// standard (marimba) set until the owner confirms them. The call melodies
+// (ringtone, ringback, ring) stay recorded, and the New Year set is unaffected.
+export const RECORDED_STANDARD_UI_CUES = true;
 export const NOTIFICATION_VOLUME_STORAGE_KEY = 'voice-room:notification-volume';
 export const DEFAULT_NOTIFICATION_VOLUME = 100;
 export const MAX_NOTIFICATION_VOLUME = 200;
