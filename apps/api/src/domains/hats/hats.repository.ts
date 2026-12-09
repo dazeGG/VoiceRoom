@@ -7,7 +7,7 @@ import { cleanHat } from './hats.policy.ts';
 export async function readHatState(db: Database, userId: string) {
   const user = await db
     .selectFrom('users')
-    .select(['hat_worn', 'hat_heart'])
+    .select(['hat_worn', 'hat_heart', sql<boolean>`metadata ? 'hatPromoHiddenAt'`.as('promo_hidden')])
     .where('id', '=', userId)
     .executeTakeFirst();
   if (!user) return null;
@@ -20,6 +20,7 @@ export async function readHatState(db: Database, userId: string) {
   return {
     worn: cleanHat(user.hat_worn),
     heart: cleanHat(user.hat_heart),
+    promoHidden: user.promo_hidden,
     earned: earned.flatMap((row) => cleanHat(row.hat) ?? [])
   };
 }
@@ -59,4 +60,18 @@ export async function voiceMinutesSince(db: Database, userId: string, since: num
     WHERE user_id = ${userId} AND joined_at >= ${new Date(since)}
   `.execute(db);
   return Math.floor(Number(rows[0]?.seconds ?? 0) / 60);
+}
+
+/** Hides the sidebar card about hats for good; the first time wins. */
+export async function hideHatPromo(db: Database, userId: string, now: number) {
+  await db
+    .updateTable('users')
+    .set({
+      metadata: sql`CASE
+        WHEN metadata ? 'hatPromoHiddenAt' THEN metadata
+        ELSE jsonb_set(metadata, '{hatPromoHiddenAt}', to_jsonb(${Math.trunc(now)}::bigint), true)
+      END`
+    })
+    .where('id', '=', userId)
+    .execute();
 }

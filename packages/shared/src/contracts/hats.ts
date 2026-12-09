@@ -59,6 +59,8 @@ export const MyHats = Type.Object({
   heart: Nullable(HatId),
   /** Only the hats earned by a rule; `santa` and `knit` are always available. */
   earned: Type.Array(HatId),
+  /** The account dismissed (or answered) the sidebar card about hats; absent from an older server means shown. */
+  promoHidden: Type.Optional(Type.Boolean()),
   progress: Type.Object({
     antlersMinutes: Type.Integer({ minimum: 0 }),
     antlersGoalMinutes: Type.Literal(ANTLERS_GOAL_MINUTES)

@@ -17,6 +17,7 @@ import {
 } from './hats.policy.ts';
 import {
   grantHat,
+  hideHatPromo,
   lockHatOwner,
   readHatState,
   saveHeartHat,
@@ -48,6 +49,7 @@ export function createHatsService(deps: HatsServiceDeps) {
       season,
       worn: state.worn,
       heart: state.heart,
+      promoHidden: state.promoHidden,
       earned: state.earned,
       progress: {
         antlersMinutes: state.earned.includes('antlers')
@@ -90,7 +92,14 @@ export function createHatsService(deps: HatsServiceDeps) {
           throw new DomainError('hat_not_available', 403, 'Эта шапка вам пока недоступна');
       }
       await saveWornHat(tx, userId, hat);
+      // Choosing a hat answers the sidebar card, so it stays away after a later take-off.
+      if (hat) await hideHatPromo(tx, userId, at);
     });
+  }
+
+  /** The sidebar card about hats was dismissed; it stays hidden on every device. */
+  function hidePromo(userId: string) {
+    return change(userId, (tx, _state, at) => hideHatPromo(tx, userId, at));
   }
 
   /** The heart hat shows on the profile card after the season, so it may change at any time. */
@@ -113,6 +122,7 @@ export function createHatsService(deps: HatsServiceDeps) {
       if (state.worn) return;
       if (partyNow) await grantHat(tx, userId, 'party', at);
       await saveWornHat(tx, userId, canWearHat(hat, state.earned) || partyNow ? hat : 'santa');
+      await hideHatPromo(tx, userId, at);
     });
   }
 
@@ -163,7 +173,7 @@ export function createHatsService(deps: HatsServiceDeps) {
     }
   }
 
-  return { get, setWorn, setHeart, claim, voiceJoined, staysRecorded };
+  return { get, setWorn, setHeart, hidePromo, claim, voiceJoined, staysRecorded };
 }
 
 export type HatsService = ReturnType<typeof createHatsService>;

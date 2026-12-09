@@ -112,6 +112,7 @@ test(
       season: true,
       worn: null,
       heart: null,
+      promoHidden: false,
       earned: [],
       progress: { antlersMinutes: 0, antlersGoalMinutes: 600 }
     });
@@ -135,6 +136,35 @@ test(
     assert.equal((await hatsOf(ann)).heart, 'santa');
   }
 );
+
+test('the sidebar card stays hidden once dismissed or answered by choosing a hat', { skip }, async (t) => {
+  const { register, hatsOf, put, app } = await start(t, DEC_20);
+  const dismissed = await register('dismissed');
+  const chose = await register('chose');
+  const untouched = await register('untouched');
+
+  const hide = await app.inject({
+    method: 'POST',
+    url: '/api/hats/promo-hidden',
+    headers: { cookie: dismissed.cookie }
+  });
+  assert.equal(hide.statusCode, 200, hide.body);
+  assert.equal(checked(MyHatsResponse, hide.json<unknown>()).hats.promoHidden, true);
+  assert.equal(
+    (await app.inject({ method: 'POST', url: '/api/hats/promo-hidden', headers: { cookie: dismissed.cookie } }))
+      .statusCode,
+    200
+  );
+  assert.equal((await hatsOf(dismissed)).promoHidden, true);
+
+  assert.equal((await hatsOf(chose)).promoHidden, false);
+  assert.equal((await put(chose, 'worn', 'santa')).statusCode, 200);
+  assert.equal((await put(chose, 'worn', null)).statusCode, 200);
+  assert.equal((await hatsOf(chose)).promoHidden, true, 'a later take-off does not bring the card back');
+
+  assert.equal((await hatsOf(untouched)).promoHidden, false);
+  assert.equal((await app.inject({ method: 'POST', url: '/api/hats/promo-hidden' })).statusCode, 401);
+});
 
 test('the hat routes need a signed-in account', { skip }, async (t) => {
   const { app } = await start(t, DEC_20);

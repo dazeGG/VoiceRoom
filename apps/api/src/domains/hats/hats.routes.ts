@@ -24,6 +24,11 @@ export function registerHatsRoutes(root: FastifyInstance, ctx: ApiContext, hats:
     return { ok: true as const, hats: await hats.setHeart(user.id, request.body.hat) };
   });
 
+  app.post('/api/hats/promo-hidden', { schema: { response } }, async (request) => {
+    const { user } = await requireSession(ctx, request);
+    return { ok: true as const, hats: await hats.hidePromo(user.id) };
+  });
+
   app.post('/api/hats/claim', { schema: { body: ClaimGuestHatBody, response } }, async (request) => {
     const { user } = await requireSession(ctx, request);
     return { ok: true as const, hats: await hats.claim(user.id, request.body.hat) };
