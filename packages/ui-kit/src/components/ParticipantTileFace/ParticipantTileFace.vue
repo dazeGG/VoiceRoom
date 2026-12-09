@@ -4,10 +4,12 @@ import { VisuallyHidden } from 'reka-ui';
 import { computed } from 'vue';
 import { t } from '../../i18n';
 import Avatar from '../Avatar/Avatar.vue';
+import HatHint from '../HatHint/HatHint.vue';
 import Spinner from '../Spinner/Spinner.vue';
 import type { ParticipantTileFaceProps } from './types';
 
 const props = withDefaults(defineProps<ParticipantTileFaceProps>(), { state: 'connected' });
+const emit = defineEmits<{ hatAction: [] }>();
 const status = computed(() => {
   if (props.state === 'reconnecting') return t('Подключаемся…');
   if (props.state === 'absent') return t('Не в звонке');
@@ -30,17 +32,28 @@ defineSlots<{
     }"
     aria-hidden="true"
   >
-    <Avatar
-      class="participant__avatar"
-      :name="name"
-      :src="avatarSrc"
+    <HatHint
       :hat="hat"
-      :hat-motion="hatMotion"
-      background="var(--participant-pastel)"
-      foreground="var(--participant-avatar-fg)"
+      :label="hatHint?.label"
+      :rule="hatHint?.rule"
+      :action-label="hatHint?.actionLabel"
+      :disabled="!hatHint"
+      :focusable="false"
+      still
+      @action="emit('hatAction')"
     >
-      <template #fallback>{{ initials }}</template>
-    </Avatar>
+      <Avatar
+        class="participant__avatar"
+        :name="name"
+        :src="avatarSrc"
+        :hat="hat"
+        :hat-motion="hatMotion"
+        background="var(--participant-pastel)"
+        foreground="var(--participant-avatar-fg)"
+      >
+        <template #fallback>{{ initials }}</template>
+      </Avatar>
+    </HatHint>
   </div>
   <div class="participant__copy">
     <h2 class="participant__heading">

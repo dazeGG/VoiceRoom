@@ -1,6 +1,7 @@
 export * from './components/Avatar';
 export * from './components/AvatarHat';
 export * from './components/AvatarStack';
+export * from './components/HatHint';
 export * from './components/HatPicker';
 export * from './components/Badge';
 export * from './components/ListItem';
