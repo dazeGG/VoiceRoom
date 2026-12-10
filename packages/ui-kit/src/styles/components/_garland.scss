@@ -1,8 +1,10 @@
-// A string of bulbs. The SVG is as wide as its container and clips the drawing.
+// Each string follows its header's width and shares the same anchoring height.
 .ui-garland {
   display: block;
-  width: 100%;
-  overflow: hidden;
+  flex: none;
+  inline-size: 100%;
+  block-size: var(--vr-garland-height);
+  overflow: clip;
   pointer-events: none;
 }
 

@@ -1,5 +1,5 @@
-import { render } from '@testing-library/vue';
-import { expect, test } from 'vitest';
+import { render, waitFor } from '@testing-library/vue';
+import { afterEach, expect, test, vi } from 'vitest';
 import { Garland, LightTree, MascotIcon, Snowfall } from '@voiceroom/ui-kit/components';
 import garlandCss from '../../src/styles/components/_garland.scss?inline';
 import lightTreeCss from '../../src/styles/components/_light-tree.scss?inline';
@@ -29,22 +29,60 @@ function stilledUnderReducedMotion(css: string): string[] {
 
 const wireOf = (container: Element) => container.querySelector('.ui-garland__wire')?.getAttribute('d');
 
-test('a garland is decorative, hangs a bulb on every swag and is still by default', () => {
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+test('a garland is decorative, hangs a bulb on every swag and is still by default', async () => {
+  vi.spyOn(SVGElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 240, 28));
   const { container } = render(Garland);
   const svg = container.querySelector('svg');
 
   expect(svg?.getAttribute('aria-hidden')).toBe('true');
-  expect(container.querySelectorAll('.ui-garland__bulb').length).toBeGreaterThan(50);
+  await waitFor(() => expect(container.querySelectorAll('.ui-garland__bulb')).toHaveLength(6));
   expect(svg?.classList.contains('ui-garland--twinkle')).toBe(false);
 });
 
-test('a garland seed fixes its shape: the same seed repeats it and another seed changes it', () => {
+test('a garland seed repeats the bulbs and leaves the wire fixed', async () => {
+  vi.spyOn(SVGElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 240, 28));
   const first = render(Garland, { props: { seed: 7 } });
   const same = render(Garland, { props: { seed: 7 } });
   const other = render(Garland, { props: { seed: 11 } });
 
-  expect(wireOf(first.container)).toBe(wireOf(same.container));
-  expect(wireOf(other.container)).not.toBe(wireOf(first.container));
+  const bulbs = (container: Element) =>
+    [...container.querySelectorAll('.ui-garland__bulb')].map((bulb) => bulb.outerHTML);
+  await waitFor(() => expect(bulbs(other.container)).toHaveLength(6));
+  expect(wireOf(first.container)).toBe(wireOf(other.container));
+  expect(bulbs(first.container)).toEqual(bulbs(same.container));
+  expect(bulbs(first.container)).not.toEqual(bulbs(other.container));
+});
+
+test('resizing reanchors the wire with whole swags and a constant sag', async () => {
+  let resize: ((width: number) => void) | undefined;
+  const disconnect = vi.fn();
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(notify: (entries: { contentRect: DOMRect }[]) => void) {
+        resize = (width) => notify([{ contentRect: new DOMRect(0, 0, width, 28) }]);
+      }
+
+      observe() {}
+      disconnect = disconnect;
+    }
+  );
+  const view = render(Garland);
+  const { container } = view;
+  resize?.(48);
+  await waitFor(() => expect(wireOf(container)).toBe('M0 2 Q24.000 18 48.000 2'));
+  expect(container.querySelectorAll('.ui-garland__bulb')).toHaveLength(1);
+
+  resize?.(242.5);
+  await waitFor(() => expect(wireOf(container)).toMatch(/^M0 2 Q.*18 242\.500 2$/));
+  expect(container.querySelectorAll('.ui-garland__bulb')).toHaveLength(6);
+  view.unmount();
+  expect(disconnect).toHaveBeenCalledOnce();
 });
 
 test('a garland twinkles only when asked, and reduced motion stills the twinkle', () => {
@@ -87,6 +125,7 @@ test('the light tree is decorative, scales with its size and keeps the drift opt
 
   const bare = render(LightTree, { props: { drift: false } });
   expect(bare.container.querySelector('.ui-light-tree__drift')).toBeNull();
+  expect(svg?.querySelectorAll('path')).toHaveLength(bare.container.querySelectorAll('svg path').length + 1);
 });
 
 test('the light tree twinkles by default and reduced motion stills the lights', () => {

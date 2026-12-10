@@ -9,6 +9,13 @@
 .theme--graphite-volt {
   // One height for the room top bar and the side panel header, so their divider lines meet.
   --vr-room-head-h: 69px;
+  // Page chrome and transient surfaces share this order across the app root.
+  --vr-layer-sidebar-peek: 20;
+  --vr-layer-dialog: 40;
+  --vr-layer-popover: 50;
+  --vr-layer-floating: 150;
+  --vr-layer-toast: 600;
+  --vr-garland-height: 28px;
   color-scheme: dark;
 
   --vr-bg: oklch(15.5% 0.005 260);

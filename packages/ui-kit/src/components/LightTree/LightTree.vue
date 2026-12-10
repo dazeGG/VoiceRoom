@@ -28,14 +28,11 @@ const height = computed(() => Math.round((props.size * 280) / 220));
       :cy="light.y"
       :r="light.r"
     />
-    <g v-if="drift">
-      <path
-        class="ui-light-tree__drift"
-        d="M4 278 Q14 258 48 260 Q78 248 110 254 Q146 246 176 258 Q208 256 216 278 Z"
-      />
-      <path class="ui-light-tree__ridge" d="M30 262 Q60 252 92 256" />
-      <path class="ui-light-tree__ridge ui-light-tree__ridge--thin" d="M128 252 Q158 248 186 258" />
-    </g>
+    <path
+      v-if="drift"
+      class="ui-light-tree__drift"
+      d="M4 278 C14 259 36 261 58 256 S91 250 110 254 C132 247 157 253 177 257 S208 262 216 278 Z"
+    />
     <g
       v-for="(light, index) in shape.front"
       :key="`front-${index}`"

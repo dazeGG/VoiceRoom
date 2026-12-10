@@ -2,7 +2,7 @@
   position: fixed;
   right: var(--space-16);
   bottom: var(--space-24);
-  z-index: 600;
+  z-index: var(--vr-layer-toast);
   display: grid;
   gap: var(--space-8);
   margin: 0;
