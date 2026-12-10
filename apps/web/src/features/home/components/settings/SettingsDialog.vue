@@ -5,12 +5,25 @@ import { Button, NavList, NavListGroup, NavListItem, Dialog } from '@voiceroom/u
 // another tab before saving.
 import { t } from '@/shared/i18n';
 import { readDesktopRuntime } from '@/platform/desktop-system';
-import { Bell, Keyboard, Lock, LogOut, MessageSquare, Mic, Monitor, Palette, ShieldCheck, User } from '@lucide/vue';
-import { computed, onMounted, reactive, type Component } from 'vue';
+import {
+  Bell,
+  Keyboard,
+  Lock,
+  LogOut,
+  MessageSquare,
+  Mic,
+  Monitor,
+  Palette,
+  ShieldCheck,
+  Ticket,
+  User
+} from '@lucide/vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, useId, type Component } from 'vue';
 import type { AuthUser, OwnedRoom } from '@/api/auth';
 import type { PublicUser } from '@/api/friends';
 import LegalLinks from '@/shared/components/LegalLinks.vue';
 import { useNotificationPreferencesStore } from '@/shared/notifications/preferences.store';
+import { readStorage, writeStorage } from '@/shared/storage';
 import { usePushNotificationsStore } from '../../model/push-notifications.store';
 import { readSettingsSupport } from '../../model/settings-support';
 import type { ToastOptions } from '../../model/toasts.store';
@@ -22,7 +35,7 @@ import AppSettings from './AppSettings.vue';
 import HotkeySettings from './HotkeySettings.vue';
 import NotificationSettings from './NotificationSettings.vue';
 import PrivacySettings from './PrivacySettings.vue';
-import PromoCodeEntry from './PromoCodeEntry.vue';
+import PromoCodeDialog from './PromoCodeDialog.vue';
 import ProfileSettings from './ProfileSettings.vue';
 import SoundSettings from './SoundSettings.vue';
 import type { SettingsTab } from './types';
@@ -49,8 +62,14 @@ const support = readSettingsSupport();
 // On the web the tab offers the desktop builds; in the app, its own settings.
 const appTab =
   !support.desktopApp || support.autostart || support.overlay || Boolean(readDesktopRuntime()?.version || props.user);
-const promoEntry = computed(() => Boolean(props.user && !props.guest));
-const webBuildVersion = import.meta.env.VITE_APP_VERSION;
+const PROMO_PRESS_COUNT = 10;
+const PROMO_PRESS_WINDOW_MS = 3000;
+const appNavId = useId();
+const promoKey = props.user && !props.guest ? `voiceroom.promoEntry.${props.user.id}` : null;
+const promoRevealed = ref(promoKey !== null && readStorage(promoKey) === '1');
+const promoOpen = ref(false);
+let promoPresses = 0;
+let firstPromoPress = 0;
 // The dialog remounts for another account, so the first user is the one.
 const profile = reactive(useProfileDraft(props.user, props.guest));
 
@@ -128,11 +147,34 @@ const visibleNavItems = computed(() => (props.guest ? navItems.filter(({ id }) =
 
 const toast = (...args: [message: string, options?: ToastOptions]): void => emit('toast', ...args);
 
+function resetOnOtherClick(event: MouseEvent): void {
+  if (!event.composedPath().some((target) => target instanceof Element && target.id === appNavId)) promoPresses = 0;
+}
+
+function selectTab(id: SettingsTab): void {
+  tab.value = id;
+  if (id !== 'app' || promoKey === null || promoRevealed.value) return;
+
+  const now = performance.now();
+  if (promoPresses === 0 || now - firstPromoPress > PROMO_PRESS_WINDOW_MS) {
+    firstPromoPress = now;
+    promoPresses = 0;
+  }
+  promoPresses += 1;
+  if (promoPresses === PROMO_PRESS_COUNT) {
+    promoRevealed.value = true;
+    writeStorage(promoKey, '1');
+    window.removeEventListener('click', resetOnOtherClick, true);
+  }
+}
+
 onMounted(() => {
+  if (promoKey !== null && !promoRevealed.value) window.addEventListener('click', resetOnOtherClick, true);
   if (props.guest) return;
   preferences.syncNotificationPermission();
   void push.syncPushNotificationState(props.user?.id ?? null);
 });
+onBeforeUnmount(() => window.removeEventListener('click', resetOnOtherClick, true));
 </script>
 
 <template>
@@ -150,15 +192,25 @@ onMounted(() => {
         <NavListGroup class="settings__nav-main">
           <NavListItem
             v-for="item in visibleNavItems"
+            :id="item.id === 'app' ? appNavId : undefined"
             :key="item.id"
             :label="item.label"
             :current="tab === item.id"
-            @click="tab = item.id"
+            @click="selectTab(item.id)"
           >
             <template #icon><component :is="item.icon" /></template>
           </NavListItem>
         </NavListGroup>
         <LegalLinks class="settings__nav-legal" compact new-tab />
+        <NavListItem
+          v-if="promoRevealed"
+          class="settings__nav-promo"
+          :label="t('Промокод')"
+          aria-haspopup="dialog"
+          @click="promoOpen = true"
+        >
+          <template #icon><Ticket /></template>
+        </NavListItem>
         <Button
           v-if="!guest"
           class="settings__nav-developer"
@@ -213,11 +265,8 @@ onMounted(() => {
           @toast="toast"
         />
         <template v-else-if="tab === 'app' && appTab">
-          <AppSettings v-if="support.desktopApp" :support="support" :promo-entry="promoEntry" @toast="toast" />
-          <template v-else>
-            <DesktopAppCard :title="t('VoiceRoom для компьютера')" embedded />
-            <PromoCodeEntry v-if="promoEntry" :label="t('Сборка {version}', { version: webBuildVersion })" />
-          </template>
+          <AppSettings v-if="support.desktopApp" :support="support" @toast="toast" />
+          <DesktopAppCard v-else :title="t('VoiceRoom для компьютера')" embedded />
         </template>
         <NotificationSettings
           v-else
@@ -229,4 +278,5 @@ onMounted(() => {
       </div>
     </div>
   </Dialog>
+  <PromoCodeDialog v-if="promoOpen" @close="promoOpen = false" />
 </template>

@@ -106,6 +106,13 @@ watchEffect(() => {
   });
 });
 
+watchEffect(() => {
+  const icon = document.getElementById('app-favicon');
+  if (icon instanceof HTMLLinkElement) {
+    icon.href = appearance.festiveDecor ? '/voiceroom-icon-festive.svg' : '/voiceroom-icon.svg';
+  }
+});
+
 onMounted(() => {
   theme.initTheme();
   appearance.initAppearance();

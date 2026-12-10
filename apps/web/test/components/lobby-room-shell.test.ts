@@ -96,7 +96,7 @@ const roomsFetches = (calls: Array<{ method: string; url: string }>): number =>
   calls.filter((call) => call.method === 'GET' && call.url === '/api/auth/rooms').length;
 
 test.each(['/app', '/r/abc123'])(
-  'one still garland spans both panels on %s and stays when the sidebar collapses',
+  'still garlands belong to the headers on %s and the rail takes over when the sidebar collapses',
   async (path) => {
     stubSplitterLayout();
     window.history.replaceState(null, '', path);
@@ -105,18 +105,19 @@ test.each(['/app', '/r/abc123'])(
     useAppearanceStore(pinia).newYearSeason = true;
     await nextTick();
 
-    const garland = container.querySelector('.lobby-shell > .lobby-shell__garland > svg');
-    expect(garland?.getAttribute('aria-hidden')).toBe('true');
-    expect(garland?.classList.contains('ui-garland--twinkle')).toBe(false);
-    expect(container.querySelectorAll('.ui-garland')).toHaveLength(1);
-
     const expand = screen.queryByRole('button', { name: 'Развернуть боковую панель' });
     if (expand) await userEvent.click(expand);
-    expect(container.querySelector('.lobby-shell:not(.lobby-shell--sidebar-collapsed) .lobby-shell__garland svg')).toBe(
-      garland
-    );
+    const sidebar = container.querySelector('#lobby-sidebar > .ui-garland');
+    const home = container.querySelector('.voice-home > .ui-garland');
+    expect(sidebar?.getAttribute('aria-hidden')).toBe('true');
+    expect(sidebar?.classList.contains('ui-garland--twinkle')).toBe(false);
+    expect(Boolean(home)).toBe(path === '/app');
+
     await userEvent.click(screen.getByRole('button', { name: 'Свернуть боковую панель' }));
-    expect(container.querySelector('.lobby-shell--sidebar-collapsed .lobby-shell__garland svg')).toBe(garland);
+    const rail = container.querySelector('.sidebar-rail > .ui-garland');
+    expect(rail?.getAttribute('aria-hidden')).toBe('true');
+    expect(rail?.classList.contains('ui-garland--twinkle')).toBe(false);
+    expect(container.querySelector('.voice-home > .ui-garland')).toBe(home);
   }
 );
 

@@ -22,6 +22,13 @@
   border-block-end: 1px solid var(--vr-line);
 }
 
+.lobby-shell--festive .sidebar-rail__brand {
+  block-size: var(--lobby-header-height);
+  align-items: start;
+  padding-block-start: var(--space-20);
+  border-block-end: 0;
+}
+
 .sidebar-rail__chats {
   display: flex;
   flex: 1;

@@ -18,6 +18,7 @@
 .lobby-shell {
   --lv-side-w: 280px;
   --lobby-sidebar-width: var(--lv-side-w);
+  --lobby-header-height: var(--vr-room-head-h);
   --lv-name: 0.84375rem;
   --lv-sub: 0.71875rem;
   --lv-gap: var(--space-16);
@@ -34,6 +35,10 @@
     var(--vr-bg);
 }
 
+.lobby-shell--festive:has(.voice-home--festive, .room-preview__header--festive) {
+  --lobby-header-height: var(--lobby-page-header-height, var(--vr-room-head-h));
+}
+
 .lobby-shell--sidebar-collapsed {
   --lobby-sidebar-width: 48px;
 }
@@ -47,13 +52,14 @@
 
 .lobby-shell--sidebar-collapsed {
   .lobby-shell__side {
-    z-index: 40;
+    z-index: var(--vr-layer-sidebar-peek);
   }
 
   .sidebar {
     position: absolute;
     inset-block: 0;
     inset-inline-start: 0;
+    inline-size: var(--lv-side-w);
     box-shadow: var(--vr-shadow-popover);
   }
 }
@@ -107,13 +113,6 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-}
-
-.lobby-shell__garland {
-  position: absolute;
-  inset: calc(var(--vr-room-head-h) - 1px) 0 auto;
-  z-index: 41; // Above the collapsed sidebar and its peek panel.
-  pointer-events: none;
 }
 
 .lobby-shell--portrait {

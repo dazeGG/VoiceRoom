@@ -25,7 +25,7 @@
 // Not here: .lobby-gear on the download trigger (SidebarDownload) is that component's.
 
 .sidebar {
-  width: var(--lv-side-w);
+  width: 100%;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -41,8 +41,11 @@
   flex: none;
 }
 
-.lobby-shell:has(.lobby-shell__garland) .sidebar__top {
-  margin-block-end: var(--space-40);
+.lobby-shell--festive .sidebar__top {
+  block-size: var(--lobby-header-height);
+  margin-block: 0;
+  align-items: flex-start;
+  padding-block-start: var(--space-8);
 }
 
 .sidebar__head {

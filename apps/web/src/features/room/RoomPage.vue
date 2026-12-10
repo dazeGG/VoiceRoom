@@ -45,7 +45,7 @@ const guestTryOn = useGuestTryOnStore();
 useGuestHatClaim();
 // In a call only a still garland hangs under the top bar: nothing moves next to the voice.
 const showGarland = computed(
-  () => !embedded.value && appearance.festiveDecor && callPage.screen === 'room' && !mobileCall.isMobileCallActive()
+  () => appearance.festiveDecor && callPage.screen === 'room' && !mobileCall.isMobileCallActive()
 );
 const localSettingsAvailable = computed(() => session.loaded && !session.user && Boolean(slots.callSettings));
 const localSettingsOpen = ref(false);
@@ -99,8 +99,10 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="roomRoot" :class="['app-shell', { 'room-embedded-shell': embedded }]">
-    <RoomTopbar :language-in-settings="embedded" />
-    <div v-if="showGarland" class="room-page__garland"><Garland /></div>
+    <div class="room-page__header" :class="{ 'room-page__header--festive': showGarland }">
+      <RoomTopbar :language-in-settings="embedded" />
+      <Garland v-if="showGarland" :seed="embedded ? 11 : 7" />
+    </div>
     <MidnightBanner />
     <StartRoomScreen />
     <RoomStage :on-open-settings="settingsAction" :settings-open="showSettings" />

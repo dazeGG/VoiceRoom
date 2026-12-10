@@ -73,7 +73,14 @@ onUnmounted(() => {
   <!-- Any touch on the call restarts the countdown that hides the controls. -->
   <div
     v-if="active"
-    :class="['mobile-call', `mobile-call--${scene.kind}`, { 'mobile-call--chrome-hidden': !mobileCall.chromeVisible }]"
+    :class="[
+      'mobile-call',
+      `mobile-call--${scene.kind}`,
+      {
+        'mobile-call--chrome-hidden': !mobileCall.chromeVisible,
+        'mobile-call--festive': appearance.festiveDecor && mobileCall.chromeVisible
+      }
+    ]"
     @pointerdown="restartChromeTimer"
   >
     <template v-if="scene.kind === 'duo'">

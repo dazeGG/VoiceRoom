@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { IconButton, ControlGroup } from '@voiceroom/ui-kit/components';
+import { IconButton, ControlGroup, Garland } from '@voiceroom/ui-kit/components';
+import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { useLocalizedText } from '@/shared/i18n/localized-text';
 
 import { t } from '@/shared/i18n';
@@ -19,6 +20,7 @@ import { getAvatarPresentation } from '@voiceroom/ui/avatar-presentation';
 import { iconSm } from '@voiceroom/ui-kit/icon-defaults';
 import { fitTiles } from '@voiceroom/ui/tile-grid';
 import { roomDisplayName } from '../../model/rooms';
+import { useFestiveHeaderHeight } from '../../model/use-festive-header-height';
 import LobbyStreamTile from './LobbyStreamTile.vue';
 import RoomPreviewChat from './RoomPreviewChat.vue';
 import RoomPreviewDock from './RoomPreviewDock.vue';
@@ -36,9 +38,17 @@ const props = withDefaults(
   { onOpenSettings: undefined }
 );
 
-const emit = defineEmits<{ enter: []; back: []; roomsChanged: []; toast: [message: string] }>();
+const emit = defineEmits<{
+  enter: [];
+  back: [];
+  headerResize: [height: number];
+  roomsChanged: [];
+  toast: [message: string];
+}>();
+useFestiveHeaderHeight((height) => emit('headerResize', height));
 
 const session = useSessionStore();
+const appearance = useAppearanceStore();
 const membership = useRoomMembershipStore();
 const roomPresence = useRoomPresenceStore();
 
@@ -159,45 +169,48 @@ function selectPanel(panel: Panel): void {
 
 <template>
   <div class="room-preview room-preview--browse" :aria-label="t('Комната {p0}', { p0: name })">
-    <header class="room-preview__top room-preview__top--browse">
-      <RoomViewHeader
-        :room="room"
-        :present-user-ids="presentUserIds"
-        :on-open-settings="onOpenSettings"
-        @back="emit('back')"
-        @rooms-changed="emit('roomsChanged')"
-        @toast="(message: string) => emit('toast', message)"
-      />
-      <div class="room-preview__actions">
-        <ControlGroup
-          class="room-panel-switches room-panel-switches--topbar"
-          :label="t('Открыть раздел панели комнаты')"
-        >
-          <IconButton
-            class="room-panel-switches__button"
-            :label="t('Чат')"
-            tooltip-side="bottom"
-            :aria-pressed="activePanel === 'chat'"
-            :size="32"
-            :dot="roomUnreadCount > 0"
-            @click="selectPanel('chat')"
+    <div class="room-preview__header" :class="{ 'room-preview__header--festive': appearance.festiveDecor }">
+      <header ref="festiveHeader" class="room-preview__top room-preview__top--browse">
+        <RoomViewHeader
+          :room="room"
+          :present-user-ids="presentUserIds"
+          :on-open-settings="onOpenSettings"
+          @back="emit('back')"
+          @rooms-changed="emit('roomsChanged')"
+          @toast="(message: string) => emit('toast', message)"
+        />
+        <div class="room-preview__actions">
+          <ControlGroup
+            class="room-panel-switches room-panel-switches--topbar"
+            :label="t('Открыть раздел панели комнаты')"
           >
-            <MessageSquare aria-hidden="true" />
-          </IconButton>
-          <IconButton
-            class="room-panel-switches__button"
-            :label="t('Участники')"
-            tooltip-side="bottom"
-            :aria-pressed="activePanel === 'participants'"
-            :size="32"
-            @click="selectPanel('participants')"
-          >
-            <Users aria-hidden="true" />
-          </IconButton>
-        </ControlGroup>
-      </div>
-    </header>
+            <IconButton
+              class="room-panel-switches__button"
+              :label="t('Чат')"
+              tooltip-side="bottom"
+              :aria-pressed="activePanel === 'chat'"
+              :size="32"
+              :dot="roomUnreadCount > 0"
+              @click="selectPanel('chat')"
+            >
+              <MessageSquare aria-hidden="true" />
+            </IconButton>
+            <IconButton
+              class="room-panel-switches__button"
+              :label="t('Участники')"
+              tooltip-side="bottom"
+              :aria-pressed="activePanel === 'participants'"
+              :size="32"
+              @click="selectPanel('participants')"
+            >
+              <Users aria-hidden="true" />
+            </IconButton>
+          </ControlGroup>
+        </div>
+      </header>
 
+      <Garland v-if="appearance.festiveDecor" :seed="11" />
+    </div>
     <div class="room-preview__content">
       <main
         class="room-preview__stage-pane room-preview__stage-pane--browse"

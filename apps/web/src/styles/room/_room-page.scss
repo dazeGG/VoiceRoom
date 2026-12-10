@@ -45,9 +45,13 @@ body.screen--room .app-shell {
   overflow: hidden;
 }
 
-body.screen--room .topbar {
+body.screen--room .room-page__header {
   grid-column: 1;
   grid-row: 1;
+  min-inline-size: 0;
+}
+
+body.screen--room .topbar {
   padding: 0 var(--space-20);
   box-sizing: border-box;
   min-height: var(--vr-room-head-h);
@@ -55,13 +59,8 @@ body.screen--room .topbar {
   container-type: inline-size;
 }
 
-.room-page__garland {
-  position: absolute;
-  top: calc(var(--vr-room-head-h) - 1px);
-  right: 0;
-  left: 0;
-  z-index: 1;
-  pointer-events: none;
+.room-page__header--festive ~ .room-page__midnight {
+  margin-block-start: var(--vr-garland-height);
 }
 
 .room-layout {

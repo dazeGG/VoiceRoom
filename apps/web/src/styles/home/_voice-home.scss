@@ -60,13 +60,56 @@
 .voice-home {
   position: relative;
   flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
   overflow: auto;
   padding: var(--space-32) var(--space-40);
 }
 
 .voice-home--festive {
-  // Keep the home controls below the shell-wide garland, even when they wrap.
-  padding-block-start: calc(var(--vr-room-head-h) + var(--space-32));
+  container-type: inline-size;
+  min-block-size: 0;
+  gap: 0;
+  padding: 0;
+  overflow: clip;
+
+  .voice-home__head,
+  .voice-home__content {
+    padding-inline: clamp(var(--space-8), calc(15cqi - var(--space-12)), var(--space-40));
+  }
+
+  .voice-home__head {
+    min-block-size: var(--vr-room-head-h);
+    padding-block: var(--space-12);
+  }
+
+  .voice-home__content {
+    flex: 1;
+    min-block-size: 0;
+    overflow: auto;
+    padding-block: var(--space-12) var(--space-32);
+  }
+
+  @container (inline-size < 400px) {
+    .voice-home__callout {
+      flex-wrap: wrap;
+    }
+
+    .voice-home__callout-main {
+      flex-basis: 100%;
+    }
+
+    .voice-home__callout-copy {
+      overflow-wrap: anywhere;
+    }
+  }
+
+  @container (inline-size < 240px) {
+    .voice-home__callout-main > .voice-home__callout-icon {
+      display: none;
+    }
+  }
 }
 
 .voice-home__content {
@@ -76,6 +119,7 @@
 }
 
 .voice-home__head {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -95,6 +139,12 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-8);
+  min-inline-size: 0;
+}
+
+.voice-home__create,
+.voice-home__recover {
+  max-inline-size: 100%;
 }
 
 .voice-home__join {

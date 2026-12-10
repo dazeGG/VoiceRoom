@@ -5,6 +5,7 @@ import {
   Avatar,
   Badge,
   DropdownMenu,
+  Garland,
   MascotIcon,
   MenuItem,
   MenuLabel,
@@ -55,6 +56,7 @@ const props = withDefaults(
     notificationUnreadCount?: number | undefined;
     /** The call this device is in; the call card shows only while there is one. */
     activeVoice?: ActiveVoice | null | undefined;
+    festiveHeader?: boolean;
   }>(),
   { adminUrl: null, adminBadge: 0, notificationsOpen: false, notificationUnreadCount: 0, activeVoice: null }
 );
@@ -143,6 +145,7 @@ async function selectStatus(value: string | undefined, close: () => void): Promi
       </IconButton>
     </div>
 
+    <Garland v-if="festiveHeader" />
     <div class="sidebar__scroll">
       <ChatNavigation
         v-model="chatMenu"
