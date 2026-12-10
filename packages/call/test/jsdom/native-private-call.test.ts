@@ -202,6 +202,7 @@ test('only the profile-capable shell receives bounded preset intents and actual 
 
 test('normal camera selection waits for private cutoff and the fresh browser seat before capture', async () => {
   const f = await fixture();
+  vi.spyOn(f.ports.transport.realtime, 'requestMediaGrant').mockResolvedValue(null);
   f.bridge.getCapability.mockResolvedValue({ ...f.capable, privateMediaVersion: 2 });
   expect(await f.connect()).toBe(true);
   f.status(confirmed);

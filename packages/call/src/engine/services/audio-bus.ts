@@ -13,13 +13,14 @@ import { nativeReceiveRoute } from '../core/native-receive-route';
 
 const log = createLogger('room:audio-bus');
 
-type AudioBusKind = 'voice' | 'media' | 'sfx';
+type AudioBusKind = 'voice' | 'media' | 'sfx' | 'outputCue';
 
 interface AudioBusGraph {
   context: AudioContext;
   limiter: DynamicsCompressorNode;
   master: GainNode;
   media: GainNode;
+  outputCue: GainNode;
   sfx: GainNode;
   voice: GainNode;
 }
@@ -74,6 +75,7 @@ function createGraph(): AudioBusGraph {
   const voice = context.createGain();
   const media = context.createGain();
   const sfx = context.createGain();
+  const outputCue = context.createGain();
   const master = context.createGain();
   const limiter = context.createDynamicsCompressor();
 
@@ -86,8 +88,10 @@ function createGraph(): AudioBusGraph {
   media.connect(master);
   sfx.connect(master);
   master.connect(limiter);
+  // The confirmation for deafen may finish loading after the master bus mutes.
+  outputCue.connect(limiter);
 
-  graph = { context, limiter, master, media, sfx, voice };
+  graph = { context, limiter, master, media, outputCue, sfx, voice };
   syncAudioBusSettings();
   void restoreSavedOutput();
   return graph;
@@ -171,7 +175,10 @@ export function syncAudioBusSettings(options: { muteDelayMs?: number } = {}): vo
   nativeReceiveRoute.settingsChanged?.();
   syncVoiceElements(options.muteDelayMs || 0);
   if (!graph) return;
-  graph.sfx.gain.value = !ownerPlayoutFault && hasNativeOwner() ? 0 : getNotificationVolumeMultiplier();
+  const notificationGain = !ownerPlayoutFault && hasNativeOwner() ? 0 : getNotificationVolumeMultiplier();
+  const masterGain = getStoredMasterVolume() / 100;
+  graph.sfx.gain.value = notificationGain;
+  graph.outputCue.gain.value = state.localAppAudioSuppressed ? 0 : notificationGain * masterGain;
   const now = graph.context.currentTime;
   const muted = state.outputMuted || state.localAppAudioSuppressed;
   const muteDelayMs = muted ? Math.max(0, options.muteDelayMs || 0) : 0;
@@ -181,7 +188,7 @@ export function syncAudioBusSettings(options: { muteDelayMs?: number } = {}): vo
     graph.master.gain.setValueAtTime(0, now + muteDelayMs / 1000);
     return;
   }
-  graph.master.gain.setValueAtTime(muted ? 0 : getStoredMasterVolume() / 100, now);
+  graph.master.gain.setValueAtTime(muted ? 0 : masterGain, now);
 }
 
 function removeSinkElement(): void {

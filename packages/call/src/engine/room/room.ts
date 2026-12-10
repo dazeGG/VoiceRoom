@@ -49,7 +49,7 @@ import {
   syncNativeVoiceReceive
 } from '../services/native-voice-receive';
 import { relieveVideo } from '../services/video-relief';
-import { clearAllPeerJoinCues, clearStreamViewerCues, playPeerCue } from '../media/cues';
+import { clearAllPeerJoinCues, clearStreamViewerCues, playPeerCue, preloadRoomCues } from '../media/cues';
 import { cancelScreenSourcePicker } from '../ui/screen-source-picker';
 import { syncDesktopGlobalHotkeys } from '../services/desktop-hotkey-service';
 import {
@@ -212,6 +212,7 @@ export async function joinRoom(
   event?.preventDefault();
   if (state.joined || state.connecting) return;
 
+  preloadRoomCues();
   const generation = ++joinAttemptGeneration;
   const attempt = performJoinRoom(generation, explicit, onMissingMicrophone, onPrivateSeatRotated);
   activeJoinAttempt = attempt;
