@@ -28,6 +28,7 @@ test(
     };
 
     await runMigrations({ databaseUrl, logger: SILENT });
+    await rollBackThrough(databaseUrl, '20261210120000_create_promo_codes');
     assert.deepEqual(await schema(), { columns: ['hat_heart', 'hat_worn'], table: true });
 
     await pool.query(

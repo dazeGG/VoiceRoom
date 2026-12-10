@@ -29,8 +29,9 @@ import { readDesktopRuntime } from '@/platform/desktop-system';
 import { useNotificationPreferencesStore } from '@/shared/notifications/preferences.store';
 import type { SettingsSupport } from '../../model/settings-support';
 import type { ToastOptions } from '../../model/toasts.store';
+import PromoCodeEntry from './PromoCodeEntry.vue';
 
-const props = defineProps<{ support: SettingsSupport }>();
+const props = defineProps<{ support: SettingsSupport; promoEntry?: boolean }>();
 
 const emit = defineEmits<{ toast: [message: string, options?: ToastOptions] }>();
 
@@ -40,9 +41,9 @@ const preferences = useNotificationPreferencesStore();
 const { notificationPreferences } = preferences;
 const desktopRuntime = readDesktopRuntime();
 const buildLabel = computed(() => {
-  const version = desktopRuntime?.version;
+  const version = desktopRuntime?.version || (props.promoEntry ? import.meta.env.VITE_APP_VERSION : '');
   if (!props.support.desktopApp || !version) return '';
-  const hash = desktopRuntime.buildHash?.slice(0, 8);
+  const hash = desktopRuntime?.buildHash?.slice(0, 8);
   return hash ? t('Сборка {version} · {hash}', { version, hash }) : t('Сборка {version}', { version });
 });
 
@@ -391,6 +392,7 @@ async function toggleSystemNotifications(): Promise<void> {
         </Button>
       </div>
     </SettingsGroup>
-    <SettingRow v-if="buildLabel" :description="buildLabel" />
+    <PromoCodeEntry v-if="buildLabel && promoEntry" :label="buildLabel" />
+    <SettingRow v-else-if="buildLabel" :description="buildLabel" />
   </div>
 </template>

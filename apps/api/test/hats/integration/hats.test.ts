@@ -6,10 +6,13 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import test, { mock, type TestContext } from 'node:test';
 import { Me, SignedIn } from '@voiceroom/shared/contracts/account';
-import { HatsUpdatedEvent, MyHatsResponse, type HatId, type MyHats } from '@voiceroom/shared/contracts/hats';
+import { HAT_IDS, HatsUpdatedEvent, MyHatsResponse, type HatId, type MyHats } from '@voiceroom/shared/contracts/hats';
+import { RedeemPromoResponse } from '@voiceroom/shared/contracts/promo';
 import { FriendList } from '@voiceroom/shared/contracts/social';
 import { MemberPage } from '@voiceroom/shared/contracts/membership';
 import { createApiRuntime } from '../../../src/app/api-runtime.ts';
+import { createPromoCode } from '../../../src/domains/hats/promo.repository.ts';
+import { kyselyOn } from '../../../src/platform/db/kysely.ts';
 import { createTestDatabase } from '../../db-harness.ts';
 import { checked } from '../../helpers/checked.ts';
 import { cookieFrom } from '../../fakes/server-process.ts';
@@ -170,6 +173,138 @@ test('the hat routes need a signed-in account', { skip }, async (t) => {
   const { app } = await start(t, DEC_20);
   assert.equal((await app.inject({ method: 'GET', url: '/api/hats' })).statusCode, 401);
   assert.equal((await app.inject({ method: 'PUT', url: '/api/hats/worn', payload: { hat: 'santa' } })).statusCode, 401);
+});
+
+test(
+  'a promo code permanently grants the catalogue without quest progress or an active season',
+  { skip },
+  async (t) => {
+    const { app, register, hatsOf, put, pool } = await start(t, JAN_15);
+    const ann = await register('ann');
+    const promo = 'winter-fixture';
+    const id = await createPromoCode(kyselyOn(pool), {
+      code: promo,
+      reward: 'all_hats',
+      maxRedemptions: 1,
+      expiresAt: null
+    });
+    assert.ok(id);
+    const stored = await pool.query<{ code_hash: string }>('SELECT code_hash FROM promo_codes WHERE id = $1', [id]);
+    assert.equal(stored.rows[0]?.code_hash, crypto.createHash('sha256').update(promo).digest('hex'));
+
+    const redeem = (code: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/promo/redeem',
+        headers: { cookie: ann.cookie },
+        payload: { code }
+      });
+    const first = await redeem('  WINTER-Fixture ');
+    assert.equal(first.statusCode, 200, first.body);
+    const result = checked(RedeemPromoResponse, first.json<unknown>());
+    assert.equal(result.reward, 'all_hats');
+    assert.equal(result.hats.season, false);
+    assert.deepEqual(result.hats.earned.toSorted(), [...HAT_IDS].sort());
+    assert.equal(result.hats.progress.antlersMinutes, 600);
+    assert.deepEqual(await hatsOf(ann), result.hats);
+    assert.equal((await put(ann, 'heart', 'antlers')).statusCode, 200);
+
+    const second = await redeem(promo);
+    assert.equal(second.statusCode, 409);
+    assert.partialDeepStrictEqual(second.json(), { code: 'promo_code_already_used' });
+
+    mock.timers.setTime(DEC_20 + 365 * 24 * 60 * 60 * 1000);
+    const signedBackIn = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { login: 'ann', password: 'password123' }
+    });
+    assert.equal(signedBackIn.statusCode, 200, signedBackIn.body);
+    const laterAnn = { id: ann.id, cookie: cookieFrom(signedBackIn.headers['set-cookie']) };
+    for (const hat of HAT_IDS) assert.equal((await put(laterAnn, 'worn', hat)).statusCode, 200);
+  }
+);
+
+test('guests cannot redeem and unavailable codes return the same not-found error', { skip }, async (t) => {
+  const { app, register, pool, hatsOf } = await start(t, DEC_20);
+  const ann = await register('ann');
+  const db = kyselyOn(pool);
+  const disabled = await createPromoCode(db, {
+    code: 'fixture-disabled',
+    reward: 'all_hats',
+    maxRedemptions: null,
+    expiresAt: null
+  });
+  await db
+    .updateTable('promo_codes')
+    .set({ disabled: true })
+    .where('id', '=', disabled ?? '')
+    .execute();
+  await createPromoCode(db, {
+    code: 'fixture-expired',
+    reward: 'all_hats',
+    maxRedemptions: null,
+    expiresAt: new Date(DEC_20)
+  });
+  await createPromoCode(db, { code: 'fixture-available', reward: 'all_hats', maxRedemptions: null, expiresAt: null });
+  const guest = await app.inject({ method: 'POST', url: '/api/promo/redeem', payload: { code: 'fixture-available' } });
+  assert.equal(guest.statusCode, 401);
+  for (const code of ['fixture-unknown', 'fixture-disabled', 'fixture-expired']) {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/promo/redeem',
+      headers: { cookie: ann.cookie },
+      payload: { code }
+    });
+    assert.equal(response.statusCode, 404, response.body);
+    assert.partialDeepStrictEqual(response.json(), { code: 'promo_code_not_found' });
+  }
+  assert.deepEqual((await hatsOf(ann)).earned, []);
+});
+
+test('concurrent redeemers cannot exceed the maximum and a deletion does not refill it', { skip }, async (t) => {
+  const { app, register, pool, hatsOf } = await start(t, DEC_20);
+  const ann = await register('ann');
+  const bob = await register('bob');
+  const code = 'fixture-capped';
+  await createPromoCode(kyselyOn(pool), { code, reward: 'all_hats', maxRedemptions: 1, expiresAt: null });
+  const redeem = (cookie: string) =>
+    app.inject({ method: 'POST', url: '/api/promo/redeem', headers: { cookie }, payload: { code } });
+  const [first, second] = await Promise.all([redeem(ann.cookie), redeem(bob.cookie)]);
+  assert.deepEqual([first.statusCode, second.statusCode].sort(), [200, 404]);
+  const [winner, loser] = first.statusCode === 200 ? [ann, bob] : [bob, ann];
+  assert.deepEqual((await hatsOf(loser)).earned, []);
+  await pool.query('DELETE FROM users WHERE id = $1', [winner.id]);
+  const refused = await redeem(loser.cookie);
+  assert.equal(refused.statusCode, 404);
+  assert.partialDeepStrictEqual(refused.json(), { code: 'promo_code_not_found' });
+});
+
+test('promo guesses are limited by both account and source IP', { skip }, async (t) => {
+  const { app, register } = await start(t, DEC_20);
+  const guess = (cookie: string, remoteAddress: string) =>
+    app.inject({
+      method: 'POST',
+      url: '/api/promo/redeem',
+      headers: { cookie },
+      remoteAddress,
+      payload: { code: 'fixture-guess' }
+    });
+  const ann = await register('ann');
+  for (let i = 1; i <= 5; i++) assert.equal((await guess(ann.cookie, `192.0.2.${i}`)).statusCode, 404);
+  const accountLimited = await guess(ann.cookie, '192.0.2.6');
+  assert.equal(accountLimited.statusCode, 429);
+  assert.partialDeepStrictEqual(accountLimited.json(), { code: 'rate_limited' });
+  assert.equal(accountLimited.headers['retry-after'], '60');
+
+  const ip = '192.0.2.100';
+  for (const login of ['brad', 'cara', 'dave', 'erin']) {
+    const account = await register(login);
+    for (let i = 0; i < 5; i++) assert.equal((await guess(account.cookie, ip)).statusCode, 404);
+  }
+  const frank = await register('frank');
+  assert.equal((await guess(frank.cookie, ip)).statusCode, 429);
+  assert.equal((await guess(frank.cookie, '192.0.2.101')).statusCode, 404);
 });
 
 test('the party hat needs three people in the call: two do not earn it, a third guest does', { skip }, async (t) => {

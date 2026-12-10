@@ -3,7 +3,7 @@
 // recorded). Every change reaches the account's own sockets as
 // account.hats.updated and everyone else through the profile refresh.
 
-import { ANTLERS_GOAL_MINUTES, canWearHat, type HatId, type MyHats } from '@voiceroom/shared/contracts/hats';
+import { ANTLERS_GOAL_MINUTES, HAT_IDS, canWearHat, type HatId, type MyHats } from '@voiceroom/shared/contracts/hats';
 import { type Database, withTransaction } from '../../platform/db/kysely.ts';
 import { DomainError } from '../../platform/http/domain-error.ts';
 import type { AccountMessage } from '../../realtime/account-events.ts';
@@ -24,6 +24,7 @@ import {
   saveWornHat,
   voiceMinutesSince
 } from './hats.repository.ts';
+import { recordPromoRedemption } from './promo.repository.ts';
 
 export interface HatsServiceDeps {
   db(): Database;
@@ -69,7 +70,8 @@ export function createHatsService(deps: HatsServiceDeps) {
 
   async function change(
     userId: string,
-    apply: (tx: Database, state: NonNullable<Awaited<ReturnType<typeof readHatState>>>, at: number) => Promise<void>
+    apply: (tx: Database, state: NonNullable<Awaited<ReturnType<typeof readHatState>>>, at: number) => Promise<void>,
+    profile = true
   ) {
     const at = now();
     const hats = await withTransaction(deps.db(), async (tx) => {
@@ -79,7 +81,7 @@ export function createHatsService(deps: HatsServiceDeps) {
       await apply(tx, state, at);
       return view(tx, userId, at);
     });
-    await announce(userId, hats, true);
+    await announce(userId, hats, profile);
     return hats;
   }
 
@@ -100,6 +102,20 @@ export function createHatsService(deps: HatsServiceDeps) {
   /** The sidebar card about hats was dismissed; it stays hidden on every device. */
   function hidePromo(userId: string) {
     return change(userId, (tx, _state, at) => hideHatPromo(tx, userId, at));
+  }
+
+  /** Locks, records and grants the catalogue at the time of this redemption. */
+  function redeemPromo(userId: string, code: string) {
+    return change(
+      userId,
+      async (tx, _state, at) => {
+        const redemption = await recordPromoRedemption(tx, userId, code, at);
+        if (redemption === 'not_found') throw new DomainError('promo_code_not_found', 404, 'Код не найден');
+        if (redemption === 'already_used') throw new DomainError('promo_code_already_used', 409, 'Код уже использован');
+        for (const hat of HAT_IDS) await grantHat(tx, userId, hat, at);
+      },
+      false
+    );
   }
 
   /** The heart hat shows on the profile card after the season, so it may change at any time. */
@@ -173,7 +189,7 @@ export function createHatsService(deps: HatsServiceDeps) {
     }
   }
 
-  return { get, setWorn, setHeart, hidePromo, claim, voiceJoined, staysRecorded };
+  return { get, setWorn, setHeart, hidePromo, redeemPromo, claim, voiceJoined, staysRecorded };
 }
 
 export type HatsService = ReturnType<typeof createHatsService>;

@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import type { HatId, MyHats } from '@voiceroom/shared/contracts/hats';
-import { fetchMyHats, postClaimHat, postHatPromoHidden, putHeartHat, putWornHat } from '@/api/hats';
+import { fetchMyHats, postClaimHat, postHatPromoHidden, postRedeemPromo, putHeartHat, putWornHat } from '@/api/hats';
 import { ApiError } from '@/api/client';
 import { getAppRealtime } from '@/api/realtime';
 import { t } from '@/shared/i18n';
@@ -13,6 +13,7 @@ export const useMyHatsStore = defineStore('my-hats', () => {
   const failure = ref('');
   // Bumped by every change from the server so an older answer never overwrites a newer one.
   let version = 0;
+  let sessionVersion = 0;
   let stopRealtime: (() => void) | undefined;
   let loadController: AbortController | undefined;
 
@@ -68,6 +69,15 @@ export const useMyHatsStore = defineStore('my-hats', () => {
   /** The hat a guest tried on, after registering; the server falls back to «Красная» for one not earned. */
   const claim = (hat: HatId) => save(() => postClaimHat(hat));
 
+  async function redeemPromo(code: string): Promise<void> {
+    const session = sessionVersion;
+    const seen = version;
+    const { hats: updated } = await postRedeemPromo(code);
+    if (session !== sessionVersion) return;
+    if (seen === version) apply(updated);
+    else await load();
+  }
+
   /** Loads the hats and follows `account.hats.updated`; `stop` undoes it at sign-out. */
   function start(): void {
     stop();
@@ -78,6 +88,7 @@ export const useMyHatsStore = defineStore('my-hats', () => {
   }
 
   function stop(): void {
+    sessionVersion += 1;
     stopRealtime?.();
     stopRealtime = undefined;
     loadController?.abort();
@@ -98,6 +109,7 @@ export const useMyHatsStore = defineStore('my-hats', () => {
     setHeart,
     hidePromo,
     claim,
+    redeemPromo,
     start,
     stop
   };

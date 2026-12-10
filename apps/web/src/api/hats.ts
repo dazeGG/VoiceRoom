@@ -6,6 +6,7 @@ import {
   type HatId,
   type MyHats
 } from '@voiceroom/shared/contracts/hats';
+import { RedeemPromoBody, RedeemPromoResponse } from '@voiceroom/shared/contracts/promo';
 import { api } from './client';
 
 export async function fetchMyHats(signal?: AbortSignal): Promise<MyHats> {
@@ -30,4 +31,8 @@ export async function postHatPromoHidden(): Promise<MyHats> {
 /** Sends the hat a guest tried on, once the account is back in the room; the server decides what is worn. */
 export async function postClaimHat(hat: HatId): Promise<MyHats> {
   return (await api.post('/api/hats/claim', MyHatsResponse, { hat }, { bodySchema: ClaimGuestHatBody })).hats;
+}
+
+export function postRedeemPromo(code: string): Promise<RedeemPromoResponse> {
+  return api.post('/api/promo/redeem', RedeemPromoResponse, { code }, { bodySchema: RedeemPromoBody });
 }

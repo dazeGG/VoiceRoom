@@ -40,6 +40,8 @@ export const ERROR_CODES = [
   // Avatar hats
   'hat_not_available',
   'hat_season_closed',
+  'promo_code_not_found',
+  'promo_code_already_used',
 
   // Friends and blocks
   'user_not_found',

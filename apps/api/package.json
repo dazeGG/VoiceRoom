@@ -11,6 +11,7 @@
     "test:g05": "node --test test/admission/unit/livekit-boundary.test.ts",
     "db:migrate": "node src/scripts/migrate.ts up",
     "db:rollback": "node src/scripts/migrate.ts down",
+    "promo:create": "node src/scripts/promo-create.ts",
     "metrics:erase-guest": "node src/scripts/metrics-erase-guest.ts",
     "metrics:erase-desktop": "node src/scripts/metrics-erase-desktop.ts",
     "metrics:history:dry-run": "node src/scripts/metrics-history-dry-run.ts",

@@ -747,6 +747,23 @@ export interface ProductSnapshots {
   voice_rooms: Generated<number>;
 }
 
+export interface PromoCodes {
+  code_hash: string;
+  created_at: Generated<Timestamp>;
+  disabled: Generated<boolean>;
+  expires_at: Timestamp | null;
+  id: Generated<string>;
+  max_redemptions: number | null;
+  redemption_count: Generated<number>;
+  reward_kind: string;
+}
+
+export interface PromoRedemptions {
+  code_id: string;
+  redeemed_at: Generated<Timestamp>;
+  user_id: string;
+}
+
 export interface PushSubscriptions {
   auth: string;
   created_at: Generated<Timestamp>;
@@ -1287,6 +1304,8 @@ export interface DB {
   private_call_owners: PrivateCallOwners;
   product_days: ProductDays;
   product_snapshots: ProductSnapshots;
+  promo_codes: PromoCodes;
+  promo_redemptions: PromoRedemptions;
   push_subscriptions: PushSubscriptions;
   reserved_logins: ReservedLogins;
   retention_weeks: RetentionWeeks;

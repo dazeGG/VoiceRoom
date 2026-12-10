@@ -57,7 +57,7 @@ export const MyHats = Type.Object({
   season: Type.Boolean(),
   worn: Nullable(HatId),
   heart: Nullable(HatId),
-  /** Only the hats earned by a rule; `santa` and `knit` are always available. */
+  /** Permanent unlocks from quests and promo codes. Free hats are also available without an unlock. */
   earned: Type.Array(HatId),
   /** The account dismissed (or answered) the sidebar card about hats; absent from an older server means shown. */
   promoHidden: Type.Optional(Type.Boolean()),

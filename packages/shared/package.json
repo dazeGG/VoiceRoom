@@ -39,6 +39,7 @@
     "./contracts/social": "./src/contracts/social.ts",
     "./contracts/privacy": "./src/contracts/privacy.ts",
     "./contracts/hats": "./src/contracts/hats.ts",
+    "./contracts/promo": "./src/contracts/promo.ts",
     "./contracts/rings": "./src/contracts/rings.ts",
     "./contracts/account": "./src/contracts/account.ts",
     "./contracts/rooms": "./src/contracts/rooms.ts",

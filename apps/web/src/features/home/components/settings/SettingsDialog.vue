@@ -22,6 +22,7 @@ import AppSettings from './AppSettings.vue';
 import HotkeySettings from './HotkeySettings.vue';
 import NotificationSettings from './NotificationSettings.vue';
 import PrivacySettings from './PrivacySettings.vue';
+import PromoCodeEntry from './PromoCodeEntry.vue';
 import ProfileSettings from './ProfileSettings.vue';
 import SoundSettings from './SoundSettings.vue';
 import type { SettingsTab } from './types';
@@ -46,7 +47,10 @@ const emit = defineEmits<{
 
 const support = readSettingsSupport();
 // On the web the tab offers the desktop builds; in the app, its own settings.
-const appTab = !support.desktopApp || support.autostart || support.overlay || Boolean(readDesktopRuntime()?.version);
+const appTab =
+  !support.desktopApp || support.autostart || support.overlay || Boolean(readDesktopRuntime()?.version || props.user);
+const promoEntry = computed(() => Boolean(props.user && !props.guest));
+const webBuildVersion = import.meta.env.VITE_APP_VERSION;
 // The dialog remounts for another account, so the first user is the one.
 const profile = reactive(useProfileDraft(props.user, props.guest));
 
@@ -209,8 +213,11 @@ onMounted(() => {
           @toast="toast"
         />
         <template v-else-if="tab === 'app' && appTab">
-          <AppSettings v-if="support.desktopApp" :support="support" @toast="toast" />
-          <DesktopAppCard v-else :title="t('VoiceRoom для компьютера')" embedded />
+          <AppSettings v-if="support.desktopApp" :support="support" :promo-entry="promoEntry" @toast="toast" />
+          <template v-else>
+            <DesktopAppCard :title="t('VoiceRoom для компьютера')" embedded />
+            <PromoCodeEntry v-if="promoEntry" :label="t('Сборка {version}', { version: webBuildVersion })" />
+          </template>
         </template>
         <NotificationSettings
           v-else
