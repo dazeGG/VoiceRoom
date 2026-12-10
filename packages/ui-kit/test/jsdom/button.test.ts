@@ -52,6 +52,23 @@ test('a highlighted action keeps its label and activates from the keyboard', asy
   expect(onClick).toHaveBeenCalledOnce();
 });
 
+test('a dashed pill keeps its dashed border and activates from the keyboard', async () => {
+  document.head.append(buttonStyle);
+  const onClick = vi.fn();
+  render(Button, {
+    props: { variant: 'dashed', size: 'xs', pill: true },
+    attrs: { onClick },
+    slots: { default: 'Примерить шапку' }
+  });
+  const button = screen.getByRole('button', { name: 'Примерить шапку' });
+  expect(getComputedStyle(button).borderTopStyle).toBe('dashed');
+  const user = userEvent.setup();
+  await user.tab();
+  expect(document.activeElement).toBe(button);
+  await user.keyboard('{Enter}');
+  expect(onClick).toHaveBeenCalledOnce();
+});
+
 test('a busy button is announced as busy, replaces its icon and ignores clicks', async () => {
   const onclick = vi.fn();
   const view = render(Button, {

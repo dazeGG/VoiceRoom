@@ -1,6 +1,7 @@
 import { render, waitFor } from '@testing-library/vue';
 import { afterEach, expect, test, vi } from 'vitest';
 import { Garland, LightTree, MascotIcon, Snowfall } from '@voiceroom/ui-kit/components';
+import { garlandShape } from '../../src/components/Garland/garland-shape';
 import garlandCss from '../../src/styles/components/_garland.scss?inline';
 import lightTreeCss from '../../src/styles/components/_light-tree.scss?inline';
 import snowfallCss from '../../src/styles/components/_snowfall.scss?inline';
@@ -58,7 +59,7 @@ test('a garland seed repeats the bulbs and leaves the wire fixed', async () => {
   expect(bulbs(first.container)).not.toEqual(bulbs(other.container));
 });
 
-test('resizing reanchors the wire with whole swags and a constant sag', async () => {
+test('resizing redraws the wire with whole swags for the new width', async () => {
   let resize: ((width: number) => void) | undefined;
   const disconnect = vi.fn();
   vi.stubGlobal(
@@ -75,14 +76,33 @@ test('resizing reanchors the wire with whole swags and a constant sag', async ()
   const view = render(Garland);
   const { container } = view;
   resize?.(48);
-  await waitFor(() => expect(wireOf(container)).toBe('M0 2 Q24.000 18 48.000 2'));
+  await waitFor(() => expect(wireOf(container)).toBe(garlandShape(7, 48).wire));
   expect(container.querySelectorAll('.ui-garland__bulb')).toHaveLength(1);
 
   resize?.(242.5);
-  await waitFor(() => expect(wireOf(container)).toMatch(/^M0 2 Q.*18 242\.500 2$/));
+  await waitFor(() => expect(wireOf(container)).toBe(garlandShape(7, 242.5).wire));
   expect(container.querySelectorAll('.ui-garland__bulb')).toHaveLength(6);
   view.unmount();
   expect(disconnect).toHaveBeenCalledOnce();
+});
+
+test.each([
+  [48, 976],
+  [48, 1392],
+  [240, 150],
+  [286.5, 1153.5]
+])('a %i px garland meets its %i px neighbour with the same horizontal tangent', (leftWidth, rightWidth) => {
+  const left = garlandShape(7, leftWidth).wire;
+  const right = garlandShape(11, rightWidth).wire;
+  const [, , leftControlX, leftControlY, endX, endY] = left.split('C').at(-1)?.trim().split(' ').map(Number) ?? [];
+  const [startX, startY, rightControlX, rightControlY] = right.slice(1).replace(' C', ' ').split(' ').map(Number);
+
+  expect(startX).toBe(0);
+  expect([endX, endY]).toEqual([leftWidth, startY]);
+  expect(leftControlX).toBeLessThan(leftWidth);
+  expect(rightControlX).toBeGreaterThan(0);
+  expect(leftControlY).toBe(endY);
+  expect(rightControlY).toBe(startY);
 });
 
 test('a garland twinkles only when asked, and reduced motion stills the twinkle', () => {

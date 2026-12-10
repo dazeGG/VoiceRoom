@@ -120,6 +120,26 @@
   translate: 0 14%;
 }
 
+.participant:has(> .participant__avatar-action) {
+  // Keep the bottom plate clear while the avatar and action share the centre.
+  grid-template-rows: minmax(0, 1fr) auto auto minmax(calc(var(--size-24) + var(--space-12)), 1fr);
+
+  > .participant__ring {
+    grid-row: 2;
+    translate: none;
+  }
+}
+
+.participant__avatar-action {
+  z-index: 1;
+  grid-row: 3;
+  margin-block-start: var(--space-12);
+
+  @container (width < 160px) or (height < 128px) {
+    display: none;
+  }
+}
+
 .participant__avatar > img {
   position: absolute;
   inset: 0;
