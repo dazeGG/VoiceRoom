@@ -10,12 +10,16 @@ import {
   Button,
   ContextMenu,
   Ellipsis,
-  Pressable
+  Garland,
+  LightTree,
+  Pressable,
+  Snowfall
 } from '@voiceroom/ui-kit/components';
 import { t } from '@/shared/i18n';
 import { BellOff, Plus, ShieldCheck, UserPlus, X } from '@lucide/vue';
 import { computed, ref, shallowRef } from 'vue';
 import type { OwnedRoom } from '@/api/auth';
+import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { useRoomPresenceStore } from '@/entities/room/room-presence.store';
 import { RoomMenuContent } from '@/shared/components/room-menu';
 import { useNotificationPreferencesStore } from '@/shared/notifications/preferences.store';
@@ -23,8 +27,10 @@ import { iconMd, iconSm } from '@voiceroom/ui-kit/icon-defaults';
 import { roomPeerAvatarItems } from '../../model/room-avatars';
 import { roomDisplayName } from '../../model/rooms';
 import { useLobby } from '../../model/lobby-context';
+import { useFestiveHeaderHeight } from '../../model/use-festive-header-height';
 
 const lobby = useLobby();
+const appearance = useAppearanceStore();
 const roomPresence = useRoomPresenceStore();
 const { notificationPreferences } = useNotificationPreferencesStore();
 
@@ -38,6 +44,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   openRoom: [roomId: string];
+  headerResize: [height: number];
   createRoom: [];
   joinCode: [code: string];
   roomsChanged: [];
@@ -46,6 +53,8 @@ const emit = defineEmits<{
   snoozeRecoveryCodes: [];
   toast: [message: string];
 }>();
+
+useFestiveHeaderHeight((height) => emit('headerResize', height));
 
 const joinCode = ref('');
 const contextRoomId = ref('');
@@ -133,49 +142,55 @@ function closeRoomContextMenu(): void {
 </script>
 
 <template>
-  <div class="voice-home">
-    <div class="voice-home__content">
-      <div class="voice-home__head">
-        <h1 class="voice-home__title">{{ t('Комнаты') }}</h1>
-        <div class="voice-home__actions">
-          <!-- A room code, not a credential. iCloud Passwords ignores
+  <!-- The New Year layer fills the main area behind the list; nothing in it moves a control. -->
+  <div v-if="appearance.festiveDecor" class="voice-home__decor" aria-hidden="true">
+    <Snowfall />
+    <span class="voice-home__tree"><LightTree :size="240" /></span>
+  </div>
+  <div class="voice-home" :class="{ 'voice-home--festive': appearance.festiveDecor }">
+    <div ref="festiveHeader" class="voice-home__head">
+      <h1 class="voice-home__title">{{ t('Комнаты') }}</h1>
+      <div class="voice-home__actions">
+        <!-- A room code, not a credential. iCloud Passwords ignores
            autocomplete="off" and offered its logins here, over the room list;
            a search field is the one kind it leaves alone. The data-* skip
            attributes do the same for 1Password, LastPass and Bitwarden. -->
-          <form class="voice-home__join" @submit.prevent="submitJoinCode">
-            <Field
-              visually-hidden-label
-              visually-hidden-hint
-              class="voice-home__join-field"
-              :label="t('Код или ссылка на комнату')"
-              :hint="t('Постоянные комнаты сохраняются автоматически')"
+        <form class="voice-home__join" @submit.prevent="submitJoinCode">
+          <Field
+            visually-hidden-label
+            visually-hidden-hint
+            class="voice-home__join-field"
+            :label="t('Код или ссылка на комнату')"
+            :hint="t('Постоянные комнаты сохраняются автоматически')"
+          >
+            <TextField
+              v-model="joinCode"
+              type="search"
+              size="lg"
+              variant="mono"
+              name="room-search"
+              :placeholder="t('Код или ссылка')"
+              autocapitalize="off"
+              autocomplete="off"
+              spellcheck="false"
+              data-1p-ignore
+              data-lpignore="true"
+              data-bwignore
             >
-              <TextField
-                v-model="joinCode"
-                type="search"
-                size="lg"
-                variant="mono"
-                name="room-search"
-                :placeholder="t('Код или ссылка')"
-                autocapitalize="off"
-                autocomplete="off"
-                spellcheck="false"
-                data-1p-ignore
-                data-lpignore="true"
-                data-bwignore
-              >
-                <template #action>
-                  <Button variant="outline" size="lg" type="submit">{{ t('Войти в комнату') }}</Button>
-                </template>
-              </TextField>
-            </Field>
-          </form>
-          <Button variant="primary" size="lg" @click="emit('createRoom')">
-            <template #icon><Plus v-bind="iconSm" aria-hidden="true" /></template> {{ t('Создать комнату') }}
-          </Button>
-        </div>
+              <template #action>
+                <Button variant="outline" size="lg" type="submit">{{ t('Войти в комнату') }}</Button>
+              </template>
+            </TextField>
+          </Field>
+        </form>
+        <Button class="voice-home__create" variant="primary" size="lg" wrap @click="emit('createRoom')">
+          <template #icon><Plus v-bind="iconSm" aria-hidden="true" /></template> {{ t('Создать комнату') }}
+        </Button>
       </div>
+    </div>
 
+    <Garland v-if="appearance.festiveDecor" :seed="11" />
+    <div class="voice-home__content">
       <div v-if="recoveryCodesReminder" class="voice-home__callout">
         <Pressable class="voice-home__callout-main" @click="emit('openRecoveryCodes')">
           <span class="voice-home__callout-icon voice-home__callout-icon--warning">
@@ -188,7 +203,9 @@ function closeRoomContextMenu(): void {
             }}</span>
           </span>
         </Pressable>
-        <Button variant="outline" size="sm" @click="emit('openRecoveryCodes')">{{ t('Создать коды') }}</Button>
+        <Button class="voice-home__recover" variant="outline" size="sm" wrap @click="emit('openRecoveryCodes')">{{
+          t('Создать коды')
+        }}</Button>
         <IconButton :size="28" :label="t('Напомнить через 3 дня')" @click="emit('snoozeRecoveryCodes')"
           ><X aria-hidden="true"
         /></IconButton>

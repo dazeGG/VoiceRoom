@@ -38,7 +38,7 @@ function handleFocus(): void {
 }
 
 function activate(event: MouseEvent): void {
-  if (event.defaultPrevented || !(event.currentTarget instanceof HTMLElement)) return;
+  if (props.preview || event.defaultPrevented || !(event.currentTarget instanceof HTMLElement)) return;
   if (pressedTrigger.value) {
     changeInteractive(false);
     return;
@@ -80,8 +80,8 @@ function keepTriggerClick(event: CustomEvent<{ originalEvent: PointerEvent }>): 
       v-if="$slots.trigger"
       ref="trigger"
       as-child
-      aria-haspopup="dialog"
-      :aria-expanded="open"
+      :aria-haspopup="preview ? undefined : 'dialog'"
+      :aria-expanded="preview ? undefined : open"
       @focus="handleFocus"
       @blur="restoredFocus = false"
       @pointerenter="restoredFocus = false"

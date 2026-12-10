@@ -6,4 +6,6 @@ export interface HoverCardProps {
   anchor?: HTMLElement | { getBoundingClientRect: () => DOMRect } | undefined;
   /** Keep a card opened by an external action interactive and dismissible. */
   pinned?: boolean;
+  /** A hint only: pressing the trigger does not pin the card (the trigger does something else, or nothing). */
+  preview?: boolean;
 }

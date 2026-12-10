@@ -8,9 +8,11 @@ export function createVoiceStays(deps: {
   rooms(): Iterable<PresenceRoom>;
   sessions(): Pick<VoiceSessionRepository, 'recordSessions'> | null;
   logger(): Pick<Logger, 'error'>;
+  /** Called once the stays are in the voice history. */
+  afterRecorded?: ((sessions: FinishedVoiceSession[]) => void) | undefined;
   now?: (() => number) | undefined;
 }) {
-  const now = deps.now ?? Date.now;
+  const now = deps.now ?? (() => Date.now());
   const sessionWrites = new Set<Promise<void>>();
   let sessionsClosed = false;
 
@@ -47,14 +49,17 @@ export function createVoiceStays(deps: {
   function recordSessions(sessions: FinishedVoiceSession[]): void {
     const repository = deps.sessions();
     if (!repository || sessions.length === 0) return;
-    const write = repository.recordSessions(sessions).catch((error: unknown) => {
-      deps
-        .logger()
-        .error(
-          { evt: LOG_EVENTS.ROOM_VOICE_SESSION_RECORD_FAILED, sessions: sessions.length, err: error },
-          'failed to record voice sessions'
-        );
-    });
+    const write = repository
+      .recordSessions(sessions)
+      .then(() => deps.afterRecorded?.(sessions))
+      .catch((error: unknown) => {
+        deps
+          .logger()
+          .error(
+            { evt: LOG_EVENTS.ROOM_VOICE_SESSION_RECORD_FAILED, sessions: sessions.length, err: error },
+            'failed to record voice sessions'
+          );
+      });
     sessionWrites.add(write);
     void write.finally(() => sessionWrites.delete(write));
   }

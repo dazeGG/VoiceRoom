@@ -8,7 +8,6 @@
 //   .stream-tile-profile-meta                 -> .stream-tile__profile-meta
 //   .stream-tile-copy / -copy-idle            -> .stream-tile__copy / .stream-tile__copy--idle (no rule)
 //   .stream-tile-plate                        -> .stream-tile__plate
-//   .stream-tile-mini-avatar                  -> .stream-tile__mini-avatar
 //   .stream-tile-actions                      -> .stream-tile__actions
 //   .stream-tile-action / -action-primary     -> .stream-tile__action / .stream-tile__action--primary (no rule)
 //   .stream-tile-expand                       -> .stream-tile__expand
@@ -134,26 +133,6 @@
   font-size: 0.8125rem;
   font-weight: 500;
   white-space: nowrap;
-}
-
-.stream-tile__mini-avatar {
-  display: grid;
-  width: var(--size-16);
-  height: var(--size-16);
-  flex: none;
-  place-items: center;
-  overflow: hidden;
-  border-radius: 50%;
-  background: var(--avatar-bg, var(--vr-surface-3));
-  color: var(--avatar-fg, var(--vr-text));
-  font-size: 0.625rem;
-  font-weight: 700;
-
-  img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
 }
 
 .stream-tile__actions {

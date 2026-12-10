@@ -40,9 +40,25 @@
   background: transparent;
 }
 
-.room-preview__top {
+.room-preview__header {
   grid-column: 1;
   grid-row: 1;
+  min-inline-size: 0;
+}
+
+.room-preview__header--festive {
+  container-type: inline-size;
+}
+
+@container (inline-size < 260px) {
+  .room-preview__header--festive .room-preview__top {
+    flex-wrap: wrap;
+    gap: var(--space-4);
+    padding: var(--space-4) var(--space-8);
+  }
+}
+
+.room-preview__top {
   display: flex;
   align-items: center;
   justify-content: space-between;

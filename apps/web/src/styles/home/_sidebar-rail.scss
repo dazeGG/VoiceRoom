@@ -1,9 +1,11 @@
 .sidebar-rail {
+  --sidebar-rail-gap: var(--space-4);
+
   display: flex;
   flex: 1;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--sidebar-rail-gap);
   min-height: 0;
   background: var(--vr-surface);
 }
@@ -22,6 +24,17 @@
   border-block-end: 1px solid var(--vr-line);
 }
 
+.lobby-shell--festive .sidebar-rail__brand {
+  block-size: var(--lobby-header-height);
+  align-items: start;
+  padding-block-start: var(--space-20);
+  border-block-end: 0;
+}
+
+.sidebar-rail__garland {
+  margin-block-start: calc(-1 * var(--sidebar-rail-gap));
+}
+
 .sidebar-rail__chats {
   display: flex;
   flex: 1;
@@ -29,6 +42,8 @@
   align-items: center;
   gap: var(--space-4);
   inline-size: 100%;
+  // A hat rises about 14px above a 32px avatar; the scroll container must not clip it on the first row.
+  padding-block-start: var(--space-16);
   overflow-y: auto;
 }
 

@@ -17,7 +17,7 @@ import { NATIVE_VOICE_REPORT_GRACE_MS, type NativeVoiceService } from '../domain
 import type { ConnectionRegistry, WsConnection } from './registry.ts';
 import { createReconnectLeases } from './reconnect-leases.ts';
 import type { createRoomSummaries } from './room-summaries.ts';
-import { createVoiceJoin, type JoinUser, type VoiceConversionCapture } from './voice-join.ts';
+import { createVoiceJoin, type JoinUser, type VoiceConversionCapture, type VoiceHatsCapture } from './voice-join.ts';
 import { claimMedia, decideMediaRequest, MEDIA_MIN_VIEWERS, type MediaLimits } from './media-budget.ts';
 import type { createMediaMinute } from './media-minute.ts';
 import { leaveReasonOf } from './runtime-types.ts';
@@ -117,7 +117,8 @@ function createRoomRealtimeRuntime(
     reconnecting(roomId: string, userId: string): void;
     scheduleRemoval(roomId: string, userId: string, peerId: string, liveSeat: boolean): void;
   },
-  conversion?: VoiceConversionCapture
+  conversion?: VoiceConversionCapture,
+  hats?: VoiceHatsCapture
 ) {
   const {
     presenceRooms,
@@ -189,7 +190,8 @@ function createRoomRealtimeRuntime(
       buildRoomSnapshot,
       leaveVoiceRoom: (connection, payload, options) => leaveVoiceRoom(connection, payload, options)
     },
-    conversion
+    conversion,
+    hats
   );
   const { cancelConnectionVoiceJoin, joinVoiceRoom } = voiceJoin;
 

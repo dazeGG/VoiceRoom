@@ -517,6 +517,8 @@ export function createCallRingRepository(pool: pg.Pool, clock?: () => number, da
         'avatar_key',
         'created_at',
         'dnd',
+        'hat_heart',
+        'hat_worn',
         'presence_status'
       ])
       .where('id', 'in', [call.callerId, call.recipientId])

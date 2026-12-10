@@ -3,16 +3,19 @@
 // an invitation accepted in a DM opens its room.
 
 import { screen } from '@testing-library/vue';
+import { nextTick } from 'vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import LobbyPage from '@/features/home/LobbyPage.vue';
 import { useSessionStore } from '@/features/auth/session.store';
 import { usePageStore } from '@/stores/page.store';
+import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { stubFetch } from '../fixtures/fetch.ts';
 import { installFakeWebSocket } from '../fixtures/fake-websocket.ts';
 import { authUser } from '../fixtures/users.ts';
 import { stubMatchMedia } from '../helpers/match-media.ts';
 import { stubOverlayDom } from '../helpers/overlay-dom';
+import { stubSplitterLayout } from '../helpers/splitter-layout';
 import { renderWithApp } from '../helpers/render.ts';
 import { spyOnPush, spyOnReplace } from '../helpers/router-spies.ts';
 
@@ -91,6 +94,32 @@ async function renderLobby() {
 
 const roomsFetches = (calls: Array<{ method: string; url: string }>): number =>
   calls.filter((call) => call.method === 'GET' && call.url === '/api/auth/rooms').length;
+
+test.each(['/app', '/r/abc123'])(
+  'still garlands belong to the headers on %s and the rail takes over when the sidebar collapses',
+  async (path) => {
+    stubSplitterLayout();
+    window.history.replaceState(null, '', path);
+    stubLobby();
+    const { container, pinia } = await renderLobby();
+    useAppearanceStore(pinia).newYearSeason = true;
+    await nextTick();
+
+    const expand = screen.queryByRole('button', { name: 'Развернуть боковую панель' });
+    if (expand) await userEvent.click(expand);
+    const sidebar = container.querySelector('#lobby-sidebar > .ui-garland');
+    const home = container.querySelector('.voice-home > .ui-garland');
+    expect(sidebar?.getAttribute('aria-hidden')).toBe('true');
+    expect(sidebar?.classList.contains('ui-garland--twinkle')).toBe(false);
+    expect(Boolean(home)).toBe(path === '/app');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Свернуть боковую панель' }));
+    const rail = container.querySelector('.sidebar-rail > .ui-garland');
+    expect(rail?.getAttribute('aria-hidden')).toBe('true');
+    expect(rail?.classList.contains('ui-garland--twinkle')).toBe(false);
+    expect(container.querySelector('.voice-home > .ui-garland')).toBe(home);
+  }
+);
 
 test('leaving the room the lobby shows closes it and gives the address back', async () => {
   window.history.replaceState(null, '', '/r/abc123');

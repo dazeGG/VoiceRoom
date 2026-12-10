@@ -95,6 +95,18 @@ export const ERROR_TEXTS: Record<ErrorCode, string> = {
   get login_alert_not_found() {
     return t('Вход не найден или на него уже ответили');
   },
+  get hat_not_available() {
+    return t('Эта шапка вам пока недоступна');
+  },
+  get hat_season_closed() {
+    return t('Новогодний сезон закончился');
+  },
+  get promo_code_not_found() {
+    return t('Код не найден');
+  },
+  get promo_code_already_used() {
+    return t('Код уже использован');
+  },
 
   get user_not_found() {
     return t('Пользователь не найден');

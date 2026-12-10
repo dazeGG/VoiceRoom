@@ -104,11 +104,17 @@ export async function buildDiagnostics(at = new Date(), signal?: AbortSignal): P
   ]);
   signal?.throwIfAborted();
   const agent = navigator.userAgent;
+  const desktopVersion = normalizeDesktopShellVersion(desktop?.isDesktop ? desktop.version : undefined);
+  const desktopBuild = desktop?.buildHash?.slice(0, 8);
+  const desktopVersionWithBuild =
+    desktopVersion && desktopBuild && /^[\da-f]{8}$/i.test(desktopBuild)
+      ? normalizeDesktopShellVersion(`${desktopVersion}${desktopVersion.includes('+') ? '.' : '+'}${desktopBuild}`)
+      : null;
   const report = formatDiagnosticsReport(
     at,
     {
       'Web version': import.meta.env.VITE_APP_VERSION,
-      'Desktop version': normalizeDesktopShellVersion(desktop?.isDesktop ? desktop.version : undefined),
+      'Desktop version': desktopVersionWithBuild ?? desktopVersion,
       Browser: platformLabel(agent, BROWSERS),
       OS: platformLabel(agent, SYSTEMS),
       Language: navigator.language,

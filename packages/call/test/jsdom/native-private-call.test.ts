@@ -35,8 +35,9 @@ function deferred<T>() {
   });
   return { promise, resolve, reject };
 }
-test('private mixed cues use the packaged route and the mic waits for that route', async () => {
-  const f = await fixture();
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+
+async function connectMixed(f: Fixture) {
   f.ports.storage.write('voice-room:notification-volume', '100');
   f.bridge.getCapability.mockResolvedValue({ ...f.capable, privateMediaVersion: 2 });
   const qualification = deferred<{ ok: true; sources: [] }>();
@@ -54,9 +55,18 @@ test('private mixed cues use the packaged route and the mic waits for that route
   expect(f.call).not.toHaveBeenCalledWith('owner-mic', expect.objectContaining({ enabled: true }));
   qualification.resolve({ ok: true, sources: [] });
   await vi.waitFor(() => expect(f.call).toHaveBeenCalledWith('owner-mic', expect.objectContaining({ enabled: true })));
+}
+
+test('private mixed cues send exactly cue and volume to the packaged route', async () => {
+  const f = await fixture();
+  await connectMixed(f);
   const direct = vi.fn();
-  expect(f.controller.playNativePrivateCue('peer-join', 1, direct)).toBe(true);
-  await vi.waitFor(() => expect(f.call).toHaveBeenCalledWith('private-media-cue', { cue: 'peer-join', volume: 1 }));
+  expect(f.controller.playNativePrivateCue('peer-join', 0.5, direct)).toBe(true);
+  await vi.waitFor(() =>
+    expect(f.call.mock.calls.filter(([command]) => command === 'private-media-cue')).toEqual([
+      ['private-media-cue', { cue: 'peer-join', volume: 0.5 }]
+    ])
+  );
   expect(direct).not.toHaveBeenCalled();
 });
 
@@ -192,6 +202,7 @@ test('only the profile-capable shell receives bounded preset intents and actual 
 
 test('normal camera selection waits for private cutoff and the fresh browser seat before capture', async () => {
   const f = await fixture();
+  vi.spyOn(f.ports.transport.realtime, 'requestMediaGrant').mockResolvedValue(null);
   f.bridge.getCapability.mockResolvedValue({ ...f.capable, privateMediaVersion: 2 });
   expect(await f.connect()).toBe(true);
   f.status(confirmed);

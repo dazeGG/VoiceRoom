@@ -34,6 +34,7 @@ const call = useCallEntry(
       src: friend.user.avatarUrl,
       colorKey: friend.user.avatarColorKey,
       background: friend.user.avatarAccent,
+      hat: friend.user.hat,
       online: presence === 'online',
       afk: presence === 'away',
       dnd: presence === 'dnd',

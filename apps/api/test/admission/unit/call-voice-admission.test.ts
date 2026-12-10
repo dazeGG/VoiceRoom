@@ -18,6 +18,8 @@ const USER: StoredUser = {
   createdAt: 0,
   displayName: 'Alice',
   doNotDisturb: false,
+  hatHeart: null,
+  hatWorn: null,
   id: 'alice',
   login: 'alice',
   passwordHash: '',

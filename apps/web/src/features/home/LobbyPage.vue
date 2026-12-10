@@ -17,11 +17,13 @@ import { useScreenUiStore } from '@voiceroom/call/engine';
 import { useVoiceSessionStore } from '@voiceroom/call/engine';
 import RoomPage from '@/features/room/RoomPage.vue';
 import { usePortraitCallLayout } from '@/features/room/mobile-call-layout';
+import { useMobileCallUiStore } from '@/features/room/mobile-call-ui.store';
 import { useFriendCallStore } from '@/features/friend-call/friend-call.store';
 import { useRoute } from 'vue-router';
 import { useSessionStore } from '@/features/auth/session.store';
 import { usePageStore } from '@/stores/page.store';
 import { DM_CALL_CHAT_HASH } from '@/shared/app-home';
+import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { extractRoomId } from '@/shared/utils/room';
 import CreateRoomDialog from './components/CreateRoomDialog.vue';
 import LobbyAccountDialogs from './components/LobbyAccountDialogs.vue';
@@ -91,6 +93,9 @@ const voiceSession = useVoiceSessionStore();
 const roomUi = useRoomUiStore();
 const screenUi = useScreenUiStore();
 const page = usePageStore();
+const appearance = useAppearanceStore();
+const mobileCall = useMobileCallUiStore();
+const pageHeaderHeight = ref<number>();
 
 const rooms = useLobbyRooms((message) => toast(message));
 const routing = useLobbyRouting(lobby, rooms);
@@ -129,11 +134,11 @@ const {
 const sidebarToggleLabel = computed(() =>
   sidebarLayoutCollapsed.value ? t('Развернуть боковую панель') : t('Свернуть боковую панель')
 );
-const sidebarToggle = useTemplateRef<HTMLButtonElement>('sidebarToggle');
+const sidebarToggle = useTemplateRef<{ control: HTMLElement | null }>('sidebarToggle');
 const sidebarHandleId = 'lobby-sidebar-resize';
 function commitSidebar(layout: SplitterSize): void {
   if (layout.collapsed && document.activeElement?.id === sidebarHandleId) {
-    sidebarToggle.value?.focus();
+    sidebarToggle.value?.control?.focus();
   }
   sidebar.commit(layout);
 }
@@ -194,6 +199,9 @@ const notificationUsers = computed(() =>
     .map((entry) => entry.user)
 );
 const embeddedRoomVisible = computed(() => navigation.embeddedRoomIsVisible(lobby.mode));
+const festiveHeader = computed(
+  () => appearance.festiveDecor && !(embeddedRoomVisible.value && mobileCall.isMobileCallActive())
+);
 const previewAnchorOfSelected = computed(() =>
   selectedRoom.value && previewAnchor.value?.roomId === selectedRoom.value.roomId ? previewAnchor.value : null
 );
@@ -323,10 +331,14 @@ function roomDeleted(): void {
       'lobby-shell--sidebar-collapsed': sidebarLayoutCollapsed,
       'lobby-shell--sidebar-peeking': sidebarPeeking,
       'lobby-shell--resizing': sidebarDragging,
+      'lobby-shell--festive': festiveHeader,
       'lobby-shell--portrait': portrait,
       'lobby-shell--portrait-focus': portraitDm || (portrait && lobby.mode === 'friends' && lobby.view === 'people')
     }"
-    :style="{ '--lv-side-w': `${dragWidth ?? sidebarWidth}px` }"
+    :style="{
+      '--lv-side-w': `${dragWidth ?? sidebarWidth}px`,
+      '--lobby-page-header-height': pageHeaderHeight === undefined ? undefined : `${pageHeaderHeight}px`
+    }"
     :size="sidebarWidth"
     :min-size="sidebar.minWidth"
     :max-size="sidebarMaxWidth"
@@ -344,6 +356,7 @@ function roomDeleted(): void {
           :inert="sidebarVisible"
           :user="user"
           :active-voice="activeVoice"
+          :festive-header="festiveHeader"
           @open-people="openPeople"
         />
         <IconButton
@@ -373,6 +386,7 @@ function roomDeleted(): void {
             :notifications-open="notificationsOpen"
             :notification-unread-count="notifications.inbox.unreadCount"
             :active-voice="activeVoice"
+            :festive-header="festiveHeader"
             @go-home="routing.goHome"
             @open-people="openPeople"
             @new-chat="newChatOpen = true"
@@ -402,6 +416,7 @@ function roomDeleted(): void {
         :user="user"
         :room="selectedRoom"
         :on-open-settings="openSettingsOf(selectedRoom)"
+        @header-resize="pageHeaderHeight = $event"
         @enter="routing.requestEnterRoom(selectedRoom.roomId)"
         @back="routing.closeViewedRoom"
         @rooms-changed="closeViewedRoomAndRefresh"
@@ -417,6 +432,7 @@ function roomDeleted(): void {
         :initial-panel="previewAnchorOfSelected ? 'chat' : null"
         :around-message-id="previewAnchorOfSelected?.messageId"
         :on-open-settings="openSettingsOf(selectedRoom)"
+        @header-resize="pageHeaderHeight = $event"
         @enter="routing.requestEnterRoom(selectedRoom.roomId)"
         @back="routing.closeViewedRoom"
         @rooms-changed="closeViewedRoomAndRefresh"
@@ -440,6 +456,7 @@ function roomDeleted(): void {
         v-else-if="(lobby.mode === 'rooms' && !embeddedRoomVisible) || lobby.mode === 'friends'"
         :rooms="roomList"
         :recovery-codes-reminder="recoveryCodesReminder"
+        @header-resize="pageHeaderHeight = $event"
         @open-room="routing.previewRoom"
         @create-room="createDialogOpen = true"
         @join-code="handleJoin"

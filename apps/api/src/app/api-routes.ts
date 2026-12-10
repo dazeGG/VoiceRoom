@@ -50,6 +50,7 @@ import { registerRoomMediaRoutes, type RoomMediaRouteDeps } from '../domains/roo
 import { createStaffActorResolver, registerStaffRoutes } from '../domains/staff/staff.routes.ts';
 import { registerFriendsRoutes } from '../domains/social/friends.routes.ts';
 import { registerPrivacyRoutes } from '../domains/social/privacy.routes.ts';
+import { registerHatsRoutes } from '../domains/hats/hats.routes.ts';
 import { registerRingRoutes } from '../domains/rings/rings.routes.ts';
 import { registerCallRingRoutes } from '../domains/rings/call-rings.routes.ts';
 import { registerCallWebSocket } from './call-ws.routes.ts';
@@ -82,6 +83,7 @@ export interface ApiRouteDeps {
     roomChat: Parameters<typeof registerRoomChatRoutes>[2];
     friends: Parameters<typeof registerFriendsRoutes>[2]['friends'];
     privacy: Parameters<typeof registerPrivacyRoutes>[2];
+    hats: Parameters<typeof registerHatsRoutes>[2];
     rings: Parameters<typeof registerRingRoutes>[2];
     callRings: Parameters<typeof registerCallRingRoutes>[2];
     directMessages: Parameters<typeof registerDirectMessageRoutes>[2];
@@ -194,6 +196,7 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
   registerRoomChatRoutes(app, ctx, deps.domain.roomChat);
   registerFriendsRoutes(app, ctx, { friends: deps.domain.friends, requestLimiter: deps.limits.friendRequests });
   registerPrivacyRoutes(app, ctx, deps.domain.privacy);
+  registerHatsRoutes(app, ctx, deps.domain.hats);
   registerRingRoutes(app, ctx, deps.domain.rings);
   registerCallRingRoutes(app, ctx, deps.domain.callRings);
   registerDirectMessageRoutes(app, ctx, deps.domain.directMessages, deps.domain.deleteConversation);

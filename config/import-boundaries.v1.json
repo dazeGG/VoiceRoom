@@ -59,11 +59,13 @@
       "room_message_pins": ["apps/api/src/domains/messaging/pin.repository.ts"],
       "room_server_mutes": ["apps/api/src/domains/moderation/room-ban.repository.ts"],
       "user_blocks": ["apps/api/src/domains/social/user-block.repository.ts"],
+      "user_hat_earnings": ["apps/api/src/domains/hats/hats.repository.ts"],
       "users": [
         "apps/api/src/domains/account/user.repository.ts",
         "apps/api/src/domains/account/session.repository.ts",
         "apps/api/src/domains/account/account-standing.repository.ts",
         "apps/api/src/domains/notifications/notification-preferences.repository.ts",
+        "apps/api/src/domains/hats/hats.repository.ts",
         "apps/api/src/domains/social/privacy.repository.ts",
         "apps/api/src/domains/staff/staff.repository.ts"
       ],

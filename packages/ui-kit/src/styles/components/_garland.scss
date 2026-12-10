@@ -1,0 +1,51 @@
+// Each string follows its header's width and shares the same anchoring height.
+.ui-garland {
+  display: block;
+  flex: none;
+  inline-size: 100%;
+  block-size: var(--vr-garland-height);
+  overflow: clip;
+  pointer-events: none;
+}
+
+.ui-garland__wire {
+  stroke: color-mix(in oklch, var(--vr-text) 22%, transparent);
+  stroke-width: 1.2;
+}
+
+.ui-garland__cap {
+  fill: color-mix(in oklch, var(--vr-text) 32%, transparent);
+}
+
+.ui-garland__glow {
+  fill-opacity: 0.16;
+}
+
+@each $name in 'red', 'amber', 'ice', 'lime', 'violet' {
+  .ui-garland__bulb--#{$name} {
+    .ui-garland__glass,
+    .ui-garland__glow {
+      fill: var(--vr-festive-bulb-#{$name});
+    }
+  }
+}
+
+.ui-garland--twinkle .ui-garland__lit {
+  animation: ui-garland-twinkle 3.2s ease-in-out infinite;
+}
+
+@keyframes ui-garland-twinkle {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-garland--twinkle .ui-garland__lit {
+    animation: none;
+  }
+}

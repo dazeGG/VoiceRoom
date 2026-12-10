@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import fs from 'node:fs';
 import { readEnvInt, readEnvBool, readDatabaseConfig, readUploadsDir } from '../../../src/lib/config.ts';
-import { readApiConfig } from '../../../src/app/config.ts';
+import { readApiConfig, readNewYearForce } from '../../../src/app/config.ts';
 
 test('readEnvInt parses a valid integer', () => {
   assert.equal(readEnvInt('PORT', 3000, 1, { PORT: '8080' }), 8080);
@@ -125,4 +125,12 @@ test('compose caps the log of every service', () => {
     return !block.includes('\n    logging: *logging\n');
   });
   assert.deepEqual(uncapped, []);
+});
+
+test('NEW_YEAR_FORCE forces the hat season on outside production only', () => {
+  assert.equal(readNewYearForce({ NODE_ENV: 'development' }), false);
+  assert.equal(readNewYearForce({ NODE_ENV: 'development', NEW_YEAR_FORCE: '1' }), true);
+  assert.equal(readNewYearForce({ NEW_YEAR_FORCE: 'true' }), true);
+  assert.equal(readNewYearForce({ NODE_ENV: 'production', NEW_YEAR_FORCE: '1' }), false);
+  assert.equal(readApiConfig({ NODE_ENV: 'production', NEW_YEAR_FORCE: '1' }).NEW_YEAR_FORCE, false);
 });

@@ -26,7 +26,7 @@ import { rejoinedVoice } from './voice-track.ts';
 /** What a join reads of the signed-in account taking the seat; null for a guest. */
 export type JoinUser =
   | (Pick<SessionUser, 'id'> &
-      Partial<Pick<SessionUser, 'displayName' | 'login' | 'avatarAccent' | 'avatarColorKey' | 'avatarKey'>>)
+      Partial<Pick<SessionUser, 'displayName' | 'login' | 'avatarAccent' | 'avatarColorKey' | 'avatarKey' | 'hatWorn'>>)
   | null
   | undefined;
 /** How a room.join ended; a refusal with a message also goes to the client as an error frame. */
@@ -75,7 +75,18 @@ export interface VoiceJoinDeps {
   ) => Promise<void>;
 }
 
-export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversionCapture) {
+/** The New Year hats an admitted seat can earn: see domains/hats/hats.service.ts. */
+export interface VoiceHatsCapture {
+  joined(input: {
+    joinerUserId: string | null;
+    roomAccountUserIds: readonly string[];
+    /** Everyone in the room after the join, guests included. */
+    people: number;
+    timeZone?: string | undefined;
+  }): void;
+}
+
+export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversionCapture, hats?: VoiceHatsCapture) {
   const {
     presenceRooms,
     wsRegistry,
@@ -422,6 +433,7 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
         avatarAccent: sessionUser?.avatarAccent || null,
         avatarColorKey,
         avatarUrl: avatarUrl(sessionUser?.avatarKey),
+        ...(sessionUser?.hatWorn !== undefined && { hat: sessionUser.hatWorn }),
         guestAvatar,
         id: peerId,
         gateGuestPrincipalId: identityResult.identity?.id || '',
@@ -477,6 +489,7 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
           previous.avatarAccent !== peer.avatarAccent ||
           previous.avatarColorKey !== peer.avatarColorKey ||
           previous.avatarUrl !== peer.avatarUrl ||
+          (previous.hat ?? null) !== (peer.hat ?? null) ||
           previous.name !== peer.name)
       );
       room.peers.set(peerId, peer);
@@ -589,6 +602,16 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
         peer.metricsPresenceGaps = [...(peer.metricsPresenceGaps ?? []), [peer.metricsPresenceLostAt, admittedAt]];
       }
       delete peer.metricsPresenceLostAt;
+      if (!reconnecting) {
+        hats?.joined({
+          joinerUserId: sessionUser?.id ?? null,
+          roomAccountUserIds: [...room.peers.values()].flatMap((seated) =>
+            seated.accountUserId ? [seated.accountUserId] : []
+          ),
+          people: room.peers.size,
+          timeZone: payload.timeZone
+        });
+      }
       if (snapshot) {
         const capability = (room.kind ?? 'main') === 'main' ? nativeVoiceCapability?.(roomId, peerId) : undefined;
         const nativeVoice =

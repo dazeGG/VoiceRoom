@@ -25,7 +25,7 @@
 // Not here: .lobby-gear on the download trigger (SidebarDownload) is that component's.
 
 .sidebar {
-  width: var(--lv-side-w);
+  width: 100%;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -39,6 +39,13 @@
   gap: var(--space-2);
   margin: var(--space-8) var(--space-40) var(--space-4) var(--space-8);
   flex: none;
+}
+
+.lobby-shell--festive .sidebar__top {
+  block-size: var(--lobby-header-height);
+  margin-block: 0;
+  align-items: flex-start;
+  padding-block-start: var(--space-8);
 }
 
 .sidebar__head {
@@ -74,6 +81,14 @@
   flex: none;
   background: var(--vr-accent);
   mask: url('/voiceroom-mascot.svg') center / contain no-repeat;
+}
+
+.sidebar__brand-mascot {
+  display: grid;
+  width: var(--size-24);
+  height: var(--size-24);
+  flex: none;
+  place-items: center;
 }
 
 .sidebar__brand-name {
@@ -112,7 +127,8 @@
   padding: var(--space-4) var(--space-8);
 }
 
-.sidebar__support {
+.sidebar__support,
+.sidebar__hat-promo {
   position: relative;
   display: grid;
   justify-items: start;
@@ -134,6 +150,13 @@
     color: var(--vr-text-2);
     font-size: 13px;
   }
+}
+
+// The hats rise above their avatars: leave room over the row.
+.sidebar__hat-promo-preview {
+  display: flex;
+  gap: var(--space-12);
+  padding-block-start: var(--space-12);
 }
 
 .sidebar__support-hide {

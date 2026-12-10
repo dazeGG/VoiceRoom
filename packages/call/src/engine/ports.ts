@@ -1,5 +1,6 @@
 import { getActivePinia, type Pinia } from 'pinia';
 import type { CallFeedbackCall } from '@voiceroom/shared/contracts/feedback';
+import type { HatId } from '@voiceroom/shared/contracts/hats';
 import type { AppWindowState } from '@voiceroom/shared/contracts/realtime';
 import type { PlatformClass } from '@voiceroom/shared/platform-class';
 import type { Logger, LogLevel } from '@voiceroom/ui/log';
@@ -13,6 +14,8 @@ export type CallProfile = Readonly<{
   avatarAccent: string;
   avatarColorKey: string;
   avatarUrl: string;
+  /** The New Year hat the account wears now; null or absent for none. */
+  hat?: HatId | null;
 }>;
 
 export type CallIdentity = Readonly<{

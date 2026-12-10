@@ -3,11 +3,20 @@
 // offers actions that fit the relationship.
 
 import { screen } from '@testing-library/vue';
-import { expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ProfileCard } from '@/shared/components/profile-card';
 import type { ProfileCardPerson } from '@/shared/components/profile-card/types';
 import { getAvatarColor } from '@voiceroom/ui-kit/avatar-colors';
 import { renderWithApp } from '../helpers/render.ts';
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
 
 function person(extra: Partial<ProfileCardPerson> = {}): ProfileCardPerson {
   return {
@@ -43,4 +52,24 @@ test('your own card and a guest card offer no friend actions', async () => {
   own.unmount();
   await renderWithApp(ProfileCard, { props: { person: person({ userId: null }), relationship: 'unavailable' } });
   expect(screen.queryAllByRole('button')).toEqual([]);
+});
+
+test('in the season the card shows the worn hat, after it only the hat with the heart', async () => {
+  vi.stubEnv('VITE_NEW_YEAR_FORCE', '1');
+  const inSeason = await renderWithApp(ProfileCard, {
+    props: { person: person({ hat: 'knit', heartHat: 'party' }), relationship: 'friend' }
+  });
+  expect(inSeason.container.querySelector('.ui-avatar-hat')?.getAttribute('data-hat')).toBe('knit');
+  inSeason.unmount();
+
+  vi.stubEnv('VITE_NEW_YEAR_FORCE', '');
+  vi.setSystemTime(new Date(2026, 6, 1));
+  const after = await renderWithApp(ProfileCard, {
+    props: { person: person({ hat: 'knit', heartHat: 'party' }), relationship: 'friend' }
+  });
+  expect(after.container.querySelector('.ui-avatar-hat')?.getAttribute('data-hat')).toBe('party');
+  after.unmount();
+
+  const none = await renderWithApp(ProfileCard, { props: { person: person({ hat: 'knit' }), relationship: 'friend' } });
+  expect(none.container.querySelector('.ui-avatar-hat')).toBeNull();
 });

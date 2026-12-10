@@ -1,5 +1,5 @@
 .ui-hovercard {
-  z-index: 150;
+  z-index: var(--vr-layer-floating);
   box-sizing: border-box;
   width: 288px;
   max-width: calc(100vw - var(--space-16));

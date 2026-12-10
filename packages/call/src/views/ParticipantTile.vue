@@ -3,6 +3,8 @@ import { t } from '@voiceroom/ui-kit/i18n';
 import { Button, ParticipantTileFace, type ParticipantTileFaceProps } from '@voiceroom/ui-kit/components';
 import { MonitorPlay } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
+import type { HatId } from '@voiceroom/shared/contracts/hats';
+import type { AvatarHatKind } from '@voiceroom/ui-kit/components';
 import { presentRemoteCamera } from '../engine/services/livekit/remote-participants';
 import type { Participant } from '../engine/core/types';
 import { keepVideoFitted } from '../engine/ui/video-fit';
@@ -15,13 +17,19 @@ const {
   screenRequesting,
   viewing,
   contextMenu,
-  staticTile
+  staticTile,
+  hatHint = null,
+  hatView = null
 } = defineProps<{
   participant: Pick<
     Participant,
     'id' | 'name' | 'isLocal' | 'deafened' | 'muted' | 'screen' | 'speaking' | 'cameraStream' | 'statusLabel'
-  >;
+  > & { hat?: HatId | null | undefined; hatDrop?: boolean | undefined };
   avatar: CallAvatar;
+  /** The card about someone else's hat; none on your own tile. */
+  hatHint?: ParticipantTileFaceProps['hatHint'] | null;
+  /** What to draw on the avatar instead of the participant's own hat (a guest's ghost or try-on, seen by them only); none means the participant's own. */
+  hatView?: AvatarHatKind | null;
   variant?: 'grid' | 'focus' | 'strip';
   state?: ParticipantTileFaceProps['state'];
   viewing: boolean;
@@ -34,12 +42,15 @@ const {
 const emit = defineEmits<{
   activate: [];
   watchScreen: [];
+  hatAction: [];
   contextMenu: [x: number, y: number, tile: HTMLElement | null];
 }>();
 
 defineSlots<{
   name?(): unknown;
   badge?(): unknown;
+  /** An action centred below the avatar. */
+  tryon?(): unknown;
 }>();
 
 const tile = ref<HTMLElement | null>(null);
@@ -151,9 +162,13 @@ function handleKeydown(event: KeyboardEvent): void {
       :name="participant.name"
       :initials="avatar.initials"
       :avatar-src="avatar.src"
+      :hat="hatView ?? participant.hat"
+      :hat-hint="hatHint ?? undefined"
+      :hat-motion="participant.hatDrop ? 'putOn' : 'still'"
       :local="participant.isLocal"
       :status-label="participant.statusLabel"
       :state="state"
+      @hat-action="emit('hatAction')"
     >
       <template #name
         ><slot name="name">{{ participant.name }}</slot></template
@@ -171,5 +186,8 @@ function handleKeydown(event: KeyboardEvent): void {
         <span>{{ screenActionLabel }}</span>
       </Button>
     </ParticipantTileFace>
+    <div v-if="connected && $slots.tryon" class="participant__avatar-action">
+      <slot name="tryon" />
+    </div>
   </div>
 </template>

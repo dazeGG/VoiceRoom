@@ -38,7 +38,7 @@ afterEach(() => {
 });
 
 test('writes every diagnostic section from the existing room, call, device and browser data', async () => {
-  window.voiceRoomRuntime = { isDesktop: true, version: '2.3.4' };
+  window.voiceRoomRuntime = { isDesktop: true, version: '2.3.4', buildHash: 'abcdef0123456789' };
   vi.stubEnv('VITE_APP_VERSION', '1.6.0');
   vi.stubGlobal('navigator', {
     userAgent: 'Mozilla/5.0 (Windows NT 10.0) Chrome/133.0.0.0 Safari/537.36 Edg/133.0.2.0',
@@ -95,7 +95,7 @@ test('writes every diagnostic section from the existing room, call, device and b
   for (const line of [
     '[Application and system]',
     'Web version: 1.6.0',
-    'Desktop version: 2.3.4',
+    'Desktop version: 2.3.4+abcdef01',
     'Browser: Edge 133.0.2.0',
     'OS: Windows 10.0',
     'Language: ru-RU',

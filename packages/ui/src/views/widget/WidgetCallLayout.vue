@@ -19,6 +19,7 @@ import { Badge, Button, IconButton, ParticipantTileFace, Tooltip } from '@voicer
 import { fitWidgetTiles } from '../../tile-grid';
 import { avatarInitial } from '@voiceroom/ui-kit/avatar-initial';
 import { copyText } from '../../clipboard';
+import type { HatId } from '@voiceroom/shared/contracts/hats';
 
 type Device = 'input' | 'output' | 'camera';
 const props = withDefaults(
@@ -30,6 +31,7 @@ const props = withDefaults(
       muted?: boolean;
       speaking?: boolean;
       cameraStream?: MediaStream | null;
+      hat?: HatId | null;
     }[];
     roomCode: string;
     status: string;
@@ -238,6 +240,7 @@ function openParticipantMenu(event: MouseEvent | KeyboardEvent, member: (typeof 
           <ParticipantTileFace
             :name="member.name"
             :initials="avatarInitial(member.name)"
+            :hat="member.hat"
             :local="member.self === true"
           />
         </div>

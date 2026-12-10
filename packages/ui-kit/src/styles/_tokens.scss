@@ -9,6 +9,13 @@
 .theme--graphite-volt {
   // One height for the room top bar and the side panel header, so their divider lines meet.
   --vr-room-head-h: 69px;
+  // Page chrome and transient surfaces share this order across the app root.
+  --vr-layer-sidebar-peek: 20;
+  --vr-layer-dialog: 40;
+  --vr-layer-popover: 50;
+  --vr-layer-floating: 150;
+  --vr-layer-toast: 600;
+  --vr-garland-height: 28px;
   color-scheme: dark;
 
   --vr-bg: oklch(15.5% 0.005 260);
@@ -34,6 +41,24 @@
   --vr-accent-line: oklch(90% 0.19 125 / 0.32);
   // The VoiceRoom volt itself; themes change the accent, never the brand.
   --vr-brand: oklch(90% 0.19 125);
+
+  // The New Year layer (Garland, Snowfall, LightTree, the festive MascotIcon).
+  // Festive colours do not follow the theme: the season is a layer over any theme.
+  --vr-festive-bulb-red: oklch(78% 0.15 25);
+  --vr-festive-bulb-amber: oklch(85% 0.14 85);
+  --vr-festive-bulb-ice: oklch(80% 0.12 220);
+  --vr-festive-bulb-lime: oklch(90% 0.19 125);
+  --vr-festive-bulb-violet: oklch(78% 0.12 320);
+  --vr-festive-warm: oklch(92% 0.07 85);
+  --vr-festive-gold: oklch(86% 0.12 80);
+  --vr-festive-star-core: oklch(98% 0.03 125);
+  --vr-festive-drift: oklch(90% 0.012 240);
+  --vr-festive-hat: oklch(60% 0.19 22);
+  // The effects on the earned avatar hats: the three theme accents and gold, fixed so a hat looks the same in every theme.
+  --vr-festive-hat-volt: oklch(90% 0.19 125);
+  --vr-festive-hat-ice: oklch(84% 0.12 220);
+  --vr-festive-hat-coral: oklch(75% 0.15 35);
+  --vr-festive-hat-gold: oklch(86% 0.13 85);
 
   --vr-online: var(--vr-accent);
   --vr-away: oklch(80% 0.12 80);

@@ -27,7 +27,7 @@ import { applyServerMicrophoneMute, resetPushToTalkState, syncDeferredBrowserMic
 import { stopLocalScreenStream } from '../services/screen-share-service';
 import { stopLocalCamera } from '../services/camera-service';
 import { closeScreenView, refreshScreenStage } from '../ui/screen-view';
-import { createParticipant, removeAudioElements, updatePeerStatus } from './participants';
+import { createParticipant, markHatDrop, removeAudioElements, updatePeerStatus } from './participants';
 import {
   connectNativeOwner,
   connectLiveKitRoom,
@@ -49,7 +49,7 @@ import {
   syncNativeVoiceReceive
 } from '../services/native-voice-receive';
 import { relieveVideo } from '../services/video-relief';
-import { clearAllPeerJoinCues, clearStreamViewerCues, playPeerCue } from '../media/cues';
+import { clearAllPeerJoinCues, clearStreamViewerCues, playPeerCue, preloadRoomCues } from '../media/cues';
 import { cancelScreenSourcePicker } from '../ui/screen-source-picker';
 import { syncDesktopGlobalHotkeys } from '../services/desktop-hotkey-service';
 import {
@@ -212,6 +212,7 @@ export async function joinRoom(
   event?.preventDefault();
   if (state.joined || state.connecting) return;
 
+  preloadRoomCues();
   const generation = ++joinAttemptGeneration;
   const attempt = performJoinRoom(generation, explicit, onMissingMicrophone, onPrivateSeatRotated);
   activeJoinAttempt = attempt;
@@ -353,8 +354,10 @@ async function performJoinRoom(
       name,
       avatarAccent: getCallPorts().identity.current().profile?.avatarAccent || '',
       avatarColorKey: getCallPorts().identity.current().profile?.avatarColorKey || '',
-      avatarUrl: getCallPorts().identity.current().profile?.avatarUrl || ''
+      avatarUrl: getCallPorts().identity.current().profile?.avatarUrl || '',
+      hat: getCallPorts().identity.current().profile?.hat ?? null
     });
+    markHatDrop(state.self);
     updatePeerStatus(state.self);
 
     const realtime = getCallPorts().transport.realtime;

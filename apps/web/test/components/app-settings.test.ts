@@ -5,17 +5,19 @@ import { renderWithApp } from '../helpers/render';
 
 afterEach(() => vi.unstubAllGlobals());
 
-test.each([
-  { desktopApp: true, buildHash: '41c913b0abcdef', label: 'Сборка 1.8.0 · 41c913b0' },
-  { desktopApp: true, buildHash: null, label: 'Сборка 1.8.0' },
-  { desktopApp: true, buildHash: undefined, label: 'Сборка 1.8.0' },
-  { desktopApp: false, buildHash: '41c913b0', label: null }
-])('the application settings show desktop build information ($label)', async ({ desktopApp, buildHash, label }) => {
-  vi.stubGlobal('voiceRoomDesktop', { version: '1.8.0', buildHash });
+test('the application settings keep desktop build information out of the page', async () => {
+  vi.stubGlobal('voiceRoomDesktop', { isDesktop: true, version: '1.8.0', buildHash: '41c913b0abcdef' });
   await renderWithApp(AppSettings, {
     props: {
-      support: { desktopApp, mac: false, globalHotkeys: false, autostart: false, overlay: false, diagnostics: false }
+      support: {
+        desktopApp: true,
+        mac: false,
+        globalHotkeys: false,
+        autostart: false,
+        overlay: false,
+        diagnostics: false
+      }
     }
   });
-  expect(screen.queryByText(/^Сборка /)?.textContent ?? null).toBe(label);
+  expect(screen.queryByText(/^Сборка /)).toBeNull();
 });

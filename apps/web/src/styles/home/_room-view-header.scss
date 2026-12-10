@@ -14,12 +14,14 @@
 
 .room-view-header {
   display: flex;
+  min-inline-size: 0;
   align-items: center;
   gap: var(--space-8);
 }
 
 .room-view-header__trigger {
   display: flex;
+  min-inline-size: 0;
   align-items: center;
   gap: var(--space-8);
   max-width: 360px;

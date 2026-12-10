@@ -10,6 +10,7 @@ import {
 import { STREAM_CUE_DEDUPE_MS } from '../core/config';
 import { recordPeerCount } from './call-quality';
 import { clearPeerJoinCue, playStreamCue, playStreamViewerCue } from '../media/cues';
+import type { HatId } from '@voiceroom/shared/contracts/hats';
 import type { Participant, PeerInfo } from '../core/types';
 
 const watchedRemoteScreenTracks = new WeakSet<MediaStreamTrack>();
@@ -60,6 +61,8 @@ function createParticipantModel(peerInfo: PeerInfo, isLocal: boolean): Participa
     camera: false,
     cameraStream: null,
     deafened: Boolean(peerInfo.deafened),
+    hat: peerInfo.hat ?? null,
+    hatDrop: false,
     id: peerInfo.id,
     isLocal,
     joinedAt: peerInfo.joinedAt ?? Date.now(),
@@ -141,6 +144,17 @@ export function syncPeers(peerIds: string[]): void {
   }
 }
 
+/** How long a joiner's hat keeps its drop: a tile that appears in this time plays it, a later layout remount does not. */
+export const HAT_DROP_MS = 2500;
+
+/** The person just joined the call (or I did): their tile plays the hat's put-on once. */
+export function markHatDrop(participant: Participant): void {
+  participant.hatDrop = true;
+  setTimeout(() => {
+    participant.hatDrop = false;
+  }, HAT_DROP_MS);
+}
+
 function isParticipant(value: object): value is Participant {
   return 'id' in value;
 }
@@ -199,6 +213,7 @@ export function updateParticipant(peerInfo: PeerInfo): void {
   if (Object.hasOwn(peerInfo, 'avatarColorKey'))
     participant.avatarColorKey = peerInfo.avatarColorKey || participant.avatarColorKey;
   if (Object.hasOwn(peerInfo, 'avatarUrl')) participant.avatarUrl = peerInfo.avatarUrl || '';
+  if (Object.hasOwn(peerInfo, 'hat')) participant.hat = peerInfo.hat ?? null;
   if (Object.hasOwn(peerInfo, 'name')) participant.name = peerInfo.name || participant.name;
   if (Object.hasOwn(peerInfo, 'deafened')) participant.deafened = Boolean(peerInfo.deafened);
   if (Object.hasOwn(peerInfo, 'muted')) participant.muted = Boolean(peerInfo.muted);
@@ -573,6 +588,14 @@ export function getParticipantById(peerId: string): Participant | null {
 
 export function getAllParticipants(): Participant[] {
   return [...(state.self ? [state.self] : []), ...state.peers.values()];
+}
+
+/** The local tile wears the hat the signed-in account chose, without waiting for the server to echo it. */
+export function syncLocalHat(hat: HatId | null): void {
+  if (!state.self?.isLocal) return;
+  // A hat put on during the call (chosen, or claimed after registering) lands once, like one worn on joining.
+  if (hat && hat !== state.self.hat) markHatDrop(state.self);
+  state.self.hat = hat;
 }
 
 /** The local tile shows an avatar changed in the lobby's settings without a rejoin. */

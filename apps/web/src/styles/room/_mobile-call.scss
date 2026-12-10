@@ -48,8 +48,21 @@
   --mc-bottom: max(8px, var(--mc-safe-bottom));
 }
 
+.mobile-call--festive {
+  --mc-top: calc(var(--mc-safe-top) + var(--mc-header-height) + var(--space-2) + var(--vr-garland-height));
+
+  .mobile-call__voice-failure {
+    margin-block-start: var(--vr-garland-height);
+  }
+}
+
 .mobile-call__chrome {
   display: contents;
+}
+
+.mobile-call__garland {
+  position: absolute;
+  inset: calc(var(--mc-top) - var(--vr-garland-height)) 0 auto;
 }
 
 .mobile-call__voice-failure {

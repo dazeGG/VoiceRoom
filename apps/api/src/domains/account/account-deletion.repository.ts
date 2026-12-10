@@ -162,7 +162,9 @@ async function hideForDeletion(trx: Database, user: UserRow, now: number, adminU
   const deletedProfile = {
     displayName: user.display_name || '',
     avatarKey: user.avatar_key || null,
-    avatarAccent: user.avatar_accent || null
+    avatarAccent: user.avatar_accent || null,
+    hatWorn: user.hat_worn,
+    hatHeart: user.hat_heart
   };
   const kept = sql<Json>`jsonb_set(metadata, '{deletedProfile}', ${JSON.stringify(deletedProfile)}::jsonb, true)`;
   await trx
@@ -172,6 +174,8 @@ async function hideForDeletion(trx: Database, user: UserRow, now: number, adminU
       display_name: DELETED_ACCOUNT_NAME,
       avatar_key: null,
       avatar_accent: null,
+      hat_worn: null,
+      hat_heart: null,
       metadata: adminUserId
         ? sql<Json>`jsonb_set(${kept}, '{deletionByAdmin}', to_jsonb(${adminUserId}::text), true)`
         : kept,
@@ -191,6 +195,8 @@ function restoredProfile(user: UserRow, now: number) {
     display_name: typeof profile.displayName === 'string' ? profile.displayName : '',
     avatar_key: stringOrNull(profile.avatarKey),
     avatar_accent: stringOrNull(profile.avatarAccent),
+    hat_worn: stringOrNull(profile.hatWorn),
+    hat_heart: stringOrNull(profile.hatHeart),
     metadata: sql<Json>`metadata - 'deletedProfile' - 'deletionByAdmin'`,
     updated_at: toDate(now)
   };
@@ -405,6 +411,8 @@ function createAccountDeletionRepository({ pool, now: clock = Date.now }: { pool
           password_hash: UNUSABLE_PASSWORD_HASH,
           avatar_key: null,
           avatar_accent: null,
+          hat_worn: null,
+          hat_heart: null,
           presence_status: 'offline',
           metadata: '{}',
           deleted_at: at,

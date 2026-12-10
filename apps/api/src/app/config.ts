@@ -152,6 +152,14 @@ export function readNodeEnv(env: Env = process.env): string {
   return env.NODE_ENV || '';
 }
 
+/**
+ * NEW_YEAR_FORCE=1 forces the New Year hat season on so the hats can be tried
+ * before 15 December. Production ignores it: a deployed API keeps the real window.
+ */
+export function readNewYearForce(env: Env = process.env): boolean {
+  return env.NODE_ENV !== 'production' && readEnvBool('NEW_YEAR_FORCE', false, env);
+}
+
 /** What every logger of the process is built with. */
 export function readLogConfig(env: Env = process.env): { level: string; environment: string } {
   const configured = (env.LOG_LEVEL || '').trim();
@@ -341,6 +349,7 @@ export function readApiConfig(env: Env = process.env) {
     // A link preview makes the API open a URL a user posted, so it is opt-in.
     LINK_PREVIEWS_ENABLED: readEnvBool('LINK_PREVIEWS_ENABLED', false, env),
     VOICE_CALLS_ENABLED: readEnvBool('VOICE_CALLS_ENABLED', false, env),
+    NEW_YEAR_FORCE: readNewYearForce(env),
     UPLOADS_DIR: readUploadsDir(env),
     MEDIA_STORAGE_DIR: readMediaStorageDir(env),
     MEDIA_MIN_FREE_BYTES: int('MEDIA_MIN_FREE_BYTES', 2 * 1024 * 1024 * 1024, 1),

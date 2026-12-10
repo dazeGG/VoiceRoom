@@ -22,6 +22,8 @@
 @use 'pkg:@voiceroom/ui-kit/styles/components/number';
 @use 'pkg:@voiceroom/ui-kit/styles/components/checkbox';
 @use 'pkg:@voiceroom/ui-kit/styles/components/radio-group';
+@use 'pkg:@voiceroom/ui-kit/styles/components/hat-picker';
+@use 'pkg:@voiceroom/ui-kit/styles/components/hat-hint';
 @use 'pkg:@voiceroom/ui-kit/styles/components/toggle';
 @use 'pkg:@voiceroom/ui-kit/styles/components/tooltip';
 @use 'pkg:@voiceroom/ui-kit/styles/components/kbd';
@@ -53,6 +55,9 @@
 @use 'pkg:@voiceroom/ui-kit/styles/components/badge';
 @use 'pkg:@voiceroom/ui-kit/styles/components/account-badge';
 @use 'pkg:@voiceroom/ui-kit/styles/components/mascot-icon';
+@use 'pkg:@voiceroom/ui-kit/styles/components/garland';
+@use 'pkg:@voiceroom/ui-kit/styles/components/snowfall';
+@use 'pkg:@voiceroom/ui-kit/styles/components/light-tree';
 @use 'pkg:@voiceroom/ui-kit/styles/components/brand-icon';
 @use 'pkg:@voiceroom/ui-kit/styles/components/tag';
 @use 'pkg:@voiceroom/ui-kit/styles/components/progress';

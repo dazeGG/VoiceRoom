@@ -8,7 +8,7 @@
   color: var(--vr-text);
 
   &--panel {
-    z-index: 150;
+    z-index: var(--vr-layer-floating);
     display: flex;
     flex-direction: column;
     gap: var(--space-2);

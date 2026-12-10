@@ -3,6 +3,7 @@
 // card and the public peer are also what the realtime channel sends.
 
 import { Type, type Static } from 'typebox';
+import { HatId } from './hats.ts';
 import { Failure, Nullable, Ok } from './http.ts';
 
 /** A room failure; a missing or banned room also names the room it was about. */
@@ -25,6 +26,8 @@ export const PublicPeer = Type.Object({
   avatarColorKey: Type.String(),
   avatarUrl: Nullable(Type.String()),
   deafened: Type.Optional(Type.Boolean()),
+  /** The hat worn in the New Year season; absent or null for none (see contracts/hats.ts). */
+  hat: Type.Optional(Nullable(HatId)),
   id: Type.String(),
   joinedAt: Type.Optional(Type.Number()),
   muted: Type.Optional(Type.Boolean()),

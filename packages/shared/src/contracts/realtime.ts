@@ -18,6 +18,7 @@ import {
 } from './admission.ts';
 import { AdminReportsEvent } from './admin.ts';
 import { DesktopMemory } from './desktop-telemetry.ts';
+import { HatId, HatsUpdatedEvent } from './hats.ts';
 import { Nullable } from './http.ts';
 import { DirectMessage, DirectMessageInvite, PinnedMessage, ReactionSummary, RoomMessage } from './messages.ts';
 import { NotificationPreferences } from './notifications.ts';
@@ -65,6 +66,7 @@ export const RoomPeerSummary = Type.Object({
   avatarAccent: Type.Optional(Nullable(Type.String())),
   avatarColorKey: Type.String(),
   avatarUrl: Type.Optional(Nullable(Type.String())),
+  hat: Type.Optional(Nullable(HatId)),
   muted: Type.Boolean(),
   name: Type.String()
 });
@@ -310,6 +312,8 @@ export const ClientCommandFrames = {
       guestAvatarAccent: Type.Optional(GuestAvatarAccent),
       guestId: Type.Optional(Type.String()),
       explicit: Type.Optional(Type.Boolean()),
+      /** The client's IANA time zone; the 1 January hat reads the local hour from it. Invalid or absent means Europe/Moscow. */
+      timeZone: Type.Optional(Type.String({ maxLength: 64 })),
       /** The desktop shell's own version, available before the first stats poll. */
       desktopVersion: Type.Optional(Type.String({ pattern: DESKTOP_VERSION_PATTERN })),
       /** This renderer understands the native voice receive stage. */
@@ -497,6 +501,8 @@ export const ServerEventFrames = {
   'friend.accepted': Frame('friend.accepted', Type.Object({ userId: Type.String() })),
   'friend.removed': Frame('friend.removed', Type.Object({ userId: Type.String() })),
   'friend.updated': Frame('friend.updated', Type.Object({ user: PublicUser })),
+  /** The account's own hats changed (chosen, heart, or newly earned); sent to every socket of the account. */
+  'account.hats.updated': Frame('account.hats.updated', HatsUpdatedEvent),
   'ring.incoming': Frame(
     'ring.incoming',
     Type.Object({

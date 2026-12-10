@@ -3,12 +3,19 @@ import {
   Tooltip,
   IconButton,
   Avatar,
+  Badge,
   DropdownMenu,
+  Garland,
+  MascotIcon,
+  MenuItem,
   MenuLabel,
   MenuRadioGroup,
   MenuRadioItem,
+  MenuSeparator,
   Pressable
 } from '@voiceroom/ui-kit/components';
+import { useHatSectionStore } from '@/entities/hats/hat-section.store';
+import { useMyHatsStore } from '@/entities/hats/my-hats.store';
 import { t } from '@/shared/i18n';
 import { Bell, LayoutDashboard, Settings } from '@lucide/vue';
 import { isLocalSpeaking } from '@voiceroom/call/engine';
@@ -16,6 +23,7 @@ import { computed, ref } from 'vue';
 import type { AuthUser } from '@/api/auth';
 import EmojiText from '@/shared/chat/EmojiText.vue';
 import BetaMark from '@/shared/components/BetaMark.vue';
+import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { useNotificationPreferencesStore } from '@/shared/notifications/preferences.store';
 import { normalizePresenceStatus, type PresenceStatus } from '@/shared/presence';
 import { displayNameOf } from '@/shared/utils/display-name';
@@ -26,11 +34,15 @@ import SidebarDownload from '../SidebarDownload.vue';
 import ChatContextMenu from './ChatContextMenu.vue';
 import ChatNavigation from './ChatNavigation.vue';
 import VoiceCallWidget from './VoiceCallWidget.vue';
+import HatPromo from './HatPromo.vue';
 import SupportShortcut from './SupportShortcut.vue';
 
 const lobby = useLobby();
+const appearance = useAppearanceStore();
 const preferences = useNotificationPreferencesStore();
 const { notificationPreferences } = preferences;
+const myHats = useMyHatsStore();
+const hatSection = useHatSectionStore();
 const chatMenu = defineModel<FriendMenuTarget | null>('chatMenu', { required: true });
 
 const props = withDefaults(
@@ -44,6 +56,7 @@ const props = withDefaults(
     notificationUnreadCount?: number | undefined;
     /** The call this device is in; the call card shows only while there is one. */
     activeVoice?: ActiveVoice | null | undefined;
+    festiveHeader?: boolean;
   }>(),
   { adminUrl: null, adminBadge: 0, notificationsOpen: false, notificationUnreadCount: 0, activeVoice: null }
 );
@@ -114,7 +127,10 @@ async function selectStatus(value: string | undefined, close: () => void): Promi
     <div class="sidebar__top">
       <Tooltip :text="t('Главная')" side="bottom"
         ><Pressable class="sidebar__head" @click="emit('goHome')">
-          <span class="sidebar__brand-mark" role="img" aria-label="VoiceRoom"></span>
+          <span v-if="appearance.festiveDecor" class="sidebar__brand-mascot" role="img" aria-label="VoiceRoom">
+            <MascotIcon variant="still" festive :size="24" />
+          </span>
+          <span v-else class="sidebar__brand-mark" role="img" aria-label="VoiceRoom"></span>
           <span class="sidebar__brand-name">VoiceRoom</span>
           <BetaMark /></Pressable
       ></Tooltip>
@@ -129,6 +145,7 @@ async function selectStatus(value: string | undefined, close: () => void): Promi
       </IconButton>
     </div>
 
+    <Garland v-if="festiveHeader" />
     <div class="sidebar__scroll">
       <ChatNavigation
         v-model="chatMenu"
@@ -138,6 +155,7 @@ async function selectStatus(value: string | undefined, close: () => void): Promi
       />
     </div>
 
+    <HatPromo :user="user" />
     <SupportShortcut :user-id="user.id" :hidden="user.feedbackCardHidden ?? false" />
 
     <VoiceCallWidget v-if="activeVoice" :voice="activeVoice" />
@@ -151,6 +169,7 @@ async function selectStatus(value: string | undefined, close: () => void): Promi
               :src="user.avatarUrl"
               :color-key="user.avatarColorKey"
               :background="user.avatarAccent || undefined"
+              :hat="myHats.shownHat"
               :size="32"
               :online="selfPresence === 'online'"
               :afk="selfPresence === 'away'"
@@ -185,6 +204,22 @@ async function selectStatus(value: string | undefined, close: () => void): Promi
               </template>
             </MenuRadioItem>
           </MenuRadioGroup>
+          <template v-if="myHats.hats?.season">
+            <MenuSeparator />
+            <MenuItem :label="t('Новогодняя шапка')" @select="hatSection.request">
+              <template #icon>
+                <Avatar
+                  :name="selfName"
+                  :src="user.avatarUrl"
+                  :color-key="user.avatarColorKey"
+                  hat="santa"
+                  :size="16"
+                />
+              </template>
+              {{ t('Новогодняя шапка') }}
+              <Badge v-if="myHats.unchosen" variant="dot" size="sm" />
+            </MenuItem>
+          </template>
         </template>
       </DropdownMenu>
       <div class="sidebar__profile-actions">

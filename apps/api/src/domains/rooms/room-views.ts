@@ -4,7 +4,9 @@
 
 import type { LobbyRoom, PublicPeer, RoomMediaRegion, RoomRelationship } from '@voiceroom/shared/contracts/rooms';
 import type { ClientKind } from '@voiceroom/shared/contracts/admin';
+import type { HatId } from '@voiceroom/shared/contracts/hats';
 import { avatarUrl } from '../../lib/avatar-url.ts';
+import { exposedHat } from '../hats/hats.policy.ts';
 import { avatarColorForPeerId } from './avatar-color.ts';
 import type { GuestAvatar } from './guest-avatar.policy.ts';
 import { failure, type Failure } from '../../platform/http/http-kit.ts';
@@ -19,6 +21,8 @@ export interface PresencePeer {
   avatarAccent?: string | null;
   avatarColorKey?: string | null | undefined;
   avatarUrl?: string | null;
+  /** The hat the account chose, as stored; the season decides whether others see it (publicPeer). Absent for a guest. */
+  hat?: HatId | null;
   // The thumbnail lives only as long as the presence peer.
   guestAvatar?: GuestAvatar | null;
   camera?: boolean;
@@ -96,6 +100,7 @@ export function publicPeer(peer: PresencePeer, roomId: string): PublicPeer {
     id: peer.id,
     serverMuted: Boolean(peer.serverMuted)
   };
+  if (peer.hat !== undefined) result.hat = exposedHat(peer.hat, Date.now());
   if (peer.deafened !== undefined) result.deafened = peer.deafened;
   if (peer.joinedAt !== undefined) result.joinedAt = peer.joinedAt;
   if (peer.muted !== undefined) result.muted = peer.muted;

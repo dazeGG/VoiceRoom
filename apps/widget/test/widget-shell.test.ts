@@ -209,3 +209,13 @@ test('voice-only rooms use live quality and offer a copyable code and expansion 
   expect(post).toHaveBeenCalledWith({ version: 1, nonce, type: 'requestExpand', active: true }, parentOrigin);
   post.mockRestore();
 });
+
+test('hats of the people in the call show on their tiles; nobody gets a try-on or a promo', () => {
+  createParticipant({ id: 'ada', name: 'Ада', hat: 'antlers' });
+  createParticipant({ id: 'bob', name: 'Боб' });
+  const { view } = renderShell();
+
+  const hats = [...view.container.querySelectorAll('.ui-avatar-hat')].map((hat) => hat.getAttribute('data-hat'));
+  expect(hats).toEqual(['antlers']);
+  expect(screen.queryByRole('button', { name: 'Примерить шапку' })).toBeNull();
+});

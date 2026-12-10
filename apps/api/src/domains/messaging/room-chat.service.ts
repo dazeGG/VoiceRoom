@@ -29,6 +29,7 @@ import {
   type CleanupJobs,
   type RevocableAttachments
 } from '../media/attachment-revocation.service.ts';
+import type { HatId } from '@voiceroom/shared/contracts/hats';
 import type { RateCheck } from '../../lib/rate-limit.ts';
 import { roomAllowsChat, type RoomSurface } from '../rooms/room-surface.policy.ts';
 
@@ -39,6 +40,7 @@ interface ChatAuthor {
   avatarColorKey?: string | null;
   displayName?: string;
   login?: string;
+  hatWorn?: HatId | null;
 }
 
 interface AppendInput {
@@ -305,6 +307,7 @@ export function createRoomChatService(deps: RoomChatDeps) {
         ...inserted,
         name,
         avatarAccent,
+        ...(authorUser?.hatWorn === undefined ? {} : { hat: authorUser.hatWorn }),
         avatarColorKey,
         avatarKey: authorUser?.avatarKey || null,
         avatarUrl
@@ -331,7 +334,14 @@ export function createRoomChatService(deps: RoomChatDeps) {
     const projected = message.idempotencyReplay
       ? await deps.projectReply('room', projectedBase, { roomId })
       : { ...projectedBase, replyPreview: send.replyPreview() };
-    const published: RoomChatMessage = { ...projected, name, avatarAccent, avatarColorKey, avatarUrl };
+    const published: RoomChatMessage = {
+      ...projected,
+      name,
+      avatarAccent,
+      avatarColorKey,
+      avatarUrl,
+      ...(authorUser?.hatWorn === undefined ? {} : { hat: authorUser.hatWorn })
+    };
     if (!message.idempotencyReplay) {
       if (deps.directEmit) deps.broadcastChatMessage(roomId, published);
       deps.scheduleLinkPreview(roomId, message.id, text);

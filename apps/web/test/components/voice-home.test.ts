@@ -146,3 +146,25 @@ test('the request banner shows from the friends count when the request list did 
   lobby.incomingRequestCount = 3;
   expect(await screen.findByText(/3\s+новые заявки в друзья/)).toBeTruthy();
 });
+
+test('in the New Year season the home shows snow and the tree behind the list, and nothing when decor is off', async () => {
+  localStorage.setItem('voiceroom.newYearForce', '1');
+  try {
+    const view = await renderHome([room('quiet', 'Тихая', 0)]);
+    expect(view.container.querySelector('.ui-snowfall')?.closest('[aria-hidden="true"]')).not.toBeNull();
+    expect(view.container.querySelector('.ui-light-tree')).not.toBeNull();
+    view.unmount();
+
+    localStorage.setItem('voiceroom.newYearDecor', 'false');
+    const plain = await renderHome([room('quiet', 'Тихая', 0)]);
+    expect(plain.container.querySelector('.ui-snowfall')).toBeNull();
+    expect(plain.container.querySelector('.ui-light-tree')).toBeNull();
+  } finally {
+    localStorage.clear();
+  }
+});
+
+test('outside the season the home has no festive layer', async () => {
+  const view = await renderHome([room('quiet', 'Тихая', 0)]);
+  expect(view.container.querySelector('.ui-snowfall')).toBeNull();
+});

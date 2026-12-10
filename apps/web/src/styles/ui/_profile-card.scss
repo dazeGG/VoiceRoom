@@ -1,5 +1,9 @@
 .profile-card__banner {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
   height: var(--space-64);
+  padding: var(--space-16);
   background: color-mix(in oklch, var(--profile-accent) 70%, var(--vr-bg));
 }
 

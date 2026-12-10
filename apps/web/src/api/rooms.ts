@@ -240,6 +240,7 @@ function roomMessageFromHistory(roomId: string, message: RoomHistoryMessage): Ch
     avatarColorKey: author.avatarColorKey ?? '',
     avatarUrl: author.avatarUrl,
     avatarAccent: author.avatarAccent,
+    hat: author.hat ?? null,
     text: projectRoomMessageContent(content, 'text' in content ? content.text : ''),
     content: structured,
     createdAt: message.createdAt ?? Date.now(),

@@ -747,6 +747,23 @@ export interface ProductSnapshots {
   voice_rooms: Generated<number>;
 }
 
+export interface PromoCodes {
+  code_hash: string;
+  created_at: Generated<Timestamp>;
+  disabled: Generated<boolean>;
+  expires_at: Timestamp | null;
+  id: Generated<string>;
+  max_redemptions: number | null;
+  redemption_count: Generated<number>;
+  reward_kind: string;
+}
+
+export interface PromoRedemptions {
+  code_id: string;
+  redeemed_at: Generated<Timestamp>;
+  user_id: string;
+}
+
 export interface PushSubscriptions {
   auth: string;
   created_at: Generated<Timestamp>;
@@ -1054,6 +1071,12 @@ export interface UserBlocks {
   created_at: Generated<Timestamp>;
 }
 
+export interface UserHatEarnings {
+  earned_at: Generated<Timestamp>;
+  hat: string;
+  user_id: string;
+}
+
 export interface UserNotifications {
   actor_user_id: string;
   body: Generated<string>;
@@ -1095,6 +1118,8 @@ export interface Users {
   deletion_requested_at: Timestamp | null;
   display_name: Generated<string>;
   dnd: Generated<boolean>;
+  hat_heart: string | null;
+  hat_worn: string | null;
   id: string;
   login: string;
   messages_from: Generated<string>;
@@ -1279,6 +1304,8 @@ export interface DB {
   private_call_owners: PrivateCallOwners;
   product_days: ProductDays;
   product_snapshots: ProductSnapshots;
+  promo_codes: PromoCodes;
+  promo_redemptions: PromoRedemptions;
   push_subscriptions: PushSubscriptions;
   reserved_logins: ReservedLogins;
   retention_weeks: RetentionWeeks;
@@ -1304,6 +1331,7 @@ export interface DB {
   system_snapshots: SystemSnapshots;
   user_activity_days: UserActivityDays;
   user_blocks: UserBlocks;
+  user_hat_earnings: UserHatEarnings;
   user_notifications: UserNotifications;
   user_reports: UserReports;
   users: Users;

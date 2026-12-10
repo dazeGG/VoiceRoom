@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { isOfficialAccount } from '@voiceroom/shared/official-account';
-import { Avatar, Badge, IconButton } from '@voiceroom/ui-kit/components';
+import { useMyHatsStore } from '@/entities/hats/my-hats.store';
+import { Avatar, Badge, Garland, IconButton, MascotIcon } from '@voiceroom/ui-kit/components';
 import { Users } from '@lucide/vue';
 import { isLocalSpeaking } from '@voiceroom/call/engine';
 import { computed } from 'vue';
 import type { AuthUser } from '@/api/auth';
 import { useFriendCallStore } from '@/features/friend-call/friend-call.store';
 import { formatNumber, t } from '@/shared/i18n';
+import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { useNotificationPreferencesStore } from '@/shared/notifications/preferences.store';
 import { effectivePresenceStatus } from '@/shared/presence';
 import { displayNameOf } from '@/shared/utils/display-name';
@@ -15,11 +17,13 @@ import { useLobby } from '../../model/lobby-context';
 import VoiceCallWidget from './VoiceCallWidget.vue';
 import SupportShortcut from './SupportShortcut.vue';
 
-defineProps<{ user: AuthUser; activeVoice: ActiveVoice | null }>();
+defineProps<{ user: AuthUser; activeVoice: ActiveVoice | null; festiveHeader?: boolean }>();
 const emit = defineEmits<{ openPeople: [] }>();
 const lobby = useLobby();
 const calls = useFriendCallStore();
 const preferences = useNotificationPreferencesStore();
+const myHats = useMyHatsStore();
+const appearance = useAppearanceStore();
 const chats = computed(() =>
   lobby.conversations.map(({ peer, unreadCount, muted, isFriend }) => ({
     peer,
@@ -33,7 +37,11 @@ const chats = computed(() =>
 
 <template>
   <div class="sidebar-rail">
-    <div class="sidebar-rail__brand"><span class="sidebar__brand-mark"></span></div>
+    <div class="sidebar-rail__brand">
+      <MascotIcon v-if="appearance.festiveDecor" variant="still" festive :size="24" />
+      <span v-else class="sidebar__brand-mark"></span>
+    </div>
+    <Garland v-if="festiveHeader" class="sidebar-rail__garland" />
     <IconButton
       :label="t('Друзья')"
       :aria-description="
@@ -65,6 +73,7 @@ const chats = computed(() =>
           :color-key="peer.avatarColorKey"
           :background="peer.avatarAccent"
           :brand="isOfficialAccount(peer)"
+          :hat="peer.hat"
           :online="presence === 'online'"
           :afk="presence === 'away'"
           :dnd="presence === 'dnd'"
@@ -91,6 +100,7 @@ const chats = computed(() =>
         :src="user.avatarUrl"
         :color-key="user.avatarColorKey"
         :background="user.avatarAccent"
+        :hat="myHats.shownHat"
         :size="32"
       />
     </div>
