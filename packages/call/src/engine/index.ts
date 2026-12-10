@@ -15,7 +15,6 @@ export {
   startCallRingback,
   waitForCallRingerAudio
 } from './media/cues';
-export { setCueSet, type CueSet } from './media/cue-files';
 export { getDefaultHotkeyBinding, readHotkeyBinding, writeHotkeyBinding, type HotkeyAction } from './core/hotkeys';
 export { desktopGlobalHotkeysAvailable, setDesktopGlobalHotkeysSuspended } from './services/desktop-hotkey-service';
 export {

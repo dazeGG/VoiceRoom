@@ -7,7 +7,6 @@ import AppearanceSettings from '@/features/home/components/settings/AppearanceSe
 import {
   DOCK_AUTOHIDE_STORAGE_KEY,
   NEW_YEAR_DECOR_STORAGE_KEY,
-  NEW_YEAR_SOUNDS_STORAGE_KEY,
   useAppearanceStore
 } from '@/shared/appearance/appearance.store';
 import { THEMES, THEME_STORAGE_KEY } from '@/shared/theme/theme.store';
@@ -98,52 +97,42 @@ test('two mounted theme selectors each retain the selected choice', async () => 
   expect(within(second).getByRole('radio', { name: /Coral/, checked: true })).toBeTruthy();
 });
 
-test('the New Year switches are hidden outside the season', async () => {
+test('the New Year decor switch is hidden outside the season', async () => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 6, 1) });
   try {
     await renderWithApp(AppearanceSettings);
     expect(screen.queryByRole('switch', { name: 'Новогоднее оформление' })).toBeNull();
-    expect(screen.queryByRole('switch', { name: 'Новогодние звуки' })).toBeNull();
   } finally {
     vi.useRealTimers();
   }
 });
 
-test('in the season both New Year switches start on and each is remembered on its own', async () => {
+test('in season the New Year decor switch starts on and remembers the choice', async () => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 20) });
   try {
     await renderWithApp(AppearanceSettings);
     const decor = screen.getByRole('switch', { name: 'Новогоднее оформление', checked: true });
-    const sounds = screen.getByRole('switch', { name: 'Новогодние звуки', checked: true });
+    expect(screen.queryByRole('switch', { name: 'Новогодние звуки' })).toBeNull();
 
     await userEvent.click(decor);
     expect(screen.getByRole('switch', { name: 'Новогоднее оформление', checked: false })).toBe(decor);
-    expect(sounds.getAttribute('aria-checked')).toBe('true');
     expect(localStorage.getItem(NEW_YEAR_DECOR_STORAGE_KEY)).toBe('false');
-    expect(localStorage.getItem(NEW_YEAR_SOUNDS_STORAGE_KEY)).toBeNull();
-
-    await userEvent.click(sounds);
     const fresh = useAppearanceStore(createPinia());
     fresh.initAppearance();
     expect(fresh.newYearDecor).toBe(false);
-    expect(fresh.newYearSounds).toBe(false);
     expect(fresh.festiveDecor).toBe(false);
-    expect(fresh.festiveSounds).toBe(false);
   } finally {
     vi.useRealTimers();
   }
 });
 
-test('festive decor and sounds follow the season and the switches together', () => {
+test('festive decor is visible on the final day until switched off', () => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date(2027, 0, 14, 12) });
   try {
     const store = useAppearanceStore(createPinia());
     expect(store.festiveDecor).toBe(true);
-    expect(store.festiveSounds).toBe(true);
-
-    store.setNewYearSounds(false);
-    expect(store.festiveDecor).toBe(true);
-    expect(store.festiveSounds).toBe(false);
+    store.setNewYearDecor(false);
+    expect(store.festiveDecor).toBe(false);
   } finally {
     vi.useRealTimers();
   }

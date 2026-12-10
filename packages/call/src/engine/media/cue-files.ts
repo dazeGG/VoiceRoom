@@ -1,13 +1,11 @@
-import { RECORDED_STANDARD_UI_CUES } from '../core/config';
 import { createLogger, errorContext } from '../diagnostics';
 
 const log = createLogger('room:cue-files');
 
-export type CueSet = 'standard' | 'newyear';
-
-/** The melodies of a call; the other ids are short UI cues. */
-const CALL_MELODIES = ['ringtone', 'ringback', 'ring'] as const;
-const UI_CUES = [
+const CUE_IDS = [
+  'ringtone',
+  'ringback',
+  'ring',
   'dm',
   'room-chat',
   'friend-request',
@@ -25,41 +23,25 @@ const UI_CUES = [
   'stream-viewer-leave'
 ] as const;
 
-export type CueFileId = (typeof CALL_MELODIES)[number] | (typeof UI_CUES)[number];
+export type CueFileId = (typeof CUE_IDS)[number];
 
 // Hashed build assets: Vite emits each file once and hands back its URL. `no-inline`
 // keeps the small cues out of base64 data: URLs, which the CSP does not let fetch() read.
-const urls = import.meta.glob<string>('./sounds/*/*.ogg', { query: '?no-inline', import: 'default', eager: true });
+const urls = import.meta.glob<string>('./sounds/standard/*.ogg', {
+  query: '?no-inline',
+  import: 'default',
+  eager: true
+});
 
-function fileUrl(set: CueSet, id: CueFileId): string | undefined {
-  return urls[`./sounds/${set}/${id}.ogg`];
-}
+const decoded = new Map<CueFileId, AudioBuffer>();
+const pending = new Map<CueFileId, Promise<void>>();
+const failed = new Set<CueFileId>();
 
-let currentSet: CueSet = 'standard';
-const decoded = new Map<string, AudioBuffer>();
-const pending = new Map<string, Promise<void>>();
-const failed = new Set<string>();
-
-/** Chosen by the host: the New Year set while its season and switch are on, the standard set otherwise. */
-export function setCueSet(set: CueSet): void {
-  currentSet = set;
-}
-
-export function getCueSet(): CueSet {
-  return currentSet;
-}
-
-function isRecorded(set: CueSet, id: CueFileId): boolean {
-  if (set !== 'standard' || RECORDED_STANDARD_UI_CUES) return true;
-  return CALL_MELODIES.some((melody) => melody === id);
-}
-
-function load(context: BaseAudioContext, set: CueSet, id: CueFileId): void {
-  const key = `${set}.${id}`;
-  if (decoded.has(key) || pending.has(key) || failed.has(key)) return;
-  const url = fileUrl(set, id);
+function load(context: BaseAudioContext, id: CueFileId): void {
+  if (decoded.has(id) || pending.has(id) || failed.has(id)) return;
+  const url = urls[`./sounds/standard/${id}.ogg`];
   if (!url) {
-    failed.add(key);
+    failed.add(id);
     return;
   }
   const task = fetch(url)
@@ -68,39 +50,34 @@ function load(context: BaseAudioContext, set: CueSet, id: CueFileId): void {
       return response.arrayBuffer();
     })
     .then((bytes) => context.decodeAudioData(bytes))
-    .then((buffer) => void decoded.set(key, buffer))
+    .then((buffer) => void decoded.set(id, buffer))
     .catch((error: unknown) => {
-      failed.add(key);
-      log.warn(`cue ${key} unavailable`, errorContext(error));
+      failed.add(id);
+      log.warn(`cue ${id} unavailable`, errorContext(error));
     })
-    .finally(() => void pending.delete(key));
-  pending.set(key, task);
+    .finally(() => void pending.delete(id));
+  pending.set(id, task);
 }
 
-/** The decoded file for a cue in the current set, or undefined (and the load started) when the oscillator cue must play. */
+/** Returns the decoded cue or starts loading its file. */
 export function getCueBuffer(context: BaseAudioContext, id: CueFileId): AudioBuffer | undefined {
-  if (!isRecorded(currentSet, id)) return undefined;
-  const buffer = decoded.get(`${currentSet}.${id}`);
-  if (!buffer) load(context, currentSet, id);
+  const buffer = decoded.get(id);
+  if (!buffer) load(context, id);
   return buffer;
 }
 
-/** Settles once the current set's file for a cue is decoded or has failed. */
+/** Settles once the cue file is decoded or has failed. */
 export function whenCueSettled(id: CueFileId): Promise<void> {
-  return pending.get(`${currentSet}.${id}`) ?? Promise.resolve();
+  return pending.get(id) ?? Promise.resolve();
 }
 
-/** Fetches and decodes the whole current set; a failed file is tried again here. */
-export function preloadCueSet(context: BaseAudioContext): void {
-  for (const id of [...CALL_MELODIES, ...UI_CUES]) {
-    if (!isRecorded(currentSet, id)) continue;
-    failed.delete(`${currentSet}.${id}`);
-    load(context, currentSet, id);
-  }
+/** Preloads cue files and retries failed loads. */
+export function preloadCueFiles(context: BaseAudioContext): void {
+  failed.clear();
+  for (const id of CUE_IDS) load(context, id);
 }
 
 export function resetCueFilesForTest(): void {
-  currentSet = 'standard';
   decoded.clear();
   pending.clear();
   failed.clear();

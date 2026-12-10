@@ -37,7 +37,7 @@ function deferred<T>() {
 }
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
-async function connectMixed(f: Fixture, cue: (payload: unknown) => unknown = () => ({ handled: true })) {
+async function connectMixed(f: Fixture) {
   f.ports.storage.write('voice-room:notification-volume', '100');
   f.bridge.getCapability.mockResolvedValue({ ...f.capable, privateMediaVersion: 2 });
   const qualification = deferred<{ ok: true; sources: [] }>();
@@ -45,7 +45,7 @@ async function connectMixed(f: Fixture, cue: (payload: unknown) => unknown = () 
   if (!call) throw Error('Missing private command fixture');
   f.call.mockImplementation(async (command, payload) => {
     if (command === 'private-media-open') return qualification.promise;
-    if (command === 'private-media-cue') return cue(payload);
+    if (command === 'private-media-cue') return { handled: true };
     return call(command, payload);
   });
   f.state.microphoneMode = 'open';
@@ -57,41 +57,15 @@ async function connectMixed(f: Fixture, cue: (payload: unknown) => unknown = () 
   await vi.waitFor(() => expect(f.call).toHaveBeenCalledWith('owner-mic', expect.objectContaining({ enabled: true })));
 }
 
-test('private mixed cues use the packaged route and the mic waits for that route', async () => {
+test('private mixed cues send exactly cue and volume to the packaged route', async () => {
   const f = await fixture();
   await connectMixed(f);
   const direct = vi.fn();
-  expect(f.controller.playNativePrivateCue('peer-join', 1, direct)).toBe(true);
+  expect(f.controller.playNativePrivateCue('peer-join', 0.5, direct)).toBe(true);
   await vi.waitFor(() =>
-    expect(f.call).toHaveBeenCalledWith('private-media-cue', { cue: 'peer-join', volume: 1, set: 'standard' })
-  );
-  expect(direct).not.toHaveBeenCalled();
-});
-
-test('the private cue carries the current cue set', async () => {
-  const f = await fixture();
-  await connectMixed(f);
-  (await import('../../src/engine/media/cue-files')).setCueSet('newyear');
-  expect(f.controller.playNativePrivateCue('mic-mute', 0.5, vi.fn())).toBe(true);
-  await vi.waitFor(() =>
-    expect(f.call).toHaveBeenCalledWith('private-media-cue', { cue: 'mic-mute', volume: 0.5, set: 'newyear' })
-  );
-});
-
-test('a desktop that rejects the cue set still gets the plain cue and stays on the private route', async () => {
-  const f = await fixture();
-  await connectMixed(f, (payload) => {
-    if (payload && typeof payload === 'object' && 'set' in payload) throw Error('bad-payload');
-    return { handled: true };
-  });
-  const direct = vi.fn();
-  expect(f.controller.playNativePrivateCue('peer-join', 1, direct)).toBe(true);
-  await vi.waitFor(() => expect(f.call).toHaveBeenCalledWith('private-media-cue', { cue: 'peer-join', volume: 1 }));
-  expect(f.controller.playNativePrivateCue('peer-leave', 1, direct)).toBe(true);
-  await vi.waitFor(() => expect(f.call).toHaveBeenCalledWith('private-media-cue', { cue: 'peer-leave', volume: 1 }));
-  expect(f.call).not.toHaveBeenCalledWith(
-    'private-media-cue',
-    expect.objectContaining({ cue: 'peer-leave', set: 'standard' })
+    expect(f.call.mock.calls.filter(([command]) => command === 'private-media-cue')).toEqual([
+      ['private-media-cue', { cue: 'peer-join', volume: 0.5 }]
+    ])
   );
   expect(direct).not.toHaveBeenCalled();
 });

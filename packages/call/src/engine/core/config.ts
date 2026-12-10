@@ -26,10 +26,6 @@ export const NOTIFICATION_VOLUME_BOOST = 5;
 // against -17.3 dBFS for its file), so boosting a file again would play it about
 // 14 dB too loud. Files share the 'sfx' bus, which applies the notification volume.
 export const RECORDED_CUE_GAIN = 1;
-// One-line revert: false plays the old oscillators for the 15 short UI cues of the
-// standard (marimba) set until the owner confirms them. The call melodies
-// (ringtone, ringback, ring) stay recorded, and the New Year set is unaffected.
-export const RECORDED_STANDARD_UI_CUES = true;
 export const NOTIFICATION_VOLUME_STORAGE_KEY = 'voice-room:notification-volume';
 export const DEFAULT_NOTIFICATION_VOLUME = 100;
 export const MAX_NOTIFICATION_VOLUME = 200;

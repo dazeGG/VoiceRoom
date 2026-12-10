@@ -896,8 +896,8 @@ export const english = {
   'Пять новогодних шапок на аватарках: красная, вязаная, «Компания», рожки с гирляндой и «Новогодняя ночь»':
     'Five New Year hats on avatars: red, knitted, “Company”, antlers with lights and “New Year’s night”',
   'Новый год в VoiceRoom': 'New Year in VoiceRoom',
-  'Шапки на аватарках, гирлянда со снегом и новогодние звуки. Всё до 14 января, а декор и звуки выключаются в «Внешнем виде».':
-    'Hats on avatars, a garland with snow and New Year sounds. All of it runs until 14 January, and the decor and sounds can be switched off in «Appearance».',
+  'Шапки на аватарках, гирлянда и снег. Праздничное оформление можно выключить в «Внешнем виде».':
+    'Hats on avatars, a garland and snow. You can turn off the festive decor in «Appearance».',
   'Её видят все: в звонках, чатах и списках друзей.': 'Everyone sees it: in calls, chats and friend lists.',
   'После 14 января в профиле останется только шапка с сердечком.':
     'After 14 January only the hat with the heart stays on your profile.',
@@ -914,8 +914,6 @@ export const english = {
   'Не удалось сохранить шапку': 'Could not save the hat',
   'Шапка у маскота, гирлянда и снег. Само выключится 15 января.':
     'A hat on the mascot, a garland and snow. It switches itself off on 15 January.',
-  'Новогодние звуки': 'New Year sounds',
-  'Праздничные мелодии звонка и звуки интерфейса': 'Festive call melodies and interface sounds',
   'Не удалось открыть папку логов': 'Failed to open log folder',
   'Не удалось скопировать информацию о системе': 'Failed to copy system information',
   'Не удалось сохранить оверлей': 'Failed to save overlay',
@@ -1059,7 +1057,7 @@ export const english = {
     'Voices, streams and interface. Above 100% the limiter works.',
   'Звуки интерфейса': 'Interface sounds',
   'Проверяем…': 'Checking...',
-  'Проверить набор': 'Check set',
+  'Проверить звуки': 'Test sounds',
   'Спрашивать перед переходом в другую комнату': 'Ask before moving to another room',
   'Когда вы уже в голосе, VoiceRoom уточнит, прежде чем переключить звонок.':
     "When you're already on voice, VoiceRoom will clarify before transferring the call.",
@@ -3051,8 +3049,8 @@ export const french: Record<MessageKey, string> = {
   'Пять новогодних шапок на аватарках: красная, вязаная, «Компания», рожки с гирляндой и «Новогодняя ночь»':
     'Cinq bonnets du Nouvel An sur les avatars : rouge, tricoté, « En bande », bois avec guirlande et « Nuit du Nouvel An »',
   'Новый год в VoiceRoom': 'Le Nouvel An dans VoiceRoom',
-  'Шапки на аватарках, гирлянда со снегом и новогодние звуки. Всё до 14 января, а декор и звуки выключаются в «Внешнем виде».':
-    'Des bonnets sur les avatars, une guirlande avec de la neige et des sons du Nouvel An. Tout dure jusqu’au 14 janvier ; le décor et les sons se désactivent dans « Apparence ».',
+  'Шапки на аватарках, гирлянда и снег. Праздничное оформление можно выключить в «Внешнем виде».':
+    'Des bonnets sur les avatars, une guirlande et de la neige. Vous pouvez désactiver le décor festif dans « Apparence ».',
   'Её видят все: в звонках, чатах и списках друзей.':
     'Tout le monde le voit : dans les appels, les discussions et les listes d’amis.',
   'После 14 января в профиле останется только шапка с сердечком.':
@@ -3070,8 +3068,6 @@ export const french: Record<MessageKey, string> = {
   'Не удалось сохранить шапку': 'Impossible d’enregistrer le bonnet',
   'Шапка у маскота, гирлянда и снег. Само выключится 15 января.':
     'Un bonnet sur la mascotte, une guirlande et de la neige. Le décor se désactive tout seul le 15 janvier.',
-  'Новогодние звуки': 'Sons du Nouvel An',
-  'Праздничные мелодии звонка и звуки интерфейса': 'Mélodies d’appel et sons d’interface de fête',
   'Не удалось открыть папку логов': "Échec de l'ouverture du dossier des journaux",
   'Не удалось скопировать информацию о системе': 'Échec de la copie des informations système',
   'Не удалось сохранить оверлей': "Échec de l'enregistrement de la superposition",
@@ -3219,7 +3215,7 @@ export const french: Record<MessageKey, string> = {
     'Voix, flux et interface. Au dessus de 100% le limiteur fonctionne.',
   'Звуки интерфейса': "Sons d'interface",
   'Проверяем…': 'Vérification...',
-  'Проверить набор': 'Jeu de chèques',
+  'Проверить звуки': 'Tester les sons',
   'Спрашивать перед переходом в другую комнату': 'Demander avant de changer de salon',
   'Когда вы уже в голосе, VoiceRoom уточнит, прежде чем переключить звонок.':
     "Lorsque vous êtes déjà en voix, VoiceRoom clarifiera avant de transférer l'appel.",

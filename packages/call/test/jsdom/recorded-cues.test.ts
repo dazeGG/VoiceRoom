@@ -90,15 +90,10 @@ class FakeAudioContext {
   }
 }
 
-const fetched: string[] = [];
-
 async function load() {
   vi.resetModules();
   vi.stubGlobal('AudioContext', FakeAudioContext);
-  vi.stubGlobal('fetch', async (url: string) => {
-    fetched.push(url);
-    return { ok: true, arrayBuffer: async () => new ArrayBuffer(8) };
-  });
+  vi.stubGlobal('fetch', async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }));
   await installWebCallPortsForTest();
   const cues = await import('@voiceroom/call/engine/media/cues');
   const files = await import('@voiceroom/call/engine/media/cue-files');
@@ -113,7 +108,6 @@ beforeEach(() => {
   created.buffers.length = 0;
   created.oscillators.length = 0;
   created.gains.length = 0;
-  fetched.length = 0;
   decode = async () => ({ duration: 1 });
 });
 
@@ -123,7 +117,7 @@ afterEach(() => {
 });
 
 test('before a file is decoded the old oscillator cue plays, and the next one plays the file', async () => {
-  const { cues, files } = await load();
+  const { cues } = await load();
   cues.playDirectMessageCue();
   expect(created.oscillators.length).toBeGreaterThan(0);
   expect(created.buffers).toHaveLength(0);
@@ -135,12 +129,11 @@ test('before a file is decoded the old oscillator cue plays, and the next one pl
   expect(created.buffers[0]?.started).toBe(1);
   expect(created.buffers[0]?.loop).toBe(false);
   expect(created.oscillators).toHaveLength(0);
-  expect(files.getCueSet()).toBe('standard');
 });
 
 test('a recorded cue is mixed at unity on the notification bus, not boosted again', async () => {
   const { cues, files, bus, config } = await load();
-  files.preloadCueSet(bus.getSharedAudioContext());
+  files.preloadCueFiles(bus.getSharedAudioContext());
   await settle();
   cues.playDirectMessageCue();
 
@@ -153,21 +146,6 @@ test('a recorded cue is mixed at unity on the notification bus, not boosted agai
   const oscillatorPeakDb = 20 * Math.log10(0.03 * config.NOTIFICATION_VOLUME_BOOST);
   expect(Math.abs(oscillatorPeakDb - -17.3)).toBeLessThan(1.5);
   expect(config.RECORDED_CUE_GAIN).toBeLessThan(config.NOTIFICATION_VOLUME_BOOST);
-});
-
-test('the chosen set decides which files are fetched', async () => {
-  const { files, bus } = await load();
-  files.preloadCueSet(bus.getSharedAudioContext());
-  await settle();
-  expect(fetched.length).toBeGreaterThan(0);
-  expect(fetched.every((url) => url.includes('/standard/'))).toBe(true);
-
-  fetched.length = 0;
-  files.setCueSet('newyear');
-  files.preloadCueSet(bus.getSharedAudioContext());
-  await settle();
-  expect(fetched.length).toBeGreaterThan(0);
-  expect(fetched.every((url) => url.includes('/newyear/'))).toBe(true);
 });
 
 test('a file that fails to decode keeps playing the oscillator cue', async () => {
@@ -186,7 +164,7 @@ test('a file that fails to decode keeps playing the oscillator cue', async () =>
 test('the ringer loops the ringtone file until the signal aborts', async () => {
   vi.useFakeTimers();
   const { cues, files, bus } = await load();
-  files.preloadCueSet(bus.getSharedAudioContext());
+  files.preloadCueFiles(bus.getSharedAudioContext());
   await vi.advanceTimersByTimeAsync(0);
   const controller = new AbortController();
   cues.startCallRinger(controller.signal);
