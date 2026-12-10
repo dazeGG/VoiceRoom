@@ -64,6 +64,11 @@
   padding: var(--space-32) var(--space-40);
 }
 
+.voice-home--festive {
+  // Keep the home controls below the shell-wide garland, even when they wrap.
+  padding-block-start: calc(var(--vr-room-head-h) + var(--space-32));
+}
+
 .voice-home__content {
   display: flex;
   flex-direction: column;

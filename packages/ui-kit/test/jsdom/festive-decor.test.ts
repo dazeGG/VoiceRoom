@@ -58,8 +58,12 @@ test('snowfall is decorative and drops the requested number of dots plus the cry
   const { container } = render(Snowfall, { props: { count: 12 } });
 
   expect(container.firstElementChild?.getAttribute('aria-hidden')).toBe('true');
-  expect(container.querySelectorAll('.ui-snowfall__flake')).toHaveLength(12);
-  expect(container.querySelectorAll('.ui-snowfall__crystal').length).toBeGreaterThan(0);
+  const gust = container.querySelector('.ui-snowfall__gust');
+  const dots = Array.from(gust?.querySelectorAll<HTMLElement>('.ui-snowfall__flake') ?? []);
+  expect(dots).toHaveLength(12);
+  expect(new Set(dots.map((dot) => dot.style.getPropertyValue('--sway-duration'))).size).toBeGreaterThan(1);
+  expect(new Set(dots.map((dot) => dot.style.getPropertyValue('--duration'))).size).toBeGreaterThan(1);
+  expect(gust?.querySelectorAll('.ui-snowfall__crystal .ui-snowfall__spin')).toHaveLength(5);
 });
 
 test('snowfall can drop crystals and reduced motion stops every flake', () => {
@@ -67,7 +71,7 @@ test('snowfall can drop crystals and reduced motion stops every flake', () => {
 
   expect(container.querySelectorAll('.ui-snowfall__crystal')).toHaveLength(0);
   expect(stilledUnderReducedMotion(snowfallCss)).toEqual(
-    expect.arrayContaining(['.ui-snowfall__flake', '.ui-snowfall__crystal'])
+    expect.arrayContaining(['.ui-snowfall__flake', '.ui-snowfall__crystal', '.ui-snowfall__spin', '.ui-snowfall__gust'])
   );
 });
 
@@ -79,6 +83,7 @@ test('the light tree is decorative, scales with its size and keeps the drift opt
   expect(svg?.getAttribute('width')).toBe('110');
   expect(svg?.getAttribute('height')).toBe('140');
   expect(view.container.querySelector('.ui-light-tree__drift')).not.toBeNull();
+  expect(svg?.querySelector('ellipse')).toBeNull();
 
   const bare = render(LightTree, { props: { drift: false } });
   expect(bare.container.querySelector('.ui-light-tree__drift')).toBeNull();
@@ -89,7 +94,14 @@ test('the light tree twinkles by default and reduced motion stills the lights', 
 
   expect(container.querySelector('svg')?.classList.contains('ui-light-tree--twinkle')).toBe(true);
   expect(container.querySelectorAll('.ui-light-tree__twinkle').length).toBeGreaterThan(0);
-  expect(stilledUnderReducedMotion(lightTreeCss)).toContain('.ui-light-tree--twinkle .ui-light-tree__twinkle');
+  expect(container.querySelector('.ui-light-tree__star-rays')).not.toBeNull();
+  expect(stilledUnderReducedMotion(lightTreeCss)).toEqual(
+    expect.arrayContaining([
+      '.ui-light-tree--twinkle .ui-light-tree__twinkle',
+      '.ui-light-tree--twinkle .ui-light-tree__star-glow',
+      '.ui-light-tree--twinkle .ui-light-tree__star-rays'
+    ])
+  );
 
   const still = render(LightTree, { props: { twinkle: false } });
   expect(still.container.querySelector('svg')?.classList.contains('ui-light-tree--twinkle')).toBe(false);

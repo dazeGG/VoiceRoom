@@ -15,6 +15,7 @@ const meta = {
           '- It fills the nearest positioned parent and sits behind the content; give the content its own stacking above it.',
           '- Use it on screens without a call only: voice is the one thing that gets the CPU.',
           '- `count` sets the dots; `crystals` adds a few large snowflakes.',
+          '- Flakes sway at individual rates, and a passing gust moves the whole scatter.',
           '- `prefers-reduced-motion` stops the fall and leaves the flakes in place.'
         ].join('\n')
       }

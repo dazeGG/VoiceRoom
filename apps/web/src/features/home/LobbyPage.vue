@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { IconButton, Splitter, type SplitterSize } from '@voiceroom/ui-kit/components';
+import { Garland, IconButton, Splitter, type SplitterSize } from '@voiceroom/ui-kit/components';
 import { PanelLeftClose, PanelLeftOpen } from '@lucide/vue';
 import { OFFICIAL_ACCOUNT_ID } from '@voiceroom/shared/official-account';
 import { t } from '@/shared/i18n';
@@ -17,11 +17,13 @@ import { useScreenUiStore } from '@voiceroom/call/engine';
 import { useVoiceSessionStore } from '@voiceroom/call/engine';
 import RoomPage from '@/features/room/RoomPage.vue';
 import { usePortraitCallLayout } from '@/features/room/mobile-call-layout';
+import { useMobileCallUiStore } from '@/features/room/mobile-call-ui.store';
 import { useFriendCallStore } from '@/features/friend-call/friend-call.store';
 import { useRoute } from 'vue-router';
 import { useSessionStore } from '@/features/auth/session.store';
 import { usePageStore } from '@/stores/page.store';
 import { DM_CALL_CHAT_HASH } from '@/shared/app-home';
+import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { extractRoomId } from '@/shared/utils/room';
 import CreateRoomDialog from './components/CreateRoomDialog.vue';
 import LobbyAccountDialogs from './components/LobbyAccountDialogs.vue';
@@ -91,6 +93,8 @@ const voiceSession = useVoiceSessionStore();
 const roomUi = useRoomUiStore();
 const screenUi = useScreenUiStore();
 const page = usePageStore();
+const appearance = useAppearanceStore();
+const mobileCall = useMobileCallUiStore();
 
 const rooms = useLobbyRooms((message) => toast(message));
 const routing = useLobbyRouting(lobby, rooms);
@@ -458,6 +462,14 @@ function roomDeleted(): void {
         @open="openNotification"
       />
     </aside>
+    <template #overlay>
+      <div
+        v-if="appearance.festiveDecor && !(embeddedRoomVisible && mobileCall.isMobileCallActive())"
+        class="lobby-shell__garland"
+      >
+        <Garland />
+      </div>
+    </template>
   </Splitter>
 
   <NewChatDialog v-if="newChatOpen" @close="newChatOpen = false" @open="openNewChat" />

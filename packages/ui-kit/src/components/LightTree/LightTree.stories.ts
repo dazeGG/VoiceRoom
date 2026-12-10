@@ -14,7 +14,7 @@ const meta = {
           '',
           '- `size` is the width; the height follows. Use it as a quiet corner piece behind the content.',
           '- `drift` draws the snow drift under the tree.',
-          '- Some lights pulse with `twinkle`; `prefers-reduced-motion` stills them.'
+          '- Some lights and the star pulse with `twinkle`; `prefers-reduced-motion` stills them.'
         ].join('\n')
       }
     }

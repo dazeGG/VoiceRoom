@@ -19,7 +19,6 @@ const height = computed(() => Math.round((props.size * 280) / 220));
     :height="height"
     aria-hidden="true"
   >
-    <ellipse class="ui-light-tree__halo" cx="110" cy="150" rx="104" ry="120" />
     <path class="ui-light-tree__wire" :d="shape.wire" />
     <circle
       v-for="(light, index) in shape.back"
@@ -52,6 +51,7 @@ const height = computed(() => Math.round((props.size * 280) / 220));
       <circle :class="`ui-light-tree__light--${light.tone}`" :cx="light.x" :cy="light.y" :r="light.r" />
     </g>
     <circle class="ui-light-tree__star-glow" cx="110" cy="24" r="16" />
+    <path class="ui-light-tree__star-rays" d="M110 10V38M96 24H124" />
     <path class="ui-light-tree__star" d="M110 8 Q112 22 126 24 Q112 26 110 40 Q108 26 94 24 Q108 22 110 8 Z" />
     <circle class="ui-light-tree__star-core" cx="110" cy="24" r="2.4" />
   </svg>

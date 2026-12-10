@@ -109,6 +109,13 @@
   overflow: hidden;
 }
 
+.lobby-shell__garland {
+  position: absolute;
+  inset: calc(var(--vr-room-head-h) - 1px) 0 auto;
+  z-index: 41; // Above the collapsed sidebar and its peek panel.
+  pointer-events: none;
+}
+
 .lobby-shell--portrait {
   --splitter-height: 100dvh;
 }

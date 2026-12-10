@@ -41,6 +41,10 @@
   flex: none;
 }
 
+.lobby-shell:has(.lobby-shell__garland) .sidebar__top {
+  margin-block-end: var(--space-40);
+}
+
 .sidebar__head {
   display: flex;
   align-items: center;
@@ -82,14 +86,6 @@
   height: var(--size-24);
   flex: none;
   place-items: center;
-}
-
-// The garland hangs from the header onto the list without taking any room.
-.sidebar__garland {
-  position: relative;
-  z-index: 1;
-  height: 0;
-  flex: none;
 }
 
 .sidebar__brand-name {

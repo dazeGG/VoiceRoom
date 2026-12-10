@@ -9,28 +9,40 @@
   pointer-events: none;
 }
 
-.ui-snowfall__flake {
+.ui-snowfall__gust {
   position: absolute;
-  top: calc(var(--y) * 1cqh);
-  left: calc(var(--x) * 1%);
-  width: var(--size);
-  height: var(--size);
-  border-radius: 50%;
-  background: var(--vr-text);
-  opacity: var(--alpha);
-  animation: ui-snowfall-drop var(--duration) linear var(--delay) infinite;
+  inset: 0;
+  animation: ui-snowfall-gust 36s ease-in-out infinite;
 }
 
+.ui-snowfall__flake,
 .ui-snowfall__crystal {
   position: absolute;
   top: calc(var(--y) * 1cqh);
   left: calc(var(--x) * 1%);
   width: var(--size);
   height: var(--size);
+  animation:
+    ui-snowfall-drop var(--duration) linear var(--delay) infinite,
+    ui-snowfall-sway var(--sway-duration) cubic-bezier(0.37, 0, 0.63, 1) var(--sway-delay) infinite alternate;
+}
+
+.ui-snowfall__flake {
+  border-radius: 50%;
+  background: var(--vr-text);
+  opacity: var(--alpha);
+}
+
+.ui-snowfall__crystal {
   color: var(--vr-text);
   opacity: 0.2;
-  transform: rotate(var(--turn));
-  animation: ui-snowfall-drop-turning var(--duration) linear var(--delay) infinite;
+}
+
+.ui-snowfall__spin {
+  transform-box: view-box;
+  transform-origin: center;
+  rotate: var(--turn);
+  animation: ui-snowfall-spin var(--duration) linear var(--delay) infinite;
 }
 
 .ui-snowfall__crystal-arm {
@@ -42,23 +54,46 @@
 
 @keyframes ui-snowfall-drop {
   from {
-    transform: translate3d(0, calc(-1cqh * var(--y) - var(--space-12)), 0);
+    translate: 0 calc(-1cqh * var(--y) - var(--space-32));
   }
   to {
-    transform: translate3d(var(--sway), calc(100cqh - 1cqh * var(--y)), 0);
+    translate: 0 calc(100cqh - 1cqh * var(--y) + var(--space-8));
   }
 }
 
-@keyframes ui-snowfall-drop-turning {
+@keyframes ui-snowfall-spin {
   from {
-    transform: translate3d(0, calc(-1cqh * var(--y) - var(--space-32)), 0) rotate(var(--turn));
+    rotate: var(--turn);
   }
   to {
-    transform: translate3d(var(--sway), calc(100cqh - 1cqh * var(--y)), 0) rotate(calc(var(--turn) + 180deg));
+    rotate: calc(var(--turn) + var(--spin));
+  }
+}
+
+@keyframes ui-snowfall-sway {
+  from {
+    transform: translateX(calc(-1 * var(--sway)));
+  }
+  to {
+    transform: translateX(var(--sway));
+  }
+}
+
+@keyframes ui-snowfall-gust {
+  0%,
+  64%,
+  88%,
+  100% {
+    translate: 0;
+  }
+  74% {
+    translate: var(--space-16);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .ui-snowfall__gust,
+  .ui-snowfall__spin,
   .ui-snowfall__flake,
   .ui-snowfall__crystal {
     animation: none;

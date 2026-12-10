@@ -6,11 +6,6 @@
   pointer-events: none;
 }
 
-.ui-light-tree__halo {
-  fill: var(--vr-festive-warm);
-  fill-opacity: 0.045;
-}
-
 .ui-light-tree__wire {
   fill: none;
   stroke: var(--vr-festive-warm);
@@ -58,7 +53,16 @@
 
 .ui-light-tree__star-glow {
   fill: var(--vr-brand);
-  fill-opacity: 0.2;
+  opacity: 0.16;
+}
+
+.ui-light-tree__star-rays {
+  stroke: var(--vr-festive-star-core);
+  stroke-linecap: round;
+  stroke-width: 1;
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
 }
 
 .ui-light-tree__star {
@@ -73,6 +77,34 @@
   animation: ui-light-tree-twinkle 2.8s ease-in-out infinite;
 }
 
+.ui-light-tree--twinkle .ui-light-tree__star-glow {
+  animation: ui-light-tree-star-glow 5s ease-in-out infinite;
+}
+
+.ui-light-tree--twinkle .ui-light-tree__star-rays {
+  animation: ui-light-tree-star-rays 5s ease-in-out infinite;
+}
+
+@keyframes ui-light-tree-star-glow {
+  50% {
+    opacity: 0.28;
+  }
+}
+
+@keyframes ui-light-tree-star-rays {
+  from {
+    transform: rotate(12deg);
+  }
+
+  50% {
+    opacity: 0.48;
+  }
+
+  to {
+    transform: rotate(102deg);
+  }
+}
+
 @keyframes ui-light-tree-twinkle {
   0%,
   100% {
@@ -84,7 +116,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ui-light-tree--twinkle .ui-light-tree__twinkle {
+  .ui-light-tree--twinkle .ui-light-tree__twinkle,
+  .ui-light-tree--twinkle .ui-light-tree__star-glow,
+  .ui-light-tree--twinkle .ui-light-tree__star-rays {
     animation: none;
   }
 }

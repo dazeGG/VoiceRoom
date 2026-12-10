@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
 import { ref } from 'vue';
+import Garland from '../Garland/Garland.vue';
 import Splitter from './Splitter.vue';
 import type { SplitterProps, SplitterSize } from './types';
 
@@ -59,3 +60,18 @@ export const Vertical: Story = {
   args: { direction: 'vertical', label: 'Высота звонка', size: 176, minSize: 120, maxSize: 300 }
 };
 export const VerticalExpanded: Story = { args: { ...Vertical.args, singlePane: 'side' } };
+
+export const Overlay: Story = {
+  render: (args) => ({
+    components: { Splitter, Garland },
+    setup: () => ({ args }),
+    template: `
+      <Splitter v-bind="args" style="position: relative; width: min(560px, 80vw)">
+        <template #side><p style="padding: var(--space-16)">Друзья</p></template>
+        <p style="padding: var(--space-16)">Переписка</p>
+        <template #overlay>
+          <div style="position: absolute; inset: auto 0 0; pointer-events: none"><Garland /></div>
+        </template>
+      </Splitter>`
+  })
+};

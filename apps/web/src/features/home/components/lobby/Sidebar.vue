@@ -5,7 +5,6 @@ import {
   Avatar,
   Badge,
   DropdownMenu,
-  Garland,
   MascotIcon,
   MenuItem,
   MenuLabel,
@@ -143,8 +142,6 @@ async function selectStatus(value: string | undefined, close: () => void): Promi
         >
       </IconButton>
     </div>
-
-    <div v-if="appearance.festiveDecor" class="sidebar__garland"><Garland :seed="11" /></div>
 
     <div class="sidebar__scroll">
       <ChatNavigation

@@ -101,14 +101,13 @@ test('the status list is drawn outside the sidebar so its edge cannot clip it', 
   expect(document.body.contains(panel)).toBe(true);
 });
 
-test('in the New Year season the sidebar logo wears the hat and a garland hangs under the header', async () => {
+test('in the New Year season the sidebar logo wears the hat', async () => {
   localStorage.setItem('voiceroom.newYearForce', '1');
   try {
     stubFetch({});
     await renderSidebar();
     const logo = screen.getByRole('img', { name: 'VoiceRoom' });
     expect(logo.querySelector('.ui-mascot-icon__hat')).not.toBeNull();
-    expect(document.querySelector('.ui-garland')?.getAttribute('aria-hidden')).toBe('true');
   } finally {
     localStorage.clear();
   }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Pressable } from '@voiceroom/ui-kit/components';
+import { Garland, Pressable } from '@voiceroom/ui-kit/components';
 // The call on a phone in portrait: it covers the room page with a full-screen
 // layout (grid, focus, or two people face to face) whose controls hide
 // themselves. Opening someone's screen hands the page back to the room stage.
@@ -11,6 +11,7 @@ import { isMicrophoneShownMuted } from '@voiceroom/call/engine/core/microphone-m
 import { useMobileCallUiStore } from '@/features/room/mobile-call-ui.store';
 import { useRoomUiStore } from '@/features/room/room-ui.store';
 import { getDesktopBoundaryPolicy } from '@/platform/desktop-boundary';
+import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import MobileCallDock from './MobileCallDock.vue';
 import MobileCallFocus from './MobileCallFocus.vue';
 import MobileCallGrid from './MobileCallGrid.vue';
@@ -24,6 +25,7 @@ import RoomVoiceFailure from './RoomVoiceFailure.vue';
 const props = defineProps<{ onOpenSettings?: (() => void) | undefined; settingsOpen?: boolean }>();
 const mobileCall = useMobileCallUiStore();
 const roomUi = useRoomUiStore();
+const appearance = useAppearanceStore();
 const mediaSettingsOpen = ref(false);
 
 const active = computed(() => mobileCall.isMobileCallActive());
@@ -96,6 +98,9 @@ onUnmounted(() => {
     <!-- Hidden controls leave the tab order and the screen reader with the picture. -->
     <div class="mobile-call__chrome" :inert="!mobileCall.chromeVisible">
       <MobileCallTopbar :duo="scene.kind === 'duo'" @media-settings-open-change="mediaSettingsOpen = $event" />
+      <div v-if="appearance.festiveDecor && mobileCall.chromeVisible" class="mobile-call__garland">
+        <Garland />
+      </div>
       <MobileCallDock :on-open-settings="onOpenSettings" />
     </div>
 

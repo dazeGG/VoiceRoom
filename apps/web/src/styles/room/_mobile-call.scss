@@ -52,6 +52,13 @@
   display: contents;
 }
 
+.mobile-call__garland {
+  position: absolute;
+  inset: var(--mc-top) 0 auto;
+  z-index: 6;
+  pointer-events: none;
+}
+
 .mobile-call__voice-failure {
   position: absolute;
   inset-block-start: calc(var(--mc-safe-top) + var(--mc-header-height) + var(--space-8));

@@ -142,7 +142,7 @@ function closeRoomContextMenu(): void {
     <Snowfall />
     <span class="voice-home__tree"><LightTree :size="240" /></span>
   </div>
-  <div class="voice-home">
+  <div class="voice-home" :class="{ 'voice-home--festive': appearance.festiveDecor }">
     <div class="voice-home__content">
       <div class="voice-home__head">
         <h1 class="voice-home__title">{{ t('Комнаты') }}</h1>
