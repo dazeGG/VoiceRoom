@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { WHATS_NEW_RELEASE } from '../src/shared/whats-new-release.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test, expect, chromium, type BrowserContext, type Locator, type Route } from '@playwright/test';
+import { test, expect, chromium, type BrowserContext, type Locator, type Page, type Route } from '@playwright/test';
 import type { StaffMe } from '@voiceroom/shared/contracts/staff';
 import type { SupportThread, SupportThreadList } from '@voiceroom/shared/contracts/support';
 const frontendByPort: Record<number, string> = { 15181: 'admin', 15180: 'web', 15182: 'site' };
@@ -342,7 +342,8 @@ test('F6 retains representative default text sizes', async ({ page }) => {
       [
         ['[data-testid="chat-text"]', 16],
         ['.stories__title', 18],
-        ['.stories__quiet', 13]
+        ['.stories__kicker', 12],
+        ['.stories__actions .ui-button--ghost', 14]
       ]
     ],
     [15182, '/', [['.site-header__brand', 17]]]
@@ -360,6 +361,14 @@ test('F6 retains representative default text sizes', async ({ page }) => {
     }
   }
 });
+
+async function tabToStoryAction(page: Page, name = 'Выбрать шапку'): Promise<void> {
+  await expect(page.locator('.stories__stage')).toBeFocused();
+  await page.keyboard.press('Tab');
+  const action = page.getByRole('button', { name, exact: true });
+  await expect(action).toBeFocused();
+  await expect(action).toBeInViewport();
+}
 
 test('F6 enlarged text keeps dialog actions keyboard reachable and tables scrollable', async ({
   page,
@@ -421,14 +430,7 @@ test('F6 enlarged text keeps dialog actions keyboard reachable and tables scroll
   if (includesFrontend(15180)) {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('http://127.0.0.1:15180/test/browser/');
-    await expect(page.locator('.stories__stage')).toBeFocused();
-    await page.keyboard.press('ArrowRight');
-    await page.keyboard.press('ArrowRight');
-    const configure = page.getByRole('button', { name: 'Настроить', exact: true });
-    for (let i = 0; i < 8 && !(await configure.evaluate((el) => el === document.activeElement)); i++)
-      await page.keyboard.press('Tab');
-    await expect(configure).toBeFocused();
-    await expect(configure).toBeInViewport();
+    await tabToStoryAction(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
   if (includesFrontend(15182)) {
@@ -517,14 +519,7 @@ test('F6 real browser page zoom retains actions at 200 percent', async ({ browse
         await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeInViewport();
         await page.keyboard.press('Escape');
       } else if (port === 15180) {
-        await expect(page.locator('.stories__stage')).toBeFocused();
-        await page.keyboard.press('ArrowRight');
-        await page.keyboard.press('ArrowRight');
-        const configure = page.getByRole('button', { name: 'Настроить', exact: true });
-        for (let i = 0; i < 8 && !(await configure.evaluate((el) => el === document.activeElement)); i++)
-          await page.keyboard.press('Tab');
-        await expect(configure).toBeFocused();
-        await expect(configure).toBeInViewport();
+        await tabToStoryAction(page);
         await page.keyboard.press('Enter');
         await expect(page.getByRole('dialog', { name: 'Appearance' })).toBeVisible();
       } else {
@@ -586,7 +581,10 @@ test('F2 computed muted text contrast on real table and chat surfaces', async ({
   }
 });
 
-for (const locale of ['en', 'fr']) {
+for (const [locale, action] of [
+  ['en', 'Choose a hat'],
+  ['fr', 'Choisir un bonnet']
+] as const) {
   test(`F6 web ${locale} enlarged localized story actions remain reachable`, async ({ page, browserName }) => {
     test.skip(!includesFrontend(15180), 'Separate frontend acceptance gate.');
     test.skip(browserName !== 'chromium', 'Uses actual browser font preference.');
@@ -595,14 +593,7 @@ for (const locale of ['en', 'fr']) {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`http://127.0.0.1:15180/test/browser/?locale=${locale}`);
     await expect(page.locator('html')).toHaveAttribute('lang', locale);
-    await expect(page.locator('.stories__stage')).toBeFocused();
-    await page.keyboard.press('ArrowRight');
-    await page.keyboard.press('ArrowRight');
-    const configure = page.locator('.stories__actions .ui-button--ghost');
-    for (let i = 0; i < 8 && !(await configure.evaluate((el) => el === document.activeElement)); i++)
-      await page.keyboard.press('Tab');
-    await expect(configure).toBeFocused();
-    await expect(configure).toBeInViewport();
+    await tabToStoryAction(page, action);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.keyboard.press('Enter');
     await expect(page.getByRole('dialog', { name: 'Appearance' })).toBeVisible();
