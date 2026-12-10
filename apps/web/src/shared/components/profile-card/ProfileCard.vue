@@ -14,12 +14,12 @@ import type { ProfileCardProps } from './types';
 
 const props = withDefaults(defineProps<ProfileCardProps>(), { friendsSince: null, busy: false, size: 'md' });
 defineSlots<{
+  /** At the top end of the banner, for identity badges. */
+  banner?: () => unknown;
   /** Beside the avatar, at the far end: the settings put the avatar controls here. */
   'avatar-actions'?: () => unknown;
   /** In place of the name and badge: the settings put the name editor here. */
   name?: () => unknown;
-  /** Replaces the login row content, for an identity without a login. */
-  handle?: () => unknown;
   /** After the @login: the settings put the copy button here. */
   'handle-actions'?: () => unknown;
 }>();
@@ -58,7 +58,7 @@ const memberSinceLabel = computed(() => (props.person.createdAt == null ? '' : m
     data-profile-card
     :style="{ '--profile-accent': accent }"
   >
-    <div class="profile-card__banner"></div>
+    <div class="profile-card__banner"><slot name="banner" /></div>
     <div class="profile-card__body">
       <div class="profile-card__top">
         <span class="profile-card__avatar" @pointerenter="pointerOver = true" @pointerleave="pointerOver = false">
@@ -98,13 +98,11 @@ const memberSinceLabel = computed(() => (props.person.createdAt == null ? '' : m
             <AccountBadge :badge="badgeOf(person.userId)" :size="18" />
           </slot>
         </span>
-        <span v-if="person.login || $slots.handle" class="profile-card__handle-row">
-          <slot name="handle">
-            <Ellipsis class="profile-card__handle" :text="`@${person.login}`" tag="span"
-              ><EmojiText :text="`@${person.login}`"
-            /></Ellipsis>
-            <slot name="handle-actions" />
-          </slot>
+        <span v-if="person.login" class="profile-card__handle-row">
+          <Ellipsis class="profile-card__handle" :text="`@${person.login}`" tag="span"
+            ><EmojiText :text="`@${person.login}`"
+          /></Ellipsis>
+          <slot name="handle-actions" />
         </span>
       </span>
 

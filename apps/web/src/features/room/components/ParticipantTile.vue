@@ -66,7 +66,7 @@ function openMenu(x: number, y: number, tile: HTMLElement | null): void {
   >
     <template #name><EmojiText :text="participant.name" /></template>
     <template #badge><AccountBadge :badge="badgeOf(participant.accountUserId)" /></template>
-    <template v-if="guestTile" #tryon
+    <template v-if="guestTile && variant !== 'strip'" #tryon
       ><GuestTryOn :name="participant.name" :color-key="participant.avatarColorKey"
     /></template>
   </ParticipantTile>

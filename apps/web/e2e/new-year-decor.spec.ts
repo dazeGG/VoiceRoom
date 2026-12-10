@@ -1,10 +1,15 @@
-import { expect, test } from '@playwright/test';
+import { devices, expect, test } from '@playwright/test';
+import { RoomCreated } from '@voiceroom/shared/contracts/rooms';
+import { parse } from '../test/helpers/assert';
 import { boxOf, chatRow, incomingFriendRequestIds, registerViaApi, seedFriendChat, uniqueLogin } from './helpers';
+
+const inSeason = new Date(2026, 11, 20, 12);
 
 test('seasonal home headers meet at the sidebar and the signed-out landing shows motion-aware decor', async ({
   page
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.setFixedTime(inSeason);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/app?newyear=1');
   await expect(page.locator('.landing__container .ui-mascot-icon__hat')).toBeVisible();
@@ -29,13 +34,77 @@ test('seasonal home headers meet at the sidebar and the signed-out landing shows
   expect((await boxOf(nav)).y).toBeGreaterThanOrEqual(side.y + side.height);
   expect((await boxOf(content)).y).toBeGreaterThanOrEqual(main.y + main.height);
 
+  await page.getByRole('button', { name: 'Открыть настройки', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Настройки', exact: true });
+  const hats = settings.getByRole('radiogroup', { name: 'Новогодняя шапка' });
+  const note = settings.getByText('После 14 января в профиле останется только шапка с сердечком.');
+  const gridBox = await boxOf(hats);
+  expect((await boxOf(note)).y - gridBox.y - gridBox.height).toBeGreaterThanOrEqual(8);
+  await page.keyboard.press('Escape');
+
   await splitter.press('Home');
   await expect(page.getByRole('button', { name: 'Развернуть боковую панель' })).toBeFocused();
   await expect(page.locator('.sidebar-rail .ui-mascot-icon__hat')).toBeVisible();
   const railGarland = await boxOf(page.locator('.sidebar-rail > .ui-garland'));
+  const collapsedMain = await boxOf(home);
+  expect(railGarland.x + railGarland.width).toBeCloseTo(collapsedMain.x, 1);
+  expect(railGarland.y).toBeCloseTo(collapsedMain.y, 1);
   const friends = await boxOf(page.locator('.sidebar-rail').getByRole('button', { name: 'Друзья', exact: true }));
   expect(friends.y).toBeGreaterThanOrEqual(railGarland.y + railGarland.height);
 });
+
+for (const mobile of [false, true]) {
+  test(`a guest can try on a hat from the centre of their ${mobile ? 'phone' : 'desktop'} tile`, async ({
+    browser,
+    page,
+    baseURL
+  }) => {
+    const request = page.context().request;
+    await registerViaApi(request, uniqueLogin('hattryon'));
+    const room = await request.post('/api/rooms', { data: { isStatic: true, name: 'Примерка шапки' } });
+    expect(room.ok()).toBe(true);
+    const { roomId } = parse(RoomCreated, await room.json());
+    const context = await browser.newContext({
+      ...(mobile ? devices['Pixel 7'] : {}),
+      ...(baseURL ? { baseURL } : {}),
+      locale: 'ru-RU',
+      viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 }
+    });
+    try {
+      if (mobile) {
+        await context.addInitScript(() => {
+          Object.defineProperty(Navigator.prototype, 'userAgentData', {
+            configurable: true,
+            get: () => ({ mobile: true, platform: 'Android' })
+          });
+        });
+      }
+      const guest = await context.newPage();
+      await guest.clock.setFixedTime(inSeason);
+      await guest.goto(`/r/${roomId}?newyear=1`);
+      await guest.locator('#guestNameInput').fill('Гость');
+      await guest.locator('#guestNameSubmitButton').click();
+      await expect(guest.locator('.room-topbar__status--connected')).toBeAttached({ timeout: 30_000 });
+      const tile = guest.locator(mobile ? '.mobile-call-tile--grid' : '.participant--local');
+      const trigger = tile.getByRole('button', { name: 'Примерить шапку' });
+      const avatar = await boxOf(tile.locator(mobile ? '.mobile-call-tile__avatar' : '.participant__ring'));
+      const name = await boxOf(tile.locator(mobile ? '.mobile-call-tile__name' : '.participant__heading'));
+      const offer = await boxOf(guest.getByRole('complementary', { name: 'Создать аккаунт' }));
+      const button = await boxOf(trigger);
+      expect(button.x + button.width / 2).toBeCloseTo(avatar.x + avatar.width / 2, 0);
+      expect(button.y).toBeGreaterThan(avatar.y + avatar.height);
+      expect(button.y + button.height).toBeLessThan(Math.min(name.y, offer.y));
+      await expect(trigger).toHaveCSS('border-top-style', 'dashed');
+      await trigger.click();
+      const tryOn = guest.getByRole('dialog', { name: 'Примерить шапку' });
+      await expect(tryOn).toBeVisible();
+      await tryOn.getByRole('button', { name: 'Закрыть' }).click();
+      await expect(tryOn).toBeHidden();
+    } finally {
+      await context.close();
+    }
+  });
+}
 
 test('only ten consecutive quick App presses reveal a persistent promo entry', async ({ page }) => {
   await registerViaApi(page.context().request, uniqueLogin('promonav'));
@@ -93,6 +162,7 @@ test('a chat garland stops at the profile panel and stays out of the profile she
     await seedFriendChat(peerPage, viewer);
 
     await page.setViewportSize({ width: 1440, height: 900 });
+    await page.clock.setFixedTime(inSeason);
     await page.goto('/app?newyear=1');
     await chatRow(page, peer).click();
     await page.getByRole('button', { name: 'Профиль', exact: true }).click();

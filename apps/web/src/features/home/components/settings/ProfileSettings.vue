@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, ControlGroup, FileDrop, IconButton, SettingsGroup, Tag } from '@voiceroom/ui-kit/components';
+import { Button, ControlGroup, FileDrop, IconButton, Tag } from '@voiceroom/ui-kit/components';
 import { useMyHatsStore } from '@/entities/hats/my-hats.store';
 import { Copy, Pencil, Trash2, Upload } from '@lucide/vue';
 import { iconSm } from '@voiceroom/ui-kit/icon-defaults';
@@ -105,7 +105,7 @@ async function removeAvatar(): Promise<void> {
 
 <template>
   <div class="settings__profile">
-    <SettingsGroup v-if="person" :heading="t('Так вас видят другие')">
+    <section v-if="person" :aria-label="t('Профиль')">
       <FileDrop
         v-slot="{ choose }"
         variant="trigger"
@@ -122,6 +122,9 @@ async function removeAvatar(): Promise<void> {
           :avatar-label="t('Аватар профиля')"
           :on-avatar-click="choose"
         >
+          <template v-if="draft.guestProfile" #banner>
+            <Tag size="sm">{{ t('гость') }}</Tag>
+          </template>
           <template #avatar-actions>
             <ControlGroup v-if="person.avatarUrl" variant="attached" :label="t('Аватар профиля')">
               <Button size="sm" variant="plain" :disabled="draft.saving" @click="choose">
@@ -154,9 +157,6 @@ async function removeAvatar(): Promise<void> {
               :on-save="saveName"
             />
           </template>
-          <template v-if="draft.guestProfile" #handle>
-            <Tag size="sm">{{ t('гость') }}</Tag>
-          </template>
           <template v-if="user" #handle-actions>
             <IconButton :label="t('Скопировать логин')" :size="24" @click="copyLogin(user.login)">
               <Copy aria-hidden="true" />
@@ -165,7 +165,7 @@ async function removeAvatar(): Promise<void> {
           </template>
         </ProfileCard>
       </FileDrop>
-    </SettingsGroup>
+    </section>
     <HatSettings
       v-if="person && user && !draft.guestProfile"
       :name="person.name"

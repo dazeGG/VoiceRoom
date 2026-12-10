@@ -49,7 +49,7 @@ const emit = defineEmits<{
 defineSlots<{
   name?(): unknown;
   badge?(): unknown;
-  /** Beside the screen action under the name, e.g. the guest's «Примерить шапку». */
+  /** An action centred below the avatar. */
   tryon?(): unknown;
 }>();
 
@@ -185,7 +185,9 @@ function handleKeydown(event: KeyboardEvent): void {
         <template #icon><MonitorPlay aria-hidden="true" /></template>
         <span>{{ screenActionLabel }}</span>
       </Button>
-      <slot name="tryon" />
     </ParticipantTileFace>
+    <div v-if="connected && $slots.tryon" class="participant__avatar-action">
+      <slot name="tryon" />
+    </div>
   </div>
 </template>

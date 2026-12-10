@@ -51,7 +51,8 @@ async function renderSettings(user: AuthUser = saved) {
 }
 
 const profileImage = () => screen.queryByRole('dialog', { name: 'Настройки' })?.querySelector('img') ?? null;
-const profilePreview = () => within(screen.getByRole('region', { name: 'Так вас видят другие' }));
+const profileRegion = () => screen.getByRole('region', { name: 'Профиль' });
+const profilePreview = () => within(profileRegion());
 
 // The name sits behind a pencil on the card; this opens its field.
 async function editName(): Promise<HTMLElement> {
@@ -70,7 +71,8 @@ test('the profile is the card others see: name, login and join date once, no onl
   expect(screen.getAllByText('@anya')).toHaveLength(1);
   expect(screen.getAllByText('В VoiceRoom с ноября 2026')).toHaveLength(1);
   expect(screen.queryByRole('textbox', { name: 'Имя' })).toBeNull();
-  expect(screen.getByRole('region', { name: 'Так вас видят другие' }).querySelector('.ui-avatar__dot')).toBeNull();
+  expect(profileRegion().querySelector('.ui-avatar__dot')).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'Так вас видят другие' })).toBeNull();
 });
 
 test('the pencil opens the name field in place of the name, and Escape puts the saved name back', async () => {
@@ -295,12 +297,13 @@ test('the guest card shows the saved name and guest badge without the account de
   const { card } = await renderGuestProfile();
 
   expect(card.getByText('Алиса')).toBeTruthy();
-  expect(card.getByText('гость')).toBeTruthy();
+  expect(card.getByText('гость').closest('.profile-card__banner')).not.toBeNull();
   expect(card.queryByText(/^@/)).toBeNull();
   expect(card.queryByText(/^В VoiceRoom с/)).toBeNull();
   expect(card.queryByRole('button', { name: 'Скопировать логин' })).toBeNull();
   expect(card.queryByRole('status')).toBeNull();
-  expect(screen.getByRole('region', { name: 'Так вас видят другие' }).querySelector('.ui-avatar__dot')).toBeNull();
+  expect(profileRegion().querySelector('.ui-avatar__dot')).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'Так вас видят другие' })).toBeNull();
   expect(screen.queryByRole('region', { name: 'Так вас видят в комнате' })).toBeNull();
   expect(screen.queryByRole('textbox', { name: 'Имя' })).toBeNull();
 });

@@ -41,7 +41,7 @@ const chats = computed(() =>
       <MascotIcon v-if="appearance.festiveDecor" variant="still" festive :size="24" />
       <span v-else class="sidebar__brand-mark"></span>
     </div>
-    <Garland v-if="festiveHeader" />
+    <Garland v-if="festiveHeader" class="sidebar-rail__garland" />
     <IconButton
       :label="t('Друзья')"
       :aria-description="

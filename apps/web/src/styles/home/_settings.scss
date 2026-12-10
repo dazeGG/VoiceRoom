@@ -401,7 +401,7 @@
 }
 
 .settings__hat-note {
-  margin: 0;
+  margin: var(--space-8) 0 0;
   color: var(--vr-text-muted);
   font-size: 0.75rem;
 }

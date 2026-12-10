@@ -13,6 +13,8 @@ import { keepVideoFitted } from '@voiceroom/call/engine/ui/video-fit';
 import EmojiText from '@/shared/chat/EmojiText.vue';
 import { createLogger, errorContext } from '@/shared/log';
 import { getAvatarPresentation } from '@voiceroom/ui/avatar-presentation';
+import { useGuestTryOnStore } from '@/entities/hats/guest-try-on.store';
+import GuestTryOn from './GuestTryOn.vue';
 
 const log = createLogger('room:mobile-tile');
 
@@ -29,6 +31,8 @@ const emit = defineEmits<{
 }>();
 
 const avatar = computed(() => getAvatarPresentation(participant));
+const tryOn = useGuestTryOnStore();
+const guestTile = computed(() => participant.isLocal && tryOn.available);
 // The kit Avatar draws the picture, the initials and the hat; a size per layout stands in for the old fluid one.
 const AVATAR_SIZES = { pip: 28, strip: 40, grid: 64, focus: 80, bleed: 96 } as const;
 const cameraStream = computed(() => participant.cameraStream);
@@ -145,20 +149,24 @@ function watchScreen(event: MouseEvent): void {
         muted
       ></video>
     </template>
-    <Avatar
-      v-else
-      class="mobile-call-tile__avatar"
-      :name="participant.name"
-      :src="avatar.src"
-      :size="AVATAR_SIZES[variant]"
-      :background="avatar.background"
-      :foreground="avatar.foreground"
-      :hat="participant.hat"
-      :hat-motion="participant.hatDrop ? 'putOn' : 'still'"
-    >
-      <template #fallback>{{ avatar.initials }}</template>
-    </Avatar>
-    <!-- The whole tile is one button; the screen action below sits beside it, not inside. -->
+    <div v-else class="mobile-call-tile__face">
+      <Avatar
+        class="mobile-call-tile__avatar"
+        :name="participant.name"
+        :src="avatar.src"
+        :size="AVATAR_SIZES[variant]"
+        :background="avatar.background"
+        :foreground="avatar.foreground"
+        :hat="guestTile ? tryOn.tileHat : participant.hat"
+        :hat-motion="participant.hatDrop ? 'putOn' : 'still'"
+      >
+        <template #fallback>{{ avatar.initials }}</template>
+      </Avatar>
+      <div v-if="guestTile && variant !== 'strip' && variant !== 'pip'" class="mobile-call-tile__avatar-action">
+        <GuestTryOn :name="participant.name" :color-key="participant.avatarColorKey" />
+      </div>
+    </div>
+    <!-- Tile actions are siblings of the full-tile button. -->
     <Pressable inset class="mobile-call-tile__hit" :aria-label="spokenLabel" @click="emit('tap')"></Pressable>
     <div class="mobile-call-tile__name" aria-hidden="true">
       <span class="mobile-call-tile__name-text"><EmojiText :text="participant.name" /></span>

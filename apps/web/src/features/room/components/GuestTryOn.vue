@@ -29,13 +29,11 @@ function choose(value: string): void {
     flip
     floating
     :aria-label="t('Примерить шапку')"
-    root-class="guest-try-on"
     @update:open="tryOn.setOpen"
   >
     <template #trigger="{ open, toggle, panelId }">
       <Button
-        class="guest-try-on__pill"
-        variant="outline"
+        variant="dashed"
         size="xs"
         pill
         type="button"
