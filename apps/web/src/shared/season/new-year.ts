@@ -1,16 +1,17 @@
+import { NEW_YEAR_2027_END, NEW_YEAR_2027_START } from '@voiceroom/shared/new-year-2027';
 import { readStorage, removeStorage, writeStorage } from '@/shared/storage';
 
 /** Dev-only switch kept in localStorage: `?newyear=1` sets it, `?newyear=0` clears it. */
 export const NEW_YEAR_FORCE_STORAGE_KEY = 'voiceroom.newYearForce';
+export const NEW_YEAR_2027_ART = '/events/new-year-2027.webp';
 
-/**
- * The festive season runs from 15 December 00:00 to 14 January 23:59 in the
- * viewer's local time. Months are zero-based: 11 is December, 0 is January.
- */
+/** Use the viewer's local time for the New Year 2027 event. */
 export function isNewYearWindow(now: Date): boolean {
-  const month = now.getMonth();
-  const day = now.getDate();
-  return (month === 11 && day >= 15) || (month === 0 && day <= 14);
+  return now >= new Date(...NEW_YEAR_2027_START) && now < new Date(...NEW_YEAR_2027_END);
+}
+
+export function nextNewYearBoundary(now: Date): Date | undefined {
+  return [new Date(...NEW_YEAR_2027_START), new Date(...NEW_YEAR_2027_END)].find((boundary) => boundary > now);
 }
 
 /**

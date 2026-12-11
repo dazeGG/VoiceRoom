@@ -89,7 +89,7 @@ export function createHatsService(deps: HatsServiceDeps) {
   function setWorn(userId: string, hat: HatId | null) {
     return change(userId, async (tx, state, at) => {
       if (hat) {
-        if (!isHatSeason(at)) throw new DomainError('hat_season_closed', 409, 'Новогодний сезон закончился');
+        if (!isHatSeason(at)) throw new DomainError('hat_season_closed', 409, 'Праздничные шапки сейчас недоступны');
         if (!canWearHat(hat, state.earned))
           throw new DomainError('hat_not_available', 403, 'Эта шапка вам пока недоступна');
       }

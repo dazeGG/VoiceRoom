@@ -1,3 +1,5 @@
+import { NEW_YEAR_2027_MIDNIGHT } from '@voiceroom/shared/new-year-2027';
+
 /** How long the «С Новым годом» banner stays if nobody closes it. */
 export const MIDNIGHT_BANNER_MS = 10 * 60 * 1000;
 
@@ -10,7 +12,7 @@ export function isMidnightForced(): boolean {
   return new URLSearchParams(globalThis.location?.search ?? '').get('newyearMidnight') === '1';
 }
 
-/** Milliseconds from `now` to the next 00:00 of 1 January in the viewer's local time. */
+/** Milliseconds from `now` to the start of 2027 in the viewer's local time. */
 export function msUntilNewYear(now: Date): number {
-  return new Date(now.getFullYear() + 1, 0, 1).getTime() - now.getTime();
+  return new Date(...NEW_YEAR_2027_MIDNIGHT).getTime() - now.getTime();
 }

@@ -114,6 +114,7 @@ function authDialog(page: Page, name: 'Вход' | 'Создать аккаун�
 // the lobby ("/app"), where the create-room button is visible.
 export async function registerViaUi(page: Page, login: string): Promise<void> {
   await page.goto('/register');
+  await page.evaluate(() => localStorage.setItem('voiceroom.eventSeen.new-year-2027', '1'));
   const dialog = authDialog(page, 'Создать аккаунт');
   await expect(dialog).toBeVisible({ timeout: 30_000 });
   await dialog.getByLabel('Логин').fill(login);
@@ -131,6 +132,7 @@ export async function registerViaUi(page: Page, login: string): Promise<void> {
 // existing account.
 export async function loginViaUi(page: Page, login: string): Promise<void> {
   await page.goto('/login');
+  await page.evaluate(() => localStorage.setItem('voiceroom.eventSeen.new-year-2027', '1'));
   const dialog = authDialog(page, 'Вход');
   await expect(dialog).toBeVisible({ timeout: 30_000 });
   await dialog.getByLabel('Логин').fill(login);

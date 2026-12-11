@@ -11,6 +11,7 @@ import { brotliDecompressSync } from 'node:zlib';
 import { build, createServer } from 'vite';
 import { voiceAssetUrls } from '@voiceroom/call/voice-assets';
 import { WHATS_NEW_SLIDES } from '@/features/home/model/whats-new';
+import { NEW_YEAR_2027_ART } from '@/shared/season/new-year';
 
 import { metaPolicy, versionFile, voiceAssetDirectory, voiceAssetVersion } from '../scripts/deploy-contract.ts';
 import { buildHeaderPolicy, readMetaPolicy } from '../scripts/emit-caddy-csp.ts';
@@ -136,7 +137,8 @@ function verifyDeployArtifacts(outDir: string) {
   // public/ is served from the root, next to index.html.
   assert.ok(readdirSync(outDir).includes('voiceroom-icon.svg'));
   assert.ok(readdirSync(join(outDir, 'rnnoise')).includes('rnnoise.wasm'));
-  for (const { video, poster } of WHATS_NEW_SLIDES) {
+  assert.ok(statSync(join(outDir, NEW_YEAR_2027_ART)).size > 0);
+  for (const { video, poster } of WHATS_NEW_SLIDES ?? []) {
     if (video) assert.ok(statSync(join(outDir, video)).size > 0, video);
     assert.ok(statSync(join(outDir, poster)).size > 0, poster);
   }
@@ -221,7 +223,11 @@ test('the dev server serves audio and story video at browser module and fetch UR
       assert.equal(response.headers['content-type'], path.endsWith('.wasm') ? 'application/wasm' : 'text/javascript');
       assert.deepEqual(bytes, readFileSync(join(voiceAssetDirectory, path)));
     }
-    for (const { video } of WHATS_NEW_SLIDES) {
+    const illustration = await getAsset(NEW_YEAR_2027_ART);
+    assert.equal(illustration.statusCode, 200);
+    assert.equal(illustration.headers['content-type'], 'image/webp');
+    assert.equal((await buffer(illustration)).toString('ascii', 8, 12), 'WEBP');
+    for (const { video } of WHATS_NEW_SLIDES ?? []) {
       if (!video) continue;
       const response = await getAsset(video);
       assert.equal(response.statusCode, 200, video);

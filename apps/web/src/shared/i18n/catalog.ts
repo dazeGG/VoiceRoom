@@ -264,7 +264,7 @@ export const english = {
   'Чтобы завершить этот сеанс, выйдите из аккаунта': 'To end this session, please log out',
   'Вход не найден или на него уже ответили': 'Login not found or already answered',
   'Эта шапка вам пока недоступна': 'This hat is not available to you yet',
-  'Новогодний сезон закончился': 'The New Year season is over',
+  'Праздничные шапки сейчас недоступны': 'Festive hats are currently unavailable',
   Промокод: 'Promo code',
   Активировать: 'Redeem',
   'Все шапки открыты': 'All hats unlocked',
@@ -901,7 +901,7 @@ export const english = {
   'Выбрать шапку': 'Choose a hat',
   'Пять новогодних шапок на аватарках: красная, вязаная, «Компания», рожки с гирляндой и «Новогодняя ночь»':
     'Five New Year hats on avatars: red, knitted, “Company”, antlers with lights and “New Year’s night”',
-  'Новый год в VoiceRoom': 'New Year in VoiceRoom',
+  'Новый 2027 год в VoiceRoom': 'New Year 2027 in VoiceRoom',
   'Шапки на аватарках, гирлянда и снег. Праздничное оформление можно выключить в «Внешнем виде».':
     'Hats on avatars, a garland and snow. You can turn off the festive decor in «Appearance».',
   'Её видят все: в звонках, чатах и списках друзей.': 'Everyone sees it: in calls, chats and friend lists.',
@@ -2411,7 +2411,7 @@ export const french: Record<MessageKey, string> = {
   'Чтобы завершить этот сеанс, выйдите из аккаунта': 'Pour terminer cette session, veuillez vous déconnecter',
   'Вход не найден или на него уже ответили': 'Connexion introuvable ou déjà répondue',
   'Эта шапка вам пока недоступна': 'Ce bonnet ne vous est pas encore disponible',
-  'Новогодний сезон закончился': 'La saison du Nouvel An est terminée',
+  'Праздничные шапки сейчас недоступны': 'Les bonnets festifs sont actuellement indisponibles',
   Промокод: 'Code promotionnel',
   Активировать: 'Activer',
   'Все шапки открыты': 'Tous les bonnets sont débloqués',
@@ -3059,7 +3059,7 @@ export const french: Record<MessageKey, string> = {
   'Выбрать шапку': 'Choisir un bonnet',
   'Пять новогодних шапок на аватарках: красная, вязаная, «Компания», рожки с гирляндой и «Новогодняя ночь»':
     'Cinq bonnets du Nouvel An sur les avatars : rouge, tricoté, « En bande », bois avec guirlande et « Nuit du Nouvel An »',
-  'Новый год в VoiceRoom': 'Le Nouvel An dans VoiceRoom',
+  'Новый 2027 год в VoiceRoom': 'Le Nouvel An 2027 dans VoiceRoom',
   'Шапки на аватарках, гирлянда и снег. Праздничное оформление можно выключить в «Внешнем виде».':
     'Des bonnets sur les avatars, une guirlande et de la neige. Vous pouvez désactiver le décor festif dans « Apparence ».',
   'Её видят все: в звонках, чатах и списках друзей.':

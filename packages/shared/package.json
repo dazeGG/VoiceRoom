@@ -29,6 +29,7 @@
     "./platform-class": "./src/platform-class.ts",
     "./app-home": "./src/app-home.ts",
     "./visual-identity": "./src/visual-identity.ts",
+    "./new-year-2027": "./src/new-year-2027.ts",
     "./emoji-groups": "./src/emoji-groups.ts",
     "./emoji-skin-tones": "./src/emoji-skin-tones.ts",
     "./account-security": "./src/account-security.ts",

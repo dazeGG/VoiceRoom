@@ -160,8 +160,12 @@ const connectedVoiceRoomId = computed(() => navigation.getActiveVoiceRoomId());
 
 const prompts = useAccountPrompts({
   user: () => props.user,
-  voiceActive: () => Boolean(calls.voice || connectedVoiceRoomId.value || navigation.joinIntentRoomId),
-  lobbyDialogOpen: () => createDialogOpen.value || newChatOpen.value,
+  voiceActive: () =>
+    Boolean(calls.voice || calls.incoming.length || connectedVoiceRoomId.value || autoJoinRoomId.value),
+  lobbyDialogOpen: () =>
+    createDialogOpen.value ||
+    newChatOpen.value ||
+    Boolean(previewSettingsRoomId.value || pendingRoomSwitchId.value || openInAppRoomId.value),
   onToast: (message, options) => toast(message, options)
 });
 const { recoveryCodesReminder } = prompts;
@@ -217,12 +221,12 @@ onMounted(() => {
   });
   void rooms.refresh();
   if (props.createRoomOnOpen) createDialogOpen.value = true;
-  prompts.start();
   const teardownNotifications = notifications.start();
   const teardownFriends = lobby.init(props.user.id, props.user.doNotDisturb, props.user.presenceStatus);
   const teardownRooms = rooms.follow();
   const teardownStaff = staff.start();
   const teardownRouting = routing.start();
+  prompts.start();
   teardown = () => {
     teardownNotifications();
     teardownFriends();

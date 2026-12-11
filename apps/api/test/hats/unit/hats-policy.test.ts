@@ -14,13 +14,16 @@ import {
 // Moscow is UTC+3 all year.
 const moscow = (iso: string) => Date.parse(`${iso}+03:00`);
 
-test('the season runs from 15 December 00:00 to 14 January 23:59 Moscow time', () => {
+test('New Year 2027 runs only from 15 December 2026 to 14 January 2027 Moscow time', () => {
+  assert.equal(isHatSeason(moscow('2025-12-15T00:00:00')), false);
+  assert.equal(isHatSeason(moscow('2026-01-01T12:00:00')), false);
   assert.equal(isHatSeason(moscow('2026-12-14T23:59:59')), false);
   assert.equal(isHatSeason(moscow('2026-12-15T00:00:00')), true);
   assert.equal(isHatSeason(moscow('2027-01-01T12:00:00')), true);
   assert.equal(isHatSeason(moscow('2027-01-14T23:59:59')), true);
   assert.equal(isHatSeason(moscow('2027-01-15T00:00:00')), false);
-  assert.equal(isHatSeason(moscow('2027-07-01T12:00:00')), false);
+  assert.equal(isHatSeason(moscow('2027-12-15T00:00:00')), false);
+  assert.equal(isHatSeason(moscow('2028-01-01T12:00:00')), false);
 });
 
 test('the season start is the 15 December that opened the current season', () => {
@@ -31,6 +34,7 @@ test('the season start is the 15 December that opened the current season', () =>
 test('a worn hat is exposed only inside the season', () => {
   assert.equal(exposedHat('santa', moscow('2026-12-20T10:00:00')), 'santa');
   assert.equal(exposedHat('santa', moscow('2027-02-01T10:00:00')), null);
+  assert.equal(exposedHat('santa', moscow('2027-12-20T10:00:00')), null);
   assert.equal(exposedHat(null, moscow('2026-12-20T10:00:00')), null);
 });
 
@@ -43,6 +47,8 @@ test('the midnight hat reads the local clock of the client: 07:59 on 1 January c
   assert.equal(earnsMidnight(Date.parse('2027-01-01T00:00:00Z'), berlin), true);
   // The same instant is the afternoon of 1 January in Vladivostok.
   assert.equal(earnsMidnight(Date.parse('2027-01-01T06:59:59Z'), 'Asia/Vladivostok'), false);
+  assert.equal(earnsMidnight(Date.parse('2026-01-01T00:00:00Z'), berlin), false);
+  assert.equal(earnsMidnight(Date.parse('2028-01-01T00:00:00Z'), berlin), false);
 });
 
 test('an invalid or missing time zone falls back to Europe/Moscow', () => {
@@ -67,6 +73,7 @@ test('a forced season (development) shows hats and counts antlers from the last 
     assert.equal(isHatSeason(before), true);
     assert.equal(exposedHat('santa', before), 'santa');
     assert.equal(seasonStart(before), moscow('2025-12-15T00:00:00'));
+    assert.equal(earnsMidnight(moscow('2028-01-01T01:00:00'), 'Europe/Moscow'), true);
   } finally {
     forceHatSeason(false);
   }

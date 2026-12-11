@@ -463,7 +463,11 @@ test(
 
     const closed = await put(ann, 'worn', 'knit');
     assert.equal(closed.statusCode, 409);
-    assert.partialDeepStrictEqual(closed.json(), { ok: false, code: 'hat_season_closed' });
+    assert.partialDeepStrictEqual(closed.json(), {
+      ok: false,
+      code: 'hat_season_closed',
+      error: 'Праздничные шапки сейчас недоступны'
+    });
     assert.equal((await put(ann, 'worn', null)).statusCode, 200, 'a hat can always be taken off');
     assert.equal((await put(ann, 'heart', 'santa')).statusCode, 200, 'the heart is not a season matter');
     assert.equal((await friendHat()).heartHat, 'santa');

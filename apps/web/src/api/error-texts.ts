@@ -99,7 +99,7 @@ export const ERROR_TEXTS: Record<ErrorCode, string> = {
     return t('Эта шапка вам пока недоступна');
   },
   get hat_season_closed() {
-    return t('Новогодний сезон закончился');
+    return t('Праздничные шапки сейчас недоступны');
   },
   get promo_code_not_found() {
     return t('Код не найден');

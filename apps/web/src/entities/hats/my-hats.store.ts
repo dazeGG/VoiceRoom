@@ -105,6 +105,7 @@ export const useMyHatsStore = defineStore('my-hats', () => {
     heartHat,
     unchosen,
     promoVisible,
+    refresh: load,
     wear,
     setHeart,
     hidePromo,
