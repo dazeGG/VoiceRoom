@@ -105,7 +105,9 @@ test('the holiday announcement opens at the first event visit and stays dismisse
   const { calls } = stubLobby();
   try {
     const view = await renderLobby();
-    expect(await screen.findByRole('dialog', { name: newYearTitle })).toBeTruthy();
+    const announcement = await screen.findByRole('dialog', { name: newYearTitle });
+    expect(within(announcement).getByRole('img').querySelectorAll('.ui-avatar-hat')).toHaveLength(5);
+    expect(within(announcement).getByRole('heading', { name: 'Полночь вместе' })).toBeTruthy();
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('dialog', { name: newYearTitle })).toBeNull();
     view.unmount();
@@ -113,6 +115,20 @@ test('the holiday announcement opens at the first event visit and stays dismisse
     await renderLobby();
     expect(screen.queryByRole('dialog', { name: newYearTitle })).toBeNull();
     expect(calls.some(({ url }) => url.startsWith('/api/auth/whats-new'))).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('the holiday announcement no longer promises the midnight greeting once the year has begun', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2027, 0, 1) });
+  localStorage.removeItem(newYearSeenKey);
+  stubLobby();
+  try {
+    await renderLobby();
+    const announcement = await screen.findByRole('dialog', { name: newYearTitle });
+    expect(within(announcement).getByRole('heading', { name: 'Гирлянда и снег' })).toBeTruthy();
+    expect(within(announcement).queryByRole('heading', { name: 'Полночь вместе' })).toBeNull();
   } finally {
     vi.useRealTimers();
   }

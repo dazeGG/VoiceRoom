@@ -9,20 +9,26 @@ import { displayNameOf } from '@/shared/utils/display-name';
 
 // The sidebar card that tells an account about the New Year hats. It stays until a hat is
 // chosen or the account dismisses it; the server remembers both, so it is gone on every device.
-const { user } = defineProps<{ user: AuthUser }>();
+// SidebarPromo decides when it shows. The collapsed sidebar keeps only its button.
+const { user } = defineProps<{ user: AuthUser; compact?: boolean }>();
 const myHats = useMyHatsStore();
 const section = useHatSectionStore();
 const previews = ['santa', 'knit', 'party'] as const;
 </script>
 
 <template>
-  <Card
-    v-if="myHats.promoVisible"
-    as="section"
-    class="sidebar__hat-promo"
-    variant="dashed"
-    :aria-label="t('Новогодние шапки')"
-  >
+  <IconButton v-if="compact" :label="t('Выбрать шапку')" :size="40" variant="soft" @click="section.request">
+    <Avatar
+      class="sidebar-rail__hat"
+      :name="displayNameOf(user)"
+      :src="user.avatarUrl"
+      :color-key="user.avatarColorKey"
+      :background="user.avatarAccent || undefined"
+      hat="santa"
+      :size="20"
+    />
+  </IconButton>
+  <Card v-else as="section" class="sidebar__hat-promo" variant="dashed" :aria-label="t('Новогодние шапки')">
     <IconButton class="sidebar__support-hide" :label="t('Скрыть')" :size="24" @click="myHats.hidePromo">
       <X aria-hidden="true" />
     </IconButton>

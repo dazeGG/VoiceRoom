@@ -62,6 +62,11 @@ function chooseNewYearHat(): void {
     @act="hatSection.request"
     @open-change="(open: boolean) => (whatsNewOpen = open)"
   />
-  <NewYear2027Dialog :open="prompts.newYearOpen.value" @close="prompts.closeNewYear" @choose-hat="chooseNewYearHat" />
+  <NewYear2027Dialog
+    :open="prompts.newYearOpen.value"
+    :user="user"
+    @close="prompts.closeNewYear"
+    @choose-hat="chooseNewYearHat"
+  />
   <AppBenefitsModal :open="prompts.appPromptOpen.value" @close="prompts.closeAppPrompt" />
 </template>

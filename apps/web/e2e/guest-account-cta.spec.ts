@@ -2,7 +2,15 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { Me } from '@voiceroom/shared/contracts/account';
 import { RoomList } from '@voiceroom/shared/contracts/rooms';
 import { parse } from '../test/helpers/assert';
-import { PASSWORD, boxOf, createPermanentRoom, enterRoom, registerViaUi, uniqueLogin } from './helpers';
+import {
+  PASSWORD,
+  boxOf,
+  createPermanentRoom,
+  dismissHatPromo,
+  enterRoom,
+  registerViaUi,
+  uniqueLogin
+} from './helpers';
 
 const AVATAR_PNG =
   'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAACXBIWXMAAAPoAAAD6AG1e1JrAAAARUlEQVRYhe3XsREAMAhC0YzIOIzoVmaLpHmFvXcifE4z+3OOBeoEIcLxhsuIyoojjEYcLyApJAsoHVi+iklVsyin81wHF4vcPJcf4sTZAAAAAElFTkSuQmCC';
@@ -147,6 +155,7 @@ test('guest dock settings are separate and the account offer moves with the stag
 test('a signed-in permanent room shows the timer by its name and keeps settings in the sidebar', async ({ page }) => {
   const login = uniqueLogin('docksettings');
   await registerViaUi(page, login);
+  await dismissHatPromo(page);
   const roomId = await createPermanentRoom(page, `Settings ${login}`);
   await enterRoom(page, roomId);
 

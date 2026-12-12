@@ -62,7 +62,7 @@ test('choosing a hat and the heart save through the API, and a refusal shows in 
     'PUT /api/hats/worn': { status: 409, body: { ok: false, error: 'closed', code: 'hat_season_closed' } }
   });
   await userEvent.click(screen.getByRole('radio', { name: 'Вязаная' }));
-  expect(await screen.findByText(/сезон/i)).toBeTruthy();
+  expect(await screen.findByText('Праздничные шапки сейчас недоступны')).toBeTruthy();
 });
 
 test('the section stays hidden out of the season and before the hats are loaded', async () => {

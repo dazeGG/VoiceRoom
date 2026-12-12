@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import type { MyHats } from '@voiceroom/shared/contracts/hats';
 import Sidebar from '@/features/home/components/lobby/Sidebar.vue';
+import SidebarRail from '@/features/home/components/lobby/SidebarRail.vue';
 import { useHatSectionStore } from '@/entities/hats/hat-section.store';
 import { useMyHatsStore } from '@/entities/hats/my-hats.store';
 import { useNotificationPreferencesStore } from '@/shared/notifications/preferences.store';
@@ -30,9 +31,15 @@ function hats(overrides: Partial<MyHats> = {}): MyHats {
   };
 }
 
-async function renderSidebar(myHats: MyHats | null) {
+async function renderSidebar(myHats: MyHats | null, account = user) {
   const { pinia } = await renderWithApp(
-    lobbyHost(Sidebar, { user, onGoHome: vi.fn(), onOpenPeople: vi.fn(), onOpenSettings: vi.fn(), onToast: vi.fn() })
+    lobbyHost(Sidebar, {
+      user: account,
+      onGoHome: vi.fn(),
+      onOpenPeople: vi.fn(),
+      onOpenSettings: vi.fn(),
+      onToast: vi.fn()
+    })
   );
   useNotificationPreferencesStore(pinia).prepareNotificationPreferences(user.id, false, 'online');
   useMyHatsStore(pinia).hats = myHats;
@@ -64,6 +71,63 @@ test('dismissing the card tells the server and keeps it away', async () => {
   await vi.waitFor(() => expect(card()).toBeNull());
   expect(calls.map((call) => call.url)).toEqual(['/api/hats/promo-hidden']);
   expect(store.hats?.promoHidden).toBe(true);
+});
+
+const feedbackCard = () => screen.queryByRole('region', { name: 'Как вам VoiceRoom?' });
+const withFeedback = { ...user, feedbackCardHidden: false };
+
+test('the hat card takes the place of the feedback card, which does not pop up when it is dismissed', async () => {
+  stubFetch({
+    'POST /api/hats/promo-hidden': { body: { ok: true, hats: hats({ promoHidden: true }) } }
+  });
+  await renderSidebar(hats(), withFeedback);
+  await vi.waitFor(() => expect(card()).not.toBeNull());
+  expect(feedbackCard()).toBeNull();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Скрыть' }));
+  await vi.waitFor(() => expect(card()).toBeNull());
+  expect(feedbackCard()).toBeNull();
+});
+
+test.each([
+  ['the hat card was dismissed on an earlier visit', hats({ promoHidden: true })],
+  ['a hat is worn', hats({ worn: 'knit' })],
+  ['the season is over', hats({ season: false })],
+  ['the hats could not be loaded', null]
+])('the feedback card shows when %s', async (_name, state) => {
+  stubFetch({});
+  await renderSidebar(state, withFeedback);
+  await vi.waitFor(() => expect(feedbackCard()).not.toBeNull());
+  expect(card()).toBeNull();
+});
+
+test('neither card shows until the first answer about hats arrives', async () => {
+  let answer = (_response: Response): void => {};
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => new Promise<Response>((resolve) => (answer = resolve)))
+  );
+  const { store } = await renderSidebar(null, withFeedback);
+  const loading = store.refresh();
+  await vi.waitFor(() => expect(feedbackCard()).toBeNull());
+
+  answer(Response.json({ ok: true, hats: hats() }));
+  await loading;
+  await vi.waitFor(() => expect(card()).not.toBeNull());
+  expect(feedbackCard()).toBeNull();
+});
+
+test('the collapsed sidebar offers hats in place of the feedback button', async () => {
+  stubFetch({});
+  const { pinia } = await renderWithApp(
+    lobbyHost(SidebarRail, { user: withFeedback, activeVoice: null, onOpenPeople: vi.fn() })
+  );
+  expect(screen.getByRole('button', { name: 'Написать разработчику' })).toBeTruthy();
+
+  useMyHatsStore(pinia).hats = hats();
+  await userEvent.click(await screen.findByRole('button', { name: 'Выбрать шапку' }));
+  expect(useHatSectionStore(pinia).pending).toBe(true);
+  expect(screen.queryByRole('button', { name: 'Написать разработчику' })).toBeNull();
 });
 
 test.each([

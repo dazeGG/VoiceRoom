@@ -106,6 +106,13 @@ export async function registerViaApi(request: APIRequestContext, login: string):
   expect(seen.ok(), `What's new acknowledgement failed with HTTP ${seen.status()}`).toBe(true);
 }
 
+// In the New Year season the hat card takes the place of the feedback card in the sidebar; a spec
+// about the feedback card dismisses the hats first, so it passes on any date.
+export async function dismissHatPromo(page: Page): Promise<void> {
+  const hidden = await page.context().request.post('/api/hats/promo-hidden');
+  expect(hidden.ok(), `Hat card dismissal failed with HTTP ${hidden.status()}`).toBe(true);
+}
+
 function authDialog(page: Page, name: 'Вход' | 'Создать аккаунт') {
   return page.getByRole('dialog', { name });
 }

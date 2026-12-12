@@ -3,7 +3,6 @@ import { readStorage, removeStorage, writeStorage } from '@/shared/storage';
 
 /** Dev-only switch kept in localStorage: `?newyear=1` sets it, `?newyear=0` clears it. */
 export const NEW_YEAR_FORCE_STORAGE_KEY = 'voiceroom.newYearForce';
-export const NEW_YEAR_2027_ART = '/events/new-year-2027.webp';
 
 /** Use the viewer's local time for the New Year 2027 event. */
 export function isNewYearWindow(now: Date): boolean {
