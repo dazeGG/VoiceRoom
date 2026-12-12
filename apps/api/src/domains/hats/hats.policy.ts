@@ -10,11 +10,13 @@ import {
 } from '@voiceroom/shared/contracts/hats';
 import { NEW_YEAR_2027_END, NEW_YEAR_2027_MIDNIGHT, NEW_YEAR_2027_START } from '@voiceroom/shared/new-year-2027';
 
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
 // Moscow has no daylight saving time, so the event edges are fixed offsets.
-const MOSCOW_OFFSET_MS = 3 * 60 * 60 * 1000;
+const MOSCOW_OFFSET_MS = 3 * HOUR_MS;
 const EVENT_START = Date.UTC(...NEW_YEAR_2027_START) - MOSCOW_OFFSET_MS;
 const EVENT_END = Date.UTC(...NEW_YEAR_2027_END) - MOSCOW_OFFSET_MS;
-/** Local hour before which a join on 1 January earns the midnight hat. */
+/** Local hour before which a voice seat on 1 January earns the midnight hat. */
 const MIDNIGHT_BEFORE_HOUR = 8;
 
 let seasonForced = false;
@@ -60,7 +62,7 @@ export function resolveHatTimeZone(value: unknown): string {
   }
 }
 
-/** Joining voice on 1 January 2027 before 08:00 where the client is. */
+/** In voice on 1 January 2027 before 08:00 where the client is. */
 export function earnsMidnight(now: number, timeZone: string): boolean {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone,
@@ -78,6 +80,18 @@ export function earnsMidnight(now: number, timeZone: string): boolean {
     field('day') === day &&
     field('hour') < MIDNIGHT_BEFORE_HOUR
   );
+}
+
+/** The next minute to check voice seats: from the first midnight (UTC+14) to the last 08:00 (UTC-12). */
+export function nextMidnightCheck(now: number): number | undefined {
+  const [eventYear, month, day] = NEW_YEAR_2027_MIDNIGHT;
+  const year = seasonForced ? new Date(now + 14 * HOUR_MS).getUTCFullYear() : eventYear;
+  const midnight = Date.UTC(year, month, day);
+  const first = midnight - 14 * HOUR_MS;
+  if (now < first) return first;
+  if (now < midnight + (12 + MIDNIGHT_BEFORE_HOUR) * HOUR_MS)
+    return Math.floor(now / MINUTE_MS) * MINUTE_MS + MINUTE_MS;
+  return seasonForced ? Date.UTC(year + 1, month, day) - 14 * HOUR_MS : undefined;
 }
 
 /** Three people at once, the wearer included. */

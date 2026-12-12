@@ -1,6 +1,6 @@
 // The New Year hats: what an account wears, what it earned, and the earning
-// rules fed by the voice signals the server already has (seats taken, stays
-// recorded). Every change reaches the account's own sockets as
+// rules fed by the voice roster (seats taken or held through midnight) and
+// recorded stays. Every change reaches the account's own sockets as
 // account.hats.updated and everyone else through the profile refresh.
 
 import { ANTLERS_GOAL_MINUTES, HAT_IDS, canWearHat, type HatId, type MyHats } from '@voiceroom/shared/contracts/hats';
@@ -148,6 +148,23 @@ export function createHatsService(deps: HatsServiceDeps) {
     await announce(userId, await view(db, userId, at), false);
   }
 
+  // The check repeats every minute; an account leaves it once its grant is stored or under way.
+  const midnightSettled = new Set<string>();
+
+  /** Accounts in voice while their own clock earns the midnight hat. A failed grant is open to the next check. */
+  async function voiceAtMidnight(userIds: ReadonlySet<string>, at: number): Promise<void> {
+    for (const userId of userIds) {
+      if (midnightSettled.has(userId)) continue;
+      midnightSettled.add(userId);
+      try {
+        await grantAndAnnounce(userId, 'midnight', at);
+      } catch (error) {
+        midnightSettled.delete(userId);
+        deps.reportFailure(error);
+      }
+    }
+  }
+
   /**
    * A voice seat was taken. Everyone with an account in a room of three or more
    * earns the party hat; the joiner may earn the midnight hat from its own clock.
@@ -189,7 +206,7 @@ export function createHatsService(deps: HatsServiceDeps) {
     }
   }
 
-  return { get, setWorn, setHeart, hidePromo, redeemPromo, claim, voiceJoined, staysRecorded };
+  return { get, setWorn, setHeart, hidePromo, redeemPromo, claim, voiceJoined, voiceAtMidnight, staysRecorded };
 }
 
 export type HatsService = ReturnType<typeof createHatsService>;
