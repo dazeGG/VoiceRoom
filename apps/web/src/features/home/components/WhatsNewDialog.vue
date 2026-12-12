@@ -11,9 +11,9 @@ import {
   DialogTitle,
   DialogDescription
 } from '@voiceroom/ui-kit/components';
-import { WHATS_NEW_SLIDES, WHATS_NEW_SLIDE_MS, shouldShowWhatsNew, type WhatsNewAction } from '../model/whats-new';
+import { WHATS_NEW_SLIDE_MS, shouldShowWhatsNew, type WhatsNewAction, type WhatsNewSlides } from '../model/whats-new';
 
-const props = withDefaults(defineProps<{ paused?: boolean }>(), { paused: false });
+const props = withDefaults(defineProps<{ slides: WhatsNewSlides; paused?: boolean }>(), { paused: false });
 
 const emit = defineEmits<{
   /** A slide's extra button: open the hat section of the profile settings. */
@@ -28,7 +28,7 @@ const open = computed(() => due.value && !props.paused);
 
 watch(open, (isOpen) => emit('openChange', isOpen), { immediate: true });
 
-const slides = WHATS_NEW_SLIDES;
+const { slides } = props;
 const actionLabels: Record<WhatsNewAction, () => string> = {
   hats: () => t('Выбрать шапку')
 };

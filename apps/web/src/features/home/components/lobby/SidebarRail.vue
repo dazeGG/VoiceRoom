@@ -15,7 +15,7 @@ import { displayNameOf } from '@/shared/utils/display-name';
 import type { ActiveVoice } from '../../model/active-voice';
 import { useLobby } from '../../model/lobby-context';
 import VoiceCallWidget from './VoiceCallWidget.vue';
-import SupportShortcut from './SupportShortcut.vue';
+import SidebarPromo from './SidebarPromo.vue';
 
 defineProps<{ user: AuthUser; activeVoice: ActiveVoice | null; festiveHeader?: boolean }>();
 const emit = defineEmits<{ openPeople: [] }>();
@@ -91,7 +91,7 @@ const chats = computed(() =>
         />
       </IconButton>
     </div>
-    <SupportShortcut :user-id="user.id" :hidden="user.feedbackCardHidden ?? false" compact />
+    <SidebarPromo :user="user" compact />
     <VoiceCallWidget v-if="activeVoice" :voice="activeVoice" compact />
     <div class="sidebar-rail__account">
       <Avatar

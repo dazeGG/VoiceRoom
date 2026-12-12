@@ -37,10 +37,10 @@ export function useMidnightBanner() {
         show();
         return;
       }
-      if (!isNewYearSeason()) return;
-      const wait = msUntilNewYear(new Date());
-      // The season holds at most 17 days to the turn of the year; a longer wait is the dev override far from it.
-      if (wait <= MAX_TIMER_MS) arrive = setTimeout(show, wait);
+      const now = new Date();
+      if (!isNewYearSeason(now)) return;
+      const wait = msUntilNewYear(now);
+      if (wait >= 0 && wait <= MAX_TIMER_MS) arrive = setTimeout(show, wait);
     },
     { immediate: true }
   );

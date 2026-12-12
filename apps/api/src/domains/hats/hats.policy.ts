@@ -1,4 +1,4 @@
-// The rules of the New Year hats that need no database: the season window,
+// The rules of the New Year hats that need no database: the event window,
 // the time zone the 1 January hat reads, and when a rule earns a hat.
 
 import {
@@ -8,44 +8,36 @@ import {
   isHatId,
   type HatId
 } from '@voiceroom/shared/contracts/hats';
+import { NEW_YEAR_2027_END, NEW_YEAR_2027_MIDNIGHT, NEW_YEAR_2027_START } from '@voiceroom/shared/new-year-2027';
 
-// Moscow has no daylight saving time, so the season edges are fixed offsets.
-const MOSCOW_OFFSET_MS = 3 * 60 * 60 * 1000;
-const SEASON_START = { month: 12, day: 15 };
-const SEASON_END = { month: 1, day: 14 };
-/** Local hour before which a join on 1 January earns the midnight hat. */
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+// Moscow has no daylight saving time, so the event edges are fixed offsets.
+const MOSCOW_OFFSET_MS = 3 * HOUR_MS;
+const EVENT_START = Date.UTC(...NEW_YEAR_2027_START) - MOSCOW_OFFSET_MS;
+const EVENT_END = Date.UTC(...NEW_YEAR_2027_END) - MOSCOW_OFFSET_MS;
+/** Local hour before which a voice seat on 1 January earns the midnight hat. */
 const MIDNIGHT_BEFORE_HOUR = 8;
-
-function moscowDate(now: number): { year: number; month: number; day: number } {
-  const date = new Date(now + MOSCOW_OFFSET_MS);
-  return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate() };
-}
 
 let seasonForced = false;
 
-/** Development only (config NEW_YEAR_FORCE): treat every moment as inside the season. */
+/** Development only (config NEW_YEAR_FORCE): treat every moment as inside the event. */
 export function forceHatSeason(forced: boolean): void {
   seasonForced = forced;
 }
 
-/** 15 December 00:00 to 14 January 23:59 in Moscow, or always while forced. */
+/** The New Year 2027 event in Moscow, or always while forced. */
 export function isHatSeason(now: number): boolean {
-  if (seasonForced) return true;
-  const { month, day } = moscowDate(now);
-  return (
-    (month === SEASON_START.month && day >= SEASON_START.day) || (month === SEASON_END.month && day <= SEASON_END.day)
-  );
+  return seasonForced || (now >= EVENT_START && now < EVENT_END);
 }
 
-/** The Moscow midnight of 15 December that opened the season `now` is in, or the next one when it is not. */
+/** The event start, with a rolling date for antlers progress in a forced preview. */
 export function seasonStart(now: number): number {
-  const { year, month } = moscowDate(now);
-  const startYear = month <= SEASON_END.month ? year - 1 : year;
-  const start = Date.UTC(startYear, SEASON_START.month - 1, SEASON_START.day) - MOSCOW_OFFSET_MS;
-  // A forced season out of its window counts from the last 15 December, so antlers time can add up.
-  return seasonForced && start > now
-    ? Date.UTC(startYear - 1, SEASON_START.month - 1, SEASON_START.day) - MOSCOW_OFFSET_MS
-    : start;
+  if (!seasonForced) return EVENT_START;
+  const [, month, day] = NEW_YEAR_2027_START;
+  const year = new Date(now + MOSCOW_OFFSET_MS).getUTCFullYear();
+  const start = Date.UTC(year, month, day) - MOSCOW_OFFSET_MS;
+  return start > now ? Date.UTC(year - 1, month, day) - MOSCOW_OFFSET_MS : start;
 }
 
 /** The stored hat, or null when it is not one of ours. */
@@ -53,7 +45,7 @@ export function cleanHat(value: unknown): HatId | null {
   return isHatId(value) ? value : null;
 }
 
-/** What other people see on the avatar: the worn hat, only while the season lasts. */
+/** What other people see on the avatar: the worn hat, only while the event lasts. */
 export function exposedHat(worn: HatId | null | undefined, now: number): HatId | null {
   return worn && isHatSeason(now) ? worn : null;
 }
@@ -70,17 +62,36 @@ export function resolveHatTimeZone(value: unknown): string {
   }
 }
 
-/** Joining voice on 1 January before 08:00 where the client is; 08:00 itself is too late. */
+/** In voice on 1 January 2027 before 08:00 where the client is. */
 export function earnsMidnight(now: number, timeZone: string): boolean {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone,
+    year: 'numeric',
     month: 'numeric',
     day: 'numeric',
     hour: 'numeric',
     hourCycle: 'h23'
   }).formatToParts(now);
   const field = (type: string) => Number(parts.find((part) => part.type === type)?.value);
-  return field('month') === 1 && field('day') === 1 && field('hour') < MIDNIGHT_BEFORE_HOUR;
+  const [year, month, day] = NEW_YEAR_2027_MIDNIGHT;
+  return (
+    (seasonForced || field('year') === year) &&
+    field('month') === month + 1 &&
+    field('day') === day &&
+    field('hour') < MIDNIGHT_BEFORE_HOUR
+  );
+}
+
+/** The next minute to check voice seats: from the first midnight (UTC+14) to the last 08:00 (UTC-12). */
+export function nextMidnightCheck(now: number): number | undefined {
+  const [eventYear, month, day] = NEW_YEAR_2027_MIDNIGHT;
+  const year = seasonForced ? new Date(now + 14 * HOUR_MS).getUTCFullYear() : eventYear;
+  const midnight = Date.UTC(year, month, day);
+  const first = midnight - 14 * HOUR_MS;
+  if (now < first) return first;
+  if (now < midnight + (12 + MIDNIGHT_BEFORE_HOUR) * HOUR_MS)
+    return Math.floor(now / MINUTE_MS) * MINUTE_MS + MINUTE_MS;
+  return seasonForced ? Date.UTC(year + 1, month, day) - 14 * HOUR_MS : undefined;
 }
 
 /** Three people at once, the wearer included. */

@@ -116,6 +116,7 @@ watchEffect(() => {
 onMounted(() => {
   theme.initTheme();
   appearance.initAppearance();
+  cleanups.push(appearance.observeNewYearEvent());
   // "How was the call?" asked by a leave on the page before this load.
   callFeedback.restorePendingCallFeedback();
   const policy = applyDesktopBoundaryToDocument();

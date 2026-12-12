@@ -1,5 +1,12 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { createPermanentRoom, incomingFriendRequestIds, openFriendChat, registerViaUi, uniqueLogin } from './helpers';
+import {
+  createPermanentRoom,
+  dismissHatPromo,
+  incomingFriendRequestIds,
+  openFriendChat,
+  registerViaUi,
+  uniqueLogin
+} from './helpers';
 
 async function registerFriend(
   browser: Browser,
@@ -100,6 +107,7 @@ test('unsent room chat text survives leaving the page and is gone once sent', as
 test('support opens from the sidebar before the first message', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await registerViaUi(page, uniqueLogin('support'));
+  await dismissHatPromo(page);
   await page.goto('/app');
   await expect(page.getByRole('heading', { name: 'Как вам VoiceRoom?' })).toBeVisible();
   await page.getByRole('button', { name: 'Написать разработчику' }).click();

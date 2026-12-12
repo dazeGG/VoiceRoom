@@ -56,3 +56,8 @@
 .sidebar-rail__account {
   border-block-start: 1px solid var(--vr-line);
 }
+
+// Centres the avatar together with the hat that rises above it.
+.sidebar-rail__hat {
+  margin-block-start: var(--space-8);
+}

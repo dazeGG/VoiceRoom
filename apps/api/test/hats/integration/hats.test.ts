@@ -13,10 +13,11 @@ import { MemberPage } from '@voiceroom/shared/contracts/membership';
 import { createApiRuntime } from '../../../src/app/api-runtime.ts';
 import { createPromoCode } from '../../../src/domains/hats/promo.repository.ts';
 import { kyselyOn } from '../../../src/platform/db/kysely.ts';
+import type { Timer } from '../../../src/platform/types.ts';
 import { createTestDatabase } from '../../db-harness.ts';
 import { checked } from '../../helpers/checked.ts';
 import { cookieFrom } from '../../fakes/server-process.ts';
-import { joinVoiceRoom, openWs, sendWs, waitForWsType, type WsSession } from '../../ws-harness.ts';
+import { joinVoiceRoom, openWs, sendWs, waitForClose, waitForWsType, type WsSession } from '../../ws-harness.ts';
 
 const skip = !process.env.TEST_DATABASE_URL;
 const ROOM = 'hats-room';
@@ -25,13 +26,38 @@ const FEB_1 = Date.parse('2027-02-01T12:00:00Z');
 // Out of the season, yet inside the 30 days a session registered on 20 December lasts.
 const JAN_15 = Date.parse('2027-01-15T12:00:00Z');
 
-async function start(t: TestContext, now: number) {
+function realtimeClock(at: number) {
+  let nextId = 0;
+  const pending = new Map<Timer, { due: number; callback: () => void }>();
+  return {
+    options: {
+      realtimeNow: () => at,
+      realtimeSetTimeout(callback: () => void, delay: number) {
+        const id = ++nextId;
+        pending.set(id, { due: at + delay, callback });
+        return id;
+      },
+      realtimeClearTimeout(timer: Timer) {
+        pending.delete(timer);
+      }
+    },
+    advanceTo(time: number) {
+      at = time;
+      mock.timers.setTime(time);
+      for (const [id, { due, callback }] of pending) {
+        if (due <= at && pending.delete(id)) callback();
+      }
+    }
+  };
+}
+
+async function start(t: TestContext, now: number, clock?: ReturnType<typeof realtimeClock>) {
   const database = await createTestDatabase(t);
   const runtime = createApiRuntime({
     env: { NODE_ENV: 'test', AUTH_RATE_LIMIT: '0', ROOM_CREATE_POW_DIFFICULTY: '0', MAX_ROOM_PEERS: '8' }
   });
   runtime.services.connect({ databaseUrl: database.databaseUrl });
-  const app = runtime.createApp();
+  const app = runtime.createApp(clock?.options);
   const sockets = new Set<WsSession['ws']>();
   t.after(async () => {
     mock.timers.reset();
@@ -77,11 +103,15 @@ async function start(t: TestContext, now: number) {
   await database.pool.query(`INSERT INTO rooms(id, kind, is_static) VALUES ($1, 'main', true)`, [ROOM]);
 
   let peerCount = 0;
-  async function seat(account: Account | null, extra: { timeZone?: string } = {}) {
-    peerCount += 1;
+  async function connect(account: Account | null) {
     const session = openWs(port, account ? { cookie: account.cookie } : {});
     sockets.add(session.ws);
     await session.ready;
+    return session;
+  }
+  async function seat(account: Account | null, extra: { timeZone?: string } = {}) {
+    peerCount += 1;
+    const session = await connect(account);
     const target = { roomId: ROOM, peerId: `hat-peer-${peerCount}`, sessionToken: String(peerCount).padStart(32, 's') };
     await joinVoiceRoom(session, { ...target, name: account ? 'Account' : 'Guest', ...extra });
     return { session, target };
@@ -101,7 +131,7 @@ async function start(t: TestContext, now: number) {
   const earned = (account: Account, hat: HatId) =>
     until(async () => ((await hatsOf(account)).earned.includes(hat) ? true : undefined), `${hat} to be earned`);
 
-  return { app, register, hatsOf, put, claim, me, seat, leave, until, earned, port, pool: database.pool };
+  return { app, register, hatsOf, put, claim, me, connect, seat, leave, until, earned, port, pool: database.pool };
 }
 
 test(
@@ -221,7 +251,8 @@ test(
     });
     assert.equal(signedBackIn.statusCode, 200, signedBackIn.body);
     const laterAnn = { id: ann.id, cookie: cookieFrom(signedBackIn.headers['set-cookie']) };
-    for (const hat of HAT_IDS) assert.equal((await put(laterAnn, 'worn', hat)).statusCode, 200);
+    // The event is over for good, yet every granted hat can still be the one on the profile.
+    for (const hat of HAT_IDS) assert.equal((await put(laterAnn, 'heart', hat)).statusCode, 200);
   }
 );
 
@@ -374,6 +405,74 @@ test(
 );
 
 test(
+  'existing voice seats earn the midnight hat in their own zones, including after a reconnect',
+  { skip },
+  async (t) => {
+    const before = Date.parse('2026-12-31T20:59:50Z');
+    const clock = realtimeClock(before);
+    const { register, hatsOf, connect, seat, leave, until } = await start(t, before, clock);
+    const moscow = await register('moscow');
+    const berlin = await register('berlin');
+    const departed = await register('departed');
+    const moscowSeat = await seat(moscow);
+    const berlinSeat = await seat(berlin, { timeZone: 'Europe/Berlin' });
+    const departedSeat = await seat(departed);
+    const guest = await seat(null);
+    const updates = (session: WsSession) =>
+      session.frames.filter(
+        (frame) =>
+          frame.type === 'account.hats.updated' &&
+          checked(HatsUpdatedEvent, frame.payload).hats.earned.includes('midnight')
+      );
+    for (const { session } of [moscowSeat, berlinSeat, departedSeat]) {
+      await until(
+        async () =>
+          session.frames.find(
+            (frame) =>
+              frame.type === 'account.hats.updated' &&
+              checked(HatsUpdatedEvent, frame.payload).hats.earned.includes('party')
+          ),
+        'the party update before midnight'
+      );
+    }
+
+    leave(departedSeat);
+    await until(
+      async () =>
+        moscowSeat.session.frames.find(
+          (frame) => frame.type === 'room.peer.left' && frame.payload.peerId === departedSeat.target.peerId
+        ),
+      'departed peer to leave'
+    );
+
+    const closed = waitForClose(berlinSeat.session.ws);
+    berlinSeat.session.ws.terminate();
+    await closed;
+    const reconnected = await connect(berlin);
+    // The replacement transport keeps its seat's Berlin zone even without a new zone in the payload.
+    await joinVoiceRoom(reconnected, { ...berlinSeat.target, name: 'Berlin' });
+    assert.equal((await hatsOf(moscow)).earned.includes('midnight'), false);
+
+    clock.advanceTo(Date.parse('2026-12-31T21:00:00Z'));
+    await until(async () => updates(moscowSeat.session)[0], 'the Moscow midnight update');
+    assert.equal((await hatsOf(berlin)).earned.includes('midnight'), false);
+    assert.equal((await hatsOf(departed)).earned.includes('midnight'), false);
+
+    clock.advanceTo(Date.parse('2026-12-31T23:00:00Z'));
+    await until(async () => updates(reconnected)[0], 'the Berlin midnight update');
+    clock.advanceTo(Date.parse('2026-12-31T23:01:00Z'));
+    assert.equal((await hatsOf(berlin)).earned.includes('midnight'), true);
+    assert.equal(updates(reconnected).length, 1);
+    assert.equal(updates(moscowSeat.session).length, 1);
+    assert.equal(updates(guest.session).length, 0);
+    assert.equal(
+      guest.session.frames.some((frame) => frame.type === 'error'),
+      false
+    );
+  }
+);
+
+test(
   'ten hours of voice since 15 December earn the antlers, nine hours and fifty-nine minutes do not',
   { skip },
   async (t) => {
@@ -463,7 +562,11 @@ test(
 
     const closed = await put(ann, 'worn', 'knit');
     assert.equal(closed.statusCode, 409);
-    assert.partialDeepStrictEqual(closed.json(), { ok: false, code: 'hat_season_closed' });
+    assert.partialDeepStrictEqual(closed.json(), {
+      ok: false,
+      code: 'hat_season_closed',
+      error: 'Праздничные шапки сейчас недоступны'
+    });
     assert.equal((await put(ann, 'worn', null)).statusCode, 200, 'a hat can always be taken off');
     assert.equal((await put(ann, 'heart', 'santa')).statusCode, 200, 'the heart is not a season matter');
     assert.equal((await friendHat()).heartHat, 'santa');

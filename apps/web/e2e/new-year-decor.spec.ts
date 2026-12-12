@@ -16,8 +16,13 @@ test('seasonal home headers meet at the sidebar and the signed-out landing shows
   await expect(page.locator('.landing__snow .ui-snowfall__flake').first()).toHaveCSS('animation-name', 'none');
   await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href', '/voiceroom-icon-festive.svg');
 
+  await page.evaluate(() => localStorage.removeItem('voiceroom.eventSeen.new-year-2027'));
   await registerViaApi(page.context().request, uniqueLogin('festivehead'));
   await page.reload();
+  const announcement = page.getByRole('dialog', { name: 'Новый 2027 год в VoiceRoom' });
+  await expect(announcement).toBeVisible();
+  await announcement.getByRole('button', { name: 'Понятно' }).click();
+  await expect(announcement).toBeHidden();
   const sidebar = page.locator('#lobby-sidebar > .ui-garland');
   const home = page.locator('.voice-home > .ui-garland');
   const nav = page.locator('#lobby-sidebar .sidebar__scroll');

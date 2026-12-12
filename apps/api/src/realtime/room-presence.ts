@@ -17,6 +17,8 @@ import type { ConnectionRegistry } from './registry.ts';
 import { clearViewedScreenPeerReferences } from './room-runtime.ts';
 
 export interface RosterPeer extends PresencePeer {
+  /** Client zone for the New Year hat, retained for the life of an admitted account seat. */
+  hatTimeZone?: string;
   metricsAdmittedAt?: number;
   metricsPresenceLostAt?: number;
   metricsPresenceGaps?: readonly (readonly [number, number])[];

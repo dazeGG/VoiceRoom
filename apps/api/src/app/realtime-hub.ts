@@ -17,6 +17,7 @@ import { createReplyRepository } from '../domains/messaging/reply.repository.ts'
 import { publicChatMessage } from '../domains/messaging/room-chat-views.ts';
 import { createNotificationDispatch } from '../domains/notifications/notification-dispatch.ts';
 import type { HatsService } from '../domains/hats/hats.service.ts';
+import { startMidnightChecks } from '../domains/hats/midnight.service.ts';
 import { createAccountLifecycle } from '../domains/account/account-lifecycle.ts';
 import { gatePrincipalForPeer, type GatePrincipalPeer } from '../domains/admission/gate-principal.ts';
 import type { ActiveBanRecord } from '../domains/moderation/active-ban.repository.ts';
@@ -50,7 +51,7 @@ export interface RealtimeHubDeps {
   /** Removes a stored avatar file (the avatars service, built after the hub). */
   removeAvatar(key: string | null | undefined, log: Pick<FastifyBaseLogger, 'error'> | undefined): Promise<void>;
   /** The New Year hats service (built after the hub); absent in apps that do not earn hats. */
-  hats?(): Pick<HatsService, 'voiceJoined' | 'staysRecorded'> | null;
+  hats?(): Pick<HatsService, 'voiceJoined' | 'voiceAtMidnight' | 'staysRecorded'> | null;
 }
 
 /** What starting the realtime layer for an app needs from it. */
@@ -296,7 +297,19 @@ export function createRealtimeHub(deps: RealtimeHubDeps) {
       clientIp: options.clientIp,
       logger: options.logger
     });
-    return { roomRuntime: startedRuntime, wsHandler, widgetWsHandler };
+    const hats = deps.hats?.();
+    const stopMidnightChecks = hats
+      ? startMidnightChecks({
+          now: options.now,
+          setTimeout: options.setTimeout,
+          clearTimeout: options.clearTimeout,
+          *seats() {
+            for (const room of presenceRooms.values()) yield* room.peers.values();
+          },
+          grant: (userIds, at) => void hats.voiceAtMidnight(userIds, at)
+        })
+      : undefined;
+    return { roomRuntime: startedRuntime, wsHandler, widgetWsHandler, stopMidnightChecks };
   }
 
   function invalidateWidgetConnections(): void {

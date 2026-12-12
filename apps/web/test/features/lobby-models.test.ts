@@ -1,11 +1,12 @@
 // The lobby's room list and account prompts.
 
 import { createPinia, setActivePinia } from 'pinia';
-import { effectScope, nextTick } from 'vue';
+import { effectScope, nextTick, ref } from 'vue';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { useLobbyRooms } from '../../src/features/home/model/use-lobby-rooms.ts';
 import { useAccountPrompts } from '../../src/features/home/model/use-account-prompts.ts';
 import type { OwnedRoom } from '../../src/api/auth';
+import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { stubFetch } from '../fixtures/fetch.ts';
 import { authUser } from '../fixtures/users.ts';
 
@@ -115,6 +116,40 @@ test('settings open on a tab, and security opens with what to highlight', () => 
     expect(prompts.settingsTab.value).toBe('profile');
     prompts.openPrivacySettings();
     expect([prompts.settingsOpen.value, prompts.settingsTab.value]).toEqual([true, 'privacy']);
+  } finally {
+    scope.stop();
+  }
+});
+
+test('the event waits for a quiet lobby and an urgent dialog can pause it without dismissing it', () => {
+  localStorage.removeItem('voiceroom.eventSeen.new-year-2027');
+  stubFetch({});
+  const voice = ref(true);
+  const lobbyDialog = ref(true);
+  const scope = effectScope();
+  const prompts = scope.run(() =>
+    useAccountPrompts({
+      user: () => authUser({ hasUsedDesktopApp: true }),
+      voiceActive: () => voice.value,
+      lobbyDialogOpen: () => lobbyDialog.value,
+      onToast: vi.fn()
+    })
+  );
+  if (!prompts) throw new Error('the prompts were not created');
+  try {
+    useAppearanceStore().newYearEventActive = true;
+    prompts.start();
+    expect(prompts.newYearOpen.value).toBe(false);
+    voice.value = false;
+    expect(prompts.newYearOpen.value).toBe(false);
+    lobbyDialog.value = false;
+    expect(prompts.newYearOpen.value).toBe(true);
+    prompts.loginAlertOpen.value = true;
+    expect(prompts.newYearOpen.value).toBe(false);
+    prompts.loginAlertOpen.value = false;
+    expect(prompts.newYearOpen.value).toBe(true);
+    prompts.closeNewYear();
+    expect(prompts.newYearOpen.value).toBe(false);
   } finally {
     scope.stop();
   }

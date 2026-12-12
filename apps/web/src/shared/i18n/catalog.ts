@@ -264,7 +264,7 @@ export const english = {
   'Чтобы завершить этот сеанс, выйдите из аккаунта': 'To end this session, please log out',
   'Вход не найден или на него уже ответили': 'Login not found or already answered',
   'Эта шапка вам пока недоступна': 'This hat is not available to you yet',
-  'Новогодний сезон закончился': 'The New Year season is over',
+  'Праздничные шапки сейчас недоступны': 'Festive hats are currently unavailable',
   Промокод: 'Promo code',
   Активировать: 'Redeem',
   'Все шапки открыты': 'All hats unlocked',
@@ -899,11 +899,18 @@ export const english = {
   'Новогодние шапки': 'New Year hats',
   'Наденьте шапку — её увидят друзья в звонках и чатах.': 'Put on a hat: friends will see it in calls and chats.',
   'Выбрать шапку': 'Choose a hat',
-  'Пять новогодних шапок на аватарках: красная, вязаная, «Компания», рожки с гирляндой и «Новогодняя ночь»':
-    'Five New Year hats on avatars: red, knitted, “Company”, antlers with lights and “New Year’s night”',
-  'Новый год в VoiceRoom': 'New Year in VoiceRoom',
-  'Шапки на аватарках, гирлянда и снег. Праздничное оформление можно выключить в «Внешнем виде».':
-    'Hats on avatars, a garland and snow. You can turn off the festive decor in «Appearance».',
+  'Новый 2027 год в VoiceRoom': 'New Year 2027 in VoiceRoom',
+  'Праздник идёт до 14 января.': 'The holiday runs until 14 January.',
+  'Ваша аватарка в пяти новогодних шапках: рожки с гирляндой, вязаная, красная, «Компания» и «Новогодняя ночь»':
+    'Your avatar in five New Year hats: antlers with lights, knitted, red, “Company” and “New Year’s night”',
+  'Шапка на аватарке': 'A hat on your avatar',
+  'Две можно надеть сразу, ещё три откроются за голосовые звонки.':
+    'Two are ready to wear, three more unlock through voice calls.',
+  'Гирлянда и снег': 'A garland and snow',
+  'Если мешают, выключите их во «Внешнем виде».': 'If they get in the way, turn them off in «Appearance».',
+  'Полночь вместе': 'Midnight together',
+  'Кто встретит 00:00 в голосовой комнате, увидит поздравление.':
+    'Everyone in a voice room at 00:00 will see a greeting.',
   'Её видят все: в звонках, чатах и списках друзей.': 'Everyone sees it: in calls, chats and friend lists.',
   'После 14 января в профиле останется только шапка с сердечком.':
     'After 14 January only the hat with the heart stays on your profile.',
@@ -2411,7 +2418,7 @@ export const french: Record<MessageKey, string> = {
   'Чтобы завершить этот сеанс, выйдите из аккаунта': 'Pour terminer cette session, veuillez vous déconnecter',
   'Вход не найден или на него уже ответили': 'Connexion introuvable ou déjà répondue',
   'Эта шапка вам пока недоступна': 'Ce bonnet ne vous est pas encore disponible',
-  'Новогодний сезон закончился': 'La saison du Nouvel An est terminée',
+  'Праздничные шапки сейчас недоступны': 'Les bonnets festifs sont actuellement indisponibles',
   Промокод: 'Code promotionnel',
   Активировать: 'Activer',
   'Все шапки открыты': 'Tous les bonnets sont débloqués',
@@ -3057,11 +3064,18 @@ export const french: Record<MessageKey, string> = {
   'Наденьте шапку — её увидят друзья в звонках и чатах.':
     'Mettez un bonnet : vos amis le verront dans les appels et les discussions.',
   'Выбрать шапку': 'Choisir un bonnet',
-  'Пять новогодних шапок на аватарках: красная, вязаная, «Компания», рожки с гирляндой и «Новогодняя ночь»':
-    'Cinq bonnets du Nouvel An sur les avatars : rouge, tricoté, « En bande », bois avec guirlande et « Nuit du Nouvel An »',
-  'Новый год в VoiceRoom': 'Le Nouvel An dans VoiceRoom',
-  'Шапки на аватарках, гирлянда и снег. Праздничное оформление можно выключить в «Внешнем виде».':
-    'Des bonnets sur les avatars, une guirlande et de la neige. Vous pouvez désactiver le décor festif dans « Apparence ».',
+  'Новый 2027 год в VoiceRoom': 'Le Nouvel An 2027 dans VoiceRoom',
+  'Праздник идёт до 14 января.': 'La fête dure jusqu’au 14 janvier.',
+  'Ваша аватарка в пяти новогодних шапках: рожки с гирляндой, вязаная, красная, «Компания» и «Новогодняя ночь»':
+    'Votre avatar avec cinq bonnets du Nouvel An : bois avec guirlande, tricoté, rouge, « En bande » et « Nuit du Nouvel An »',
+  'Шапка на аватарке': 'Un bonnet sur votre avatar',
+  'Две можно надеть сразу, ещё три откроются за голосовые звонки.':
+    'Deux sont disponibles tout de suite, trois autres se débloquent avec les appels vocaux.',
+  'Гирлянда и снег': 'Une guirlande et de la neige',
+  'Если мешают, выключите их во «Внешнем виде».': 'Si elles vous gênent, désactivez-les dans « Apparence ».',
+  'Полночь вместе': 'Minuit ensemble',
+  'Кто встретит 00:00 в голосовой комнате, увидит поздравление.':
+    'À 00:00, tous ceux qui sont dans un salon vocal verront un message de vœux.',
   'Её видят все: в звонках, чатах и списках друзей.':
     'Tout le monde le voit : dans les appels, les discussions et les listes d’amis.',
   'После 14 января в профиле останется только шапка с сердечком.':

@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import { resolveGuestAvatar } from '../domains/rooms/guest-avatar.policy.ts';
 import { roomAllowsSurface } from '../domains/rooms/room-surface.policy.ts';
 import type { PublicPeer } from '@voiceroom/shared/contracts/rooms';
+import { DEFAULT_HAT_TIME_ZONE } from '@voiceroom/shared/contracts/hats';
 import type { ErrorCode } from '@voiceroom/shared/contracts/errors';
 import type { ClientCommands, PeerLeaveReason, RoomSnapshot } from '@voiceroom/shared/contracts/realtime';
 import type { ServerEnvelope } from '@voiceroom/shared/realtime';
@@ -464,6 +465,8 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
         clientId: normalizeGuestId(payload.clientId) || normalizeGuestId(payload.guestId),
         ip: clientIp || '',
         joinedAt: previous?.joinedAt ?? Date.now(),
+        ...(previous?.hatTimeZone !== undefined &&
+          previous.accountUserId === sessionUser?.id && { hatTimeZone: previous.hatTimeZone }),
         ...(previous?.metricsAdmittedAt !== undefined && { metricsAdmittedAt: previous.metricsAdmittedAt }),
         ...(previous?.metricsPresenceLostAt !== undefined && { metricsPresenceLostAt: previous.metricsPresenceLostAt }),
         ...(previous?.metricsPresenceGaps && { metricsPresenceGaps: previous.metricsPresenceGaps }),
@@ -602,6 +605,7 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
         peer.metricsPresenceGaps = [...(peer.metricsPresenceGaps ?? []), [peer.metricsPresenceLostAt, admittedAt]];
       }
       delete peer.metricsPresenceLostAt;
+      if (hats && sessionUser) peer.hatTimeZone ??= payload.timeZone ?? DEFAULT_HAT_TIME_ZONE;
       if (!reconnecting) {
         hats?.joined({
           joinerUserId: sessionUser?.id ?? null,

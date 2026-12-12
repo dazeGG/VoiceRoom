@@ -106,6 +106,13 @@ export async function registerViaApi(request: APIRequestContext, login: string):
   expect(seen.ok(), `What's new acknowledgement failed with HTTP ${seen.status()}`).toBe(true);
 }
 
+// In the New Year season the hat card takes the place of the feedback card in the sidebar; a spec
+// about the feedback card dismisses the hats first, so it passes on any date.
+export async function dismissHatPromo(page: Page): Promise<void> {
+  const hidden = await page.context().request.post('/api/hats/promo-hidden');
+  expect(hidden.ok(), `Hat card dismissal failed with HTTP ${hidden.status()}`).toBe(true);
+}
+
 function authDialog(page: Page, name: 'Вход' | 'Создать аккаунт') {
   return page.getByRole('dialog', { name });
 }
@@ -114,6 +121,7 @@ function authDialog(page: Page, name: 'Вход' | 'Создать аккаун�
 // the lobby ("/app"), where the create-room button is visible.
 export async function registerViaUi(page: Page, login: string): Promise<void> {
   await page.goto('/register');
+  await page.evaluate(() => localStorage.setItem('voiceroom.eventSeen.new-year-2027', '1'));
   const dialog = authDialog(page, 'Создать аккаунт');
   await expect(dialog).toBeVisible({ timeout: 30_000 });
   await dialog.getByLabel('Логин').fill(login);
@@ -131,6 +139,7 @@ export async function registerViaUi(page: Page, login: string): Promise<void> {
 // existing account.
 export async function loginViaUi(page: Page, login: string): Promise<void> {
   await page.goto('/login');
+  await page.evaluate(() => localStorage.setItem('voiceroom.eventSeen.new-year-2027', '1'));
   const dialog = authDialog(page, 'Вход');
   await expect(dialog).toBeVisible({ timeout: 30_000 });
   await dialog.getByLabel('Логин').fill(login);

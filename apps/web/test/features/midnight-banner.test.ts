@@ -26,11 +26,10 @@ function mount() {
   return render(MidnightBanner, { global: { plugins: [createPinia()] } });
 }
 
-test('the time to the next 1 January is read in local time', () => {
+test('the countdown targets the start of 2027 in local time', () => {
   expect(msUntilNewYear(new Date(2026, 11, 31, 23, 59, 0))).toBe(minute);
-  expect(msUntilNewYear(new Date(2027, 0, 1, 0, 0, 0))).toBe(
-    new Date(2028, 0, 1).getTime() - new Date(2027, 0, 1).getTime()
-  );
+  expect(msUntilNewYear(new Date(2027, 0, 1, 0, 0, 0))).toBe(0);
+  expect(msUntilNewYear(new Date(2027, 0, 1, 0, 1, 0))).toBe(-minute);
 });
 
 test('it comes at midnight for someone in a call, stays ten minutes and then goes', async () => {

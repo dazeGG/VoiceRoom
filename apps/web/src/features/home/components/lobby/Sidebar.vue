@@ -34,8 +34,7 @@ import SidebarDownload from '../SidebarDownload.vue';
 import ChatContextMenu from './ChatContextMenu.vue';
 import ChatNavigation from './ChatNavigation.vue';
 import VoiceCallWidget from './VoiceCallWidget.vue';
-import HatPromo from './HatPromo.vue';
-import SupportShortcut from './SupportShortcut.vue';
+import SidebarPromo from './SidebarPromo.vue';
 
 const lobby = useLobby();
 const appearance = useAppearanceStore();
@@ -155,8 +154,7 @@ async function selectStatus(value: string | undefined, close: () => void): Promi
       />
     </div>
 
-    <HatPromo :user="user" />
-    <SupportShortcut :user-id="user.id" :hidden="user.feedbackCardHidden ?? false" />
+    <SidebarPromo :user="user" />
 
     <VoiceCallWidget v-if="activeVoice" :voice="activeVoice" />
     <div class="sidebar__profile">

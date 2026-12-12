@@ -492,12 +492,12 @@ export function createApiRuntime({
     app.addHook('onClose', ringDelivery.stop);
     app.addHook('onClose', async () => hub.callSeatCleanup.stop());
 
-    const { roomRuntime, wsHandler, widgetWsHandler } = hub.start({
+    const { roomRuntime, wsHandler, widgetWsHandler, stopMidnightChecks } = hub.start({
       logger: appLogger,
       nativeVoice,
       joinCallVoice: calls.joinVoice,
       reconnectLeaseMs: realtimeReconnectLeaseMs,
-      now: realtimeNow ?? Date.now,
+      now: realtimeNow ?? (() => Date.now()),
       setTimeout: realtimeSetTimeout,
       clearTimeout: realtimeClearTimeout,
       resolveSession: resolveSessionUser,
@@ -505,6 +505,7 @@ export function createApiRuntime({
       widgetCanAdmit,
       widgetLocalAllowed: () => widgetOwner?.localEnabled() === true
     });
+    if (stopMidnightChecks) app.addHook('preClose', async () => stopMidnightChecks());
 
     let widgetSweep: ReturnType<typeof setInterval> | undefined;
     let widgetSweepRun: Promise<void> | null = null;

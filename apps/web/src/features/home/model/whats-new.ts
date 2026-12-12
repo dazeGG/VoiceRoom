@@ -1,4 +1,3 @@
-import { t } from '@/shared/i18n';
 import { WHATS_NEW_RELEASE } from '@/shared/whats-new-release';
 import { hasUnseenWhatsNew } from '@voiceroom/shared/account-security';
 import type { WhatsNew } from '@voiceroom/shared/contracts/account';
@@ -16,24 +15,9 @@ export interface WhatsNewSlide {
   action?: WhatsNewAction;
 }
 
-// The release's story: one slide on the New Year, with a still picture of the hats.
-export const WHATS_NEW_SLIDES: readonly [WhatsNewSlide, ...WhatsNewSlide[]] = [
-  {
-    poster: '/whats-new/web-1.8.0/new-year.webp',
-    get alt() {
-      return t(
-        'Пять новогодних шапок на аватарках: красная, вязаная, «Компания», рожки с гирляндой и «Новогодняя ночь»'
-      );
-    },
-    get title() {
-      return t('Новый год в VoiceRoom');
-    },
-    get text() {
-      return t('Шапки на аватарках, гирлянда и снег. Праздничное оформление можно выключить в «Внешнем виде».');
-    },
-    action: 'hats'
-  }
-];
+export type WhatsNewSlides = readonly [WhatsNewSlide, ...WhatsNewSlide[]];
+
+export const WHATS_NEW_SLIDES: WhatsNewSlides | null = null;
 
 // Leave enough playback time for every clip to finish at least one loop.
 export const WHATS_NEW_SLIDE_MS = 8000;

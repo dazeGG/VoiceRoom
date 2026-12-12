@@ -11,6 +11,8 @@ export const useMyHatsStore = defineStore('my-hats', () => {
   const hats = ref<MyHats | null>(null);
   const saving = ref(false);
   const failure = ref('');
+  const loading = ref(false);
+  const promoDismissed = ref(false);
   // Bumped by every change from the server so an older answer never overwrites a newer one.
   let version = 0;
   let sessionVersion = 0;
@@ -26,6 +28,15 @@ export const useMyHatsStore = defineStore('my-hats', () => {
   /** The sidebar card: the same, until it is dismissed (or a hat is chosen, which the server counts as an answer). */
   const promoVisible = computed(() => unchosen.value && !hats.value?.promoHidden);
 
+  /**
+   * The hat card owns the sidebar's card slot: while it shows, while the first answer about hats is on its way
+   * (so another card does not flash first), and until the next visit once it was dismissed (so closing one card
+   * does not bring up another).
+   */
+  const promoHoldsSlot = computed(
+    () => promoVisible.value || promoDismissed.value || (loading.value && hats.value === null)
+  );
+
   function apply(next: MyHats): void {
     version += 1;
     hats.value = next;
@@ -40,11 +51,14 @@ export const useMyHatsStore = defineStore('my-hats', () => {
     const controller = new AbortController();
     loadController = controller;
     const seen = version;
+    loading.value = true;
     try {
       const loaded = await fetchMyHats(controller.signal);
       if (!controller.signal.aborted && seen === version) apply(loaded);
     } catch {
       // The picker simply stays hidden until a change from the server or the next sign-in brings the hats.
+    } finally {
+      if (loadController === controller) loading.value = false;
     }
   }
 
@@ -65,7 +79,12 @@ export const useMyHatsStore = defineStore('my-hats', () => {
 
   const wear = (hat: HatId | null) => save(() => putWornHat(hat));
   const setHeart = (hat: HatId | null) => save(() => putHeartHat(hat));
-  const hidePromo = () => save(() => postHatPromoHidden());
+  const hidePromo = () =>
+    save(async () => {
+      const hidden = await postHatPromoHidden();
+      promoDismissed.value = true;
+      return hidden;
+    });
   /** The hat a guest tried on, after registering; the server falls back to «Красная» for one not earned. */
   const claim = (hat: HatId) => save(() => postClaimHat(hat));
 
@@ -92,6 +111,9 @@ export const useMyHatsStore = defineStore('my-hats', () => {
     stopRealtime?.();
     stopRealtime = undefined;
     loadController?.abort();
+    loadController = undefined;
+    loading.value = false;
+    promoDismissed.value = false;
     version += 1;
     hats.value = null;
     failure.value = '';
@@ -105,6 +127,8 @@ export const useMyHatsStore = defineStore('my-hats', () => {
     heartHat,
     unchosen,
     promoVisible,
+    promoHoldsSlot,
+    refresh: load,
     wear,
     setHeart,
     hidePromo,
