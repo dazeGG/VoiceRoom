@@ -39,7 +39,7 @@ test('a gate started before widget migrations retries owner bootstrap when the s
   assert.equal(acknowledgment, '0', 'the running gate must acquire and acknowledge its owner without a restart');
 });
 
-test('an unclean widget owner leaves main admission ready without allowing widgets or silent takeover', async (t) => {
+test('an unclean widget owner leaves main admission ready without allowing widgets or immediate takeover', async (t) => {
   const database = await createTestDatabase(t);
   const secret = 'test-gate-secret-at-least-32-bytes';
   const boundary = createCredentialBoundaryService({ roomStore: createRoomStore({ pool: database.pool }), secret });

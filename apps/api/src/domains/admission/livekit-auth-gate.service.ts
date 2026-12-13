@@ -283,25 +283,26 @@ function createLiveKitAuthGateService({
     return ![...pending].some((token) => token.kind === 'unknown');
   }
   const owner: WidgetRuntimeOwner | null =
-    pool && superviseWidgets ? createWidgetRuntimeOwner({ pool, role: 'gate', quiesce, lost: cutWidgets }) : null;
+    pool && superviseWidgets
+      ? createWidgetRuntimeOwner({
+          pool,
+          role: 'gate',
+          quiesce,
+          lost: cutWidgets,
+          logger
+        })
+      : null;
   let timer: ReturnType<typeof setInterval> | undefined;
   let mediaTimer: ReturnType<typeof setInterval> | undefined;
   let mediaSweep: Promise<void> | null = null;
   let sweep: Promise<void> | null = null;
   let started = false;
-  let ownerStarted = false;
-  function sweepOwner(): Promise<void> {
+  function sweepOwner(owner: WidgetRuntimeOwner): Promise<void> {
     if (sweep) return sweep;
-    sweep = (async () => {
-      if (!ownerStarted) {
-        // The API applies migrations after this process can start. Retry an
-        // unsuccessful bootstrap, but never reacquire a lost runtime owner.
-        await owner?.start();
-        ownerStarted = true;
-      } else {
-        await owner?.tick();
-      }
-    })()
+    // The API applies migrations after this process can start, so the first
+    // attempts may fail. A tick retries until this gate owns the widgets.
+    sweep = owner
+      .tick()
       .catch(() => cutWidgets())
       .finally(() => {
         sweep = null;
@@ -343,9 +344,9 @@ function createLiveKitAuthGateService({
       mediaTimer.unref();
     }
     if (!owner) return;
-    timer = setInterval(() => void sweepOwner(), 250);
+    timer = setInterval(() => void sweepOwner(owner), 250);
     timer.unref();
-    await sweepOwner();
+    await sweepOwner(owner);
   }
   async function stop(): Promise<void> {
     if (timer) clearInterval(timer);
