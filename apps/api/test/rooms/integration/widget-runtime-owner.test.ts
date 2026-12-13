@@ -50,6 +50,16 @@ async function fixture(t: TestContext) {
     );
     assert.ok(row.rows[0]);
     await database.pool.query('SELECT pg_terminate_backend($1)', [row.rows[0].pid]);
+    // The client may hear of the end before the server has released the advisory lock.
+    const deadline = Date.now() + 5000;
+    for (;;) {
+      const held = await database.pool.query("SELECT 1 FROM pg_locks WHERE locktype='advisory' AND pid=$1", [
+        row.rows[0].pid
+      ]);
+      if (held.rowCount === 0) return;
+      assert.ok(Date.now() < deadline, 'the ended session must release its advisory lock');
+      await setImmediate();
+    }
   }
   return { ...database, owner, enable, acknowledgment, endSession };
 }
