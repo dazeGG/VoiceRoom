@@ -516,7 +516,8 @@ export function createApiRuntime({
           pool,
           role: 'api',
           quiesce: () => hub.reconcileWidgetAdmission(true),
-          lost: () => hub.invalidateWidgetConnections()
+          lost: () => hub.invalidateWidgetConnections(),
+          logger: appLogger
         });
         await widgetOwner.start();
       }

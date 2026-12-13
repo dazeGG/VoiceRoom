@@ -63,6 +63,16 @@ acknowledgements and exclusive PostgreSQL session advisory locks (namespace
 870113, role keys 1 and 2) in this database before enabling admission. Worker
 image checks remain independent of those two widget runtime owners.
 
+An owner that stops cleanly releases its row. After a crash or a host reboot the
+row keeps the old owner. A new process takes it over only while it holds the
+role's advisory lock, which proves that the old database session has ended, and
+only after the row stayed unchanged for 15 seconds. A live process confirms its
+row every second and cuts its widgets when a confirmation fails or takes more
+than 5 seconds, so it stops serving them before the takeover. The same path
+returns widgets after PostgreSQL restarts. A takeover clears the recovery
+acknowledgement and logs `widget.owner_taken_over`; until then widget requests
+answer 404 and the main calls are unaffected.
+
 ERR rollback after activation first invokes the local API operator script
 `apps/api/src/scripts/widget-recovery.ts recover` and `verify-disabled`. Both
 must return verified admission-disable, credential-revocation and empty widget

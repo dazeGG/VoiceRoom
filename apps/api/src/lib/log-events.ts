@@ -61,6 +61,7 @@ const LOG_EVENTS = Object.freeze({
   ROOM_INVITATION_EXPIRY_FAILED: 'room.invitation_expiry_failed',
   ROOM_VOICE_SESSION_RECORD_FAILED: 'room.voice_session_record_failed',
   ROOM_MIC_STALL_RECOVERY: 'room.mic_stall_recovery',
+  WIDGET_OWNER_TAKEN_OVER: 'widget.owner_taken_over',
 
   // LiveKit admission boundary.
   LIVEKIT_ADMISSION_DENIED: 'livekit.admission_denied',
