@@ -28,3 +28,6 @@ const meta = {
 
 export default meta;
 export const Default: StoryObj<typeof meta> = {};
+
+/** Transparent, for a table that sits directly on the page. */
+export const Plain: StoryObj<typeof meta> = { args: { variant: 'plain' } };

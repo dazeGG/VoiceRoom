@@ -22,3 +22,19 @@ test('a labelled table scroll region is reachable by Tab and preserves semantic 
     style.remove();
   }
 });
+
+test('the plain variant is transparent and the default is not', () => {
+  const style = document.createElement('style');
+  style.textContent = scrollCss;
+  document.head.append(style);
+  try {
+    render(TableScroll, { props: { label: 'Plain', variant: 'plain' }, slots: { default: '<table></table>' } });
+    render(TableScroll, { props: { label: 'Card' }, slots: { default: '<table></table>' } });
+    const plain = screen.getByRole('region', { name: 'Plain' });
+    expect(plain.classList.contains('ui-table-scroll--plain')).toBe(true);
+    expect(getComputedStyle(plain).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+    expect(screen.getByRole('region', { name: 'Card' }).classList.contains('ui-table-scroll--plain')).toBe(false);
+  } finally {
+    style.remove();
+  }
+});

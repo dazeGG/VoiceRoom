@@ -29,7 +29,9 @@ const percent = computed(() =>
         {
           'ui-progress--indeterminate': percent === null,
           'ui-progress--track': variant === 'track',
-          'ui-progress--error': error
+          'ui-progress--neutral': tone === 'neutral',
+          'ui-progress--error': error,
+          'ui-progress--warning': warning && !error
         }
       ]"
       :model-value="percent"

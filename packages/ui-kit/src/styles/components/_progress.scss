@@ -23,11 +23,17 @@
     transition: width 200ms ease;
   }
 
+  &--neutral &__fill {
+    background: var(--vr-text-3, var(--vr-text-muted));
+  }
   &--error {
     background: var(--vr-danger-soft);
   }
   &--error &__fill {
     background: var(--vr-danger);
+  }
+  &--warning &__fill {
+    background: var(--vr-warning);
   }
   &--indeterminate &__fill {
     width: 40%;
