@@ -17,7 +17,7 @@ import { NATIVE_VOICE_REPORT_GRACE_MS, type NativeVoiceService } from '../domain
 import type { ConnectionRegistry, WsConnection } from './registry.ts';
 import { createReconnectLeases } from './reconnect-leases.ts';
 import type { createRoomSummaries } from './room-summaries.ts';
-import { createVoiceJoin, type JoinUser } from './voice-join.ts';
+import { createVoiceJoin, type JoinUser, type VoiceConversionCapture, type VoiceHatsCapture } from './voice-join.ts';
 import { claimMedia, decideMediaRequest, MEDIA_MIN_VIEWERS, type MediaLimits } from './media-budget.ts';
 import type { createMediaMinute } from './media-minute.ts';
 import { leaveReasonOf } from './runtime-types.ts';
@@ -116,7 +116,9 @@ function createRoomRealtimeRuntime(
   calls?: {
     reconnecting(roomId: string, userId: string): void;
     scheduleRemoval(roomId: string, userId: string, peerId: string, liveSeat: boolean): void;
-  }
+  },
+  conversion?: VoiceConversionCapture,
+  hats?: VoiceHatsCapture
 ) {
   const {
     presenceRooms,
@@ -160,33 +162,37 @@ function createRoomRealtimeRuntime(
     joinSequence: () => voiceJoin.sequence()
   });
 
-  const voiceJoin = createVoiceJoin({
-    presenceRooms,
-    wsRegistry,
-    getRoomStore,
-    getRoom,
-    publicPeer,
-    publishRoomEvent,
-    closePeer,
-    avatarColorForPeerId,
-    MAX_ROOM_PEERS,
-    MAX_VOICE_PEERS,
-    tokensMatch,
-    sessionAvatarColorKey,
-    queueRoomOccupancyTransition,
-    findRoomBan,
-    logger,
-    leases,
-    summaries,
-    nativeVoiceCapability: nativeVoice?.capability,
-    nativeVoiceOwnerEligible: nativeVoice?.ownerEligible,
-    nativeVoiceMixedEligible: nativeVoice?.mixedEligible,
-    requireMixedCompatibility: nativeVoice?.requireMixedCompatibility,
-    requireRawVideoCompatibility: nativeVoice?.requireRawVideoCompatibility,
-    requireLegacyRoom: nativeVoice?.requireLegacyRoom,
-    buildRoomSnapshot,
-    leaveVoiceRoom: (connection, payload, options) => leaveVoiceRoom(connection, payload, options)
-  });
+  const voiceJoin = createVoiceJoin(
+    {
+      presenceRooms,
+      wsRegistry,
+      getRoomStore,
+      getRoom,
+      publicPeer,
+      publishRoomEvent,
+      closePeer,
+      avatarColorForPeerId,
+      MAX_ROOM_PEERS,
+      MAX_VOICE_PEERS,
+      tokensMatch,
+      sessionAvatarColorKey,
+      queueRoomOccupancyTransition,
+      findRoomBan,
+      logger,
+      leases,
+      summaries,
+      nativeVoiceCapability: nativeVoice?.capability,
+      nativeVoiceOwnerEligible: nativeVoice?.ownerEligible,
+      nativeVoiceMixedEligible: nativeVoice?.mixedEligible,
+      requireMixedCompatibility: nativeVoice?.requireMixedCompatibility,
+      requireRawVideoCompatibility: nativeVoice?.requireRawVideoCompatibility,
+      requireLegacyRoom: nativeVoice?.requireLegacyRoom,
+      buildRoomSnapshot,
+      leaveVoiceRoom: (connection, payload, options) => leaveVoiceRoom(connection, payload, options)
+    },
+    conversion,
+    hats
+  );
   const { cancelConnectionVoiceJoin, joinVoiceRoom } = voiceJoin;
 
   async function defaultFinalizeLeasePeer({
@@ -610,6 +616,7 @@ function createRoomRealtimeRuntime(
         lease.disconnected = true;
         const peer = leases.currentPeer(lease);
         if (peer) {
+          peer.metricsPresenceLostAt ??= now();
           // The socket is gone: the seat keeps its transport id for the lease
           // and reaches nobody until the rejoin.
           peer.transport = { id: peer.transport?.id ?? activeVoice.transportId, connection: null };

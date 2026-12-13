@@ -3,7 +3,9 @@ import EmojiText from '@/shared/chat/EmojiText.vue';
 import { badgeOf } from '@/shared/badges';
 import { t } from '@/shared/i18n';
 import { Check, MessageSquare, Pencil, UserMinus, UserPlus } from '@lucide/vue';
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { isNewYearSeason } from '@/shared/season/new-year';
+import { cardHat } from '@/shared/season/profile-hat';
 import { AccountBadge, Avatar, Button, Ellipsis, Pressable } from '@voiceroom/ui-kit/components';
 import { iconSm } from '@voiceroom/ui-kit/icon-defaults';
 import { dayMonthYear, monthYear } from '@/shared/utils/date-format';
@@ -12,12 +14,12 @@ import type { ProfileCardProps } from './types';
 
 const props = withDefaults(defineProps<ProfileCardProps>(), { friendsSince: null, busy: false, size: 'md' });
 defineSlots<{
+  /** At the top end of the banner, for identity badges. */
+  banner?: () => unknown;
   /** Beside the avatar, at the far end: the settings put the avatar controls here. */
   'avatar-actions'?: () => unknown;
   /** In place of the name and badge: the settings put the name editor here. */
   name?: () => unknown;
-  /** Replaces the login row content, for an identity without a login. */
-  handle?: () => unknown;
   /** After the @login: the settings put the copy button here. */
   'handle-actions'?: () => unknown;
 }>();
@@ -30,6 +32,22 @@ const friendsSinceLabel = computed(() => {
   if (props.relationship !== 'friend' || !props.friendsSince) return '';
   return dayMonthYear(props.friendsSince);
 });
+// In the season the earned hats play their effect on the card; out of season the heart hat does it while the pointer is on it.
+const hat = computed(() => cardHat(props.person));
+const pointerOver = ref(false);
+// A hat put on while the card is open drops once.
+const dropping = ref(false);
+let droppingTimer: ReturnType<typeof setTimeout> | undefined;
+watch(hat, (next, previous) => {
+  clearTimeout(droppingTimer);
+  dropping.value = Boolean(next) && next !== previous;
+  if (dropping.value) droppingTimer = setTimeout(() => (dropping.value = false), 1300);
+});
+onBeforeUnmount(() => clearTimeout(droppingTimer));
+const hatMotion = computed(() => {
+  if (dropping.value) return 'putOn';
+  return isNewYearSeason() || pointerOver.value ? 'loop' : 'still';
+});
 const memberSinceLabel = computed(() => (props.person.createdAt == null ? '' : monthYear(props.person.createdAt)));
 </script>
 
@@ -40,10 +58,10 @@ const memberSinceLabel = computed(() => (props.person.createdAt == null ? '' : m
     data-profile-card
     :style="{ '--profile-accent': accent }"
   >
-    <div class="profile-card__banner"></div>
+    <div class="profile-card__banner"><slot name="banner" /></div>
     <div class="profile-card__body">
       <div class="profile-card__top">
-        <span class="profile-card__avatar">
+        <span class="profile-card__avatar" @pointerenter="pointerOver = true" @pointerleave="pointerOver = false">
           <component
             :is="onAvatarClick ? Pressable : 'span'"
             :class="{ 'profile-card__avatar-button': onAvatarClick }"
@@ -54,6 +72,8 @@ const memberSinceLabel = computed(() => (props.person.createdAt == null ? '' : m
               :src="person.avatarUrl"
               :color-key="person.avatarColorKey"
               :background="person.avatarAccent || undefined"
+              :hat="hat"
+              :hat-motion="hatMotion"
               :size="size === 'lg' ? 80 : 56"
               :online="person.presence === 'online'"
               :afk="person.presence === 'away'"
@@ -78,13 +98,11 @@ const memberSinceLabel = computed(() => (props.person.createdAt == null ? '' : m
             <AccountBadge :badge="badgeOf(person.userId)" :size="18" />
           </slot>
         </span>
-        <span v-if="person.login || $slots.handle" class="profile-card__handle-row">
-          <slot name="handle">
-            <Ellipsis class="profile-card__handle" :text="`@${person.login}`" tag="span"
-              ><EmojiText :text="`@${person.login}`"
-            /></Ellipsis>
-            <slot name="handle-actions" />
-          </slot>
+        <span v-if="person.login" class="profile-card__handle-row">
+          <Ellipsis class="profile-card__handle" :text="`@${person.login}`" tag="span"
+            ><EmojiText :text="`@${person.login}`"
+          /></Ellipsis>
+          <slot name="handle-actions" />
         </span>
       </span>
 

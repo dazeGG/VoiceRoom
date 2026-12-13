@@ -48,6 +48,7 @@ const label = computed(() => {
       <Avatar
         :name="item.label"
         :src="item.src"
+        :hat="item.hat"
         :size="size"
         :background="item.background"
         :foreground="item.foreground"

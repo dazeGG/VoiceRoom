@@ -114,6 +114,29 @@
     }
   }
 
+  // Banner: a wide notice with a mascot or picture in the icon slot, for a greeting rather than a warning.
+  &--banner {
+    align-items: center;
+    gap: var(--space-16);
+    padding: var(--space-16) var(--space-20);
+    border-color: var(--vr-line-strong);
+    background: var(--vr-surface-2);
+
+    .ui-callout__icon {
+      padding: 0;
+      line-height: 0;
+    }
+    .ui-callout__body {
+      padding: 0;
+    }
+    .ui-callout__title {
+      font-size: 1rem;
+    }
+    .ui-callout__text {
+      font-size: 0.875rem;
+    }
+  }
+
   &__dot {
     flex: none;
     width: var(--space-8);

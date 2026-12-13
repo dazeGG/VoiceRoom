@@ -8,6 +8,8 @@
 //   // Svelte: [data-status='dnd' | 'afk' | 'online' | 'offline'] (colour was inline)
 //                                  -> .ui-avatar__dot--dnd / --afk / --online / --offline
 
+@use 'avatar-hat';
+
 .ui-avatar {
   --avatar-size: var(--avatar-dimension, calc(var(--size-56) + var(--space-24)));
 

@@ -27,6 +27,7 @@ import { usePlaybackPolicyStore } from '@/shared/audio/playback-policy.store';
 import { getStoredPeerSession, rotateStoredPeerSession } from './web-peer-session';
 import { webCallDesktop } from './web-call-desktop';
 import { webCallTransport } from './web-call-transport';
+import { useMyHatsStore } from '@/entities/hats/my-hats.store';
 import { useLeaveScreenStore } from '../leave-screen.store';
 import { useParticipantContextUiStore } from '../participant-context-ui.store';
 
@@ -35,7 +36,7 @@ import { useParticipantContextUiStore } from '../participant-context-ui.store';
 
 const log = createLogger('room');
 
-function identityOf(user: AuthUser | null): CallIdentity {
+function identityOf(user: AuthUser | null, pinia: Pinia): CallIdentity {
   if (!user) {
     return {
       kind: 'guest',
@@ -52,7 +53,8 @@ function identityOf(user: AuthUser | null): CallIdentity {
       displayName: displayNameOf(user),
       avatarAccent: user.avatarAccent || '',
       avatarColorKey: user.avatarColorKey || '',
-      avatarUrl: user.avatarUrl || ''
+      avatarUrl: user.avatarUrl || '',
+      hat: useMyHatsStore(pinia).shownHat
     }
   };
 }
@@ -74,18 +76,18 @@ export function createWebCallPorts(pinia: Pinia): CallPorts {
     identity: {
       credentials: getStoredPeerSession,
       rotateCredentials: rotateStoredPeerSession,
-      current: () => identityOf(useSessionStore(pinia).user),
+      current: () => identityOf(useSessionStore(pinia).user, pinia),
       knownEntry({ embedded }) {
         const session = useSessionStore(pinia);
         if (!embedded || !session.user) return null;
         const context = session.context();
-        return { identity: identityOf(session.user), isCurrent: () => session.isCurrent(context) };
+        return { identity: identityOf(session.user, pinia), isCurrent: () => session.isCurrent(context) };
       },
       async verifyEntry(): Promise<EntryIdentity> {
         const session = useSessionStore(pinia);
         const result = await session.verifySession();
-        if (!result.applied) return { identity: identityOf(null), isCurrent: () => false };
-        return { identity: identityOf(result.user), isCurrent: () => session.isCurrent(result.context) };
+        if (!result.applied) return { identity: identityOf(null, pinia), isCurrent: () => false };
+        return { identity: identityOf(result.user, pinia), isCurrent: () => session.isCurrent(result.context) };
       }
     },
     host: {

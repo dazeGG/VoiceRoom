@@ -61,3 +61,16 @@ test('mounting a countdown already below the first milestone skips past announce
   expect(screen.getByRole('status').textContent).toBe('');
   expect(screen.getByText('Аня покидает звонок')).toBeTruthy();
 });
+
+test('the banner shows a title, a text, its own picture and a close button', async () => {
+  const view = render(Callout, {
+    props: { layout: 'banner', title: 'С Новым годом', text: 'Хорошо, что встречаете его вместе.', dismissible: true },
+    slots: { icon: '<span data-testid="picture" />' }
+  });
+
+  expect(view.container.firstElementChild?.classList.contains('ui-callout--banner')).toBe(true);
+  expect(screen.getByText('С Новым годом')).toBeTruthy();
+  expect(screen.getByTestId('picture')).toBeTruthy();
+  await userEvent.click(screen.getByRole('button', { name: 'Закрыть' }));
+  expect(view.emitted('dismiss')).toEqual([[]]);
+});

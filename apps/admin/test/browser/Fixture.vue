@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { Button, Popover, SegmentControl, TextField } from '@voiceroom/ui-kit/components';
+import { Button, Popover, SegmentControl, TableScroll, TextField } from '@voiceroom/ui-kit/components';
 import GlobalSearch from '../../src/shell/GlobalSearch.vue';
 import Sidebar from '../../src/shell/Sidebar.vue';
 import type { Staff } from '../../src/staff.store.ts';
 import TimeRangePicker from '../../src/TimeRangePicker.vue';
 import { PRODUCT_PRESETS, type TimeRange } from '../../src/time-range.ts';
 import Dialog from '../../src/ui/Dialog.vue';
+import Panel from '../../src/ui/Panel.vue';
 import AccountDialogsFixture from './AccountDialogsFixture.vue';
 
 defineProps<{ staff: Staff }>();
@@ -26,30 +27,26 @@ const range = ref<TimeRange>({ kind: 'preset', id: '7d' });
     <Sidebar :staff="staff" :tabs="['overview', 'accounts']" current="accounts" :open-reports="0" />
     <main class="admin-frame__column admin-frame__main">
       <div class="admin-frame__content">
-        <div
-          class="admin-product__scroll"
-          data-testid="retention-scroll"
-          role="region"
-          aria-label="Таблица возвращаемости"
-          tabindex="0"
-        >
-          <table class="admin-product__table">
-            <thead>
-              <tr>
-                <th scope="col">Неделя</th>
-                <th scope="col">Аккаунтов</th>
-                <th scope="col">Вернулись на 1–7 день</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <th scope="row">с 01.11.2026</th>
-                <td class="admin-metric-mono">120</td>
-                <td>75%</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        <Panel flush>
+          <TableScroll class="admin-product__scroll" data-testid="retention-scroll" label="Таблица возвращаемости">
+            <table class="admin-product__table">
+              <thead>
+                <tr>
+                  <th scope="col">Неделя</th>
+                  <th scope="col">Аккаунтов</th>
+                  <th scope="col">Вернулись на 1–7 день</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">с 01.11.2026</th>
+                  <td class="admin-metric-mono">120</td>
+                  <td>75%</td>
+                </tr>
+              </tbody>
+            </table>
+          </TableScroll>
+        </Panel>
         <GlobalSearch />
         <div class="admin-metric-toolbar">
           <Button @click="open = true">Open modal</Button>

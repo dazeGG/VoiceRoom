@@ -17,6 +17,8 @@ const JobSchema = Type.Object({
   steps: Type.Optional(
     Type.Array(
       Type.Object({
+        name: Type.Optional(Type.String()),
+        run: Type.Optional(Type.String()),
         uses: Type.Optional(Type.String()),
         with: Type.Optional(Type.Record(Type.String(), Type.Unknown()))
       })
@@ -101,6 +103,33 @@ test('the required check name waits for every check lane', () => {
 });
 
 const producers = ['api-unit', 'api-integration'];
+
+test('only the API integration lane provisions the production Umami image before running tests', () => {
+  const integration = job('api-integration');
+  const steps = integration.steps ?? [];
+  const start = steps.findIndex(({ name }) => name === 'Start the pinned Umami integration service');
+  const coverage = steps.findIndex(({ name }) => name === 'Collect raw V8 coverage for assigned tests');
+  assert.ok(start >= 0 && coverage > start);
+  const image = readFileSync(path.join(root, 'docker-compose.yml'), 'utf8').match(
+    /image: (ghcr\.io\/umami-software\/umami:[^\s]+)/
+  )?.[1];
+  assert.ok(image);
+  assert.ok(steps[start]?.run?.includes(image));
+  assert.match(steps[start]?.run ?? '', /--health-cmd .*\/api\/heartbeat/);
+  for (const role of ['owner', 'reader', 'retention']) {
+    assert.match(steps[start]?.run ?? '', new RegExp(`CREATE ROLE umami_${role} LOGIN`));
+  }
+  for (const key of [
+    'TEST_UMAMI_ORIGIN',
+    'TEST_UMAMI_DATABASE_URL',
+    'TEST_UMAMI_READER_DATABASE_URL',
+    'TEST_UMAMI_RETENTION_DATABASE_URL'
+  ]) {
+    assert.ok(integration.env?.[key], key);
+    assert.equal(job('api-unit').env?.[key], undefined);
+  }
+  assert.ok(!job('api-unit').steps?.some(({ name }) => name === steps[start]?.name));
+});
 
 test('only integration waits for PostgreSQL; both raw bundles reach the protected API check', () => {
   const aggregate = job('test');

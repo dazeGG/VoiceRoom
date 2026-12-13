@@ -5,6 +5,7 @@
 import { Type, type Static, type TSchema } from 'typebox';
 import { Value } from 'typebox/value';
 import { Nullable } from '@voiceroom/shared/contracts/http';
+import { exposedHat } from '../hats/hats.policy.ts';
 import {
   Attachment,
   LinkPreview,
@@ -52,6 +53,7 @@ export function publicChatMessage(message: RoomChatMessage): RoomMessage {
     avatarAccent: message.avatarAccent || null,
     avatarColorKey: message.avatarColorKey || avatarColorForPeerId(message.peerId),
     avatarUrl: message.avatarUrl || avatarUrl(message.avatarKey),
+    ...(message.hat === undefined ? {} : { hat: exposedHat(message.hat, Date.now()) }),
     createdAt: message.createdAt,
     editedAt: message.editedAt || null,
     ...(message.expiresAt === undefined ? {} : { expiresAt: message.expiresAt }),

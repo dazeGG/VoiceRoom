@@ -77,6 +77,7 @@ const preview = computed(() => {
         :color-key="conversation.peer.avatarColorKey"
         :background="conversation.peer.avatarAccent"
         :brand="official"
+        :hat="conversation.peer.hat"
         :online="presence === 'online'"
         :afk="presence === 'away'"
         :dnd="presence === 'dnd'"

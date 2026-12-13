@@ -8,9 +8,11 @@ export function createVoiceStays(deps: {
   rooms(): Iterable<PresenceRoom>;
   sessions(): Pick<VoiceSessionRepository, 'recordSessions'> | null;
   logger(): Pick<Logger, 'error'>;
+  /** Called once the stays are in the voice history. */
+  afterRecorded?: ((sessions: FinishedVoiceSession[]) => void) | undefined;
   now?: (() => number) | undefined;
 }) {
-  const now = deps.now ?? Date.now;
+  const now = deps.now ?? (() => Date.now());
   const sessionWrites = new Set<Promise<void>>();
   let sessionsClosed = false;
 
@@ -20,6 +22,7 @@ export function createVoiceStays(deps: {
     return {
       roomId: target.id,
       roomKind: target.kind ?? null,
+      ...(target.isStatic === undefined ? {} : { roomIsStatic: target.isStatic }),
       ...(target.mediaRegion ? { mediaRegion: target.mediaRegion, mediaSwitched: target.mediaSwitched ?? false } : {}),
       userId,
       guestName: userId ? null : peer.name || null,
@@ -31,6 +34,10 @@ export function createVoiceStays(deps: {
       browser: peer.browser ?? '',
       ip: peer.ip ?? '',
       joinedAt: peer.joinedAt,
+      admissionTracked: true,
+      ...(peer.metricsAdmittedAt !== undefined && { admittedAt: peer.metricsAdmittedAt }),
+      ...(peer.metricsPresenceLostAt !== undefined && { metricsLeftAt: peer.metricsPresenceLostAt }),
+      ...(peer.metricsPresenceGaps?.length && { metricsPresenceGaps: peer.metricsPresenceGaps }),
       leftAt,
       ...(peer.voice?.minutes.length ? { minutes: [...peer.voice.minutes] } : {}),
       ...(peer.voice?.events.length ? { events: [...peer.voice.events] } : {}),
@@ -42,14 +49,17 @@ export function createVoiceStays(deps: {
   function recordSessions(sessions: FinishedVoiceSession[]): void {
     const repository = deps.sessions();
     if (!repository || sessions.length === 0) return;
-    const write = repository.recordSessions(sessions).catch((error: unknown) => {
-      deps
-        .logger()
-        .error(
-          { evt: LOG_EVENTS.ROOM_VOICE_SESSION_RECORD_FAILED, sessions: sessions.length, err: error },
-          'failed to record voice sessions'
-        );
-    });
+    const write = repository
+      .recordSessions(sessions)
+      .then(() => deps.afterRecorded?.(sessions))
+      .catch((error: unknown) => {
+        deps
+          .logger()
+          .error(
+            { evt: LOG_EVENTS.ROOM_VOICE_SESSION_RECORD_FAILED, sessions: sessions.length, err: error },
+            'failed to record voice sessions'
+          );
+      });
     sessionWrites.add(write);
     void write.finally(() => sessionWrites.delete(write));
   }

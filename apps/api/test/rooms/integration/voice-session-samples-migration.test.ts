@@ -9,6 +9,7 @@ import type pg from 'pg';
 import { Type } from 'typebox';
 import type { NetworkLevel } from '@voiceroom/shared/contracts/rooms';
 import { runMigrations } from '../../../src/lib/migrate.ts';
+import { createMetricsHistoryService } from '../../../src/domains/admin/metrics-history.service.ts';
 import { kyselyOn } from '../../../src/platform/db/kysely.ts';
 import {
   createVoiceSessionRepository,
@@ -231,7 +232,7 @@ test(
     ]);
     assert.equal(await count(pool), 2);
 
-    assert.equal(await sessions.forgetRoomsBefore(new Date(old + 1000)), 1);
+    assert.equal(await createMetricsHistoryService({ pool }).scrubVoice(new Date(old + 1000), new Date(recent)), 1);
     assert.equal(await count(pool), 1, "only the forgotten stay's minutes go");
     await pool.query("DELETE FROM voice_sessions WHERE room_id = 'new-room'");
     assert.equal(await count(pool), 0, 'a deleted stay takes its minutes along');

@@ -15,6 +15,12 @@ import { createAdminService } from '../domains/admin/admin.service.ts';
 import { createAdminAccountsService } from '../domains/admin/admin-accounts.service.ts';
 import { callSince, createAdminRoomsService, isAdminPresenceRoom } from '../domains/admin/admin-rooms.service.ts';
 import { createAdminWidgetsService } from '../domains/admin/admin-widgets.service.ts';
+import { createMetricsReportService } from '../domains/admin/metrics-report.service.ts';
+import { createMetricsDesktopService } from '../domains/admin/metrics-desktop.service.ts';
+import { createSiteAcquisitionService } from '../domains/admin/site-acquisition.service.ts';
+import { recordCollectionTransition } from '../domains/admin/site-acquisition.repository.ts';
+import { createSiteCollection } from '../domains/admin/site-collection.service.ts';
+import { createPeopleService } from '../domains/admin/people.service.ts';
 import { createSessionCookies } from '../domains/account/session-cookie.ts';
 import type { AdmissionService } from '../domains/admission/admission.service.ts';
 import { createAvatarsService } from '../domains/media/avatars.service.ts';
@@ -40,6 +46,8 @@ import { createFriendsService } from '../domains/social/friends.service.ts';
 import { authorizeMessage, authorizeMessageEdit } from '../domains/social/contact.service.ts';
 import { recordPairMessage } from '../domains/social/dm-pair-state.repository.ts';
 import { createPrivacyService } from '../domains/social/privacy.service.ts';
+import { forceHatSeason } from '../domains/hats/hats.policy.ts';
+import { createHatsService } from '../domains/hats/hats.service.ts';
 import { kyselyOn } from '../platform/db/kysely.ts';
 import { transaction } from '../platform/db/pool.ts';
 import { createRingService } from '../domains/rings/ring.service.ts';
@@ -96,7 +104,8 @@ export function createDomainServices(deps: DomainServiceDeps) {
     limits: {
       maxRooms: config.MAX_ROOMS,
       maxOwnedStaticRoomsPerUser: config.MAX_STATIC_ROOMS_PER_USER,
-      maxTempRoomsPerIp: config.MAX_TEMP_ROOMS_PER_IP
+      maxTempRoomsPerIp: config.MAX_TEMP_ROOMS_PER_IP,
+      maxKeyedRoomsPerIp: config.MAX_KEYED_ROOMS_PER_IP
     },
     announceRoomUpdate: (roomId, room) => hub.roomLifecycle.announceRoomUpdate(roomId, room),
     finishRoomDeletion: (roomId, options) => hub.roomLifecycle.finishRoomDeletion(roomId, options)
@@ -269,6 +278,30 @@ export function createDomainServices(deps: DomainServiceDeps) {
     },
     (userId, event) => hub.broadcastToUser(userId, event)
   );
+  forceHatSeason(config.NEW_YEAR_FORCE);
+  const hats = createHatsService({
+    db: () => {
+      const pool = services.getPool();
+      if (!pool) throw databaseUnavailable();
+      return kyselyOn(pool);
+    },
+    notify: (userId, event) => hub.broadcastToUser(userId, event),
+    profileChanged: async (userId) => {
+      const user = await services.getUserStore().getUserById(userId);
+      if (!user) return;
+      hub.roomLifecycle.refreshActiveProfile(user);
+      await hub.broadcastUserProfileToFriends(user, { log: deps.logger() });
+    },
+    peopleInCall: (userId) => {
+      let people = 0;
+      for (const room of hub.presenceRooms.values()) {
+        const seated = [...room.peers.values()].some((peer) => peer.accountUserId === userId);
+        if (seated) people = Math.max(people, room.peers.size);
+      }
+      return people;
+    },
+    reportFailure: (error) => deps.logger().error({ err: error }, 'failed to evaluate New Year hats')
+  });
   const deviceTokens = createDeviceTokenService({
     tokens: services.getDeviceTokens,
     enabled: () => config.RUSTORE_PUSH.enabled,
@@ -360,6 +393,21 @@ export function createDomainServices(deps: DomainServiceDeps) {
     startedAt: Date.now()
   });
 
+  const metricsDatabase = () => kyselyOn(required(services.getPool()));
+  const metricsReport = createMetricsReportService({ staff, database: metricsDatabase });
+  const siteAcquisition = createSiteAcquisitionService(staff, services.getSiteAcquisitionDatabase, metricsDatabase);
+  const siteCollection = createSiteCollection(config.SITE_ANALYTICS);
+  async function recordSiteCollectionStatus(enabled: boolean) {
+    const pool = services.getPool();
+    if (!pool) return;
+    try {
+      await recordCollectionTransition(kyselyOn(pool), enabled);
+    } catch (err) {
+      deps.logger().warn({ err }, 'site acquisition collection status could not be recorded');
+    }
+  }
+  const people = createPeopleService({ staff, database: metricsDatabase, secret: services.peopleReferenceSecret });
+
   const adminAccounts = createAdminAccountsService({
     staff,
     accounts: () => required(services.getAdminAccountsRepository()),
@@ -425,6 +473,7 @@ export function createDomainServices(deps: DomainServiceDeps) {
     account: accountService,
     friends: friendsService,
     privacy,
+    hats,
     rings,
     directMessages,
     deleteConversation: conversationDeletion.remove,
@@ -434,6 +483,20 @@ export function createDomainServices(deps: DomainServiceDeps) {
     reports,
     callFeedback,
     admin,
+    metricsReport,
+    desktopMetrics: createMetricsDesktopService({
+      staff,
+      database: () => {
+        const pool = services.getPool();
+        return pool && kyselyOn(pool);
+      },
+      acquisition: siteAcquisition,
+      release: desktopReleaseService
+    }),
+    siteAcquisition,
+    siteCollection,
+    recordSiteCollectionStatus,
+    people,
     adminAccounts,
     adminRooms,
     adminWidgets,

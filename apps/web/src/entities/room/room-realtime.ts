@@ -82,6 +82,7 @@ const ROOM_OF: { [Type in ServerEventType]: ((payload: ServerEvents[Type]) => st
   'notification.settings.updated': null,
   'account.login.new': null,
   'account.privacy.updated': null,
+  'account.hats.updated': null,
   'account.login.resolved': null,
   'admin.reports': null,
   'dm.message': null,
@@ -402,7 +403,7 @@ export function subscribeCallAccountEvents(
 }
 
 export function joinVoiceRoom(
-  payload: { roomId: string; peerId: string; sessionToken: string; name: string },
+  { explicit, ...payload }: { roomId: string; peerId: string; sessionToken: string; name: string; explicit?: boolean },
   callId?: string,
   guest = false
 ): void {
@@ -432,6 +433,7 @@ export function joinVoiceRoom(
     nativeVoicePolicyUpdates: true,
     nativeVoiceOwnerV2: true,
     nativeVoiceMixedV1: true,
+    ...clientTimeZone(),
     ...(globalThis.RTCRtpReceiver?.getCapabilities?.('video')?.codecs.some(
       (codec) => codec.mimeType.toLowerCase() === 'video/h264'
     ) && { nativeVoiceH264Receive: true }),
@@ -440,10 +442,16 @@ export function joinVoiceRoom(
   };
   activeVoiceJoin = { target: join, guest };
   beginDesktopNativeVoiceConnection();
-  sendVoiceJoin(activeVoiceJoin);
+  sendVoiceJoin(activeVoiceJoin, undefined, explicit);
 }
 
-function sendVoiceJoin(join: VoiceJoin, requestId?: string): void {
+/** The IANA zone the 1 January hat reads; left out when the browser has none. */
+function clientTimeZone(): { timeZone?: string } {
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return timeZone ? { timeZone } : {};
+}
+
+function sendVoiceJoin(join: VoiceJoin, requestId?: string, explicit?: boolean): void {
   if (join.callId) {
     const previous = activeCallJoin;
     const id = requestId ?? newId();
@@ -461,6 +469,7 @@ function sendVoiceJoin(join: VoiceJoin, requestId?: string): void {
     'room.join',
     {
       ...join.target,
+      ...(explicit && { explicit }),
       ...(guestAvatar && { guestAvatar }),
       ...(guestAvatarAccent && { guestAvatarAccent }),
       ...(nativeVoicePreference && { nativeVoicePreference })

@@ -72,6 +72,7 @@ export function mountRoomClient(
     embedded?: boolean;
     shell?: CallShell;
     autoJoin?: boolean;
+    explicitAutoJoin?: boolean;
     guestEntry?: { displayName: string; checkedAt: number };
     friendCall?: {
       callId: string;
@@ -273,7 +274,7 @@ export function mountRoomClient(
   function runRoomRoute(): void {
     showRoomRoute()
       .then((ready) => {
-        if (ready && options.autoJoin) return joinRoom();
+        if (ready && options.autoJoin) return joinRoom(undefined, undefined, undefined, options.explicitAutoJoin);
       })
       .catch((error: unknown) => {
         log.error('room client failed', errorContext(error));

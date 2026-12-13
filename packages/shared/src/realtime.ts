@@ -109,7 +109,9 @@ export function buildServerErrorEnvelope(code: ErrorCode, message: string, id?: 
 
 /** A peer the lobby card shows: a public peer, of which only these fields are read. */
 export type PeerSummarySource = Pick<PublicPeer, 'id'> &
-  Partial<Pick<PublicPeer, 'accountUserId' | 'avatarAccent' | 'avatarColorKey' | 'avatarUrl' | 'muted' | 'name'>>;
+  Partial<
+    Pick<PublicPeer, 'accountUserId' | 'avatarAccent' | 'avatarColorKey' | 'avatarUrl' | 'hat' | 'muted' | 'name'>
+  >;
 
 /** A room the lobby card describes: a lobby room, of which only these fields are read. */
 export type RoomSummarySource = Pick<LobbyRoom, 'roomId' | 'relationship'> &
@@ -128,6 +130,7 @@ export function toRoomPeerSummary(
     avatarAccent: peer.avatarAccent ?? null,
     avatarColorKey: peer.avatarColorKey || resolveAvatarColorKey?.(peer.id) || 'blurple',
     avatarUrl: peer.avatarUrl ?? null,
+    ...(peer.hat ? { hat: peer.hat } : {}),
     muted: Boolean(peer.muted),
     name: cleanName(peer.name)
   };

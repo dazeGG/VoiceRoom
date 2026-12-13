@@ -1,0 +1,38 @@
+// HatHint: the avatar that opens a small card about its hat. The card is a
+// HoverCard preview; the trigger only needs a box to hover and focus.
+
+.ui-hat-hint {
+  display: inline-flex;
+  flex: none;
+  border-radius: 50%;
+  line-height: 0;
+
+  &:focus-visible {
+    outline: 2px solid var(--vr-accent);
+    outline-offset: var(--space-2);
+  }
+}
+
+.ui-hat-hint__card {
+  display: grid;
+  gap: var(--space-8);
+  padding: var(--space-12);
+}
+
+.ui-hat-hint__copy {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.ui-hat-hint__name {
+  font: 600 13px/1.35 var(--font-ui);
+}
+
+.ui-hat-hint__rule {
+  color: var(--vr-text-2);
+  font: 400 12px/1.35 var(--font-ui);
+}
+
+.ui-hat-hint__action {
+  justify-self: start;
+}

@@ -7,6 +7,7 @@ import type { StaffPermission } from '@voiceroom/shared/contracts/staff';
 export const ADMIN_TABS = [
   'overview',
   'product',
+  'people',
   'feedback',
   'system',
   'accounts',
@@ -21,7 +22,7 @@ export type AdminTab = (typeof ADMIN_TABS)[number];
 
 /** The menu's groups; their sections follow the order of ADMIN_TABS. */
 export const TAB_GROUPS: readonly { label: string; tabs: readonly AdminTab[] }[] = [
-  { label: 'Аналитика', tabs: ['overview', 'product', 'feedback', 'system'] },
+  { label: 'Аналитика', tabs: ['overview', 'product', 'people', 'feedback', 'system'] },
   { label: 'Модерация', tabs: ['accounts', 'calls', 'rooms', 'widgets', 'support', 'reports'] },
   { label: 'Команда', tabs: ['staff'] }
 ];
@@ -30,6 +31,7 @@ export const TAB_GROUPS: readonly { label: string; tabs: readonly AdminTab[] }[]
 export const TAB_TITLES: Record<AdminTab, string> = {
   overview: 'Обзор',
   product: 'Продукт',
+  people: 'Люди',
   feedback: 'Отзывы о звонках',
   system: 'Сервер',
   accounts: 'Пользователи',
@@ -44,6 +46,7 @@ export const TAB_TITLES: Record<AdminTab, string> = {
 export const TAB_LABELS: Record<AdminTab, string> = {
   overview: 'Обзор',
   product: 'Продукт',
+  people: 'Люди',
   system: 'Сервер',
   accounts: 'Пользователи',
   calls: 'Звонки',
@@ -58,6 +61,7 @@ export const TAB_LABELS: Record<AdminTab, string> = {
 export const TAB_PERMISSIONS: Record<AdminTab, StaffPermission> = {
   overview: 'stats.view',
   product: 'stats.view',
+  people: 'people.view',
   system: 'stats.view',
   accounts: 'accounts.view',
   calls: 'rooms.view',

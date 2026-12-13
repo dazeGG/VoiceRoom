@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { markRaw, reactive } from 'vue';
-import { defaultWidgetConfig, type WidgetConfig } from '@voiceroom/shared/contracts/widget';
+import { defaultWidgetConfig, type WidgetConfig, type WidgetEntry } from '@voiceroom/shared/contracts/widget';
 import { state } from '@voiceroom/call/engine/core/room-runtime.store';
 import { getParticipantAudioPreference, getParticipantAudioPreferenceKey } from '@voiceroom/call/engine/core/settings';
 import { createInitialRoomState } from '@voiceroom/call/engine/model/room-state';
@@ -49,13 +49,19 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function renderShell(config: WidgetConfig = defaultWidgetConfig, joined = true, camera = config.camera !== false) {
+function renderShell(
+  config: WidgetConfig = defaultWidgetConfig,
+  joined = true,
+  camera = config.camera !== false,
+  site?: WidgetEntry
+) {
   const pinia = createPinia();
   setActivePinia(pinia);
   const session = createWidgetSession({ camera, setCallActive: vi.fn() });
   installed.push(installCallPorts(session.ports, pinia));
   const create = vi.fn(async () => undefined);
   const join = vi.fn(async (_code: string) => undefined);
+  const meet = vi.fn(async (_roomKey: string) => undefined);
   const dispose = vi.fn();
   const entry = reactive({
     ...session.entry,
@@ -67,14 +73,14 @@ function renderShell(config: WidgetConfig = defaultWidgetConfig, joined = true, 
   });
   const view = render(WidgetShell, {
     props: {
-      bootstrap: { config, parentOrigin, nonce }
+      bootstrap: { config, parentOrigin, nonce, ...(site ? { entry: site } : {}) }
     },
     global: {
       plugins: [pinia],
-      provide: { [widgetSessionKey]: { ...session, entry, create, join, dispose } }
+      provide: { [widgetSessionKey]: { ...session, entry, create, join, meet, dispose } }
     }
   });
-  return { view, entry, create, join, dispose };
+  return { view, entry, create, join, meet, dispose };
 }
 
 test('the shared guest entry passes the edited name and room code into the real shell actions', async () => {
@@ -90,6 +96,25 @@ test('the shared guest entry passes the edited name and room code into the real 
   expect(join).toHaveBeenCalledWith('party-code');
   view.unmount();
 });
+test('a site that knows the room and the guest leaves nothing to type and no code to pass on', async () => {
+  const roomKey = 'k'.repeat(32);
+  const waiting = renderShell(defaultWidgetConfig, false, true, { roomKey, name: 'Маша' });
+  expect(waiting.meet).not.toHaveBeenCalled();
+  expect(waiting.entry.name).toBe('Маша');
+  await fireEvent.click(await screen.findByRole('button', { name: 'Войти в звонок' }));
+  expect(waiting.meet).toHaveBeenCalledExactlyOnceWith(roomKey);
+  expect(waiting.join).not.toHaveBeenCalled();
+  waiting.view.unmount();
+
+  const called = renderShell(defaultWidgetConfig, false, true, { roomKey, name: 'Маша', autoJoin: true });
+  expect(called.meet).toHaveBeenCalledExactlyOnceWith(roomKey);
+  called.view.unmount();
+
+  renderShell(defaultWidgetConfig, true, true, { roomKey });
+  expect(await screen.findByRole('button', { name: 'Выйти' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Скопировать код комнаты' })).toBeNull();
+});
+
 test('legacy embeds can still join rooms while ignoring the old chat setting', async () => {
   const { view, dispose } = renderShell({ ...defaultWidgetConfig, chat: true });
   expect(await screen.findByRole('button', { name: 'Выйти' })).toBeTruthy();
@@ -208,4 +233,14 @@ test('voice-only rooms use live quality and offer a copyable code and expansion 
   await fireEvent.click(await screen.findByRole('button', { name: 'Развернуть виджет' }));
   expect(post).toHaveBeenCalledWith({ version: 1, nonce, type: 'requestExpand', active: true }, parentOrigin);
   post.mockRestore();
+});
+
+test('hats of the people in the call show on their tiles; nobody gets a try-on or a promo', () => {
+  createParticipant({ id: 'ada', name: 'Ада', hat: 'antlers' });
+  createParticipant({ id: 'bob', name: 'Боб' });
+  const { view } = renderShell();
+
+  const hats = [...view.container.querySelectorAll('.ui-avatar-hat')].map((hat) => hat.getAttribute('data-hat'));
+  expect(hats).toEqual(['antlers']);
+  expect(screen.queryByRole('button', { name: 'Примерить шапку' })).toBeNull();
 });

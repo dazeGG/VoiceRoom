@@ -119,6 +119,36 @@ const browserOwners = [
       'packages/call/src/engine/core/microphone-',
       'packages/call/src/engine/room/capture-diagnostics.ts'
     ]
+  },
+  {
+    groups: ['voice-new-year-decor'],
+    // Shared home and room layouts and the settings shell keep the broad fallback.
+    inputs: [
+      ...['Garland', 'Snowfall', 'LightTree', 'MascotIcon'].map(
+        (name) => 'packages/ui-kit/src/components/' + name + '/'
+      ),
+      ...['garland', 'snowfall', 'light-tree', 'mascot-icon'].map(
+        (name) => 'packages/ui-kit/src/styles/components/_' + name + '.scss'
+      ),
+      'apps/web/public/voiceroom-icon-festive.svg',
+      ...webInputs(
+        'shared/season/new-year.ts',
+        'shared/season/profile-hat.ts',
+        'features/home/model/use-festive-header-height.ts',
+        'features/home/components/Landing',
+        'features/home/components/SettingsModal.vue',
+        'features/home/components/settings/AppSettings.vue',
+        'features/home/components/settings/HatSettings.vue',
+        'features/home/components/settings/PromoCodeDialog.vue',
+        'features/home/components/lobby/DmView.vue',
+        'features/home/components/lobby/dm/DmProfilePanel.vue',
+        'features/room/components/GuestTryOn.vue',
+        'features/room/components/MobileCallTile.vue',
+        'styles/home/_landing',
+        'styles/home/_settings.scss',
+        'styles/room/_guest-try-on.scss'
+      )
+    ]
   }
 ];
 function featureGroups(path: string, broad = true) {

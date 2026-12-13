@@ -3,7 +3,7 @@
 
 .ui-select {
   &__panel {
-    z-index: 150;
+    z-index: var(--vr-layer-floating);
     width: max-content;
     min-width: var(--reka-select-trigger-width);
     max-width: max(var(--reka-select-trigger-width), var(--reka-select-content-available-width));

@@ -149,6 +149,11 @@ services:
       PLATFORM_ADMIN_USER_IDS: ${PLATFORM_ADMIN_USER_IDS:-}
       # The main site and the admin app, for the admin app's sign-in handoff.
       SITE_ORIGIN: https://${APP_DOMAIN:-${DOMAIN}}
+      SITE_ANALYTICS_ENABLED: ${SITE_ANALYTICS_ENABLED:-false}
+      SITE_ANALYTICS_ORIGIN: https://${CANONICAL_HOST:-voiceroom.ru}
+      UMAMI_INTERNAL_ORIGIN: http://umami:3000
+      UMAMI_WEBSITE_ID: ${UMAMI_WEBSITE_ID:-}
+      UMAMI_READER_DATABASE_URL: ${UMAMI_READER_DATABASE_URL:-}
       ADMIN_ORIGIN: https://${ADMIN_DOMAIN:-admin.${DOMAIN}}
       REPORT_RATE_LIMIT: ${REPORT_RATE_LIMIT:-10}
       REPORT_RATE_WINDOW_MS: ${REPORT_RATE_WINDOW_MS:-60000}
@@ -302,6 +307,26 @@ services:
     volumes:
       - media:/data/media
 
+  umami:
+    profiles: [site-analytics]
+    logging: *logging
+    image: ghcr.io/umami-software/umami:3.5.1@sha256:3a7d6bc4a873db874c0674fd38cddb2507d416dc7beccacd19e2d196d02222a0
+    restart: unless-stopped
+    mem_limit: 384m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${UMAMI_DATABASE_URL:-}
+      APP_SECRET: ${UMAMI_APP_SECRET:-}
+      DISABLE_TELEMETRY: "1"
+      DISABLE_BOT_CHECK: "1"
+      ENABLE_CLIENT_SALT: "1"
+      SALT_ROTATION: day
+      TZ: Europe/Moscow
+    ports:
+      - "127.0.0.1:${UMAMI_DASHBOARD_PORT:-3033}:3000"
+
   caddy:
     logging: *logging
     image: ${VOICEROOM_WEB_IMAGE:?set immutable VOICEROOM_WEB_IMAGE digest}
@@ -330,6 +355,7 @@ services:
       ANDROID_RELEASE_CERT_SHA256: ${ANDROID_RELEASE_CERT_SHA256:-}
       # The one host search engines may index; every other host answers noindex (docs/SELF_HOSTING.md).
       CANONICAL_HOST: ${CANONICAL_HOST:-voiceroom.ru}
+      SITE_ANALYTICS_ENABLED: ${SITE_ANALYTICS_ENABLED:-false}
       # TURN/TLS on :443 for networks that block UDP and non-web ports. Needs a
       # DNS record for TURN_DOMAIN pointing at this host (docs/SELF_HOSTING.md, "TURN").
       TURN_ENABLED: ${TURN_ENABLED:-false}

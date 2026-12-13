@@ -24,6 +24,7 @@ import { syncDesktopCallState } from '@/platform/desktop-call';
 import { bindDesktopSystem } from '@/platform/desktop-system';
 import { isMobileRoute } from '@/platform/mobile-routes';
 import { useAppearanceStore } from '@/shared/appearance/appearance.store';
+import { useMyHatsSync } from '@/entities/hats/use-my-hats-sync';
 import { useCallActivityStore } from '@/shared/call-activity.store';
 import { installEmojiCopy } from '@/shared/chat/emoji-copy';
 import EmojiText from '@/shared/chat/EmojiText.vue';
@@ -38,6 +39,7 @@ const callFeedback = useCallFeedbackStore();
 const leaveScreen = useLeaveScreenStore();
 const theme = useThemeStore();
 const appearance = useAppearanceStore();
+useMyHatsSync();
 const toasts = useToastsStore();
 const roomToasts = useToastUiStore();
 const voiceSession = useVoiceSessionStore();
@@ -104,9 +106,17 @@ watchEffect(() => {
   });
 });
 
+watchEffect(() => {
+  const icon = document.getElementById('app-favicon');
+  if (icon instanceof HTMLLinkElement) {
+    icon.href = appearance.festiveDecor ? '/voiceroom-icon-festive.svg' : '/voiceroom-icon.svg';
+  }
+});
+
 onMounted(() => {
   theme.initTheme();
   appearance.initAppearance();
+  cleanups.push(appearance.observeNewYearEvent());
   // "How was the call?" asked by a leave on the page before this load.
   callFeedback.restorePendingCallFeedback();
   const policy = applyDesktopBoundaryToDocument();

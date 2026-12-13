@@ -294,6 +294,38 @@ import /etc/caddy/domains.d/*.caddy
     }
   }
 
+  # The only public site-analytics routes. The Umami dashboard has no edge route.
+  handle /site-analytics/* {
+    @site_analytics_tracker {
+      host {$CANONICAL_HOST:voiceroom.ru}
+      path /site-analytics/tracker.js
+      method GET HEAD
+      not header DNT 1
+      not header Sec-GPC 1
+      expression `"{$SITE_ANALYTICS_ENABLED:false}" == "true"`
+    }
+    handle @site_analytics_tracker {
+      root * /srv/static/site/current
+      header Cache-Control "no-store"
+      file_server
+    }
+    @site_analytics_collect {
+      host {$CANONICAL_HOST:voiceroom.ru}
+      path /site-analytics/collect
+      method POST
+      expression `"{$SITE_ANALYTICS_ENABLED:false}" == "true" && {http.request.uri.query} == ""`
+    }
+    handle @site_analytics_collect {
+      reverse_proxy api:3000 {
+        import /etc/caddy/proxy.d/*.caddy
+        header_up -Cookie
+        header_up -Authorization
+        header_up -Referer
+      }
+    }
+    respond 404
+  }
+
   # Prefer the public widget configurator once the site has published it.
   @site_widget {
     path /widgets /widgets/

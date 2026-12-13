@@ -18,7 +18,7 @@ export async function createRoomFromStart(): Promise<void> {
 
   startUi.createRoomLoading = true;
   try {
-    openRoom(await getCallPorts().host.createRoom());
+    openRoom(await getCallPorts().host.createRoom(), 'created');
   } catch (error) {
     log.error('room action failed', errorContext(error));
     showToast(errorMessage(error) || t('Не удалось создать комнату'));
@@ -37,7 +37,7 @@ export function joinRoomByCode(): void {
     return;
   }
 
-  openRoom(roomId);
+  openRoom(roomId, 'join');
 }
 
 export function handleRoomCodeKeydown(event: KeyboardEvent): void {
@@ -46,7 +46,7 @@ export function handleRoomCodeKeydown(event: KeyboardEvent): void {
   joinRoomByCode();
 }
 
-function openRoom(roomId: string): void {
-  getCallPorts().platform.prepareRoomNavigation();
+function openRoom(roomId: string, reason: 'created' | 'join'): void {
+  getCallPorts().platform.prepareRoomNavigation(reason);
   getCallPorts().platform.navigateToRoom(roomId);
 }

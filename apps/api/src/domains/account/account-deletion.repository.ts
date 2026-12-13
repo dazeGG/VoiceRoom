@@ -3,6 +3,7 @@ import { sql } from 'kysely';
 import type pg from 'pg';
 import type { Selectable } from 'kysely';
 import { kyselyOn, type Database } from '../../platform/db/kysely.ts';
+import { lockKeys, lockXact } from '../../platform/db/locks.ts';
 import { toDate } from '../../platform/epoch-millis.ts';
 import type { Json, JsonObject, Users } from '../../platform/db/schema.ts';
 import { verifyPassword } from '../../lib/password.ts';
@@ -145,6 +146,11 @@ function removePersonalData(trx: Database, userId: string) {
     trx.deleteFrom('account_login_events').where('user_id', '=', userId).execute(),
     trx.deleteFrom('voice_sessions').where('user_id', '=', userId).execute(),
     trx.deleteFrom('user_activity_days').where('user_id', '=', userId).execute(),
+    trx
+      .deleteFrom('metrics_person_milestones')
+      .where('namespace', '=', 'account')
+      .where('person_id', '=', userId)
+      .execute(),
     // Call feedback stays for the numbers but no longer says whose it was.
     trx.updateTable('call_feedback').set({ user_id: null }).where('user_id', '=', userId).execute()
   ]);
@@ -156,7 +162,9 @@ async function hideForDeletion(trx: Database, user: UserRow, now: number, adminU
   const deletedProfile = {
     displayName: user.display_name || '',
     avatarKey: user.avatar_key || null,
-    avatarAccent: user.avatar_accent || null
+    avatarAccent: user.avatar_accent || null,
+    hatWorn: user.hat_worn,
+    hatHeart: user.hat_heart
   };
   const kept = sql<Json>`jsonb_set(metadata, '{deletedProfile}', ${JSON.stringify(deletedProfile)}::jsonb, true)`;
   await trx
@@ -166,6 +174,8 @@ async function hideForDeletion(trx: Database, user: UserRow, now: number, adminU
       display_name: DELETED_ACCOUNT_NAME,
       avatar_key: null,
       avatar_accent: null,
+      hat_worn: null,
+      hat_heart: null,
       metadata: adminUserId
         ? sql<Json>`jsonb_set(${kept}, '{deletionByAdmin}', to_jsonb(${adminUserId}::text), true)`
         : kept,
@@ -185,6 +195,8 @@ function restoredProfile(user: UserRow, now: number) {
     display_name: typeof profile.displayName === 'string' ? profile.displayName : '',
     avatar_key: stringOrNull(profile.avatarKey),
     avatar_accent: stringOrNull(profile.avatarAccent),
+    hat_worn: stringOrNull(profile.hatWorn),
+    hat_heart: stringOrNull(profile.hatHeart),
     metadata: sql<Json>`metadata - 'deletedProfile' - 'deletionByAdmin'`,
     updated_at: toDate(now)
   };
@@ -345,6 +357,7 @@ function createAccountDeletionRepository({ pool, now: clock = Date.now }: { pool
     now?: number;
   }): Promise<DeletionFinish> {
     return db.transaction().execute(async (trx): Promise<DeletionFinish> => {
+      await lockXact(trx, lockKeys.metricsHistory);
       const user = await lockUser(trx, 'id', userId);
       if (
         !user ||
@@ -398,6 +411,8 @@ function createAccountDeletionRepository({ pool, now: clock = Date.now }: { pool
           password_hash: UNUSABLE_PASSWORD_HASH,
           avatar_key: null,
           avatar_accent: null,
+          hat_worn: null,
+          hat_heart: null,
           presence_status: 'offline',
           metadata: '{}',
           deleted_at: at,

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import type { PublicPeer } from '@voiceroom/shared/contracts/rooms';
 import type { ChatMessage } from '../../src/api/rooms.ts';
 import { buildChatDays, mentionsUser, restampAuthor } from '../../src/features/room/room-chat-view.ts';
 import { useChatDraft } from '../../src/shared/chat/use-chat-draft.ts';
@@ -146,4 +147,25 @@ test('a guest draft is never stored, and a restore does not overwrite what is al
   saveChatDraft('ada', { type: 'room', id: 'room' }, { text: 'сохранённое' });
   guest.restore('ada');
   expect(guest.text.value).toBe('гость');
+});
+
+test('a message group carries its author hat and a room peer update puts on, changes or takes off the hat', () => {
+  const [day] = buildChatDays([message('a1', 'ada', DAY_ONE, { hat: 'knit' }), message('b1', 'bob', DAY_ONE)], notOwn);
+  expect(day?.groups.map((group) => group.hat)).toEqual(['knit', null]);
+
+  const peer: PublicPeer = {
+    id: 'ada',
+    accountUserId: '',
+    name: 'ADA',
+    avatarUrl: null,
+    avatarAccent: null,
+    avatarColorKey: 'blue',
+    serverMuted: false
+  };
+  const worn = [message('a1', 'ada', DAY_ONE, { hat: 'knit' })];
+  expect(restampAuthor(worn, { ...peer, hat: 'knit' })).toBeNull();
+  expect(restampAuthor(worn, { ...peer, hat: 'party' })?.[0]?.hat).toBe('party');
+  expect(restampAuthor(worn, { ...peer, hat: null })?.[0]?.hat).toBeNull();
+  // A peer payload that says nothing about hats keeps the message as it is.
+  expect(restampAuthor(worn, peer)).toBeNull();
 });

@@ -47,6 +47,8 @@ export async function loadContactFacts(db: Database, senderId: string, recipient
       'recipient.avatar_key',
       'recipient.created_at',
       'recipient.dnd',
+      'recipient.hat_heart',
+      'recipient.hat_worn',
       'recipient.presence_status',
       'pair.last_sender_id',
       'pair.unanswered_count'

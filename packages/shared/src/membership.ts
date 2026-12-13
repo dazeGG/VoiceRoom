@@ -3,6 +3,7 @@
 // presence and voice state.
 
 import type { MemberPage, MemberPresenceStatus, MembershipMember, MembershipRole } from './contracts/membership.ts';
+import { isHatId } from './contracts/hats.ts';
 import { isOneOf, isRecord, pageInfoOf, pageLimitOf, trimmedText } from './guards.ts';
 
 const MEMBERSHIP_CONTRACT_VERSION = 1 as const;
@@ -43,6 +44,8 @@ export function normalizeMembershipMember(value: unknown): MembershipMember | nu
     avatarColorKey: trimmedText(value.avatarColorKey, 40),
     avatarUrl: trimmedText(value.avatarUrl, 1024) || null,
     avatarAccent: trimmedText(value.avatarAccent, 40) || null,
+    ...(isHatId(value.hat) ? { hat: value.hat } : {}),
+    ...(isHatId(value.heartHat) ? { heartHat: value.heartHat } : {}),
     role,
     joinedAt: value.joinedAt != null && Number.isFinite(Number(value.joinedAt)) ? Number(value.joinedAt) : null,
     inVoice: Boolean(value.inVoice),

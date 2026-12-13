@@ -3,6 +3,7 @@
 // builds it.
 
 import { Type, type Static } from 'typebox';
+import { HatFields } from './hats.ts';
 import { Nullable, Ok } from './http.ts';
 import type { PresenceStatus } from './users.ts';
 
@@ -35,6 +36,7 @@ export const MembershipMember = Type.Object({
   avatarColorKey: Type.String(),
   avatarUrl: Nullable(Type.String()),
   avatarAccent: Nullable(Type.String()),
+  ...HatFields,
   role: MembershipRole,
   joinedAt: Nullable(Type.Number()),
   inVoice: Type.Boolean(),

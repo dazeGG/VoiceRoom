@@ -8,7 +8,7 @@
 import type { MentionNormalization, MentionRefusal } from '@voiceroom/shared/mentions';
 import crypto from 'node:crypto';
 import type { Logger } from 'pino';
-import { isReservedPeerId } from '@voiceroom/shared/validation';
+import { isReservedPeerId, normalizeGuestId } from '@voiceroom/shared/validation';
 import type { ServerEnvelope } from '@voiceroom/shared/realtime';
 import type { buildServerEnvelope } from '@voiceroom/shared/realtime';
 import { LOG_EVENTS } from '../../lib/log-events.ts';
@@ -29,6 +29,7 @@ import {
   type CleanupJobs,
   type RevocableAttachments
 } from '../media/attachment-revocation.service.ts';
+import type { HatId } from '@voiceroom/shared/contracts/hats';
 import type { RateCheck } from '../../lib/rate-limit.ts';
 import { roomAllowsChat, type RoomSurface } from '../rooms/room-surface.policy.ts';
 
@@ -39,6 +40,7 @@ interface ChatAuthor {
   avatarColorKey?: string | null;
   displayName?: string;
   login?: string;
+  hatWorn?: HatId | null;
 }
 
 interface AppendInput {
@@ -50,6 +52,7 @@ interface AppendInput {
   text: string;
   content: unknown;
   authorUserId: string | null;
+  metricsGuestId?: string;
   replyToMessageId: string | null;
   beforeUnitOfWork: ((client: DbClient) => Promise<{ replay: true; message: RoomChatMessage } | null>) | null;
   unitOfWork: ((client: DbClient, inserted: RoomChatMessage) => Promise<void>) | null;
@@ -304,6 +307,7 @@ export function createRoomChatService(deps: RoomChatDeps) {
         ...inserted,
         name,
         avatarAccent,
+        ...(authorUser?.hatWorn === undefined ? {} : { hat: authorUser.hatWorn }),
         avatarColorKey,
         avatarKey: authorUser?.avatarKey || null,
         avatarUrl
@@ -319,6 +323,7 @@ export function createRoomChatService(deps: RoomChatDeps) {
       text,
       content,
       authorUserId,
+      ...(!authorUserId && { metricsGuestId: normalizeGuestId(activePeer?.guestId) }),
       replyToMessageId: replyToMessageId || null,
       beforeUnitOfWork: send.beforeUnitOfWork,
       unitOfWork: send.unitOfWork
@@ -329,7 +334,14 @@ export function createRoomChatService(deps: RoomChatDeps) {
     const projected = message.idempotencyReplay
       ? await deps.projectReply('room', projectedBase, { roomId })
       : { ...projectedBase, replyPreview: send.replyPreview() };
-    const published: RoomChatMessage = { ...projected, name, avatarAccent, avatarColorKey, avatarUrl };
+    const published: RoomChatMessage = {
+      ...projected,
+      name,
+      avatarAccent,
+      avatarColorKey,
+      avatarUrl,
+      ...(authorUser?.hatWorn === undefined ? {} : { hat: authorUser.hatWorn })
+    };
     if (!message.idempotencyReplay) {
       if (deps.directEmit) deps.broadcastChatMessage(roomId, published);
       deps.scheduleLinkPreview(roomId, message.id, text);

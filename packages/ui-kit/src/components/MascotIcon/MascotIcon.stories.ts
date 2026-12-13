@@ -13,6 +13,7 @@ const meta = {
           '',
           '- Use the original colour and choose `blink`, `look` or `scare` for the expression, or `still` where motion would distract, as in an avatar.',
           '- `tone: brand` keeps the VoiceRoom volt in every theme: it is the official account avatar.',
+          '- `festive` puts on the New Year hat (red, worn over one ear) during the season. It is not drawn for `scare`.',
           '- Set `size` for the available space and keep any surrounding action independently labelled.'
         ].join('\n')
       }
@@ -30,4 +31,5 @@ type Story = StoryObj<typeof meta>;
 export const Blink: Story = { args: { variant: 'blink' } };
 export const Look: Story = { args: { variant: 'look' } };
 export const Scare: Story = { args: { variant: 'scare' } };
+export const Festive: Story = { args: { variant: 'still', festive: true, size: 96 } };
 export const Brand: Story = { args: { variant: 'still', tone: 'brand', size: 36 } };

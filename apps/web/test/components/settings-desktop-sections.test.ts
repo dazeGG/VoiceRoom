@@ -70,8 +70,10 @@ test('a desktop build with no optional settings still has an application section
   window.voiceRoomDesktop = { isDesktop: true, version: '1.8.0', buildHash: '41c913b0' };
   const nav = await renderSettings();
 
-  await userEvent.click(nav.getByRole('button', { name: 'Приложение' }));
-  expect(screen.getByText('Сборка 1.8.0 · 41c913b0')).toBeTruthy();
+  const app = nav.getByRole('button', { name: 'Приложение' });
+  await userEvent.click(app);
+  expect(app.getAttribute('aria-current')).toBe('page');
+  expect(screen.queryByText(/^Сборка /)).toBeNull();
 });
 
 test('«Написать разработчику» sits at the foot of the sections and asks to open the chat', async () => {

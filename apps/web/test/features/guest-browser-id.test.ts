@@ -102,6 +102,7 @@ test('account and guest joins share the existing profile id without changing cre
       nativeVoiceOwnerV2: true,
       nativeVoiceMixedV1: true,
       nativeVoicePolicyUpdates: true,
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       guestId: id,
       clientId: id
     }
@@ -124,7 +125,8 @@ test('unavailable storage does not block a voice join or fabricate a stable id',
       nativeVoiceReceive: true,
       nativeVoiceOwnerV2: true,
       nativeVoiceMixedV1: true,
-      nativeVoicePolicyUpdates: true
+      nativeVoicePolicyUpdates: true,
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
     });
   } finally {
     get.mockRestore();

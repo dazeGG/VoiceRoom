@@ -37,6 +37,10 @@
   border-bottom: 1px solid var(--vr-line);
 }
 
+.dm-view__header--festive {
+  min-block-size: var(--vr-room-head-h);
+}
+
 .dm-view__panes {
   --splitter-height: 100%;
   flex: 1;

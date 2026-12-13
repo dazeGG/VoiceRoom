@@ -17,6 +17,7 @@ const meta = {
           '- Use `primary` once per screen, for the main action.',
           '- Use `ghost` for an ordinary action.',
           '- Use `outline` for a second path next to primary.',
+          '- Use `dashed` for an optional preview, paired with `pill` for an avatar action.',
           '- Use `plain` for a tertiary action with no background.',
           '- Use `soft` for a positive action that is not the main one («Добавить в друзья» (Add as friend)).',
           '- Use `highlight` for a secondary action with accent text and icon, a tinted fill and an animated border.',
@@ -36,7 +37,7 @@ const meta = {
   argTypes: {
     variant: {
       control: 'select',
-      options: ['primary', 'ghost', 'outline', 'plain', 'soft', 'highlight', 'danger', 'danger-ghost']
+      options: ['primary', 'ghost', 'outline', 'dashed', 'plain', 'soft', 'highlight', 'danger', 'danger-ghost']
     },
     size: { control: 'inline-radio', options: ['sm', 'md', 'lg', 'xl'] }
   },
@@ -54,6 +55,14 @@ export const Primary: Story = {};
 export const Ghost: Story = { args: { variant: 'ghost' } };
 export const ExtraSmall: Story = { args: { size: 'xs' } };
 export const Outline: Story = { args: { variant: 'outline' } };
+export const Dashed: Story = {
+  args: { variant: 'dashed', size: 'xs', pill: true },
+  render: (args) => ({
+    components: { Button },
+    setup: () => ({ args }),
+    template: '<Button v-bind="args">Примерить шапку</Button>'
+  })
+};
 export const Plain: Story = { args: { variant: 'plain' } };
 export const Soft: Story = { args: { variant: 'soft' } };
 export const Highlight: Story = {

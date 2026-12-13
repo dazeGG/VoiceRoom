@@ -3,6 +3,7 @@
 
 import { Type, type Static } from 'typebox';
 import { Value } from 'typebox/value';
+import { HatId } from './hats.ts';
 import { Failure, Nullable, Ok } from './http.ts';
 import { AttachmentContext, AttachmentKind, AttachmentState } from './media.ts';
 import { ContactDecision } from './privacy.ts';
@@ -83,6 +84,8 @@ export const RoomMessage = Type.Object({
   avatarAccent: Nullable(Type.String()),
   avatarColorKey: Type.String(),
   avatarUrl: Nullable(Type.String()),
+  /** The author's hat worn in the New Year season (contracts/hats.ts). */
+  hat: Type.Optional(Nullable(HatId)),
   createdAt: Type.Number(),
   editedAt: Nullable(Type.Number()),
   expiresAt: Type.Optional(Nullable(Type.Number())),
@@ -307,7 +310,8 @@ export const RoomHistoryMessage = Type.Object({
     name: Type.String(),
     avatarColorKey: Nullable(Type.String()),
     avatarUrl: Nullable(Type.String()),
-    avatarAccent: Nullable(Type.String())
+    avatarAccent: Nullable(Type.String()),
+    hat: Type.Optional(Nullable(HatId))
   }),
   expiresAt: Type.Optional(Nullable(Type.Number()))
 });

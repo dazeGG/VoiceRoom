@@ -199,6 +199,7 @@ The GitHub equivalent of GitLab CI/CD variables is here:
 | `LIVEKIT_LIMIT_BYTES_PER_SEC` | `0` | LiveKit backstop on top of `MAX_VOICE_PEERS`: when media traffic (in + out) exceeds this many bytes per second, new joins get 503 and calls already in progress stay. `0` turns it off. |
 | `MAX_EMPTY_ROOMS_PER_IP` | `3` | Legacy limit of temporary empty rooms per IP. |
 | `MAX_TEMP_ROOMS_PER_IP` | optional | New explicit limit of temporary rooms per IP. |
+| `MAX_KEYED_ROOMS_PER_IP` | `10` | Limit of live widget rooms opened with a site's room key, per IP. `0` removes the limit. |
 | `MAX_STATIC_ROOMS_PER_USER` | `3` | Limit of persistent rooms per account. |
 | `ROOM_IDLE_TTL_MS` | `900000` | TTL of an empty dynamic room. |
 | `ROOM_PRUNE_INTERVAL_MS` | `60000` | Interval of soft-cleanup for expired messages / idle dynamic rooms. |

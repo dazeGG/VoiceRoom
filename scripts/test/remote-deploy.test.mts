@@ -105,6 +105,103 @@ exec /bin/grep "$@"
 }
 
 test(
+  'rollback resolves the managed logging override using only profiles in the restored checkout',
+  { skip: !linuxBash },
+  (t) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-room-profile-rollback-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const bin = path.join(root, 'bin');
+    fs.mkdirSync(bin);
+    const command = (name: string, script: string) =>
+      fs.writeFileSync(path.join(bin, name), `#!/bin/bash\nset -eu\n${script}\n`, { mode: 0o755 });
+    const base =
+      [
+        'services:',
+        ...[
+          'postgres',
+          'migrate',
+          'media-init',
+          'api',
+          'message-delivery',
+          'notification-delivery',
+          'media-processing',
+          'media-maintenance',
+          'media-reconciliation',
+          'caddy',
+          'livekit',
+          'livekit-gate'
+        ].map((name) => `  ${name}: {image: test}`)
+      ].join('\n') + '\n';
+    fs.writeFileSync(path.join(root, 'docker-compose.yml'), base);
+    fs.writeFileSync(path.join(root, 'previous.yml'), base);
+    fs.writeFileSync(path.join(root, 'next.yml'), base + '  umami: {image: test, profiles: [site-analytics]}\n');
+    fs.copyFileSync(
+      path.resolve(import.meta.dirname, '../../config/logging/compose.override.yml'),
+      path.join(root, 'docker-compose.override.yml')
+    );
+    fs.writeFileSync(path.join(root, '.env'), envOf('previous') + 'COMPOSE_PROFILES=site-analytics\n');
+    command('bash', 'exit 0'); // Installed logging gate and static publishers.
+    command('python3', 'exit 0'); // Widget compatibility is independent of the model.
+    command(
+      'git',
+      `case "$1" in
+    rev-parse) echo previous-commit ;;
+    checkout)
+      if [[ "$4" == previous-commit ]]; then
+        cp previous.yml docker-compose.yml
+      else
+        cp next.yml docker-compose.yml
+      fi ;;
+  esac`
+    );
+    command(
+      'docker',
+      `
+    if [[ "$*" == "compose -f docker-compose.yml config --environment" ]]; then
+      cat .env
+      exit 0
+    fi
+    if [[ "$*" == "compose -f docker-compose.yml config --profiles" ]]; then
+      if grep -q '^  umami:' docker-compose.yml; then echo site-analytics; fi
+      exit 0
+    fi
+    if [[ "$1" == compose ]]; then
+      profiles=\${COMPOSE_PROFILES-$(sed -n 's/^COMPOSE_PROFILES=//p' .env)}
+      if ! grep -q '^  umami:' docker-compose.yml && grep -q '^  umami:' docker-compose.override.yml && [[ "$profiles" == site-analytics ]]; then
+        echo 'installed override enables Umami without an image' >&2
+        exit 1
+      fi
+      case "$2" in
+        up)
+          printf 'up profiles=%s\\n' "$profiles" >> calls
+          if [[ "$*" == *--wait* ]]; then exit 1; fi ;;
+        ps)
+          if [[ "$*" == *livekit ]]; then printf '%064d\\n' 0; fi ;;
+        exec) echo 'database dump' ;;
+      esac
+    elif [[ "$1" == inspect ]]; then
+      echo syslog
+    fi
+  `
+    );
+    const result = spawnSync('/bin/bash', [deployScript, root, 'next-commit', 'test-api', 'test-worker', 'test-web'], {
+      env: {
+        ...process.env,
+        COMPOSE_PROFILES: undefined,
+        PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
+        REQUIRE_PERSISTENT_LOGS: '1'
+      },
+      encoding: 'utf8'
+    });
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /restoring previous-commit/);
+    assert.doesNotMatch(result.stderr, /rollback stack restoration failed|without an image/);
+    assert.equal(fs.readFileSync(path.join(root, 'calls'), 'utf8'), 'up profiles=site-analytics\nup profiles=\n');
+    assert.match(fs.readFileSync(path.join(root, '.env'), 'utf8'), /^COMPOSE_PROFILES=site-analytics$/m);
+  }
+);
+
+test(
   "a rollout keeps another stack's current and previous release images on a shared host",
   { skip: !linuxBash },
   (t) => {

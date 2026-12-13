@@ -6,6 +6,7 @@ import { installCallPorts } from '@voiceroom/call/engine/ports';
 import { createWebCallPorts } from './features/room/adapters/web-call-ports';
 import { createAppRouter, loadFailedPagesInFull } from './router';
 import { installScrollbarVisibility } from './platform/scrollbar-visibility';
+import { startConversionCapture } from './platform/conversion-capture';
 import { startDesktopTelemetry } from './platform/desktop-telemetry';
 import { startWebVitals } from './platform/web-vitals';
 import { useCallActivityStore } from './shared/call-activity.store';
@@ -24,6 +25,7 @@ installScrollbarVisibility(document);
 const router = createAppRouter();
 const app = createApp(App).use(pinia).use(router);
 loadFailedPagesInFull(router);
+startConversionCapture(router);
 // The first route is known before the shell renders, so a phone never sees the
 // block screen of a route it may open. It mounts also when that route failed.
 const mount = () => app.mount('#app');

@@ -163,7 +163,7 @@ test('friend rows open an actions menu with a context click or keyboard and open
 
     await page.getByRole('button', { name: 'Свернуть боковую панель' }).click();
     await expect(separator).toBeHidden();
-    await page.locator('.sidebar-rail').locator('.sidebar__brand-mark').hover({ force: true });
+    await page.locator('.sidebar-rail__brand').hover({ force: true });
     await expect(page.locator('#lobby-sidebar')).toHaveCSS('opacity', '1');
     await friendRow.click({ button: 'right' });
     await expect(menu).toBeVisible();

@@ -6,7 +6,7 @@ import { sql } from 'kysely';
 import type { AdminActionEntry, AdminActionKind } from '@voiceroom/shared/contracts/admin';
 import type { AccountBadge } from '@voiceroom/shared/contracts/users';
 import { isStaffRole, type StaffRole } from '@voiceroom/shared/contracts/staff';
-import { kyselyOn } from '../../platform/db/kysely.ts';
+import { kyselyOn, type DatabaseTransaction } from '../../platform/db/kysely.ts';
 
 const ACTIONS = new Set<string>([
   'block',
@@ -21,6 +21,18 @@ const ACTIONS = new Set<string>([
   'support_resolve'
 ] satisfies AdminActionKind[]);
 const isAction = (value: string): value is AdminActionKind => ACTIONS.has(value);
+
+export async function auditPersonRead(db: DatabaseTransaction, actor: string, ref: string, asOf: Date) {
+  await db
+    .insertInto('admin_actions')
+    .values({
+      admin_user_id: actor,
+      target_person_ref: ref,
+      action: 'person_detail_read',
+      created_at: asOf
+    })
+    .execute();
+}
 
 export interface AdminActionInput {
   adminUserId: string;

@@ -79,3 +79,29 @@ test('a failed sign-out keeps the account signed in and reports the failure', as
   expect(app.session.user?.login).toBe('anya');
   expect(app.session.consumeExpectedSessionEnd()).toBe(false);
 });
+
+test('registration retires the submitted browser key only when the server claims it', async () => {
+  const guestId = '631acf39-373d-4c5d-bd97-18b20c3b853c';
+  const user = authUser();
+  const { register, login } = await import('../../src/api/auth.ts');
+  const input = { login: user.login, password: 'password123' };
+  const key = 'voice-room:guest-id';
+  localStorage.setItem(key, guestId);
+  const first = stubFetch({
+    'POST /api/auth/register': { status: 201, body: { ok: true, user } },
+    'POST /api/auth/whats-new/seen': { body: { ok: true, whatsNew: { lastSeen: null } } },
+    'POST /api/auth/login': { body: { ok: true, user } }
+  });
+  await register(input);
+  await login(input);
+  expect(first.calls[0]?.body).toEqual({ ...input, guestId });
+  expect(first.calls[2]?.body).toEqual({ ...input, guestId });
+  expect(localStorage.getItem(key)).toBe(guestId);
+
+  stubFetch({
+    'POST /api/auth/register': { status: 201, body: { ok: true, user, guestIdClaimed: true } },
+    'POST /api/auth/whats-new/seen': { body: { ok: true, whatsNew: { lastSeen: null } } }
+  });
+  await register(input);
+  expect(localStorage.getItem(key)).toBeNull();
+});

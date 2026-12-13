@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Callout, MascotIcon } from '@voiceroom/ui-kit/components';
+import { Button, Callout, MascotIcon, Snowfall } from '@voiceroom/ui-kit/components';
 import { t } from '@/shared/i18n';
 import LanguageControl from '@/shared/i18n/LanguageControl.vue';
 import { ArrowRight } from '@lucide/vue';
@@ -12,6 +12,7 @@ import type { AuthMode } from '@/features/auth/auth-mode';
 import { useSessionStore } from '@/features/auth/session.store';
 import { markInAppRoomNavigation } from '@/platform/open-in-app';
 import { APP_HOME } from '@/shared/app-home';
+import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { lazyPage } from '@/shared/components/lazy-page';
 import LegalLinks from '@/shared/components/LegalLinks.vue';
 import Topbar from '@/shared/components/Topbar.vue';
@@ -38,6 +39,7 @@ const LobbyPage = lazyPage(() => import('./LobbyPage.vue'));
 const route = useRoute();
 const router = useRouter();
 const session = useSessionStore();
+const appearance = useAppearanceStore();
 const page = usePageStore();
 const toasts = useToastsStore();
 const push = usePushNotificationsStore();
@@ -136,7 +138,7 @@ async function createTempRoom(): Promise<void> {
   try {
     const roomId = await createRoom({ isStatic: false });
     rememberGuestRoomCreated();
-    openRoom(roomId);
+    openRoom(roomId, 'created');
   } catch (error) {
     creatingTemp.value = false;
     showToast(error instanceof Error && error.message ? error.message : t('Не удалось создать комнату'));
@@ -151,7 +153,7 @@ function handleJoinRoom(): void {
     return;
   }
   joining.value = true;
-  openRoom(roomId);
+  openRoom(roomId, 'join');
 }
 
 async function handleLogout(): Promise<void> {
@@ -167,8 +169,8 @@ async function handleLogout(): Promise<void> {
   }
 }
 
-function openRoom(roomId: string): void {
-  markInAppRoomNavigation();
+function openRoom(roomId: string, reason: 'created' | 'join'): void {
+  markInAppRoomNavigation(reason);
   window.location.href = `/r/${encodeURIComponent(roomId)}`;
 }
 
@@ -231,9 +233,10 @@ function switchAuthMode(mode: AuthMode): void {
     @logout="handleLogout"
     @toast="showToast"
   />
-  <div v-else class="app-shell">
+  <div v-else class="app-shell landing">
+    <div v-if="appearance.festiveDecor" class="landing__snow"><Snowfall /></div>
     <div class="landing__container">
-      <Topbar :label="t('Новая голосовая комната')">
+      <Topbar :label="t('Новая голосовая комната')" :festive="appearance.festiveDecor">
         <nav class="landing__auth" :aria-label="t('Аккаунт')">
           <RouterLink class="landing__login" :to="{ path: APP_HOME, query: { auth: 'login' } }"
             >{{ t('Войти') }} <ArrowRight :size="15" aria-hidden="true"

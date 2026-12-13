@@ -19,7 +19,7 @@ import {
 import { setServerConnectionStatus, setVoiceConnectionStatus } from '../ui/status';
 import { showToast } from '../ui/toast';
 import { applyRoomDeleted, applyRoomUpdated } from './lifecycle';
-import { createParticipant, removePeer, syncPeers, updateParticipant } from './participants';
+import { createParticipant, markHatDrop, removePeer, syncPeers, updateParticipant } from './participants';
 import { postState } from './presence';
 import { applyOwnerSeat, requireBrowserMedia, revokeOwnerSeat } from '../services/native-voice-owner';
 import { advanceMediaOwnersRoom, applyMediaOwners } from '../core/media-owners';
@@ -149,7 +149,7 @@ export function createVoiceEventHandler(room: {
 
     if (event.type === 'room.peer.joined') {
       if (event.payload.peer?.id) state.serverPeerIds.add(event.payload.peer.id);
-      createParticipant({ ...event.payload.peer, screenAuthoritative: true });
+      markHatDrop(createParticipant({ ...event.payload.peer, screenAuthoritative: true }));
       syncLiveKitParticipantById(event.payload.peer?.id);
       syncNativeVoiceReceive();
       playPeerJoinCue(event.payload.peer?.id);

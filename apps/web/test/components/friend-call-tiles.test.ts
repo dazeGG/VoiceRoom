@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/vue';
+import { fireEvent, screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { state } from '@voiceroom/call/engine/core/room-runtime.store';
@@ -13,9 +13,9 @@ import { installWebCallPortsForTest } from '../helpers/call-ports';
 import { stubOverlayDom } from '../helpers/overlay-dom';
 import { renderWithApp } from '../helpers/render';
 
-test('a friend call renders my tile before the peer tile', () => {
+test('a friend call renders my tile before the peer tile', async () => {
   const avatar = { avatarColorKey: 'blue', avatarAccent: null, avatarUrl: null };
-  render(FriendCallTiles, {
+  await renderWithApp(FriendCallTiles, {
     props: {
       self: { id: 'self', displayName: 'Анна', ...avatar },
       peer: { id: 'peer', displayName: 'Борис', ...avatar },

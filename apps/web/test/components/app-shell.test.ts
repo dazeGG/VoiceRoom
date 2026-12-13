@@ -5,14 +5,19 @@
 import { render, screen } from '@testing-library/vue';
 import { createPinia, setActivePinia } from 'pinia';
 import { createMemoryHistory } from 'vue-router';
-import { beforeEach, expect, test, vi } from 'vitest';
+import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { nextTick } from 'vue';
 import type { PlatformPolicy } from '@voiceroom/shared/platform-class';
+import { resetCueFilesForTest } from '@voiceroom/call/engine/media/cue-files';
+import { startCallRingback } from '@voiceroom/call/engine/media/cues';
 import App from '../../src/App.vue';
 import { useAppUpdateStore } from '../../src/features/app-update/app-update.store.ts';
 import { useCallActivityStore } from '../../src/shared/call-activity.store.ts';
 import { createAppRouter } from '../../src/router.ts';
 import type * as DesktopBoundary from '../../src/platform/desktop-boundary.ts';
+import { useAppearanceStore } from '../../src/shared/appearance/appearance.store';
 import { stubFetch } from '../fixtures/fetch.ts';
+import { installWebCallPortsForTest } from '../helpers/call-ports';
 
 const platform = vi.hoisted(() => ({ desktop: true }));
 const captureTelemetry = vi.hoisted(() => ({ noteWakeUnlock: vi.fn() }));
@@ -67,6 +72,66 @@ test('a phone opening an account page gets the block screen, not the page', asyn
 test('a desktop loads the account marks', async () => {
   await openApp('/licenses');
   await vi.waitFor(() => expect(fetched.calls.map((call) => call.url)).toEqual(['/api/badges']));
+});
+
+test('outgoing calls play the same recording during and outside the New Year season', async () => {
+  localStorage.setItem('voiceroom.newYearSounds', 'true');
+  onTestFinished(() => {
+    localStorage.removeItem('voiceroom.newYearSounds');
+    resetCueFilesForTest();
+  });
+  const { pinia } = await openApp('/licenses');
+  await installWebCallPortsForTest();
+  const appearance = useAppearanceStore(pinia);
+  const recording = { duration: 3.6 };
+  const source = { buffer: null, start: vi.fn(), stop: vi.fn(), connect() {}, addEventListener() {} };
+  const node = {
+    gain: { value: 1, setValueAtTime() {}, cancelScheduledValues() {} },
+    threshold: { value: 0 },
+    knee: { value: 0 },
+    ratio: { value: 0 },
+    attack: { value: 0 },
+    release: { value: 0 },
+    connect() {},
+    disconnect() {}
+  };
+  vi.stubGlobal(
+    'AudioContext',
+    class {
+      state = 'running';
+      currentTime = 0;
+      destination = node;
+      createGain = () => node;
+      createDynamicsCompressor = () => node;
+      createBufferSource = () => source;
+      decodeAudioData = async () => recording;
+    }
+  );
+  const cueUrls: string[] = [];
+  const apiFetch = fetched.fetchMock;
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+    if (typeof input === 'string' && input.includes('/ringback.ogg')) {
+      cueUrls.push(input);
+      return Promise.resolve(new Response(new ArrayBuffer(8)));
+    }
+    return apiFetch(input, init);
+  });
+
+  for (const inSeason of [false, true]) {
+    resetCueFilesForTest();
+    appearance.newYearSeason = inSeason;
+    await nextTick();
+    expect(appearance.festiveDecor).toBe(inSeason);
+    const call = new AbortController();
+    await startCallRingback(call.signal);
+    call.abort();
+  }
+  expect(cueUrls).toEqual([
+    expect.stringMatching(/\/standard\/ringback\.ogg(?:\?|$)/),
+    expect.stringMatching(/\/standard\/ringback\.ogg(?:\?|$)/)
+  ]);
+  expect(source.start).toHaveBeenCalledTimes(2);
+  expect(source.buffer).toBe(recording);
 });
 
 test('a phone following a link off a mobile route gets the block screen there', async () => {

@@ -1,13 +1,14 @@
 <script setup lang="ts">
-// The account's dialogs over the lobby: settings, the sign-in alert, "what's
-// new" and the desktop app prompt, all driven by AccountPrompts.
+import { onMounted, onUnmounted } from 'vue';
 import type { AuthUser, OwnedRoom } from '@/api/auth';
 import type { PublicUser } from '@/api/friends';
+import { useHatSectionStore } from '@/entities/hats/hat-section.store';
 import AppBenefitsModal from '@/shared/components/AppBenefitsModal.vue';
 import type { AccountPrompts, SecurityHighlight } from '../model/use-account-prompts';
 import type { ToastOptions } from '../model/toasts.store';
-import type { WhatsNewAction } from '../model/whats-new';
+import { WHATS_NEW_SLIDES } from '../model/whats-new';
 import LoginAlertDialog from './LoginAlertDialog.vue';
+import NewYear2027Dialog from './NewYear2027Dialog.vue';
 import SettingsModal from './SettingsModal.vue';
 import WhatsNewDialog from './WhatsNewDialog.vue';
 
@@ -22,7 +23,17 @@ const props = defineProps<{
 // The refs the dialogs write back through v-model and their open-change events.
 const { settingsTab, loginAlertOpen, whatsNewOpen } = props.prompts;
 
+const hatSection = useHatSectionStore();
 const emit = defineEmits<{ toast: [message: string, options?: ToastOptions]; logout: []; writeDeveloper: [] }>();
+
+onMounted(() => window.addEventListener('storage', props.prompts.syncNewYearSeen));
+onUnmounted(() => window.removeEventListener('storage', props.prompts.syncNewYearSeen));
+
+function chooseNewYearHat(): void {
+  props.prompts.openSettings();
+  hatSection.request();
+  props.prompts.closeNewYear();
+}
 </script>
 
 <template>
@@ -45,9 +56,17 @@ const emit = defineEmits<{ toast: [message: string, options?: ToastOptions]; log
     @toast="(message, options) => emit('toast', message, options)"
   />
   <WhatsNewDialog
-    :paused="prompts.loginAlertOpen.value"
-    @act="(action: WhatsNewAction) => (action === 'privacy' ? prompts.openPrivacySettings() : emit('writeDeveloper'))"
+    v-if="WHATS_NEW_SLIDES"
+    :slides="WHATS_NEW_SLIDES"
+    :paused="prompts.loginAlertOpen.value || prompts.newYearOpen.value"
+    @act="hatSection.request"
     @open-change="(open: boolean) => (whatsNewOpen = open)"
+  />
+  <NewYear2027Dialog
+    :open="prompts.newYearOpen.value"
+    :user="user"
+    @close="prompts.closeNewYear"
+    @choose-hat="chooseNewYearHat"
   />
   <AppBenefitsModal :open="prompts.appPromptOpen.value" @close="prompts.closeAppPrompt" />
 </template>

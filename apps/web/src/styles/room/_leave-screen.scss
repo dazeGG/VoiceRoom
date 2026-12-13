@@ -34,6 +34,13 @@
   font-family: var(--font-ui);
 }
 
+.leave-screen__avatar {
+  display: flex;
+  justify-content: center;
+  // Room for the hat above the avatar.
+  padding-top: var(--space-24);
+}
+
 .leave-screen__title {
   margin: 0;
   color: var(--vr-text);

@@ -98,6 +98,7 @@ async function invite(userId: string, name: string): Promise<void> {
               :src="friend.user.avatarUrl"
               :background="friend.user.avatarAccent || undefined"
               :color-key="friend.user.avatarColorKey"
+              :hat="friend.user.hat"
               :size="28"
               :online="presenceOf(friend) === 'online'"
               :afk="presenceOf(friend) === 'away'"

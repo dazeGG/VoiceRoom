@@ -1,0 +1,11 @@
+.ui-table-scroll {
+  max-inline-size: 100%;
+  overflow: auto;
+  border-radius: inherit;
+  background: var(--vr-surface);
+
+  &:focus-visible {
+    outline: var(--space-2) solid var(--vr-accent);
+    outline-offset: calc(-1 * var(--space-2));
+  }
+}

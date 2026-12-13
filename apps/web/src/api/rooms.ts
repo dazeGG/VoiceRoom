@@ -1,3 +1,4 @@
+import { guestBrowserId } from '../entities/room/guest-id';
 import { t } from '@/shared/i18n';
 import { Done } from '@voiceroom/shared/contracts/http';
 import type { Static } from 'typebox';
@@ -115,13 +116,15 @@ export interface HistoryPageRequest {
 
 export async function createRoom(options: Omit<CreateRoomBody, 'proof'> = {}): Promise<string> {
   const proof = await createRoomProof();
+  const guestId = guestBrowserId();
   const room = await api.post(
     '/api/rooms',
     RoomCreated,
     {
       isStatic: Boolean(options.isStatic),
       name: options.name ?? '',
-      proof
+      proof,
+      ...(guestId && { guestId })
     },
     { bodySchema: CreateRoomBody }
   );
@@ -237,6 +240,7 @@ function roomMessageFromHistory(roomId: string, message: RoomHistoryMessage): Ch
     avatarColorKey: author.avatarColorKey ?? '',
     avatarUrl: author.avatarUrl,
     avatarAccent: author.avatarAccent,
+    hat: author.hat ?? null,
     text: projectRoomMessageContent(content, 'text' in content ? content.text : ''),
     content: structured,
     createdAt: message.createdAt ?? Date.now(),

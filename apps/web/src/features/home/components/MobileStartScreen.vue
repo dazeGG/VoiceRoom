@@ -20,7 +20,7 @@ async function createTempRoom(): Promise<void> {
   creating.value = true;
   try {
     const roomId = await createRoom({ isStatic: false });
-    markInAppRoomNavigation();
+    markInAppRoomNavigation('created');
     window.location.href = `/r/${encodeURIComponent(roomId)}`;
   } catch (error) {
     creating.value = false;

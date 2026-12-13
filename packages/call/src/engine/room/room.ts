@@ -27,7 +27,7 @@ import { applyServerMicrophoneMute, resetPushToTalkState, syncDeferredBrowserMic
 import { stopLocalScreenStream } from '../services/screen-share-service';
 import { stopLocalCamera } from '../services/camera-service';
 import { closeScreenView, refreshScreenStage } from '../ui/screen-view';
-import { createParticipant, removeAudioElements, updatePeerStatus } from './participants';
+import { createParticipant, markHatDrop, removeAudioElements, updatePeerStatus } from './participants';
 import {
   connectNativeOwner,
   connectLiveKitRoom,
@@ -49,7 +49,7 @@ import {
   syncNativeVoiceReceive
 } from '../services/native-voice-receive';
 import { relieveVideo } from '../services/video-relief';
-import { clearAllPeerJoinCues, clearStreamViewerCues, playPeerCue } from '../media/cues';
+import { clearAllPeerJoinCues, clearStreamViewerCues, playPeerCue, preloadRoomCues } from '../media/cues';
 import { cancelScreenSourcePicker } from '../ui/screen-source-picker';
 import { syncDesktopGlobalHotkeys } from '../services/desktop-hotkey-service';
 import {
@@ -206,13 +206,15 @@ function showRoomModerationScreen(reason: 'banned' | 'kicked'): void {
 export async function joinRoom(
   event?: Event,
   onMissingMicrophone?: () => void,
-  onPrivateSeatRotated?: (seat: PrivateSeat) => void
+  onPrivateSeatRotated?: (seat: PrivateSeat) => void,
+  explicit = Boolean(event)
 ): Promise<void> {
   event?.preventDefault();
   if (state.joined || state.connecting) return;
 
+  preloadRoomCues();
   const generation = ++joinAttemptGeneration;
-  const attempt = performJoinRoom(generation, onMissingMicrophone, onPrivateSeatRotated);
+  const attempt = performJoinRoom(generation, explicit, onMissingMicrophone, onPrivateSeatRotated);
   activeJoinAttempt = attempt;
   try {
     await attempt;
@@ -247,6 +249,7 @@ export async function reconnectRoomVoice(): Promise<void> {
 
 async function performJoinRoom(
   generation: number,
+  explicit: boolean,
   onMissingMicrophone?: () => void,
   onPrivateSeatRotated?: (seat: PrivateSeat) => void
 ): Promise<void> {
@@ -351,8 +354,10 @@ async function performJoinRoom(
       name,
       avatarAccent: getCallPorts().identity.current().profile?.avatarAccent || '',
       avatarColorKey: getCallPorts().identity.current().profile?.avatarColorKey || '',
-      avatarUrl: getCallPorts().identity.current().profile?.avatarUrl || ''
+      avatarUrl: getCallPorts().identity.current().profile?.avatarUrl || '',
+      hat: getCallPorts().identity.current().profile?.hat ?? null
     });
+    markHatDrop(state.self);
     updatePeerStatus(state.self);
 
     const realtime = getCallPorts().transport.realtime;
@@ -458,8 +463,20 @@ async function performJoinRoom(
       detachConnState();
       detachVoiceEvents();
     };
-    const joinSeat = () =>
-      realtime.join({ roomId: state.roomId, peerId: state.peerId, sessionToken: state.sessionToken, name }, callId);
+    let explicitSeatJoin = explicit && !callId;
+    const joinSeat = () => {
+      realtime.join(
+        {
+          roomId: state.roomId,
+          peerId: state.peerId,
+          sessionToken: state.sessionToken,
+          name,
+          ...(explicitSeatJoin && { explicit: true })
+        },
+        callId
+      );
+      explicitSeatJoin = false;
+    };
     const waitPrivateReceipt = () =>
       callId && waitForPrivateJoin
         ? waitForPrivateJoin(callId, state.sessionToken, AbortSignal.timeout(10_000))
@@ -884,7 +901,7 @@ export async function handleLeaveButtonClick(): Promise<void> {
  * the reload joins in the browser.
  */
 export async function rejoinRoomSignedIn(roomId: string): Promise<void> {
-  getCallPorts().platform.prepareRoomNavigation();
+  getCallPorts().platform.prepareRoomNavigation('return');
   try {
     if (state.joined || state.localStream || state.connecting) {
       playPeerCue('leave');

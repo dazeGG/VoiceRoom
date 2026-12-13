@@ -42,6 +42,21 @@ function send(
 }
 
 describe('widget loader', () => {
+  it('hands the room key and guest name of the host page to the frame, and refuses a malformed key', () => {
+    const mount = (attributes: Record<string, string>) => {
+      const host = document.createElement('div');
+      Object.assign(host.dataset, { config: encodeWidgetConfig(defaultWidgetConfig) }, attributes);
+      document.body.append(host);
+      disposals.push(mountWidget(host, 'https://voice.test'));
+      return parseWidgetBootstrap(new URL(host.querySelector('iframe')?.src ?? '').hash).entry;
+    };
+    const roomKey = 'k'.repeat(32);
+    expect(mount({ roomKey, guestName: ' Маша ', autoJoin: '' })).toEqual({ roomKey, name: 'Маша', autoJoin: true });
+    expect(mount({ roomKey, guestName: '' })).toEqual({ roomKey });
+    expect(mount({ guestName: 'Маша' })).toBeUndefined();
+    expect(() => mount({ roomKey: 'short' })).toThrow('Invalid widget entry');
+  });
+
   it('keeps the floating launcher below its frame and leaves the surrounding host clickable', () => {
     const { host, frame, button } = create({
       corner: 'top-left',

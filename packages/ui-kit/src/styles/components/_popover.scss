@@ -19,7 +19,7 @@
 }
 
 .popover__panel {
-  z-index: 50;
+  z-index: var(--vr-layer-popover);
   --popover-available-height: var(--reka-popover-content-available-height);
   box-sizing: border-box;
   display: grid;
@@ -58,7 +58,7 @@
 }
 
 .popover__panel--floating {
-  z-index: 150;
+  z-index: var(--vr-layer-floating);
 }
 
 .popover__panel--flush {

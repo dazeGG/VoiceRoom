@@ -7,6 +7,7 @@ import type { DirectMessage as StoredDirectMessage } from '../social/social-reco
 import type { Logger } from 'pino';
 import { LOG_EVENTS } from '../../lib/log-events.ts';
 import type { RoomPresence, RosterPeer } from '../../realtime/room-presence.ts';
+import type { HatId } from '@voiceroom/shared/contracts/hats';
 import { avatarUrl } from '../../lib/avatar-url.ts';
 import { publicLobbyRoom, publicPeer, type StoredRoom } from './room-views.ts';
 import { markOwnershipFinalized } from './peer-eviction.ts';
@@ -28,6 +29,7 @@ export interface ProfileUser {
   avatarKey?: string | null;
   avatarAccent?: string | null;
   avatarColorKey?: string | null;
+  hatWorn?: HatId | null;
   [key: string]: unknown;
 }
 
@@ -77,6 +79,7 @@ export function createRoomLifecycle(deps: RoomLifecycleDeps) {
         peer.avatarAccent = user.avatarAccent || null;
         peer.avatarColorKey = user.avatarColorKey || peer.avatarColorKey;
         peer.avatarUrl = url;
+        if (user.hatWorn !== undefined) peer.hat = user.hatWorn;
         presence.publish(roomId, buildServerEnvelope('room.peer.updated', { roomId, peer: publicPeer(peer, roomId) }));
         deps.runtime()?.scheduleSummaryBroadcast(roomId);
       }

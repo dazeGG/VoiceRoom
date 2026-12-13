@@ -16,7 +16,11 @@ import { loadFailure, type LoadFailure } from './load-failure.ts';
 export function useAdminResource<T>(
   fetcher: () => Promise<T>,
   deps: readonly WatchSource<unknown>[],
-  { failureText, refreshMs }: { failureText: string; refreshMs?: MaybeRefOrGetter<number | undefined> }
+  {
+    failureText,
+    refreshMs,
+    refreshOnFocus
+  }: { failureText: string; refreshMs?: MaybeRefOrGetter<number | undefined>; refreshOnFocus?: boolean }
 ) {
   const data: ShallowRef<T | null> = shallowRef(null);
   const failure = shallowRef<LoadFailure | null>(null);
@@ -74,10 +78,17 @@ export function useAdminResource<T>(
     schedulePolling(ms);
   }
 
+  function onFocus(): void {
+    if (busy.value || document.visibilityState !== 'visible') return;
+    reload();
+    schedulePolling(interval.value);
+  }
+
   watch(deps, reload);
   watch(interval, schedulePolling);
   onMounted(() => {
     reload();
+    if (refreshOnFocus) window.addEventListener('focus', onFocus);
     if (!refreshMs) return;
     schedulePolling(interval.value);
     document.addEventListener('visibilitychange', onVisibility);
@@ -86,6 +97,7 @@ export function useAdminResource<T>(
     round += 1;
     window.clearInterval(timer);
     document.removeEventListener('visibilitychange', onVisibility);
+    window.removeEventListener('focus', onFocus);
   });
 
   return { data, failure, busy, loadedAt, heardAt, reload, update };

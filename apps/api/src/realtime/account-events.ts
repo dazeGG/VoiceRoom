@@ -29,6 +29,7 @@ export type AccountMessage =
   | Tagged<'room.kicked' | 'room.banned', ServerEvents['room.kicked']>
   | Tagged<'account.login.new', ServerEvents['account.login.new']>
   | Tagged<'account.privacy.updated', ServerEvents['account.privacy.updated']>
+  | Tagged<'account.hats.updated', ServerEvents['account.hats.updated']>
   | Tagged<'account.login.resolved', ServerEvents['account.login.resolved']>
   | Tagged<'admin.reports', ServerEvents['admin.reports']>;
 
@@ -115,6 +116,8 @@ function toWsAccountEvent(message: AccountMessage): ServerEnvelope {
       });
     case 'account.login.new':
       return buildServerEnvelope('account.login.new', { alert: message.alert });
+    case 'account.hats.updated':
+      return buildServerEnvelope('account.hats.updated', { hats: message.hats });
     case 'account.privacy.updated':
       return buildServerEnvelope('account.privacy.updated', { privacy: message.privacy });
     case 'account.login.resolved':

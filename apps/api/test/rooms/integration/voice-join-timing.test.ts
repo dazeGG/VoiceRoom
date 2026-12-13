@@ -11,6 +11,7 @@ import {
   type FinishedVoiceSession
 } from '../../../src/domains/rooms/voice-session.repository.ts';
 import { runMigrations } from '../../../src/lib/migrate.ts';
+import { createMetricsHistoryService } from '../../../src/domains/admin/metrics-history.service.ts';
 import { noteVoiceReport, type VoicePeer } from '../../../src/realtime/voice-track.ts';
 import { createTestDatabase } from '../../db-harness.ts';
 import { queryRow } from '../../helpers/checked.ts';
@@ -77,7 +78,10 @@ test('past the kept days a stay forgets how its join went, with the rest of what
   const repository = createVoiceSessionRepository({ pool });
   await repository.recordSessions([stay(TIMING)]);
 
-  await repository.forgetRoomsBefore(new Date(Date.UTC(2027, 0, 1)));
+  await createMetricsHistoryService({ pool }).scrubVoice(
+    new Date(Date.UTC(2027, 0, 1)),
+    new Date(Date.UTC(2027, 3, 1))
+  );
 
   const row = await queryRow(
     pool,

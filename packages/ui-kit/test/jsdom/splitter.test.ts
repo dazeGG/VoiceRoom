@@ -8,6 +8,18 @@ import { stubSplitterLayout } from '../../../../apps/web/test/helpers/splitter-l
 
 stubOverlayDom();
 
+test('overlay content belongs to the group across both panels', () => {
+  stubSplitterLayout();
+  render(Splitter, {
+    props: { size: 248, minSize: 200, maxSize: 340, label: 'Размер панели' },
+    slots: { side: 'Друзья', default: 'Сообщения', overlay: '<span>Гирлянда</span>' }
+  });
+  const group = screen.getByRole('separator').parentElement;
+  expect(screen.getByText('Гирлянда').parentElement).toBe(group);
+  expect(group?.textContent).toContain('Друзья');
+  expect(group?.textContent).toContain('Сообщения');
+});
+
 const Panels = defineComponent({
   components: { Splitter },
   props: { collapsible: Boolean, vertical: Boolean },

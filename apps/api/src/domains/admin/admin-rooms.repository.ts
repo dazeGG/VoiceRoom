@@ -233,17 +233,14 @@ function stayEventKind(value: string): StayEventKind | null {
 
 /** A minute as the panel reads it, from its counts. A seat still held has them in memory, a finished one in its row. */
 export function minuteOfSample(sample: VoiceMinuteSample): VoiceMinute {
-  const { causes, polls, uplink, cpu } = sample;
+  const { causes, polls, cpu } = sample;
   return {
     at: sample.at,
     level: minuteLevel(polls),
     polls,
     ...(causes && causes.heard_badly + causes.hears_badly + causes.delay > 0 ? { causes } : {}),
-    heard: heardOf(sample.heard, sample.worstHeard),
+    ...minuteQuality(sample),
     heardBy: heardOf(sample.heardBy, sample.worstHeardBy),
-    uplinkLossPct: uplink.packets > 0 ? Math.round((uplink.lost / uplink.packets) * 1000) / 10 : null,
-    rttMs: averageOf(sample.rttMsSum, sample.rttPolls),
-    jitterBufferMs: averageOf(sample.jitterBufferMsSum, sample.jitterBufferPolls),
     transport: sample.transport,
     ...(sample.receiveEngine && { receiveEngine: sample.receiveEngine }),
     // Most clients say nothing of their computer, and a minute then carries nothing of it.
@@ -255,6 +252,50 @@ export function minuteOfSample(sample: VoiceMinuteSample): VoiceMinute {
           relieved: cpu.relieved
         }
       : {})
+  };
+}
+
+type MinuteQualityInput = Pick<
+  VoiceMinuteSample,
+  'heard' | 'worstHeard' | 'uplink' | 'rttMsSum' | 'rttPolls' | 'jitterBufferMsSum' | 'jitterBufferPolls'
+>;
+
+export function minuteQuality(sample: MinuteQualityInput) {
+  const { uplink } = sample;
+  return {
+    heard: heardOf(sample.heard, sample.worstHeard),
+    uplinkLossPct: uplink.packets > 0 ? Math.round((uplink.lost / uplink.packets) * 1000) / 10 : null,
+    rttMs: averageOf(sample.rttMsSum, sample.rttPolls),
+    jitterBufferMs: averageOf(sample.jitterBufferMsSum, sample.jitterBufferPolls)
+  };
+}
+
+export const QUALITY_SAMPLE_COLUMNS = [
+  'heard_packets',
+  'heard_lost',
+  'heard_concealed',
+  'heard_gaps',
+  'rtt_ms_sum',
+  'rtt_polls',
+  'jitter_buffer_ms_sum',
+  'jitter_buffer_polls',
+  'uplink_packets',
+  'uplink_lost'
+] as const;
+
+export function qualityInputOf(row: Record<(typeof QUALITY_SAMPLE_COLUMNS)[number], number>): MinuteQualityInput {
+  return {
+    heard: {
+      packets: row.heard_packets,
+      lost: row.heard_lost,
+      concealedSamples: row.heard_concealed,
+      gaps: row.heard_gaps
+    },
+    rttMsSum: row.rtt_ms_sum,
+    rttPolls: row.rtt_polls,
+    jitterBufferMsSum: row.jitter_buffer_ms_sum,
+    jitterBufferPolls: row.jitter_buffer_polls,
+    uplink: { packets: row.uplink_packets, lost: row.uplink_lost }
   };
 }
 
@@ -420,23 +461,13 @@ export function createAdminRoomsRepository({ pool }: { pool: pg.Pool }) {
         },
         worstHeard: worstOf(row.heard_worst_concealed_pct, row.heard_worst_gaps),
         worstHeardBy: worstOf(row.heard_by_worst_concealed_pct, row.heard_by_worst_gaps),
-        heard: {
-          packets: row.heard_packets,
-          lost: row.heard_lost,
-          concealedSamples: row.heard_concealed,
-          gaps: row.heard_gaps
-        },
+        ...qualityInputOf(row),
         heardBy: {
           packets: row.heard_by_packets,
           lost: row.heard_by_lost,
           concealedSamples: row.heard_by_concealed,
           gaps: row.heard_by_gaps
         },
-        rttMsSum: row.rtt_ms_sum,
-        rttPolls: row.rtt_polls,
-        jitterBufferMsSum: row.jitter_buffer_ms_sum,
-        jitterBufferPolls: row.jitter_buffer_polls,
-        uplink: { packets: row.uplink_packets, lost: row.uplink_lost },
         mic: {
           expectedMs: row.mic_expected_ms,
           deliveredMs: row.mic_delivered_ms,

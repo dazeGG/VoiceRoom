@@ -34,6 +34,7 @@ export type AccountFailure = Static<typeof AccountFailure>;
 
 export const SignedIn = Ok({ user: SelfUser });
 export type SignedIn = Static<typeof SignedIn>;
+export const Registered = Ok({ user: SelfUser, guestIdClaimed: Type.Optional(Type.Boolean()) });
 
 export const Me = Ok({ user: Nullable(SelfUser) });
 export type Me = Static<typeof Me>;
@@ -131,7 +132,8 @@ export const RegisterBody = Type.Object({
   login: Type.Optional(Type.String()),
   displayName: Type.Optional(Type.String()),
   password: Type.Optional(Type.String()),
-  passwordConfirm: Type.Optional(Type.String())
+  passwordConfirm: Type.Optional(Type.String()),
+  guestId: Type.Optional(Type.Unknown())
 });
 export type RegisterBody = Static<typeof RegisterBody>;
 
@@ -140,6 +142,8 @@ export const CredentialsBody = Type.Object({
   password: Type.Optional(Type.String())
 });
 export type CredentialsBody = Static<typeof CredentialsBody>;
+export const LoginBody = Type.Object({ ...CredentialsBody.properties, guestId: Type.Optional(Type.Unknown()) });
+export type LoginBody = Static<typeof LoginBody>;
 
 export const RecoverBody = Type.Object({
   login: Type.Optional(Type.String()),

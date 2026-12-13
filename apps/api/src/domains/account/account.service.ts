@@ -54,6 +54,7 @@ export type AccountUserStore = Pick<
   | 'markAppPromptSeen'
   | 'hideFeedbackCard'
 > &
+  Partial<Pick<UserRepository, 'recordSignInGuest'>> &
   Pick<
     SessionRepository,
     'createSession' | 'deleteSession' | 'listSessions' | 'revokeSession' | 'revokeOtherSessions'
@@ -184,9 +185,10 @@ export function createAccountService(deps: AccountDeps) {
     displayName: string;
     password: string;
     passwordConfirm: string;
+    guestId?: string;
     device: () => Promise<Device>;
   }): Promise<
-    | OpenedSession
+    | (OpenedSession & { guestIdClaimed?: boolean })
     | Status<
         | 'invalid_login'
         | 'invalid_password'
@@ -204,16 +206,22 @@ export function createAccountService(deps: AccountDeps) {
     // A deleted account's login stays taken, so nobody can pose as that person.
     if (isDeletedAccountLogin(input.login) || (await deps.deletions()?.isLoginReserved(input.login)))
       return { status: 'login_taken' };
-    const created = await deps
-      .users()
-      .createUser({ login: input.login, displayName: input.displayName, password: input.password });
+    const created = await deps.users().createUser({
+      login: input.login,
+      displayName: input.displayName,
+      password: input.password,
+      metricsGuestId: input.guestId ?? ''
+    });
     if (created.status === 'login_taken') return { status: 'login_taken' };
     const opened = await openSession(created.user, input.device, 'register');
-    return opened.status === 'signed_in' ? opened : { status: 'invalid_credentials' };
+    return opened.status === 'signed_in'
+      ? { ...opened, ...(created.guestIdClaimed && { guestIdClaimed: true }) }
+      : { status: 'invalid_credentials' };
   }
 
   async function login(input: {
     login: string;
+    guestId?: string;
     password: string;
     device: () => Promise<Device>;
   }): Promise<
@@ -239,7 +247,14 @@ export function createAccountService(deps: AccountDeps) {
     // The right password on an account waiting to be deleted offers a restore.
     if (user.deletionRequestedAt)
       return { status: 'deletion_pending', deletionScheduledFor: user.deletionRequestedAt + ACCOUNT_DELETION_GRACE_MS };
-    return openSession(user, input.device, 'login');
+    const opened = await openSession(user, input.device, 'login');
+    if (opened.status === 'signed_in' && input.guestId) {
+      void deps
+        .users()
+        .recordSignInGuest?.(input.guestId, user.id)
+        .catch(() => {});
+    }
+    return opened;
   }
 
   async function logout(token: string): Promise<void> {

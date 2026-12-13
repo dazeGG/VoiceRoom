@@ -1,0 +1,10 @@
+[Unit]
+Description=VoiceRoom Umami retention for %i
+After=docker.service
+
+[Service]
+Type=oneshot
+LogNamespace=voiceroom
+LoadCredential=pg-password:/etc/voiceroom/umami/%i/pg-password
+ExecStart=/bin/bash /etc/voiceroom/umami/retain.sh /etc/voiceroom/umami/%i/deploy-path
+TimeoutStartSec=15min

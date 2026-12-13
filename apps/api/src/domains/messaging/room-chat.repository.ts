@@ -9,18 +9,22 @@ import { normalizeLinkPreview } from '@voiceroom/shared/link-preview';
 import { contentFromPlainText, type RoomMessageContentV1 } from '@voiceroom/shared/room-message-content';
 import { MessageContent } from '@voiceroom/shared/contracts/messages';
 import { isRecord } from '@voiceroom/shared/guards';
+import { normalizeGuestId } from '@voiceroom/shared/validation';
 import { Value } from 'typebox/value';
 import { transaction } from '../../platform/db/pool.ts';
+import { cleanHat } from '../hats/hats.policy.ts';
 import { kyselyOn, type Database } from '../../platform/db/kysely.ts';
 import type { RoomMessages } from '../../platform/db/schema.ts';
 import { avatarColorForPeerId } from '../rooms/avatar-color.ts';
 import { toDate, toMillis } from '../../platform/epoch-millis.ts';
 import { normalizePositiveInt } from '../rooms/room.repository.ts';
+import { createGuestMessageCapture } from '../admin/metrics-guest-message.repository.ts';
 
 type MessageRow = Selectable<RoomMessages> & {
   avatar_color_key?: string | null;
   avatar_key?: string | null;
   avatar_accent?: string | null;
+  hat_worn?: string | null;
 };
 export type StoredRoomMessage = ReturnType<typeof mapMessage>;
 
@@ -37,6 +41,7 @@ export type AppendRoomMessageInput<Replayed = StoredRoomMessage> = UnitOfWorkHoo
   name?: unknown;
   text?: unknown;
   authorUserId?: unknown;
+  metricsGuestId?: string;
   replyToMessageId?: unknown;
   content?: unknown;
 };
@@ -53,6 +58,7 @@ function mapMessage(row: MessageRow) {
   const linkPreview = linkPreviewOf(row.metadata);
   return {
     avatarAccent: row.avatar_accent || null,
+    ...(row.hat_worn === undefined ? {} : { hat: cleanHat(row.hat_worn) }),
     createdAt: toMillis(row.created_at),
     expiresAt: row.expires_at ? toMillis(row.expires_at) : null,
     id: row.id,
@@ -82,10 +88,12 @@ const authorColumns = [
   sql<string>`COALESCE(NULLIF(u.display_name, ''), u.login, m.name)`.as('name'),
   sql<string | null>`COALESCE(u.avatar_color_key, rpi.avatar_color_key)`.as('avatar_color_key'),
   sql<string | null>`u.avatar_key`.as('avatar_key'),
-  sql<string | null>`u.avatar_accent`.as('avatar_accent')
+  sql<string | null>`u.avatar_accent`.as('avatar_accent'),
+  sql<string | null>`u.hat_worn`.as('hat_worn')
 ];
 
 export function createRoomChatRepository({ db, pool }: { db: Database; pool: pg.Pool }) {
+  const captureGuestMessage = createGuestMessageCapture(db);
   async function appendMessage<Replayed extends object = StoredRoomMessage>(
     roomId: string,
     message: AppendRoomMessageInput<Replayed> | null | undefined,
@@ -95,7 +103,7 @@ export function createRoomChatRepository({ db, pool }: { db: Database; pool: pg.
     const createdAt = normalizePositiveInt(message?.createdAt, now);
 
     // A raw pg transaction: the hooks run their own SQL on the same client.
-    return transaction(pool, async (client) => {
+    const result = await transaction(pool, async (client) => {
       const trx = kyselyOn(client);
       const room = await trx
         .selectFrom('rooms')
@@ -139,6 +147,12 @@ export function createRoomChatRepository({ db, pool }: { db: Database; pool: pg.
 
       return mapMessage(inserted);
     });
+    const guest = !message?.authorUserId && normalizeGuestId(message?.metricsGuestId);
+    if (guest && result && !('idempotencyReplay' in result)) {
+      // Capture after the send commits. Metrics cannot fail or delay a send.
+      void captureGuestMessage(id, guest, toDate(createdAt));
+    }
+    return result;
   }
 
   async function listMessages(

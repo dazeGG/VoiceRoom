@@ -86,6 +86,8 @@ function profilePerson(member: MembershipMember): ProfileCardPerson {
     avatarUrl: member.avatarUrl,
     avatarColorKey: member.avatarColorKey,
     avatarAccent: member.avatarAccent,
+    hat: member.hat,
+    heartHat: member.heartHat,
     presence: presenceOfMember(member.presenceStatus)
   };
 }
@@ -163,6 +165,7 @@ async function ban(member: MembershipMember, duration: ModerationDuration): Prom
                 name: nameFor(member),
                 src: member.avatarUrl,
                 colorKey: member.avatarColorKey,
+                hat: member.hat,
                 showDot: true,
                 online: member.presenceStatus !== 'offline',
                 dnd: member.presenceStatus === 'dnd',

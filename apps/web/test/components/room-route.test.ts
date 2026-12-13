@@ -3,9 +3,11 @@
 // the shared card state, the second took focus, and the first closed them both.
 
 import { fireEvent, screen } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
 import { nextTick } from 'vue';
 import { beforeAll, expect, test, vi } from 'vitest';
 import { useVoiceSessionStore } from '@voiceroom/call/engine';
+import type { mountRoomClient } from '@voiceroom/call/engine/main';
 import App from '@/App.vue';
 import * as desktopCall from '@/platform/desktop-call';
 import * as desktopBoundary from '../../src/platform/desktop-boundary';
@@ -27,7 +29,7 @@ import { renderWithApp } from '../helpers/render.ts';
 // These tests are about the route and the shell, not the call: the engine needs
 // the call ports the app's composition root installs, so it is a stand-in here
 // that records each mount.
-const engine = vi.hoisted(() => ({ mountRoomClient: vi.fn(() => () => {}) }));
+const engine = vi.hoisted(() => ({ mountRoomClient: vi.fn<typeof mountRoomClient>(() => () => {}) }));
 vi.mock('@voiceroom/call/engine/main', () => engine);
 
 // The lobby is a chunk the route loads on demand; compiling it here keeps that
@@ -157,6 +159,66 @@ test('returning to the tab preserves the mounted room after choosing to continue
     offer.mockRestore();
     launch.mockRestore();
     visibility.mockRestore();
+  }
+});
+
+test.each([
+  { signedIn: false, action: 'Закрыть', explicit: false },
+  { signedIn: false, action: 'Продолжить в браузере', explicit: true },
+  { signedIn: true, action: 'Закрыть', explicit: false },
+  { signedIn: true, action: 'Продолжить в браузере', explicit: true }
+])('the desktop offer passes the join intent once ($action, signed in: $signedIn)', async (scenario) => {
+  installFakeWebSocket();
+  stubMatchMedia();
+  stubOverlayDom();
+  const user = userEvent.setup();
+  const offer = vi.spyOn(openInApp, 'shouldOfferOpenInApp').mockReturnValue(true);
+  const launch = vi.spyOn(openInApp, 'launchAppLink').mockImplementation(() => {});
+  const navigation = vi.spyOn(performance, 'getEntriesByType').mockReturnValue([]);
+  const previousUrl = window.location.href;
+  const path = '/r/room-1';
+  window.history.replaceState(null, '', path);
+  stubFetch({
+    'GET /api/auth/me': { body: { ok: true, user: scenario.signedIn ? authUser() : null } },
+    'GET /api/auth/rooms': { body: { ok: true, rooms: [] } },
+    'GET /api/friends': { body: { ok: true, incomingRequestCount: 0, friends: [] } },
+    'GET /api/friends/requests': { body: { ok: true, incoming: [], outgoing: [] } }
+  });
+
+  try {
+    engine.mountRoomClient.mockClear();
+    const first = await renderWithApp(RoomRoute, { props: { roomId: 'room-1' }, route: path });
+    await user.click(await screen.findByRole('button', { name: scenario.action }));
+    await vi.waitFor(() =>
+      expect(engine.mountRoomClient.mock.calls[0]?.[1]).toMatchObject({
+        roomId: 'room-1',
+        autoJoin: true,
+        explicitAutoJoin: scenario.explicit
+      })
+    );
+    first.unmount();
+    engine.mountRoomClient.mockClear();
+    navigation.mockImplementation((type) =>
+      type === 'navigation'
+        ? [{ type: 'reload', name: path, startTime: 0, duration: 0, entryType: type, toJSON: () => ({}) }]
+        : []
+    );
+
+    await renderWithApp(RoomRoute, { props: { roomId: 'room-1' }, route: path });
+    await screen.findByRole('dialog', { name: 'Открываем в приложении' });
+    await user.keyboard('{Escape}');
+    await vi.waitFor(() =>
+      expect(engine.mountRoomClient.mock.calls[0]?.[1]).toMatchObject({
+        roomId: 'room-1',
+        autoJoin: true,
+        explicitAutoJoin: false
+      })
+    );
+  } finally {
+    window.history.replaceState(null, '', previousUrl);
+    offer.mockRestore();
+    launch.mockRestore();
+    navigation.mockRestore();
   }
 });
 

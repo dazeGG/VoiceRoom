@@ -89,6 +89,9 @@ test('known spec failures must come from their own job and require their owning 
   const selected = { lanes: ['voice-features'], groups: ['voice-reactions'], workspaces: [] };
   assert.deepEqual(auditAttempt([red], selected).misses, []);
   assert.equal(auditAttempt([red], { ...selected, groups: ['voice-mic-stall'] }).misses.length, 1);
+  const decor = job('Voice feature journeys', 'failure', 1, ['Run e2e/new-year-decor.spec.ts']);
+  assert.deepEqual(auditAttempt([decor], { ...selected, groups: ['voice-new-year-decor'] }).misses, []);
+  assert.equal(auditAttempt([decor], selected).misses.length, 1);
   for (const misplaced of [
     job('Voice room join smoke', 'failure', 1, steps),
     job('Voice feature journeys', 'failure', 1, ['Run e2e/room-voice.spec.ts'])

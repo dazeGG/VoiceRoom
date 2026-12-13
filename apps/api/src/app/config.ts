@@ -9,6 +9,7 @@ import { SESSION_ENDED_CLOSE_CODE } from '@voiceroom/shared/realtime';
 import { cleanLiveKitUrl } from '@voiceroom/shared/validation';
 import { normalizeLiveKitRoomPrefix } from '../domains/admission/livekit-token-binding.mts';
 import { readEnvBool, readEnvInt, readMessageDeliveryMode, readUploadsDir } from '../lib/config.ts';
+export { readDatabaseConfig } from '../lib/config.ts';
 
 type Env = Record<string, string | undefined>;
 
@@ -151,6 +152,14 @@ export function readNodeEnv(env: Env = process.env): string {
   return env.NODE_ENV || '';
 }
 
+/**
+ * NEW_YEAR_FORCE=1 forces the New Year hat season on so the hats can be tried
+ * before 15 December. Production ignores it: a deployed API keeps the real window.
+ */
+export function readNewYearForce(env: Env = process.env): boolean {
+  return env.NODE_ENV !== 'production' && readEnvBool('NEW_YEAR_FORCE', false, env);
+}
+
 /** What every logger of the process is built with. */
 export function readLogConfig(env: Env = process.env): { level: string; environment: string } {
   const configured = (env.LOG_LEVEL || '').trim();
@@ -269,6 +278,7 @@ export function readApiConfig(env: Env = process.env) {
     ROOM_CREATE_RATE_LIMIT: int('ROOM_CREATE_RATE_LIMIT', 20, 0),
     ROOM_CREATE_RATE_WINDOW_MS: int('ROOM_CREATE_RATE_WINDOW_MS', 60000, 1000),
     MAX_TEMP_ROOMS_PER_IP: int('MAX_TEMP_ROOMS_PER_IP', int('MAX_EMPTY_ROOMS_PER_IP', 1, 0), 0),
+    MAX_KEYED_ROOMS_PER_IP: int('MAX_KEYED_ROOMS_PER_IP', 10, 0),
     MAX_STATIC_ROOMS_PER_USER: int('MAX_STATIC_ROOMS_PER_USER', 3, 0),
     MAX_ROOM_BANS: int('MAX_ROOM_BANS', 100, 1),
     ROOM_CREATE_POW_DIFFICULTY: Math.min(int('ROOM_CREATE_POW_DIFFICULTY', 14, 0), 32),
@@ -312,6 +322,12 @@ export function readApiConfig(env: Env = process.env) {
     // DOMAIN. The admin app signs in by a handoff from one to the other. The
     // defaults are the local dev servers.
     SITE_ORIGIN: cleanOrigin(env.SITE_ORIGIN) || 'http://127.0.0.1:5180',
+    SITE_ANALYTICS: {
+      origin: cleanOrigin(env.SITE_ANALYTICS_ORIGIN),
+      endpoint: readEnvBool('SITE_ANALYTICS_ENABLED', false, env) ? cleanOrigin(env.UMAMI_INTERNAL_ORIGIN) : '',
+      website: (env.UMAMI_WEBSITE_ID || '').trim(),
+      databaseUrl: (env.UMAMI_READER_DATABASE_URL || '').trim()
+    },
     ADMIN_ORIGIN: cleanOrigin(env.ADMIN_ORIGIN) || 'http://127.0.0.1:5181',
     REPORT_RATE_LIMIT: int('REPORT_RATE_LIMIT', 10, 0),
     REPORT_RATE_WINDOW_MS: int('REPORT_RATE_WINDOW_MS', 60000, 1000),
@@ -334,6 +350,7 @@ export function readApiConfig(env: Env = process.env) {
     // A link preview makes the API open a URL a user posted, so it is opt-in.
     LINK_PREVIEWS_ENABLED: readEnvBool('LINK_PREVIEWS_ENABLED', false, env),
     VOICE_CALLS_ENABLED: readEnvBool('VOICE_CALLS_ENABLED', false, env),
+    NEW_YEAR_FORCE: readNewYearForce(env),
     UPLOADS_DIR: readUploadsDir(env),
     MEDIA_STORAGE_DIR: readMediaStorageDir(env),
     MEDIA_MIN_FREE_BYTES: int('MEDIA_MIN_FREE_BYTES', 2 * 1024 * 1024 * 1024, 1),

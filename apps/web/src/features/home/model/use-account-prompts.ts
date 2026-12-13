@@ -1,20 +1,24 @@
 // What the lobby asks of the account outside its main views: the settings
-// dialog (and which tab), the recovery-codes reminder, the sign-in alert and
-// "what's new" stories, and the one-time desktop app prompt, which waits until
-// none of the others is on screen and no call is joining or live.
+// dialog (and which tab), the recovery-codes reminder, the sign-in alert,
+// release and holiday announcements, and the one-time desktop app prompt.
 
 import { t } from '@/shared/i18n';
 import { computed, ref, watch } from 'vue';
+import { NEW_YEAR_2027_ID } from '@voiceroom/shared/new-year-2027';
+import { useHatSectionStore } from '@/entities/hats/hat-section.store';
 import { fetchAccountSecurity, markAppPromptSeen, snoozeRecoveryCodesReminder, type AuthUser } from '@/api/auth';
 import { shouldOpenAppPrompt } from '@/features/room/room-cta';
 import { readOpenInAppSignals, shouldOfferOpenInApp } from '@/platform/open-in-app';
+import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { createLogger, errorContext } from '@/shared/log';
+import { readStorage, writeStorage } from '@/shared/storage';
 import { shouldShowRecoveryCodesReminder } from './account-security';
 import type { SettingsTab } from '../components/settings/types';
 
 export type SecurityHighlight = 'recovery-codes' | 'password' | null;
 
 const log = createLogger('lobby');
+const NEW_YEAR_SEEN_KEY = `voiceroom.eventSeen.${NEW_YEAR_2027_ID}`;
 
 export function useAccountPrompts(options: {
   /** The account; the app prompt is decided per account by the API. */
@@ -32,6 +36,32 @@ export function useAccountPrompts(options: {
   const loginAlertOpen = ref(false);
   const whatsNewOpen = ref(false);
   const appPromptOpen = ref(false);
+  const appearance = useAppearanceStore();
+  const started = ref(false);
+  const newYearSeen = ref(readStorage(NEW_YEAR_SEEN_KEY) === '1');
+  const lobbyBusy = computed(
+    () => settingsOpen.value || loginAlertOpen.value || whatsNewOpen.value || options.lobbyDialogOpen()
+  );
+  const newYearOpen = computed(
+    () =>
+      started.value &&
+      Boolean(options.user()) &&
+      appearance.newYearEventActive &&
+      !newYearSeen.value &&
+      !lobbyBusy.value &&
+      !appPromptOpen.value &&
+      !options.voiceActive()
+  );
+
+  function syncNewYearSeen(event: StorageEvent): void {
+    if (event.key === NEW_YEAR_SEEN_KEY && event.newValue === '1') newYearSeen.value = true;
+  }
+
+  function closeNewYear(): void {
+    newYearSeen.value = true;
+    writeStorage(NEW_YEAR_SEEN_KEY, '1');
+  }
+
   // The desktop app exists for Windows and macOS browsers only.
   const appPromptAvailable = ref(false);
   const appPromptDone = ref(false);
@@ -44,7 +74,7 @@ export function useAccountPrompts(options: {
       appAvailable: appPromptAvailable.value,
       hasUsedDesktopApp: user.hasUsedDesktopApp,
       appPromptSeen: user.appPromptSeen,
-      otherDialogOpen: loginAlertOpen.value || whatsNewOpen.value || options.lobbyDialogOpen(),
+      otherDialogOpen: lobbyBusy.value || newYearOpen.value,
       voiceActive: options.voiceActive()
     });
   });
@@ -58,6 +88,7 @@ export function useAccountPrompts(options: {
 
   /** Runs once the lobby is mounted (reads the browser and the account's security). */
   function start(): void {
+    started.value = true;
     appPromptAvailable.value = shouldOfferOpenInApp(readOpenInAppSignals());
     void refreshRecoveryCodesReminder();
   }
@@ -66,6 +97,16 @@ export function useAccountPrompts(options: {
     settingsTab.value = 'profile';
     settingsOpen.value = true;
   };
+
+  // Something offered hats («Выбрать шапку»): the profile settings open and the hat section scrolls itself into view.
+  const hatSection = useHatSectionStore();
+  watch(
+    () => hatSection.pending,
+    (pending) => {
+      if (pending) openSettings();
+    },
+    { immediate: true }
+  );
 
   const openSecuritySettings = (highlight: SecurityHighlight = null): void => {
     securityHighlight.value = highlight;
@@ -81,6 +122,7 @@ export function useAccountPrompts(options: {
   const closeSettings = (): void => {
     settingsOpen.value = false;
     securityHighlight.value = null;
+    hatSection.consume();
     // Codes may have been created meanwhile.
     void refreshRecoveryCodesReminder();
   };
@@ -115,6 +157,9 @@ export function useAccountPrompts(options: {
     recoveryCodesReminder,
     loginAlertOpen,
     whatsNewOpen,
+    newYearOpen,
+    closeNewYear,
+    syncNewYearSeen,
     appPromptOpen,
     start,
     openSettings,

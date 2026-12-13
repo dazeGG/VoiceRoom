@@ -19,7 +19,7 @@ function createUserStore({
   sessionTtlMs?: number | undefined;
 }) {
   return {
-    ...createUserRepository({ pool }),
+    ...createUserRepository({ pool, logger }),
     ...createSessionRepository({ pool, sessionTtlMs, logger }),
     ...createRecoveryCodeRepository({ pool }),
     ...createLoginEventRepository({ pool })

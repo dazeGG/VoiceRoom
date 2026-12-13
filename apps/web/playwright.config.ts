@@ -1,5 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
+const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? 'http://127.0.0.1:5180';
+
 // E2e targets the dev web server at baseURL. Start the full stack from the
 // repo root before running (`npm run dev:up`), which serves the web on 5180,
 // or wire the same command into CI.
@@ -9,7 +11,13 @@ export default defineConfig({
   workers: 1,
   retries: 0,
   use: {
-    baseURL: process.env.PLAYWRIGHT_BASE_URL ?? 'http://127.0.0.1:5180',
+    baseURL,
+    storageState: {
+      cookies: [],
+      origins: [
+        { origin: new URL(baseURL).origin, localStorage: [{ name: 'voiceroom.eventSeen.new-year-2027', value: '1' }] }
+      ]
+    },
     locale: 'ru-RU',
     trace: 'retain-on-failure',
     // фейковые медиа — комната просит микрофон/WebRTC

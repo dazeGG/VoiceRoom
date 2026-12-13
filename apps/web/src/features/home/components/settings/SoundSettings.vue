@@ -91,7 +91,7 @@ function toggleNativeVoice(enabled: boolean): void {
   writeDesktopNativeVoicePreference(preference);
   if (!enabled) syncNativeVoiceReceive();
 }
-const previewingSoundSet = ref(false);
+const previewingSounds = ref(false);
 let confirmedSpeakerId = saved.outputDeviceId;
 let speakerChangeGeneration = 0;
 let activeMicMeter: MicMeter | null = null;
@@ -181,7 +181,7 @@ watch(
 function stopSoundPreview(): void {
   for (const timer of soundPreviewTimers) window.clearTimeout(timer);
   soundPreviewTimers = [];
-  previewingSoundSet.value = false;
+  previewingSounds.value = false;
 }
 
 onBeforeUnmount(stopSoundPreview);
@@ -253,9 +253,9 @@ function toggleRoomSwitchConfirm(): void {
 }
 
 function previewNotificationSound(): void {
-  if (previewingSoundSet.value) return;
+  if (previewingSounds.value) return;
   stopSoundPreview();
-  previewingSoundSet.value = true;
+  previewingSounds.value = true;
   const cues = [
     () => playPeerCue('join'),
     () => playMicCue(true),
@@ -418,10 +418,10 @@ function previewNotificationSound(): void {
                 variant="ghost"
                 size="sm"
                 class="settings__sound-preview"
-                :disabled="previewingSoundSet"
+                :disabled="previewingSounds"
                 @click="previewNotificationSound"
               >
-                {{ previewingSoundSet ? t('Проверяем…') : t('Проверить набор') }}
+                {{ previewingSounds ? t('Проверяем…') : t('Проверить звуки') }}
               </Button>
             </div>
           </div>

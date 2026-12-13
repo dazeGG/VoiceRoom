@@ -11,6 +11,8 @@ import type {
 import { normalizeHistoryRequest } from '@voiceroom/shared/messaging-history';
 import type { CursorCodec, CursorTuple } from '../../platform/cursor-codec.ts';
 import { DomainError } from '../../platform/http/domain-error.ts';
+import type { HatId } from '@voiceroom/shared/contracts/hats';
+import { exposedHat } from '../hats/hats.policy.ts';
 import { avatarUrl } from '../../lib/avatar-url.ts';
 import { roomCursorScopes } from './cursor-scopes.ts';
 import { pageHistory, type HistoryQueryInput } from './history-pager.ts';
@@ -29,6 +31,7 @@ export type StoredRoomMessage = {
   avatarColorKey?: string | null | undefined;
   avatarKey?: string | null | undefined;
   avatarAccent?: string | null | undefined;
+  hat?: HatId | null | undefined;
   content?: MessageContent | null | undefined;
   text?: string | undefined;
   editedAt?: number | null | undefined;
@@ -94,7 +97,8 @@ function createRoomHistoryService({
         name: message.name ?? '',
         avatarColorKey: message.avatarColorKey ?? null,
         avatarUrl: avatarUrl(message.avatarKey),
-        avatarAccent: message.avatarAccent ?? null
+        avatarAccent: message.avatarAccent ?? null,
+        ...(message.hat === undefined ? {} : { hat: exposedHat(message.hat, Date.now()) })
       },
       content: message.content || { type: 'text', text: message.text ?? '' },
       editedAt: message.editedAt ?? null,

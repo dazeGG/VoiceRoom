@@ -3,6 +3,7 @@
 // avatar, name and time. Pure, so the layout rules are tested without a DOM.
 
 import { t } from '@/shared/i18n';
+import type { HatId } from '@voiceroom/shared/contracts/hats';
 import type { PublicPeer } from '@voiceroom/shared/contracts/rooms';
 import type { ChatMessage } from '@/api/rooms';
 import { formatChatDayLabel, isSameDay } from '@/shared/utils/chat-date';
@@ -20,6 +21,8 @@ export interface ChatGroup {
   avatarBackground: string;
   avatarForeground: string;
   avatarUrl: string | null;
+  /** The hat the author wears; the server sends none outside the season. */
+  hat: HatId | null;
   createdAt: number;
   /** Never empty: a group starts with its first message. */
   messages: [ChatMessage, ...ChatMessage[]];
@@ -65,6 +68,7 @@ export function buildChatDays(items: ChatMessage[], isOwn: (message: ChatMessage
       avatarBackground: avatar.background,
       avatarForeground: avatar.foreground,
       avatarUrl: avatar.src,
+      hat: message.hat ?? null,
       createdAt: message.createdAt,
       messages: [message]
     });
@@ -85,6 +89,7 @@ export function restampAuthor(messages: ChatMessage[], peer: PublicPeer): ChatMe
     message.name !== peer.name ||
     message.avatarUrl !== peer.avatarUrl ||
     message.avatarAccent !== peer.avatarAccent ||
+    (peer.hat !== undefined && (message.hat ?? null) !== peer.hat) ||
     (Boolean(peer.avatarColorKey) && message.avatarColorKey !== peer.avatarColorKey);
   if (!messages.some((message) => authored(message) && stale(message))) return null;
   return messages.map((message) =>
@@ -94,7 +99,8 @@ export function restampAuthor(messages: ChatMessage[], peer: PublicPeer): ChatMe
           name: peer.name || message.name,
           avatarAccent: peer.avatarAccent,
           avatarColorKey: peer.avatarColorKey || message.avatarColorKey,
-          avatarUrl: peer.avatarUrl
+          avatarUrl: peer.avatarUrl,
+          ...(peer.hat !== undefined && { hat: peer.hat })
         }
       : message
   );

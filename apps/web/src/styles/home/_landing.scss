@@ -10,6 +10,18 @@
 //   body:not([data-screen='room'])      -> body:not(.screen--room)
 @use 'pkg:@voiceroom/ui-kit/styles/mixins' as *;
 
+.landing {
+  position: relative;
+  isolation: isolate;
+}
+
+.landing__snow {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
 .landing__container {
   width: min(100%, 1160px);
   margin-inline: auto;

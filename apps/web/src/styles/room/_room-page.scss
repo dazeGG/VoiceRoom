@@ -45,14 +45,22 @@ body.screen--room .app-shell {
   overflow: hidden;
 }
 
-body.screen--room .topbar {
+body.screen--room .room-page__header {
   grid-column: 1;
   grid-row: 1;
+  min-inline-size: 0;
+}
+
+body.screen--room .topbar {
   padding: 0 var(--space-20);
   box-sizing: border-box;
   min-height: var(--vr-room-head-h);
   border-bottom: 1px solid var(--vr-line);
   container-type: inline-size;
+}
+
+.room-page__header--festive ~ .room-page__midnight {
+  margin-block-start: var(--vr-garland-height);
 }
 
 .room-layout {
@@ -137,4 +145,15 @@ body.lobby--embedded .room-embedded-shell .topbar {
     width: var(--size-40);
     height: var(--size-40);
   }
+}
+
+// The New Year midnight banner floats under the top bar and never pushes the tiles.
+.room-page__midnight {
+  position: absolute;
+  top: calc(var(--vr-room-head-h) + var(--space-16));
+  right: var(--space-24);
+  left: var(--space-24);
+  z-index: 2;
+  max-width: 640px;
+  margin-inline: auto;
 }

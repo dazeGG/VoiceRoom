@@ -165,6 +165,8 @@ export function storedUser(overrides: Partial<StoredUser> = {}): StoredUser {
     createdAt: 1,
     displayName: '',
     doNotDisturb: false,
+    hatHeart: null,
+    hatWorn: null,
     id,
     login: id,
     passwordHash: 'hash',

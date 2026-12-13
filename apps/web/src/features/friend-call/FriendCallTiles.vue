@@ -7,6 +7,7 @@ import { getAvatarPresentation } from '@voiceroom/ui/avatar-presentation';
 import type { CallSnapshot } from '@voiceroom/shared/contracts/rings';
 import EmojiText from '@/shared/chat/EmojiText.vue';
 import { createLogger, errorContext } from '@/shared/log';
+import { useHatHint } from '@/entities/hats/hat-hint';
 import FriendCallContextMenu from './FriendCallContextMenu.vue';
 
 const { peer, self, peerStatus, hasEngine } = defineProps<{
@@ -16,6 +17,7 @@ const { peer, self, peerStatus, hasEngine } = defineProps<{
   hasEngine: boolean;
 }>();
 const log = createLogger('friend-call:screen');
+const { hatHint, hatAction } = useHatHint();
 const menu = shallowRef<{ x: number; y: number; tile: HTMLElement | null } | null>(null);
 const remote = computed(() =>
   hasEngine ? [...state.peers.values()].find((seat) => seat.accountUserId === peer.id) : undefined
@@ -74,6 +76,7 @@ function openMenu(x: number, y: number, tile: HTMLElement | null): void {
         :participant="remoteSeat"
         :avatar="getAvatarPresentation(remoteSeat)"
         :state="remoteState"
+        :hat-hint="remote ? hatHint(remote.hat) : undefined"
         static-tile
         context-menu
         :viewing="state.viewedScreenPeerId === remoteSeat.id"
@@ -81,6 +84,7 @@ function openMenu(x: number, y: number, tile: HTMLElement | null): void {
         :screen-requesting="state.screenRequesting"
         @context-menu="openMenu"
         @watch-screen="watchScreen"
+        @hat-action="hatAction"
       >
         <template #name><EmojiText :text="remoteSeat.name" /></template>
       </ParticipantTile>

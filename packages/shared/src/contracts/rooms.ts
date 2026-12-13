@@ -3,6 +3,7 @@
 // card and the public peer are also what the realtime channel sends.
 
 import { Type, type Static } from 'typebox';
+import { HatId } from './hats.ts';
 import { Failure, Nullable, Ok } from './http.ts';
 
 /** A room failure; a missing or banned room also names the room it was about. */
@@ -25,6 +26,8 @@ export const PublicPeer = Type.Object({
   avatarColorKey: Type.String(),
   avatarUrl: Nullable(Type.String()),
   deafened: Type.Optional(Type.Boolean()),
+  /** The hat worn in the New Year season; absent or null for none (see contracts/hats.ts). */
+  hat: Type.Optional(Nullable(HatId)),
   id: Type.String(),
   joinedAt: Type.Optional(Type.Number()),
   muted: Type.Optional(Type.Boolean()),
@@ -94,7 +97,8 @@ export const CreateRoomBody = Type.Object({
   isStatic: Type.Optional(Type.Union([Type.Boolean(), Type.String(), Type.Number()])),
   name: Type.Optional(Type.String()),
   /** Proof of work when the server asks for one (GET /api/pow-challenge). */
-  proof: Type.Optional(Nullable(RoomProof))
+  proof: Type.Optional(Nullable(RoomProof)),
+  guestId: Type.Optional(Type.Unknown())
 });
 export type CreateRoomBody = Static<typeof CreateRoomBody>;
 

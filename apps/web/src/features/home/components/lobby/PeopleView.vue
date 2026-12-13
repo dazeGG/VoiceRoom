@@ -98,7 +98,8 @@ function mutualLabel(count: number): string {
               name: displayNameOf(request.user),
               src: request.user.avatarUrl,
               colorKey: request.user.avatarColorKey,
-              background: request.user.avatarAccent
+              background: request.user.avatarAccent,
+              hat: request.user.hat
             }"
             :caption="`${t('Хочет добавить вас в друзья')} · ${mutualLabel(request.mutualFriends)}`"
           >
@@ -129,7 +130,8 @@ function mutualLabel(count: number): string {
               name: displayNameOf(request.user),
               src: request.user.avatarUrl,
               colorKey: request.user.avatarColorKey,
-              background: request.user.avatarAccent
+              background: request.user.avatarAccent,
+              hat: request.user.hat
             }"
             :caption="`@${request.user.login} · ${t('заявка отправлена · ждём ответа')}`"
           >

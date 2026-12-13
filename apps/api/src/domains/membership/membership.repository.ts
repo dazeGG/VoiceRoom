@@ -8,6 +8,8 @@ import { epochMillis } from '../../platform/epoch-millis.ts';
 import { isRecord } from '../../platform/record.ts';
 import { avatarUrl } from '../../lib/avatar-url.ts';
 import { escapeLike } from '../../platform/db/like.ts';
+import type { HatId } from '@voiceroom/shared/contracts/hats';
+import { cleanHat, exposedHat } from '../hats/hats.policy.ts';
 
 type QueryClient = Pick<pg.PoolClient, 'query'>;
 type Client = QueryClient | null | undefined;
@@ -24,6 +26,8 @@ type DirectoryRow = {
   avatar_color_key: string | null;
   avatar_key: string | null;
   avatar_accent: string | null;
+  hat_worn: string | null;
+  hat_heart: string | null;
 };
 
 export type MembershipRole = 'owner' | 'member';
@@ -47,6 +51,8 @@ export type DirectoryMember = {
   avatarColorKey: string;
   avatarUrl: string | null;
   avatarAccent: string | null;
+  hat: HatId | null;
+  heartHat: HatId | null;
   role: MembershipRole;
   joinedAt: number | null;
   cursorTuple: DirectoryCursorTuple;
@@ -73,6 +79,8 @@ function mapDirectoryMember(row: DirectoryRow): DirectoryMember {
     avatarColorKey: row.avatar_color_key || 'blurple',
     avatarUrl: avatarUrl(row.avatar_key),
     avatarAccent: row.avatar_accent || null,
+    hat: exposedHat(cleanHat(row.hat_worn), Date.now()),
+    heartHat: cleanHat(row.hat_heart),
     role: row.role === 'owner' ? 'owner' : 'member',
     joinedAt: epochMillis(row.created_at),
     cursorTuple: {
@@ -205,7 +213,9 @@ function createMembershipRepository({ pool }: { pool: QueryClient }) {
         'u.display_name',
         'u.avatar_color_key',
         'u.avatar_key',
-        'u.avatar_accent'
+        'u.avatar_accent',
+        'u.hat_worn',
+        'u.hat_heart'
       ])
       .where('rm.room_id', '=', roomId)
       .where('r.deleted_at', 'is', null)

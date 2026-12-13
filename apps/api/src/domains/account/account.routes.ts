@@ -23,6 +23,8 @@ import {
   Recovered,
   RecoveryCodesGenerated,
   RegisterBody,
+  Registered,
+  LoginBody,
   ReminderSnoozed,
   Security,
   SessionIdParams,
@@ -35,7 +37,7 @@ import {
 } from '@voiceroom/shared/contracts/account';
 import { Done } from '@voiceroom/shared/contracts/http';
 import { parseAndroidAppVersion } from '@voiceroom/shared/client-version';
-import { cleanDisplayName, normalizeLogin } from '@voiceroom/shared/validation';
+import { cleanDisplayName, normalizeGuestId, normalizeLogin } from '@voiceroom/shared/validation';
 import { Value } from 'typebox/value';
 import type { ApiContext, ResolvedSession, SessionRecord, SessionUser } from '../../app/context.ts';
 import { isOfficialAccount } from '@voiceroom/shared/official-account';
@@ -139,7 +141,7 @@ export function registerAccountRoutes(root: FastifyInstance, ctx: ApiContext, de
       preValidation: optionalJsonBody,
       schema: {
         body: RegisterBody,
-        response: { ...answers(SignedIn), 201: SignedIn }
+        response: { ...answers(SignedIn), 201: Registered }
       }
     },
     async (request, reply) => {
@@ -151,6 +153,7 @@ export function registerAccountRoutes(root: FastifyInstance, ctx: ApiContext, de
         displayName: cleanDisplayName(body.displayName),
         password,
         passwordConfirm: body.passwordConfirm ?? password,
+        guestId: normalizeGuestId(body.guestId),
         device: device(request)
       });
       switch (result.status) {
@@ -169,7 +172,7 @@ export function registerAccountRoutes(root: FastifyInstance, ctx: ApiContext, de
         case 'reserved_name':
           return reply.code(400).send(RESERVED_NAME);
         case 'signed_in':
-          return openSession(reply, 201, result);
+          return openSession(reply, 201, result, result.guestIdClaimed ? { guestIdClaimed: true } : {});
       }
     }
   );
@@ -178,13 +181,14 @@ export function registerAccountRoutes(root: FastifyInstance, ctx: ApiContext, de
     '/api/auth/login',
     {
       preValidation: optionalJsonBody,
-      schema: { body: CredentialsBody, response: answers(SignedIn) }
+      schema: { body: LoginBody, response: answers(SignedIn) }
     },
     async (request, reply) => {
       if (!withinLimit(reply, `login:${ctx.clientIp(request.raw)}`)) return reply;
       const result = await account.login({
         login: normalizeLogin(request.body.login),
         password: text(request.body.password),
+        guestId: normalizeGuestId(request.body.guestId),
         device: device(request)
       });
       switch (result.status) {

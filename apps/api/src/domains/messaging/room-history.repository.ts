@@ -1,6 +1,8 @@
 import { sql } from 'kysely';
 import { isRecord } from '@voiceroom/shared/guards';
 import type pg from 'pg';
+import type { HatId } from '@voiceroom/shared/contracts/hats';
+import { cleanHat } from '../hats/hats.policy.ts';
 import { kyselyOn, type Database } from '../../platform/db/kysely.ts';
 import { fromMicros, microsOf } from '../../platform/db/micros.ts';
 import type { CursorTuple } from '../../platform/cursor-codec.ts';
@@ -25,6 +27,7 @@ type RoomMessageRow = {
   avatar_color_key: string | null;
   avatar_key: string | null;
   avatar_accent: string | null;
+  hat_worn: string | null;
   metadata: unknown;
   reply_to_message_id: string | null;
 };
@@ -44,6 +47,7 @@ export type HistoryRoomMessage = {
   avatarColorKey: string | null;
   avatarKey: string | null;
   avatarAccent: string | null;
+  hat: HatId | null;
   linkPreview: LinkPreview | undefined;
   replyTo: { messageId: string } | undefined;
 };
@@ -72,7 +76,8 @@ function roomMessages(db: Database, roomId: string, now: Date) {
       sql<string | null>`COALESCE(NULLIF(u.display_name, ''), u.login, m.name)`.as('author_name'),
       sql<string | null>`COALESCE(u.avatar_color_key, rpi.avatar_color_key)`.as('avatar_color_key'),
       'u.avatar_key',
-      'u.avatar_accent'
+      'u.avatar_accent',
+      'u.hat_worn'
     ])
     .where('m.room_id', '=', roomId)
     .where('room.kind', '=', 'main')
@@ -96,6 +101,7 @@ function mapRoomMessage(row: RoomMessageRow): HistoryRoomMessage {
     avatarColorKey: row.avatar_color_key || null,
     avatarKey: row.avatar_key || null,
     avatarAccent: row.avatar_accent || null,
+    hat: cleanHat(row.hat_worn),
     linkPreview: normalizeLinkPreview(isRecord(row.metadata) ? row.metadata.linkPreview : undefined) || undefined,
     replyTo: row.reply_to_message_id ? { messageId: row.reply_to_message_id } : undefined
   };

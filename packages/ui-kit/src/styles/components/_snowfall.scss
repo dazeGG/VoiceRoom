@@ -1,0 +1,101 @@
+// Slow snow behind the content. The layer fills its positioned parent; every flake
+// is placed by --x/--y (percent of the layer) and falls from above the top edge to
+// below the bottom edge. Reduced motion leaves the flakes where --y puts them.
+.ui-snowfall {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  container-type: size;
+  pointer-events: none;
+}
+
+.ui-snowfall__gust {
+  position: absolute;
+  inset: 0;
+  animation: ui-snowfall-gust 36s ease-in-out infinite;
+}
+
+.ui-snowfall__flake,
+.ui-snowfall__crystal {
+  position: absolute;
+  top: calc(var(--y) * 1cqh);
+  left: calc(var(--x) * 1%);
+  width: var(--size);
+  height: var(--size);
+  animation:
+    ui-snowfall-drop var(--duration) linear var(--delay) infinite,
+    ui-snowfall-sway var(--sway-duration) cubic-bezier(0.37, 0, 0.63, 1) var(--sway-delay) infinite alternate;
+}
+
+.ui-snowfall__flake {
+  border-radius: 50%;
+  background: var(--vr-text);
+  opacity: var(--alpha);
+}
+
+.ui-snowfall__crystal {
+  color: var(--vr-text);
+  opacity: 0.2;
+}
+
+.ui-snowfall__spin {
+  transform-box: view-box;
+  transform-origin: center;
+  rotate: var(--turn);
+  animation: ui-snowfall-spin var(--duration) linear var(--delay) infinite;
+}
+
+.ui-snowfall__crystal-arm {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 1.2;
+}
+
+@keyframes ui-snowfall-drop {
+  from {
+    translate: 0 calc(-1cqh * var(--y) - var(--space-32));
+  }
+  to {
+    translate: 0 calc(100cqh - 1cqh * var(--y) + var(--space-8));
+  }
+}
+
+@keyframes ui-snowfall-spin {
+  from {
+    rotate: var(--turn);
+  }
+  to {
+    rotate: calc(var(--turn) + var(--spin));
+  }
+}
+
+@keyframes ui-snowfall-sway {
+  from {
+    transform: translateX(calc(-1 * var(--sway)));
+  }
+  to {
+    transform: translateX(var(--sway));
+  }
+}
+
+@keyframes ui-snowfall-gust {
+  0%,
+  64%,
+  88%,
+  100% {
+    translate: 0;
+  }
+  74% {
+    translate: var(--space-16);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-snowfall__gust,
+  .ui-snowfall__spin,
+  .ui-snowfall__flake,
+  .ui-snowfall__crystal {
+    animation: none;
+  }
+}

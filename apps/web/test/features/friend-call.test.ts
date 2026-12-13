@@ -36,7 +36,8 @@ import { stubOverlayDom } from '../helpers/overlay-dom';
 import { stubSplitterLayout } from '../helpers/splitter-layout';
 
 const muteRinger = vi.hoisted(() => vi.fn<(signal: AbortSignal) => Promise<void>>(async () => {}));
-vi.mock('@/features/friend-call/call-ringer', () => ({ ringOnThisDevice: muteRinger }));
+const ringback = vi.hoisted(() => vi.fn<(signal: AbortSignal) => Promise<void>>(async () => {}));
+vi.mock('@/features/friend-call/call-ringer', () => ({ ringOnThisDevice: muteRinger, ringbackOnThisDevice: ringback }));
 
 const self = authUser({ id: 'me', displayName: 'Я' });
 const ada = authUser({ id: 'ada', displayName: 'Ада' });
@@ -368,6 +369,38 @@ test('the DM stage counts down, re-rings and closes on decline while the convers
   await vi.advanceTimersByTimeAsync(800);
   expect(screen.queryByRole('region', { name: 'Звонок: Ада' })).toBeNull();
   expect(composer()).toBe(field);
+});
+
+test.each<[string, Partial<CallSnapshot>]>([
+  ['the peer answers', { phase: 'connected', attemptResult: 'accepted', firstConnectedAt: now }],
+  ['the peer declines', { phase: 'closed', attemptResult: 'declined', endReason: 'declined', endedAt: now }],
+  ['nobody answers', { phase: 'alone', attemptResult: 'no_answer', allowedActions: ['leave', 're-ring'] }],
+  ['the caller cancels', { phase: 'closed', attemptResult: 'cancelled', endReason: 'cancelled', endedAt: now }]
+])('the caller hears the ringback while the call rings and it stops when %s', async (_name, next) => {
+  const { socket } = await start({ 'POST /api/call-rings': { body: answer(snapshot()) } });
+  await calls.dial(ada.id);
+  const lobby = useLobbyStore(pinia);
+  selectPeer(lobby);
+  mountDm(lobby);
+  expect(ringback).toHaveBeenCalledTimes(1);
+  const signal = ringback.mock.calls[0]?.[0];
+  expect(signal?.aborted).toBe(false);
+  realtimeState(socket, snapshot({ revision: 2, ...next }));
+  await nextTick();
+  expect(signal?.aborted).toBe(true);
+  expect(ringback).toHaveBeenCalledTimes(1);
+});
+
+test('the ringback stops when the call view closes', async () => {
+  await start({ 'POST /api/call-rings': { body: answer(snapshot()) } });
+  await calls.dial(ada.id);
+  const lobby = useLobbyStore(pinia);
+  selectPeer(lobby);
+  const view = mountDm(lobby);
+  const signal = ringback.mock.calls[0]?.[0];
+  expect(signal?.aborted).toBe(false);
+  view.unmount();
+  expect(signal?.aborted).toBe(true);
 });
 
 test('a departed peer has a stable tile and an alone deadline', async () => {

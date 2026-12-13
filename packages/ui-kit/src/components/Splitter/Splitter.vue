@@ -137,5 +137,6 @@ function onKeydown(event: KeyboardEvent): void {
     <SplitterPanel v-show="singlePane !== 'side'" class="ui-splitter__pane ui-splitter__pane--main">
       <slot />
     </SplitterPanel>
+    <slot name="overlay" />
   </SplitterGroup>
 </template>

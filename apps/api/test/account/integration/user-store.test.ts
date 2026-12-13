@@ -152,6 +152,8 @@ test('publicUser never leaks the password hash', async (t) => {
     'displayName',
     'dnd',
     'doNotDisturb',
+    'hat',
+    'heartHat',
     'id',
     'login',
     'presenceStatus'

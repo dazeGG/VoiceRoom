@@ -118,7 +118,8 @@ export function createApiRuntime({
     defaultMediaRegion: liveKit.defaultRegion,
     onVoiceRosterChange: () => nativeVoice.rosterChanged(),
     onCallVoiceChange: (roomId, userId, departed) => callRings?.rosterChanged(roomId, userId, departed),
-    removeAvatar: (key, log) => domain.avatars.removeFile(key, log)
+    removeAvatar: (key, log) => domain.avatars.removeFile(key, log),
+    hats: () => domain.hats
   });
 
   /** The accounts with an open realtime socket, once per socket. */
@@ -311,12 +312,10 @@ export function createApiRuntime({
         finalizeDueDeletions: () => hub.accountLifecycle.finalizeDueDeletions(),
         linkPreviews: services.getLinkPreviewService,
         rooms: services.getRoomStore,
-        voiceSessions: services.getVoiceSessionRepository,
+        metricsHistory: services.getMetricsHistoryService,
         callFeedback: services.getCallFeedbackRepository,
         staffSessions: services.getStaffRepository,
         roomBans: () => services.getActiveBanService()?.repository ?? null,
-        productStats: services.getAdminStatsRepository,
-        activity: services.getActivityRepository,
         retention: { intervalMs: config.RETENTION_PURGE_INTERVAL_MS, keepDeletedMs: config.RETENTION_KEEP_DELETED_MS }
       })
     });
@@ -465,6 +464,8 @@ export function createApiRuntime({
     callRings = calls;
     app.addHook('onReady', hub.deliveryRelay.start);
     app.addHook('onClose', hub.deliveryRelay.stop);
+    app.addHook('onReady', () => domain.recordSiteCollectionStatus(domain.siteCollection !== null));
+    if (domain.siteCollection) app.addHook('onClose', () => domain.recordSiteCollectionStatus(false));
     app.addHook('onReady', async () => nativeVoice.start());
     app.addHook('onClose', nativeVoice.stop);
     const ringDelivery = createRingDeliveryRuntime({
@@ -491,12 +492,12 @@ export function createApiRuntime({
     app.addHook('onClose', ringDelivery.stop);
     app.addHook('onClose', async () => hub.callSeatCleanup.stop());
 
-    const { roomRuntime, wsHandler, widgetWsHandler } = hub.start({
+    const { roomRuntime, wsHandler, widgetWsHandler, stopMidnightChecks } = hub.start({
       logger: appLogger,
       nativeVoice,
       joinCallVoice: calls.joinVoice,
       reconnectLeaseMs: realtimeReconnectLeaseMs,
-      now: realtimeNow ?? Date.now,
+      now: realtimeNow ?? (() => Date.now()),
       setTimeout: realtimeSetTimeout,
       clearTimeout: realtimeClearTimeout,
       resolveSession: resolveSessionUser,
@@ -504,6 +505,7 @@ export function createApiRuntime({
       widgetCanAdmit,
       widgetLocalAllowed: () => widgetOwner?.localEnabled() === true
     });
+    if (stopMidnightChecks) app.addHook('preClose', async () => stopMidnightChecks());
 
     let widgetSweep: ReturnType<typeof setInterval> | undefined;
     let widgetSweepRun: Promise<void> | null = null;

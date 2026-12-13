@@ -30,6 +30,8 @@ import {
   ProfileBody,
   RecoverBody,
   RegisterBody,
+  Registered,
+  LoginBody,
   type AccountDeletionPreview,
   type AccountSession,
   type LoginAlert,
@@ -48,6 +50,8 @@ import {
 } from '@voiceroom/shared/contracts/rooms';
 // Explicit extensions: the release coverage gate (scripts/test/g08-*) loads
 // this module in plain Node, without Vite's resolver.
+import { existingGuestBrowserId, retireGuestBrowserId } from '../entities/room/guest-id.ts';
+import { startDesktopActivation, stopDesktopActivation } from '../platform/desktop-activation.ts';
 import { api } from './client.ts';
 
 export type AuthUser = SelfUser;
@@ -73,16 +77,38 @@ export const uploadUserAvatar = (file: Blob): Promise<AuthUser> => avatarRequest
 export const deleteUserAvatar = (): Promise<AuthUser> => avatarRequest('DELETE');
 
 export async function register(input: RegisterBody): Promise<AuthUser> {
-  const { user } = await api.post('/api/auth/register', SignedIn, input, { bodySchema: RegisterBody });
+  const guestId = existingGuestBrowserId();
+  const { user, guestIdClaimed } = await api.post(
+    '/api/auth/register',
+    Registered,
+    {
+      ...input,
+      ...(guestId && { guestId })
+    },
+    { bodySchema: RegisterBody }
+  );
+  if (guestId && guestIdClaimed) retireGuestBrowserId(guestId);
+  startDesktopActivation();
   await markWhatsNewSeen().catch(() => {});
   return user;
 }
 
 export async function login(input: CredentialsBody): Promise<AuthUser> {
-  return (await api.post('/api/auth/login', SignedIn, input, { bodySchema: CredentialsBody })).user;
+  const guestId = existingGuestBrowserId();
+  const { user } = await api.post(
+    '/api/auth/login',
+    SignedIn,
+    { ...input, ...(guestId && { guestId }) },
+    {
+      bodySchema: LoginBody
+    }
+  );
+  startDesktopActivation();
+  return user;
 }
 
 export async function logout(): Promise<void> {
+  stopDesktopActivation();
   await api.post('/api/auth/logout', Done);
 }
 
@@ -197,7 +223,9 @@ export async function requestAccountDeletion(currentPassword: string): Promise<{
 }
 
 export async function restoreAccount(input: CredentialsBody): Promise<AuthUser> {
-  return (await api.post('/api/auth/account/restore', SignedIn, input, { bodySchema: CredentialsBody })).user;
+  const { user } = await api.post('/api/auth/account/restore', SignedIn, input, { bodySchema: CredentialsBody });
+  stopDesktopActivation();
+  return user;
 }
 
 export async function confirmLoginAlert(alertId: string): Promise<void> {
@@ -243,5 +271,6 @@ export async function generateRecoveryCodes(
 
 export async function recoverAccount(input: RecoverBody): Promise<{ user: AuthUser; remaining: number }> {
   const { user, recoveryCodes } = await api.post('/api/auth/recover', Recovered, input, { bodySchema: RecoverBody });
+  stopDesktopActivation();
   return { user, remaining: recoveryCodes.remaining };
 }

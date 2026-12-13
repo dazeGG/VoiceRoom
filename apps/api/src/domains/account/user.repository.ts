@@ -4,6 +4,10 @@
 import crypto from 'node:crypto';
 import { sql } from 'kysely';
 import type pg from 'pg';
+import type { StoredUser, UserStoreLogger } from './user-records.ts';
+import { boundConversionSql, captureRegistration, recordWeakLink } from '../admin/metrics-conversion.repository.ts';
+import { tryMetricsCapture } from '../admin/metrics-capture.policy.ts';
+import { createLogger } from '../../lib/logger.ts';
 import { kyselyOn, type Database } from '../../platform/db/kysely.ts';
 import { codeOf } from '../../platform/error-code.ts';
 import { hashPassword, verifyPassword } from '../../lib/password.ts';
@@ -36,8 +40,25 @@ export function lockUser(trx: Database, column: 'id' | 'login', value: string) {
   return trx.selectFrom('users').selectAll().where(column, '=', value).forUpdate().executeTakeFirst();
 }
 
-export function createUserRepository({ pool }: { pool: pg.Pool }) {
+export function createUserRepository({
+  pool,
+  logger = createLogger({ name: 'api' })
+}: {
+  pool: pg.Pool;
+  logger?: UserStoreLogger | undefined;
+}) {
   const db = kyselyOn(pool);
+  async function recordSignInGuest(guestId: string, accountId: string) {
+    const release = tryMetricsCapture();
+    if (!release) return;
+    try {
+      await recordWeakLink(db, guestId, accountId, new Date());
+    } catch {
+      logger.warn('could not record guest sign-in metrics');
+    } finally {
+      release();
+    }
+  }
   const whatsNewSeenColumn = sql<string | null>`metadata->>'whatsNewSeen'`.as('whats_new_seen');
 
   async function createUser({
@@ -45,21 +66,26 @@ export function createUserRepository({ pool }: { pool: pg.Pool }) {
     avatarColorKey = '',
     displayName = '',
     password,
-    now = Date.now()
+    now = Date.now(),
+    metricsGuestId
   }: {
     login: string;
     avatarColorKey?: string;
     displayName?: string;
     password: string;
     now?: number;
-  }) {
+    metricsGuestId?: string;
+  }): Promise<
+    { status: 'created'; user: StoredUser; guestIdClaimed?: boolean } | { status: 'login_taken'; user: null }
+  > {
     if (!login) throw new Error('Login is required');
     const passwordHash = await hashPassword(password);
     const id = crypto.randomUUID();
     const assignedAvatarColorKey = cleanAvatarColorKey(avatarColorKey) || randomAvatarColorKey();
 
+    const trx = await db.startTransaction().execute();
     try {
-      const row = await db
+      const row = await trx
         .insertInto('users')
         .values({
           id,
@@ -72,8 +98,27 @@ export function createUserRepository({ pool }: { pool: pg.Pool }) {
         })
         .returningAll()
         .executeTakeFirstOrThrow();
-      return { status: 'created' as const, user: storedUser(row) };
+      let guestIdClaimed = false;
+      if (metricsGuestId !== undefined) {
+        const capture = await trx.savepoint('registration_metrics').execute();
+        try {
+          await boundConversionSql(capture);
+          guestIdClaimed = await captureRegistration(capture, id, metricsGuestId, row.created_at);
+          // Releasing a savepoint preserves its settings. Restore the caller's
+          // defaults before committing the account.
+          await sql`SET LOCAL statement_timeout TO DEFAULT`.execute(capture);
+          await sql`SET LOCAL lock_timeout TO DEFAULT`.execute(capture);
+          await capture.releaseSavepoint('registration_metrics').execute();
+        } catch {
+          guestIdClaimed = false;
+          await capture.rollbackToSavepoint('registration_metrics').execute();
+          logger.warn('could not capture registration conversion');
+        }
+      }
+      await trx.commit().execute();
+      return { status: 'created' as const, user: storedUser(row), guestIdClaimed };
     } catch (error) {
+      await trx.rollback().execute();
       if (codeOf(error) === UNIQUE_VIOLATION) {
         return { status: 'login_taken' as const, user: null };
       }
@@ -313,6 +358,7 @@ export function createUserRepository({ pool }: { pool: pg.Pool }) {
 
   return {
     createUser,
+    recordSignInGuest,
     getUserByLogin,
     getUserById,
     updateDisplayName,

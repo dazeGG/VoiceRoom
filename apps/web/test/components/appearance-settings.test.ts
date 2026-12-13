@@ -2,9 +2,13 @@ import { screen, within } from '@testing-library/vue';
 import { createPinia } from 'pinia';
 import { defineComponent, h } from 'vue';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import AppearanceSettings from '@/features/home/components/settings/AppearanceSettings.vue';
-import { DOCK_AUTOHIDE_STORAGE_KEY, useAppearanceStore } from '@/shared/appearance/appearance.store';
+import {
+  DOCK_AUTOHIDE_STORAGE_KEY,
+  NEW_YEAR_DECOR_STORAGE_KEY,
+  useAppearanceStore
+} from '@/shared/appearance/appearance.store';
 import { THEMES, THEME_STORAGE_KEY } from '@/shared/theme/theme.store';
 import { renderWithApp } from '../helpers/render.ts';
 import { stubOverlayDom } from '../helpers/overlay-dom';
@@ -91,4 +95,45 @@ test('two mounted theme selectors each retain the selected choice', async () => 
   await userEvent.click(within(second).getByRole('radio', { name: /Coral/ }));
   expect(within(first).getByRole('radio', { name: /Coral/, checked: true })).toBeTruthy();
   expect(within(second).getByRole('radio', { name: /Coral/, checked: true })).toBeTruthy();
+});
+
+test('the New Year decor switch is hidden outside the season', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 6, 1) });
+  try {
+    await renderWithApp(AppearanceSettings);
+    expect(screen.queryByRole('switch', { name: 'Новогоднее оформление' })).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('in season the New Year decor switch starts on and remembers the choice', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 20) });
+  try {
+    await renderWithApp(AppearanceSettings);
+    const decor = screen.getByRole('switch', { name: 'Новогоднее оформление', checked: true });
+    expect(screen.queryByRole('switch', { name: 'Новогодние звуки' })).toBeNull();
+
+    await userEvent.click(decor);
+    expect(screen.getByRole('switch', { name: 'Новогоднее оформление', checked: false })).toBe(decor);
+    expect(localStorage.getItem(NEW_YEAR_DECOR_STORAGE_KEY)).toBe('false');
+    const fresh = useAppearanceStore(createPinia());
+    fresh.initAppearance();
+    expect(fresh.newYearDecor).toBe(false);
+    expect(fresh.festiveDecor).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('festive decor is visible on the final day until switched off', () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2027, 0, 14, 12) });
+  try {
+    const store = useAppearanceStore(createPinia());
+    expect(store.festiveDecor).toBe(true);
+    store.setNewYearDecor(false);
+    expect(store.festiveDecor).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
 });

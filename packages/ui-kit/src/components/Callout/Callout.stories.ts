@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
 import { ref } from 'vue';
 import Button from '../Button/Button.vue';
+import MascotIcon from '../MascotIcon/MascotIcon.vue';
 import Callout from './Callout.vue';
 
 const meta = {
@@ -18,6 +19,7 @@ const meta = {
           '- Use a title of 14/600 and text of 13 in `--vr-text-2`.',
           '- Use sm buttons for actions, and an IconButton 28 to close.',
           '- Use the pill layout for a compact notice with a status dot and an inline xs action.',
+          '- Use the banner layout for a greeting with a picture in the icon slot, such as the New Year midnight notice.',
           '- Use the countdown layout with an absolute deadline in milliseconds. The optional title sits above the timer. At 1:00 the tone switches to danger.'
         ].join('\n')
       }
@@ -94,4 +96,14 @@ export const CountdownExpired: Story = { ...CountdownAlone, render: countdown(0)
 export const CountdownReducedMotion: Story = {
   ...CountdownAlone,
   parameters: { docs: { description: { story: 'The clock and tone changes use no animation.' } } }
+};
+
+export const Banner: Story = {
+  args: { layout: 'banner', title: 'С Новым годом', text: 'Хорошо, что встречаете его вместе.', dismissible: true },
+  render: (args) => ({
+    components: { Callout, MascotIcon },
+    setup: () => ({ args }),
+    template:
+      '<Callout v-bind="args" role="status"><template #icon><MascotIcon :size="40" festive variant="still" /></template></Callout>'
+  })
 };

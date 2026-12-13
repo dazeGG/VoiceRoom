@@ -7,10 +7,12 @@ import crypto from 'node:crypto';
 import { resolveGuestAvatar } from '../domains/rooms/guest-avatar.policy.ts';
 import { roomAllowsSurface } from '../domains/rooms/room-surface.policy.ts';
 import type { PublicPeer } from '@voiceroom/shared/contracts/rooms';
+import { DEFAULT_HAT_TIME_ZONE } from '@voiceroom/shared/contracts/hats';
 import type { ErrorCode } from '@voiceroom/shared/contracts/errors';
 import type { ClientCommands, PeerLeaveReason, RoomSnapshot } from '@voiceroom/shared/contracts/realtime';
 import type { ServerEnvelope } from '@voiceroom/shared/realtime';
 import { cleanGuestName, cleanName, isReservedPeerId, normalizeGuestId } from '@voiceroom/shared/validation';
+import { metricsPerson, type MetricsPerson } from '../domains/admin/metrics-conversion.repository.ts';
 import { avatarUrl } from '../lib/avatar-url.ts';
 import { LOG_EVENTS } from '../lib/log-events.ts';
 import type { SessionUser } from '../app/context.ts';
@@ -25,7 +27,7 @@ import { rejoinedVoice } from './voice-track.ts';
 /** What a join reads of the signed-in account taking the seat; null for a guest. */
 export type JoinUser =
   | (Pick<SessionUser, 'id'> &
-      Partial<Pick<SessionUser, 'displayName' | 'login' | 'avatarAccent' | 'avatarColorKey' | 'avatarKey'>>)
+      Partial<Pick<SessionUser, 'displayName' | 'login' | 'avatarAccent' | 'avatarColorKey' | 'avatarKey' | 'hatWorn'>>)
   | null
   | undefined;
 /** How a room.join ended; a refusal with a message also goes to the client as an error frame. */
@@ -35,6 +37,11 @@ const SESSION_TERMINATED = 'Peer session was terminated';
 const INVALID_PEER_SESSION = 'Invalid peer session';
 const CLEANUP_INCOMPLETE = 'Previous transport cleanup is incomplete';
 type LeavePayload = { roomId: string; peerId: string; sessionToken?: string } | null;
+
+export interface VoiceConversionCapture {
+  attempt(person: MetricsPerson | null, roomId: string, at: Date): void;
+  guestAdmission(guestId: string, at: Date): void;
+}
 
 export interface VoiceJoinDeps {
   presenceRooms: Map<string, PresenceRoom>;
@@ -69,7 +76,18 @@ export interface VoiceJoinDeps {
   ) => Promise<void>;
 }
 
-export function createVoiceJoin(deps: VoiceJoinDeps) {
+/** The New Year hats an admitted seat can earn: see domains/hats/hats.service.ts. */
+export interface VoiceHatsCapture {
+  joined(input: {
+    joinerUserId: string | null;
+    roomAccountUserIds: readonly string[];
+    /** Everyone in the room after the join, guests included. */
+    people: number;
+    timeZone?: string | undefined;
+  }): void;
+}
+
+export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversionCapture, hats?: VoiceHatsCapture) {
   const {
     presenceRooms,
     wsRegistry,
@@ -207,6 +225,7 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
     if (connection.roomSurface === 'widget' && connection.widgetQuiesced) return { ok: false, code: 'room_not_found' };
     const joinRequestSequence = ++joinRequestSequenceCounter;
     const { roomId, peerId, sessionToken } = payload;
+    const attemptedAt = new Date();
     const name = sessionUser ? cleanName(sessionUser.displayName || sessionUser.login) : cleanGuestName(payload.name);
 
     // `auth-<userId>` is the API's own account peer id (shared/validation), so
@@ -279,6 +298,9 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
       }
 
       if (!room) throw new Error('Room disappeared after scope validation');
+      if (payload.explicit && scope === 'room' && room.kind === 'main' && leaseClaim.state === 'none') {
+        conversion?.attempt(metricsPerson(sessionUser?.id ?? null, payload.guestId), roomId, attemptedAt);
+      }
       const roomBan = await findRoomBan(roomId, sessionUser?.id, clientIp);
       if (claimedSessionWasTerminated()) {
         return { ok: false, code: 'superseded_join', message: SESSION_TERMINATED };
@@ -412,6 +434,7 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
         avatarAccent: sessionUser?.avatarAccent || null,
         avatarColorKey,
         avatarUrl: avatarUrl(sessionUser?.avatarKey),
+        ...(sessionUser?.hatWorn !== undefined && { hat: sessionUser.hatWorn }),
         guestAvatar,
         id: peerId,
         gateGuestPrincipalId: identityResult.identity?.id || '',
@@ -442,6 +465,11 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
         clientId: normalizeGuestId(payload.clientId) || normalizeGuestId(payload.guestId),
         ip: clientIp || '',
         joinedAt: previous?.joinedAt ?? Date.now(),
+        ...(previous?.hatTimeZone !== undefined &&
+          previous.accountUserId === sessionUser?.id && { hatTimeZone: previous.hatTimeZone }),
+        ...(previous?.metricsAdmittedAt !== undefined && { metricsAdmittedAt: previous.metricsAdmittedAt }),
+        ...(previous?.metricsPresenceLostAt !== undefined && { metricsPresenceLostAt: previous.metricsPresenceLostAt }),
+        ...(previous?.metricsPresenceGaps && { metricsPresenceGaps: previous.metricsPresenceGaps }),
         muted: Boolean(previous?.muted || persistedServerMuted),
         name: reconnecting && !sessionUser ? (previous?.name ?? name) : name,
         camera: previous?.camera ?? false,
@@ -464,6 +492,7 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
           previous.avatarAccent !== peer.avatarAccent ||
           previous.avatarColorKey !== peer.avatarColorKey ||
           previous.avatarUrl !== peer.avatarUrl ||
+          (previous.hat ?? null) !== (peer.hat ?? null) ||
           previous.name !== peer.name)
       );
       room.peers.set(peerId, peer);
@@ -565,6 +594,27 @@ export function createVoiceJoin(deps: VoiceJoinDeps) {
         room.peers.get(peerId)?.transport?.id !== transport.id
       ) {
         return supersededVoiceJoin(connection, roomId, transport.id);
+      }
+      const admittedAt = Date.now();
+      if (peer.metricsAdmittedAt === undefined) {
+        peer.metricsAdmittedAt = admittedAt;
+        if (scope === 'room' && room.kind === 'main' && peer.guestId) {
+          conversion?.guestAdmission(peer.guestId, new Date(peer.metricsAdmittedAt));
+        }
+      } else if (peer.metricsPresenceLostAt !== undefined && peer.metricsPresenceLostAt < admittedAt) {
+        peer.metricsPresenceGaps = [...(peer.metricsPresenceGaps ?? []), [peer.metricsPresenceLostAt, admittedAt]];
+      }
+      delete peer.metricsPresenceLostAt;
+      if (hats && sessionUser) peer.hatTimeZone ??= payload.timeZone ?? DEFAULT_HAT_TIME_ZONE;
+      if (!reconnecting) {
+        hats?.joined({
+          joinerUserId: sessionUser?.id ?? null,
+          roomAccountUserIds: [...room.peers.values()].flatMap((seated) =>
+            seated.accountUserId ? [seated.accountUserId] : []
+          ),
+          people: room.peers.size,
+          timeZone: payload.timeZone
+        });
       }
       if (snapshot) {
         const capability = (room.kind ?? 'main') === 'main' ? nativeVoiceCapability?.(roomId, peerId) : undefined;

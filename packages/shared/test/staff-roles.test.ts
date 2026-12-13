@@ -20,6 +20,8 @@ test('each role may do what its rank brings, and more rank never takes anything 
   assert.equal(roleAllows('moderator', 'accounts.moderate'), true);
   assert.equal(roleAllows('moderator', 'origin.view'), false);
   assert.equal(roleAllows('moderator', 'stats.view'), false);
+  assert.equal(roleAllows('moderator', 'people.view'), false);
+  assert.equal(roleAllows('admin', 'people.view'), true);
   assert.equal(roleAllows('admin', 'origin.view'), true);
   assert.equal(roleAllows('admin', 'accounts.manage'), true);
   assert.equal(roleAllows('admin', 'staff.manage'), false);

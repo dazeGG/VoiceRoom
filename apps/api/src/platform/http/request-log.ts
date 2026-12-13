@@ -26,7 +26,7 @@ export function createRequestLog({
 }) {
   return function logHttpRequest(request: FastifyRequest, statusCode: number, durationMs: number): void {
     const route = requestRouteLabel(request);
-    if (route === '/api/healthz') return;
+    if (route === '/api/healthz' || route === '/site-analytics/collect') return;
     const level = statusCode >= 500 ? 'error' : statusCode >= 400 ? 'warn' : 'info';
     // A request built without its Node message (a test's) still logs.
     const raw: IncomingMessage | undefined = request.raw;

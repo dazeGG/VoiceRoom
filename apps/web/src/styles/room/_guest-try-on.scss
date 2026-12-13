@@ -1,0 +1,31 @@
+// GuestTryOn (features/room/components/GuestTryOn.vue): the popover content.
+
+.guest-try-on__panel {
+  display: grid;
+  gap: var(--space-12);
+}
+
+.guest-try-on__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.guest-try-on__title {
+  font: 600 0.875rem/1.3 var(--font-ui);
+}
+
+.guest-try-on__about {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.guest-try-on__name {
+  font: 600 0.8125rem/1.3 var(--font-ui);
+}
+
+.guest-try-on__how {
+  color: var(--vr-text-2);
+  font: 400 0.75rem/1.4 var(--font-ui);
+}

@@ -7,7 +7,7 @@ import {
   shouldShowRecoveryCodesReminder
 } from '../../src/features/home/model/account-security.ts';
 import { loginAlertHeadline, loginAlertWhen, queueLoginAlert } from '../../src/features/home/model/login-alerts.ts';
-import { WHATS_NEW_SLIDES, shouldShowWhatsNew } from '../../src/features/home/model/whats-new.ts';
+import { shouldShowWhatsNew } from '../../src/features/home/model/whats-new.ts';
 import { WHATS_NEW_RELEASE } from '@/shared/whats-new-release';
 import type { AccountSecurity, LoginAlert } from '../../src/api/auth.ts';
 
@@ -70,11 +70,10 @@ test('sign-in alerts say how the account was entered, when and where, oldest fir
   expect(queueLoginAlert([a], a)).toHaveLength(1);
 });
 
-test('what is new appears once per release and has a few slides', () => {
+test('what is new appears once per release', () => {
   expect(shouldShowWhatsNew({ lastSeen: null })).toBe(true);
   expect(shouldShowWhatsNew({ lastSeen: '2.8.0' })).toBe(true);
   expect(shouldShowWhatsNew({ lastSeen: 'web/1.5.0' })).toBe(true);
   expect(shouldShowWhatsNew({ lastSeen: WHATS_NEW_RELEASE })).toBe(false);
   expect(shouldShowWhatsNew({ lastSeen: 'web/1.10.0' })).toBe(false);
-  expect(WHATS_NEW_SLIDES).toHaveLength(5);
 });

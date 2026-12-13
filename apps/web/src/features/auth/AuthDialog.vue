@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Dialog, Field, TextField } from '@voiceroom/ui-kit/components';
+import { Avatar, Button, Dialog, Field, TextField } from '@voiceroom/ui-kit/components';
 import { useLocalizedText, currentErrorMessage } from '@/shared/i18n/localized-text';
 
 import { t } from '@/shared/i18n';
@@ -8,6 +8,7 @@ import { CircleAlert } from '@lucide/vue';
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { normalizeRecoveryCode } from '@voiceroom/shared/account-security';
+import type { HatId } from '@voiceroom/shared/contracts/hats';
 import { AccountFailure } from '@voiceroom/shared/contracts/account';
 import { login, recoverAccount, register, restoreAccount, type AuthUser } from '@/api/auth';
 import { ApiError, failureBody } from '@/api/client';
@@ -25,6 +26,8 @@ const props = defineProps<{
    * because swapping the session in place would unmount the live call.
    */
   onAuthenticated?: (user: AuthUser) => Promise<void> | void;
+  /** A guest registering to wear a hat: the hat, the guest's name and the line shown instead of the kicker (register only). */
+  hatPreview?: { hat: HatId; name: string; line: string } | undefined;
 }>();
 
 const mode = defineModel<AuthMode>('mode', { required: true });
@@ -184,7 +187,11 @@ async function restorePendingAccount(): Promise<void> {
     initial-focus="#authLoginInput"
     :on-close="() => emit('close')"
   >
-    <p class="auth-dialog__kicker">{{ t('Ваши комнаты всегда рядом') }}</p>
+    <div v-if="hatPreview && isRegister" class="auth-dialog__hat">
+      <Avatar :name="hatPreview.name" :size="44" :hat="hatPreview.hat" />
+      <p class="auth-dialog__hat-line">{{ hatPreview.line }}</p>
+    </div>
+    <p v-else class="auth-dialog__kicker">{{ t('Ваши комнаты всегда рядом') }}</p>
 
     <form class="auth-dialog__form" @submit.prevent="handleSubmit">
       <p v-if="error" class="auth-dialog__error" role="alert">

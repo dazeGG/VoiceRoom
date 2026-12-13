@@ -27,6 +27,8 @@ export async function readPrivacy(db: Database, userId: string): Promise<Account
       'peer.avatar_key',
       'peer.created_at',
       'peer.dnd',
+      'peer.hat_heart',
+      'peer.hat_worn',
       'peer.presence_status',
       'peer.badge'
     ])

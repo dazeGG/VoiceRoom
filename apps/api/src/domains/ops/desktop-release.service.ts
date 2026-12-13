@@ -15,6 +15,7 @@ export interface DesktopRelease {
   version: string;
   htmlUrl: string;
   assets: Record<'mac-arm64' | 'mac-x64' | 'win-x64', DesktopAsset | null>;
+  assetDownloads: number | null;
 }
 
 export type DesktopReleaseResult =
@@ -57,9 +58,28 @@ function pickReleaseAsset(assets: Record<string, unknown>[], patterns: RegExp[],
 export function normalizeRelease(json: unknown, repo: string): DesktopRelease {
   const release = isRecord(json) ? json : {};
   const assets = isArray(release.assets) ? release.assets.filter(isRecord) : [];
+  const binaries = assets.filter(
+    (asset) =>
+      /-(?:mac-(?:arm64|x64)\.dmg|win-x64(?:-setup)?\.exe)$/i.test(textOf(asset.name)) &&
+      isDesktopReleaseDownloadUrl(asset.browser_download_url, repo)
+  );
+  let assetDownloads: number | null = binaries.length ? 0 : null;
+  for (const { download_count: count } of binaries) {
+    if (
+      assetDownloads === null ||
+      typeof count !== 'number' ||
+      count < 0 ||
+      !Number.isSafeInteger(assetDownloads + count)
+    ) {
+      assetDownloads = null;
+      break;
+    }
+    assetDownloads += count;
+  }
   return {
     version: textOf(release.tag_name).replace(/^v/, ''),
     htmlUrl: typeof release.html_url === 'string' ? release.html_url : '',
+    assetDownloads,
     assets: {
       'mac-arm64': pickReleaseAsset(assets, [/-mac-arm64\.dmg$/i], repo),
       'mac-x64': pickReleaseAsset(assets, [/-mac-x64\.dmg$/i], repo),

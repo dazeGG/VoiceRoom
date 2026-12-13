@@ -430,6 +430,7 @@ test('a seat that leaves is recorded as one finished stay; an account keeps its 
         ...none,
         clientId: 'a1111111-1111-4111-8111-111111111111',
         joinedAt: 1000,
+        admissionTracked: true,
         leftAt: 5000
       }
     ],
@@ -446,6 +447,7 @@ test('a seat that leaves is recorded as one finished stay; an account keeps its 
         browser: 'Chrome',
         ip: '203.0.113.7',
         joinedAt: 2000,
+        admissionTracked: true,
         leftAt: 5000
       }
     ]
@@ -514,7 +516,8 @@ test('stopping records every stay still in voice once; a leave after that is not
     client: null,
     os: '',
     browser: '',
-    ip: ''
+    ip: '',
+    admissionTracked: true
   };
   assert.deepEqual(sink.recorded, [
     [

@@ -18,6 +18,7 @@ export {
   Skeleton,
   Spinner,
   Switch,
+  TableScroll,
   Tabs,
   Tag,
   TextField,

@@ -12,6 +12,7 @@ import type { ConversationSummary } from '@voiceroom/shared/contracts/messages';
 import { useSessionStore } from '@/features/auth/session.store';
 import { state as roomClientState } from '@voiceroom/call/engine/core/room-runtime.store';
 import { useVoiceSessionStore } from '@voiceroom/call/engine/core/voice-session.store';
+import { useMyHatsStore } from '@/entities/hats/my-hats.store';
 import { stubFetch } from '../fixtures/fetch.ts';
 import { directMessage, publicUser } from '../fixtures/answers.ts';
 import { FakeWebSocket, installFakeWebSocket } from '../fixtures/fake-websocket.ts';
@@ -94,6 +95,82 @@ async function socket(): Promise<FakeWebSocket> {
   current.open();
   return current;
 }
+
+const newYearTitle = 'Новый 2027 год в VoiceRoom';
+const newYearSeenKey = 'voiceroom.eventSeen.new-year-2027';
+
+test('the holiday announcement opens at the first event visit and stays dismissed after a reload', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 20, 12) });
+  localStorage.removeItem(newYearSeenKey);
+  const { calls } = stubLobby();
+  try {
+    const view = await renderLobby();
+    const announcement = await screen.findByRole('dialog', { name: newYearTitle });
+    expect(within(announcement).getByRole('img').querySelectorAll('.ui-avatar-hat')).toHaveLength(5);
+    expect(within(announcement).getByRole('heading', { name: 'Полночь вместе' })).toBeTruthy();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: newYearTitle })).toBeNull();
+    view.unmount();
+
+    await renderLobby();
+    expect(screen.queryByRole('dialog', { name: newYearTitle })).toBeNull();
+    expect(calls.some(({ url }) => url.startsWith('/api/auth/whats-new'))).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('the holiday announcement no longer promises the midnight greeting once the year has begun', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2027, 0, 1) });
+  localStorage.removeItem(newYearSeenKey);
+  stubLobby();
+  try {
+    await renderLobby();
+    const announcement = await screen.findByRole('dialog', { name: newYearTitle });
+    expect(within(announcement).getByRole('heading', { name: 'Гирлянда и снег' })).toBeTruthy();
+    expect(within(announcement).queryByRole('heading', { name: 'Полночь вместе' })).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('the holiday announcement opens profile settings at the hat picker', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 15, 0, 0) });
+  localStorage.removeItem(newYearSeenKey);
+  stubLobby();
+  try {
+    const { pinia } = await renderLobby();
+    useMyHatsStore(pinia).hats = {
+      season: true,
+      worn: null,
+      earned: [],
+      heart: null,
+      progress: { antlersMinutes: 0, antlersGoalMinutes: 600 }
+    };
+    const announcement = await screen.findByRole('dialog', { name: newYearTitle });
+    await userEvent.click(within(announcement).getByRole('button', { name: 'Выбрать шапку' }));
+    const settings = await screen.findByRole('dialog', { name: 'Настройки' });
+    expect(await within(settings).findByRole('radiogroup', { name: 'Новогодняя шапка' })).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: newYearTitle })).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test.each([new Date(2026, 11, 14, 23, 59), new Date(2027, 0, 15), new Date(2027, 11, 15)])(
+  'the holiday announcement is absent outside its event window (%s)',
+  async (now) => {
+    vi.useFakeTimers({ toFake: ['Date'], now });
+    localStorage.removeItem(newYearSeenKey);
+    stubLobby();
+    try {
+      await renderLobby();
+      expect(screen.queryByRole('dialog', { name: newYearTitle })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+);
 
 test('the sidebar clamps drag widths, cancels interrupted drags and restores its saved width after collapse', async () => {
   stubLobby();

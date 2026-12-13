@@ -263,6 +263,14 @@ export const english = {
   'Сеанс не найден': 'Session not found',
   'Чтобы завершить этот сеанс, выйдите из аккаунта': 'To end this session, please log out',
   'Вход не найден или на него уже ответили': 'Login not found or already answered',
+  'Эта шапка вам пока недоступна': 'This hat is not available to you yet',
+  'Праздничные шапки сейчас недоступны': 'Festive hats are currently unavailable',
+  Промокод: 'Promo code',
+  Активировать: 'Redeem',
+  'Все шапки открыты': 'All hats unlocked',
+  'Код не найден': 'Code not found',
+  'Код уже использован': 'Code already used',
+  'Не удалось активировать промокод': 'Could not redeem the promo code',
   'Пользователь не найден': 'User not found',
   'Неверный пользователь': 'Invalid user',
   'Нельзя добавить себя': 'You cannot add yourself',
@@ -856,6 +864,69 @@ export const english = {
   'Скрывать панель звонка': 'Hide call controls',
   'Панель управления появляется, когда вы наводите курсор на звонок':
     'Call controls appear when you hover over the call',
+  'Новый год': 'New Year',
+  'Новогоднее оформление': 'New Year decor',
+  'Новогодняя шапка': 'New Year hat',
+  Бесплатная: 'Free',
+  'За 10 часов в голосе с 15 декабря': 'For 10 hours in voice since 15 December',
+  'Выбрать свою шапку': 'Pick your own hat',
+  'Примерить шапку': 'Try on a hat',
+  'Примерьте шапку': 'Try on a hat',
+  Шапка: 'Hat',
+  'Создать аккаунт и надеть': 'Create an account and wear it',
+  'Доступна всем: наденется сразу после регистрации.': 'Free for everyone: it goes on right after you register.',
+  'За звонок втроём, и вы уже в таком. С аккаунтом она сразу ваша.':
+    'For a call of three: you are in one now. With an account it is yours at once.',
+  'За звонок втроём. Пока наденется Красная.': 'For a call of three. The red one goes on for now.',
+  'За 10 часов в голосе. Пока наденется Красная.': 'For 10 hours in voice. The red one goes on for now.',
+  'Зайти в голос 1 января до 8:00. Пока наденется Красная.':
+    'Join voice on 1 January before 8:00. The red one goes on for now.',
+  'Красная шапка наденется, когда вы вернётесь в звонок.': 'The red hat goes on when you are back in the call.',
+  'Вязаная шапка наденется, когда вы вернётесь в звонок.': 'The knitted hat goes on when you are back in the call.',
+  'Вы в звонке втроём — «Компания» наденется, когда вы вернётесь.':
+    'You are in a call of three: «Party» goes on when you are back.',
+  'Пока наденется Красная. «Компания» — за звонок втроём.':
+    'The red one goes on for now. «Party» is for a call of three.',
+  'Пока наденется Красная. Рожки — за 10 часов в голосе.':
+    'The red one goes on for now. The antlers are for 10 hours in voice.',
+  'Пока наденется Красная. «{p0}» — за голос 1 января до 8:00.':
+    'The red one goes on for now. «{p0}» is for voice on 1 January before 8:00.',
+  'Наденьте новогоднюю шапку': 'Put on a New Year hat',
+  'С аккаунтом её увидят все в звонке': 'With an account everyone in the call sees it',
+  'И шапка, которую вы примерили.': 'And the hat you tried on.',
+  'С Новым годом': 'Happy New Year',
+  'Хорошо, что встречаете его вместе.': 'Good that you are seeing it in together.',
+  'Новогодние шапки': 'New Year hats',
+  'Наденьте шапку — её увидят друзья в звонках и чатах.': 'Put on a hat: friends will see it in calls and chats.',
+  'Выбрать шапку': 'Choose a hat',
+  'Новый 2027 год в VoiceRoom': 'New Year 2027 in VoiceRoom',
+  'Праздник идёт до 14 января.': 'The holiday runs until 14 January.',
+  'Ваша аватарка в пяти новогодних шапках: рожки с гирляндой, вязаная, красная, «Компания» и «Новогодняя ночь»':
+    'Your avatar in five New Year hats: antlers with lights, knitted, red, “Company” and “New Year’s night”',
+  'Шапка на аватарке': 'A hat on your avatar',
+  'Две можно надеть сразу, ещё три откроются за голосовые звонки.':
+    'Two are ready to wear, three more unlock through voice calls.',
+  'Гирлянда и снег': 'A garland and snow',
+  'Если мешают, выключите их во «Внешнем виде».': 'If they get in the way, turn them off in «Appearance».',
+  'Полночь вместе': 'Midnight together',
+  'Кто встретит 00:00 в голосовой комнате, увидит поздравление.':
+    'Everyone in a voice room at 00:00 will see a greeting.',
+  'Её видят все: в звонках, чатах и списках друзей.': 'Everyone sees it: in calls, chats and friend lists.',
+  'После 14 января в профиле останется только шапка с сердечком.':
+    'After 14 January only the hat with the heart stays on your profile.',
+  'Без шапки': 'No hat',
+  Красная: 'Red',
+  Вязаная: 'Knitted',
+  Компания: 'Company',
+  'Рожки с гирляндой': 'Antlers with lights',
+  'Новогодняя ночь': 'New Year’s night',
+  'За звонок втроём': 'For a call with three of you',
+  '10 часов в голосе · {p0} из 10': '10 hours in voice · {p0} of 10',
+  'Зайти в голос 1 января до 8:00': 'Join voice on 1 January before 8:00',
+  Любимая: 'Favourite',
+  'Не удалось сохранить шапку': 'Could not save the hat',
+  'Шапка у маскота, гирлянда и снег. Само выключится 15 января.':
+    'A hat on the mascot, a garland and snow. It switches itself off on 15 January.',
   'Не удалось открыть папку логов': 'Failed to open log folder',
   'Не удалось скопировать информацию о системе': 'Failed to copy system information',
   'Не удалось сохранить оверлей': 'Failed to save overlay',
@@ -956,7 +1027,6 @@ export const english = {
   'Сменить аватар': 'Change avatar',
   'Скопировать логин': 'Copy username',
   'Изменить имя': 'Edit name',
-  'Так вас видят другие': 'How others see you',
   'В VoiceRoom с {date}': 'On VoiceRoom since {date}',
   'От кого получать': 'Who to get notifications from',
   'Системные уведомления и звуковые сигналы.': 'System notifications and sound alerts.',
@@ -999,7 +1069,7 @@ export const english = {
     'Voices, streams and interface. Above 100% the limiter works.',
   'Звуки интерфейса': 'Interface sounds',
   'Проверяем…': 'Checking...',
-  'Проверить набор': 'Check set',
+  'Проверить звуки': 'Test sounds',
   'Спрашивать перед переходом в другую комнату': 'Ask before moving to another room',
   'Когда вы уже в голосе, VoiceRoom уточнит, прежде чем переключить звонок.':
     "When you're already on voice, VoiceRoom will clarify before transferring the call.",
@@ -1098,7 +1168,7 @@ export const english = {
   'физическое лицо, плательщик налога на профессиональный доход (самозанятый)':
     'individual, payer of professional income tax (self-employed)',
   '1 ноября 2026 г.': 'November 1, 2026',
-  '10 ноября 2026 г.': 'November 10, 2026',
+  '8 декабря 2026 г.': 'December 8, 2026',
   Документы: 'Documents',
   'Редакция от': 'Editorial from',
   'LiveKit (сервер и клиент)': 'LiveKit (server and client)',
@@ -1164,6 +1234,15 @@ export const english = {
   'Отзывы о звонках': 'Call reviews',
   ', если вы ответили на вопрос «Как прошёл звонок?»: оценка, выбранные пункты, комментарий, комната, длительность звонка, число собеседников, тип клиента и качество связи: задержка, потери пакетов и джиттер (средние и худшие), число отправленных, полученных и потерянных пакетов, доля звука, которую пришлось восстановить, переподключения, загрузка компьютера (в приложении для компьютера — отдельно доля процессора самого VoiceRoom) и отключения микрофона. У гостя без аккаунта — также идентификатор браузера, чтобы связать отзыв с его участием в звонке.':
     'if you answered the question “How was the call?”: rating, selected items, comment, room, call duration, number of interlocutors, client type and call quality: delay, packet loss and jitter (average and worst), number of sent, received and lost packets, share of audio that had to be restored, reconnections, computer loading (in the computer application - separately the share of the VoiceRoom processor itself) and microphone mutes. A guest without an account also has a browser ID to associate the review with his participation in the call.',
+  'Статистика использования.': 'Usage statistics.',
+  'Когда вы открываете веб-приложение или возвращаетесь к нему, мы отмечаем посещение. Если вы открываете ссылку на существующую комнату или пытаетесь войти в голос, мы сохраняем комнату и время. При создании комнаты мы отмечаем, кто её создал: аккаунт или гостевой браузер.':
+    'When you open or return to the web app, we note your visit. If you open a link to an existing room or try to join voice, we save the room and time. When a room is created, we note which account or guest browser created it.',
+  'При регистрации мы связываем аккаунт с ранее замеченным гостевым браузером. Так мы считаем гостя и аккаунт одним человеком. Для статистики регистрации мы сохраняем только категорию первого известного источника за последние 30 дней: приглашение, кнопка на сайте, приложение для компьютера, прямой вход, кампания или неизвестный источник. Адрес страницы и параметры ссылки не сохраняются.':
+    'At registration, we link the account to a guest browser we have already seen. This lets us count the guest and the account as one person. For registration statistics, we save only the category of the first known source in the past 30 days: invitation, website button, desktop app, direct visit, campaign or unknown. We do not save the page address or link parameters.',
+  'При входе в существующий аккаунт мы отмечаем связь с гостевым браузером только для подсчёта числа людей. Если с этого браузера входили в разные аккаунты, мы не используем эту связь, пока действует больше одной отметки.':
+    'When you sign in to an existing account, we note the link with the guest browser for distinct-person counts only. If that browser has been used to sign in to different accounts, we do not use the link while more than one observation remains valid.',
+  'Открытия ссылок, попытки входа в голос, сведения о создателе комнаты, источники посещения и регистрации и отметки о входе с того же браузера хранятся 90 дней. Затем остаются только общие счётчики. Связь гостя с аккаунтом при регистрации хранится вместе с датами первых посещений до удаления аккаунта или удаления данных гостя по запросу.':
+    'Link opens, voice join attempts, room creator information, visit and registration sources, and same-browser sign-in observations are kept for 90 days. After that, only aggregate counts remain. The registration link between a guest and an account is kept with the first visit dates until the account is deleted or the guest data is erased on request.',
   'Скорость страниц.': 'Page speed.',
   'Браузер сообщает нашему серверу, как быстро открылась страница. Эти числа сразу складываются в общую статистику, без привязки к людям, и отдельно не хранятся.':
     'The browser tells our server how quickly the page opened. These numbers are immediately added up to general statistics, without reference to people, and are not stored separately.',
@@ -1181,8 +1260,30 @@ export const english = {
     'To understand how the service is used and to develop it: how many people call and for how long, which clients come from them, how users rate calls. The basis is the legitimate interest of the operator (clause 7, part 1, article 6, 152-FZ).',
   'Чтобы выполнять требования закона, если они к нам предъявлены (п. 2 ч. 1 ст. 6 152-ФЗ).':
     'To comply with the requirements of the law, if they are presented to us (clause 2, part 1, article 6 152-FZ).',
-  'Мы не продаём данные и не показываем рекламу. Сами мы не используем сторонние системы аналитики; о технических сведениях, которые отправляет модуль уведомлений RuStore в приложении для Android, сказано в разделе 5.':
-    "We don't sell data or show ads. We ourselves do not use third-party analytics systems; The technical information sent by the RuStore notification module in the Android application is described in section 5.",
+  'Мы не продаём данные и не показываем рекламу. О технических сведениях, которые отправляет модуль уведомлений RuStore в приложении для Android, сказано в разделе 5.':
+    'We do not sell data or show ads. Section 5 describes the technical information sent by the RuStore notification module in the Android app.',
+  'Статистика публичного сайта': 'Public website analytics',
+  'Мы считаем просмотры публичных страниц, общие категории источников перехода и нажатия «Скачать» и «Открыть в браузере». Umami работает на нашем сервере в России. Для статистики мы не ставим cookies. Случайный ключ во вкладке помогает объединять события визита. IP-адрес используется при запросе для ограничения частоты и не сохраняется в статистике. Полные адреса страниц и источников перехода, сведения об устройстве и данные аккаунта в статистику не попадают.':
+    'We count public pageviews, broad referral categories and clicks on “Download” and “Open in browser”. Umami runs on our server in Russia. We use no analytics cookies. A random key in the tab groups events from a visit. The IP address is used to rate-limit requests and is not stored in analytics. Full page and referrer URLs, device details and account data are excluded from analytics.',
+  'При включённом в браузере Do Not Track (DNT) или Global Privacy Control (GPC) мы не загружаем трекер и не отправляем события. Доступ к статистике есть у уполномоченных сотрудников. Записи событий и визитов удаляются через 90 дней, затем остаются только общие счётчики. Чтобы попросить удалить записи раньше, напишите нам по адресу из раздела 1. Мы удалим записи, которые сможем связать с вашим визитом.':
+    'When Do Not Track (DNT) or Global Privacy Control (GPC) is enabled in the browser, we do not load the tracker or send events. Authorized staff can access the analytics. Event and visit records are deleted after 90 days, leaving only aggregate counts. To request earlier deletion, email the address in section 1. We will delete records we can link to your visit.',
+  'Статистика приложения для компьютера': 'Desktop app statistics',
+  'Приложение создаёт случайный идентификатор установки. Вместе с ним оно отправляет случайный идентификатор и время события, версию приложения, операционную систему и архитектуру процессора. Мы считаем первый запуск, запуски основного процесса и подтверждённые обновления. В дневной сводке отмечается, было ли видно окно приложения, был ли звонок или другое использование. В этих записях нет данных аккаунта, сообщений и содержимого звонков.':
+    'The app creates a random installation identifier. It sends a random event identifier, the event time, app version, operating system and processor architecture with that identifier. We count the first launch, launches of the main process and confirmed updates. A daily summary records whether the app window was visible, a call occurred or the app was otherwise used. These records exclude account data, messages and call content.',
+  'При первом успешном входе или регистрации с включённой статистикой мы один раз связываем идентификатор установки с аккаунтом, чтобы посчитать установки, в которых вошли в аккаунт. История запусков и использования к аккаунту не добавляется. Время в области уведомлений не считается активностью человека.':
+    'On the first successful sign-in or registration with statistics enabled, we link the installation identifier to the account once to count installations where someone signed in. Launch and usage history is excluded from the account. Time in the system tray does not count as a person’s activity.',
+  'Параметр «Отправлять анонимную статистику» включён по умолчанию. Чтобы отключить сбор, отправку и привязку установки к аккаунту, выключите этот параметр в настройках приложения для компьютера. Приложение удалит данные, которые ещё не успело отправить.':
+    'The “Send anonymous statistics” setting is on by default. Turn it off in the desktop app settings to stop collection, sending and linking the installation to an account. The app drops any unsent data.',
+  'Сотрудники с доступом к разделу «Люди» видят даты первых действий и последнего посещения, число действий и короткие обозначения недавних комнат. При каждом открытии карточки журнал фиксирует, кто её открыл, условный идентификатор человека и время.':
+    'Staff with access to People can see the dates of first actions and the last visit, action counts and short references for recent rooms. Each time a card is opened, the audit log records who opened it, the person’s pseudonymous reference and the time.',
+  'Чтобы ограничить число новых гостевых браузеров и установок с одного адреса, мы временно храним ключ адреса и дневные счётчики. В счётчиках нет IP-адресов и идентификаторов браузеров или установок. Счётчики за прошедшие дни удаляются при плановой очистке.':
+    'To limit the number of new guest browsers and installations from a single address, we temporarily keep an address key and daily counters. The counters contain no IP addresses or browser or installation identifiers. Counters for past days are deleted during scheduled cleanup.',
+  'Для статистики мы храним 90 дней идентификатор гостевого браузера и время отправки сообщения, а для принятого звонка — время и отметку о том, кто его принял: звонивший или получатель.':
+    'For statistics, we keep the guest browser identifier and message send time for 90 days. For an accepted call, we keep the time and which side accepted it, the caller or the recipient, for 90 days.',
+  'После удаления данных гостевого браузера или установки мы сохраняем только хэш идентификатора и время удаления, чтобы старые записи не появлялись снова.':
+    'After erasing guest browser or installation data, we keep only a hash of the identifier and the erasure time to prevent old records from reappearing.',
+  'Подробные события и дневные сводки хранятся 90 дней с момента получения сервером, затем остаются общие счётчики. Сервер отклоняет записи, если с указанного в них времени прошло больше 7 дней. Даты первого запуска, первого входа и последнего запуска, а также последняя известная версия хранятся до удаления данных установки. При удалении аккаунта мы удаляем его связь с установкой. Чтобы удалить данные установки, напишите нам по адресу из раздела 1 и укажите её идентификатор.':
+    'Detailed events and daily summaries are kept for 90 days from server receipt, then aggregate counts remain. The server rejects records whose reported time is more than 7 days old. The first launch, first sign-in and last launch dates and last known version are kept until the installation’s data is erased. Deleting the account removes its link to the installation. To erase installation data, email the address in section 1 and include the installation identifier.',
   '4. Сколько хранятся данные': '4. How long is data stored?',
   'Данные аккаунта — пока существует аккаунт.': 'Account details - as long as the account exists.',
   'После запроса на удаление аккаунт можно восстановить в течение':
@@ -1196,11 +1297,11 @@ export const english = {
   'Токен устройства для уведомлений — пока действует сеанс, в котором он получен: удаляется при выходе из аккаунта и вместе с сеансом.':
     'Device token for notifications - while the session in which it was received is valid: deleted when logging out of the account and along with the session.',
   'История участия в звонках связана с вами': 'Call participation history is associated with you',
-  'дней. Затем из записи удаляются комната, аккаунт, имя гостя, идентификатор браузера или установки приложения, ключ адреса, клиент, операционная система, браузер и данные о связи; остаётся только время в звонке, без привязки к кому-либо, — для общей статистики.':
-    'days. The room, account, guest name, browser or app installation ID, address key, client, operating system, browser, and communication data are then removed from the record; All that remains is the time in the call, without reference to anyone, for general statistics.',
+  'дней. Затем из записи удаляются комната, аккаунт, имя гостя, идентификатор браузера или установки приложения, ключ адреса, клиент, операционная система, браузер и данные о связи; остаются время в звонке, тип комнаты и регион сервера связи — для общей статистики.':
+    'days. The room, account, guest name, browser or app installation ID, address key, client, operating system, browser and connection data are then removed from the record; the time in the call, the room type and the media server region remain, for aggregate statistics.',
   'Отметки о том, в какие дни вы пользовались сервисом, —': 'Marks on what days you used the service -',
-  'дней. Затем остаются только общие счётчики по дням (сколько людей заходило и с каких клиентов), без привязки к людям.':
-    'days. Then there are only general counters by day (how many people logged in and from which clients), without reference to people.',
+  'дней. Затем остаются только общие счётчики. Отдельно по условному идентификатору аккаунта или браузера мы храним даты первого и последнего известного посещения, первого входа в голос и регистрации, если она была. Мы удаляем эти даты вместе с аккаунтом или по запросу.':
+    'days. After that, only aggregate counts are kept. Separately, under a pseudonymous account or browser ID, we keep the dates of the first and last known visit, the first voice connection, and registration if it took place. We keep these dates until the account is deleted or erase them on request.',
   'Отзыв о звонке связан с вашим аккаунтом или идентификатором браузера':
     'Call review is associated with your account or browser ID',
   'дней или до удаления аккаунта, если оно раньше. Затем отзыв остаётся без автора — для статистики качества звонков.':
@@ -1245,8 +1346,8 @@ export const english = {
   'обжаловать наши действия в Роскомнадзоре (Федеральная служба по надзору в сфере связи, информационных технологий и массовых коммуникаций) или в суде.':
     'appeal our actions to Roskomnadzor (Federal Service for Supervision of Communications, Information Technologies and Mass Communications) or in court.',
   'Запросы направляйте на': 'Please send inquiries to',
-  'с адреса, по которому мы сможем с вами связаться, и укажите логин аккаунта. Мы ответим в течение':
-    'from the address where we can contact you, and indicate your account login. We will respond within',
+  'с адреса, по которому мы сможем с вами связаться, и укажите логин аккаунта (гостю — идентификатор браузера: мы подскажем, как его найти). Мы ответим в течение':
+    'from the address where we can contact you, and indicate your account login (a guest gives the browser ID: we will explain how to find it). We will respond within',
   'рабочих дней.': 'working days.',
   '8. Защита данных': '8. Data protection',
   'Соединение с сервисом шифруется (HTTPS). Доступ к серверу есть только у оператора и защищён ключами. Пароли хранятся в виде хэшей, IP-адреса в журналах сервера — в виде необратимых хэшей, в журнале медиасервера — в сокращённом виде.':
@@ -2316,6 +2417,14 @@ export const french: Record<MessageKey, string> = {
   'Сеанс не найден': 'Session introuvable',
   'Чтобы завершить этот сеанс, выйдите из аккаунта': 'Pour terminer cette session, veuillez vous déconnecter',
   'Вход не найден или на него уже ответили': 'Connexion introuvable ou déjà répondue',
+  'Эта шапка вам пока недоступна': 'Ce bonnet ne vous est pas encore disponible',
+  'Праздничные шапки сейчас недоступны': 'Les bonnets festifs sont actuellement indisponibles',
+  Промокод: 'Code promotionnel',
+  Активировать: 'Activer',
+  'Все шапки открыты': 'Tous les bonnets sont débloqués',
+  'Код не найден': 'Code introuvable',
+  'Код уже использован': 'Code déjà utilisé',
+  'Не удалось активировать промокод': 'Impossible d’activer le code promotionnel',
   'Пользователь не найден': 'Utilisateur introuvable',
   'Неверный пользователь': 'Utilisateur invalide',
   'Нельзя добавить себя': 'Vous ne pouvez pas vous ajouter',
@@ -2919,6 +3028,71 @@ export const french: Record<MessageKey, string> = {
   'Скрывать панель звонка': 'Masquer les commandes d’appel',
   'Панель управления появляется, когда вы наводите курсор на звонок':
     'Les commandes apparaissent lorsque vous survolez l’appel',
+  'Новый год': 'Nouvel An',
+  'Новогоднее оформление': 'Décor du Nouvel An',
+  'Новогодняя шапка': 'Bonnet du Nouvel An',
+  Бесплатная: 'Gratuit',
+  'За 10 часов в голосе с 15 декабря': 'Pour 10 heures en vocal depuis le 15 décembre',
+  'Выбрать свою шапку': 'Choisir mon bonnet',
+  'Примерить шапку': 'Essayer un bonnet',
+  'Примерьте шапку': 'Essayez un bonnet',
+  Шапка: 'Bonnet',
+  'Создать аккаунт и надеть': 'Créer un compte et le porter',
+  'Доступна всем: наденется сразу после регистрации.': 'Gratuit pour tous : il se met dès l’inscription.',
+  'За звонок втроём, и вы уже в таком. С аккаунтом она сразу ваша.':
+    'Pour un appel à trois : vous en êtes un. Avec un compte, il est à vous tout de suite.',
+  'За звонок втроём. Пока наденется Красная.': 'Pour un appel à trois. Le rouge se met en attendant.',
+  'За 10 часов в голосе. Пока наденется Красная.': 'Pour 10 heures en vocal. Le rouge se met en attendant.',
+  'Зайти в голос 1 января до 8:00. Пока наденется Красная.':
+    'Rejoindre le vocal le 1er janvier avant 8 h. Le rouge se met en attendant.',
+  'Красная шапка наденется, когда вы вернётесь в звонок.': 'Le bonnet rouge se met quand vous revenez dans l’appel.',
+  'Вязаная шапка наденется, когда вы вернётесь в звонок.': 'Le bonnet tricoté se met quand vous revenez dans l’appel.',
+  'Вы в звонке втроём — «Компания» наденется, когда вы вернётесь.':
+    'Vous êtes dans un appel à trois : « Compagnie » se met à votre retour.',
+  'Пока наденется Красная. «Компания» — за звонок втроём.':
+    'Le rouge se met en attendant. « Compagnie » s’obtient dans un appel à trois.',
+  'Пока наденется Красная. Рожки — за 10 часов в голосе.':
+    'Le rouge se met en attendant. Les bois s’obtiennent avec 10 heures en vocal.',
+  'Пока наденется Красная. «{p0}» — за голос 1 января до 8:00.':
+    'Le rouge se met en attendant. « {p0} » s’obtient en vocal le 1er janvier avant 8 h.',
+  'Наденьте новогоднюю шапку': 'Mettez un bonnet du Nouvel An',
+  'С аккаунтом её увидят все в звонке': 'Avec un compte, tout l’appel le voit',
+  'И шапка, которую вы примерили.': 'Et le bonnet que vous avez essayé.',
+  'С Новым годом': 'Bonne année',
+  'Хорошо, что встречаете его вместе.': 'C’est bien de le fêter ensemble.',
+  'Новогодние шапки': 'Bonnets du Nouvel An',
+  'Наденьте шапку — её увидят друзья в звонках и чатах.':
+    'Mettez un bonnet : vos amis le verront dans les appels et les discussions.',
+  'Выбрать шапку': 'Choisir un bonnet',
+  'Новый 2027 год в VoiceRoom': 'Le Nouvel An 2027 dans VoiceRoom',
+  'Праздник идёт до 14 января.': 'La fête dure jusqu’au 14 janvier.',
+  'Ваша аватарка в пяти новогодних шапках: рожки с гирляндой, вязаная, красная, «Компания» и «Новогодняя ночь»':
+    'Votre avatar avec cinq bonnets du Nouvel An : bois avec guirlande, tricoté, rouge, « En bande » et « Nuit du Nouvel An »',
+  'Шапка на аватарке': 'Un bonnet sur votre avatar',
+  'Две можно надеть сразу, ещё три откроются за голосовые звонки.':
+    'Deux sont disponibles tout de suite, trois autres se débloquent avec les appels vocaux.',
+  'Гирлянда и снег': 'Une guirlande et de la neige',
+  'Если мешают, выключите их во «Внешнем виде».': 'Si elles vous gênent, désactivez-les dans « Apparence ».',
+  'Полночь вместе': 'Minuit ensemble',
+  'Кто встретит 00:00 в голосовой комнате, увидит поздравление.':
+    'À 00:00, tous ceux qui sont dans un salon vocal verront un message de vœux.',
+  'Её видят все: в звонках, чатах и списках друзей.':
+    'Tout le monde le voit : dans les appels, les discussions et les listes d’amis.',
+  'После 14 января в профиле останется только шапка с сердечком.':
+    'Après le 14 janvier, seul le bonnet avec le cœur reste sur votre profil.',
+  'Без шапки': 'Sans bonnet',
+  Красная: 'Rouge',
+  Вязаная: 'Tricoté',
+  Компания: 'En bande',
+  'Рожки с гирляндой': 'Bois avec guirlande',
+  'Новогодняя ночь': 'Nuit du Nouvel An',
+  'За звонок втроём': 'Pour un appel à trois',
+  '10 часов в голосе · {p0} из 10': '10 heures en vocal · {p0} sur 10',
+  'Зайти в голос 1 января до 8:00': 'Rejoindre le vocal le 1er janvier avant 8 h',
+  Любимая: 'Préféré',
+  'Не удалось сохранить шапку': 'Impossible d’enregistrer le bonnet',
+  'Шапка у маскота, гирлянда и снег. Само выключится 15 января.':
+    'Un bonnet sur la mascotte, une guirlande et de la neige. Le décor se désactive tout seul le 15 janvier.',
   'Не удалось открыть папку логов': "Échec de l'ouverture du dossier des journaux",
   'Не удалось скопировать информацию о системе': 'Échec de la copie des informations système',
   'Не удалось сохранить оверлей': "Échec de l'enregistrement de la superposition",
@@ -3021,7 +3195,6 @@ export const french: Record<MessageKey, string> = {
   'Сменить аватар': 'Changer d’avatar',
   'Скопировать логин': 'Copier le nom d’utilisateur',
   'Изменить имя': 'Modifier le nom',
-  'Так вас видят другие': 'Comment les autres vous voient',
   'В VoiceRoom с {date}': 'Sur VoiceRoom depuis {date}',
   'От кого получать': 'De qui recevoir des notifications',
   'Системные уведомления и звуковые сигналы.': 'Notifications système et alertes sonores.',
@@ -3066,7 +3239,7 @@ export const french: Record<MessageKey, string> = {
     'Voix, flux et interface. Au dessus de 100% le limiteur fonctionne.',
   'Звуки интерфейса': "Sons d'interface",
   'Проверяем…': 'Vérification...',
-  'Проверить набор': 'Jeu de chèques',
+  'Проверить звуки': 'Tester les sons',
   'Спрашивать перед переходом в другую комнату': 'Demander avant de changer de salon',
   'Когда вы уже в голосе, VoiceRoom уточнит, прежде чем переключить звонок.':
     "Lorsque vous êtes déjà en voix, VoiceRoom clarifiera avant de transférer l'appel.",
@@ -3167,7 +3340,7 @@ export const french: Record<MessageKey, string> = {
   'физическое лицо, плательщик налога на профессиональный доход (самозанятый)':
     "particulier assujetti à l'impôt sur le revenu professionnel (indépendant)",
   '1 ноября 2026 г.': '1er novembre 2026',
-  '10 ноября 2026 г.': '10 novembre 2026',
+  '8 декабря 2026 г.': '8 décembre 2026',
   Документы: 'Documents',
   'Редакция от': 'Éditorial de',
   'LiveKit (сервер и клиент)': 'LiveKit (serveur et client)',
@@ -3234,6 +3407,15 @@ export const french: Record<MessageKey, string> = {
   'Отзывы о звонках': "Avis d'appels",
   ', если вы ответили на вопрос «Как прошёл звонок?»: оценка, выбранные пункты, комментарий, комната, длительность звонка, число собеседников, тип клиента и качество связи: задержка, потери пакетов и джиттер (средние и худшие), число отправленных, полученных и потерянных пакетов, доля звука, которую пришлось восстановить, переподключения, загрузка компьютера (в приложении для компьютера — отдельно доля процессора самого VoiceRoom) и отключения микрофона. У гостя без аккаунта — также идентификатор браузера, чтобы связать отзыв с его участием в звонке.':
     "si vous avez répondu à la question « Comment s'est passé l'appel ? » : note, éléments sélectionnés, commentaire, salon, durée de l'appel, nombre d'interlocuteurs, type de client et qualité de l'appel : délai, perte de paquets et gigue (moyenne et pire), nombre de paquets envoyés, reçus et perdus, part d'audio qui a dû être restaurée, reconnexions, chargement de l'ordinateur (dans l'application informatique - séparément la part du processeur VoiceRoom lui-même) et sourdine du microphone. Un invité sans compte dispose également d'un identifiant de navigateur pour associer l'avis à sa participation à l'appel.",
+  'Статистика использования.': 'Statistiques d’utilisation.',
+  'Когда вы открываете веб-приложение или возвращаетесь к нему, мы отмечаем посещение. Если вы открываете ссылку на существующую комнату или пытаетесь войти в голос, мы сохраняем комнату и время. При создании комнаты мы отмечаем, кто её создал: аккаунт или гостевой браузер.':
+    'Lorsque vous ouvrez l’application web ou y revenez, nous notons votre visite. Si vous ouvrez un lien vers un salon existant ou tentez de rejoindre le canal vocal, nous conservons le salon et l’heure. À la création d’un salon, nous notons le compte ou le navigateur invité qui l’a créé.',
+  'При регистрации мы связываем аккаунт с ранее замеченным гостевым браузером. Так мы считаем гостя и аккаунт одним человеком. Для статистики регистрации мы сохраняем только категорию первого известного источника за последние 30 дней: приглашение, кнопка на сайте, приложение для компьютера, прямой вход, кампания или неизвестный источник. Адрес страницы и параметры ссылки не сохраняются.':
+    'À l’inscription, nous associons le compte à un navigateur invité déjà observé afin de compter l’invité et le compte comme une seule personne. Pour les statistiques d’inscription, nous ne gardons que la catégorie de la première source connue au cours des 30 derniers jours : invitation, bouton du site, application de bureau, accès direct, campagne ou source inconnue. Nous ne conservons ni l’adresse de la page ni les paramètres du lien.',
+  'При входе в существующий аккаунт мы отмечаем связь с гостевым браузером только для подсчёта числа людей. Если с этого браузера входили в разные аккаунты, мы не используем эту связь, пока действует больше одной отметки.':
+    'Lorsque vous vous connectez à un compte existant, nous notons le lien avec le navigateur invité uniquement pour compter les personnes distinctes. Si ce navigateur a servi à se connecter à plusieurs comptes, nous n’utilisons pas le lien tant que plusieurs observations restent valables.',
+  'Открытия ссылок, попытки входа в голос, сведения о создателе комнаты, источники посещения и регистрации и отметки о входе с того же браузера хранятся 90 дней. Затем остаются только общие счётчики. Связь гостя с аккаунтом при регистрации хранится вместе с датами первых посещений до удаления аккаунта или удаления данных гостя по запросу.':
+    'Les ouvertures de liens, les tentatives de rejoindre un canal vocal, l’identité du créateur du salon, les sources de visite et d’inscription et les observations de connexion depuis le même navigateur sont conservées pendant 90 jours. Ensuite, seuls les compteurs agrégés restent. Le lien établi à l’inscription est conservé avec les dates de premières visites jusqu’à la suppression du compte ou à l’effacement des données de l’invité sur demande.',
   'Скорость страниц.': 'Vitesse des pages.',
   'Браузер сообщает нашему серверу, как быстро открылась страница. Эти числа сразу складываются в общую статистику, без привязки к людям, и отдельно не хранятся.':
     "Le navigateur indique à notre serveur à quelle vitesse la page s'est ouverte. Ces chiffres sont immédiatement additionnés aux statistiques générales, sans référence aux personnes, et ne sont pas stockés séparément.",
@@ -3251,8 +3433,30 @@ export const french: Record<MessageKey, string> = {
     "Comprendre comment le service est utilisé et le développer : combien de personnes appellent et pendant combien de temps, quels clients en proviennent, comment les utilisateurs notent les appels. La base est l'intérêt légitime de l'opérateur (clause 7, partie 1, article 6, 152-FZ).",
   'Чтобы выполнять требования закона, если они к нам предъявлены (п. 2 ч. 1 ст. 6 152-ФЗ).':
     'Se conformer aux exigences de la loi, si elles nous sont présentées (clause 2, partie 1, article 6 152-FZ).',
-  'Мы не продаём данные и не показываем рекламу. Сами мы не используем сторонние системы аналитики; о технических сведениях, которые отправляет модуль уведомлений RuStore в приложении для Android, сказано в разделе 5.':
-    "Nous ne vendons pas de données et ne diffusons pas de publicités. Nous n'utilisons pas nous-mêmes de systèmes d'analyse tiers ; Les informations techniques envoyées par le module de notification RuStore dans l'application Android sont décrites dans la section 5.",
+  'Мы не продаём данные и не показываем рекламу. О технических сведениях, которые отправляет модуль уведомлений RuStore в приложении для Android, сказано в разделе 5.':
+    'Nous ne vendons pas de données et ne diffusons pas de publicités. La section 5 décrit les informations techniques envoyées par le module de notification RuStore dans l’application Android.',
+  'Статистика публичного сайта': 'Statistiques du site public',
+  'Мы считаем просмотры публичных страниц, общие категории источников перехода и нажатия «Скачать» и «Открыть в браузере». Umami работает на нашем сервере в России. Для статистики мы не ставим cookies. Случайный ключ во вкладке помогает объединять события визита. IP-адрес используется при запросе для ограничения частоты и не сохраняется в статистике. Полные адреса страниц и источников перехода, сведения об устройстве и данные аккаунта в статистику не попадают.':
+    'Nous comptons les pages publiques consultées, les grandes catégories de provenance et les clics sur « Télécharger » et « Ouvrir dans le navigateur ». Umami fonctionne sur notre serveur en Russie. Nous n’utilisons aucun cookie statistique. Une clé aléatoire dans l’onglet regroupe les événements d’une visite. L’adresse IP sert à limiter la fréquence des requêtes et n’est pas conservée dans les statistiques. Les adresses complètes des pages et des sites référents, les données sur l’appareil et les données de compte sont exclues des statistiques.',
+  'При включённом в браузере Do Not Track (DNT) или Global Privacy Control (GPC) мы не загружаем трекер и не отправляем события. Доступ к статистике есть у уполномоченных сотрудников. Записи событий и визитов удаляются через 90 дней, затем остаются только общие счётчики. Чтобы попросить удалить записи раньше, напишите нам по адресу из раздела 1. Мы удалим записи, которые сможем связать с вашим визитом.':
+    'Si Do Not Track (DNT) ou Global Privacy Control (GPC) est activé dans le navigateur, nous ne chargeons pas le traceur et n’envoyons aucun événement. Le personnel autorisé peut consulter les statistiques. Les événements et les visites sont supprimés après 90 jours, seuls les totaux agrégés sont conservés. Pour demander une suppression anticipée, écrivez à l’adresse indiquée à la section 1. Nous supprimerons les enregistrements que nous pourrons relier à votre visite.',
+  'Статистика приложения для компьютера': 'Statistiques de l’application pour ordinateur',
+  'Приложение создаёт случайный идентификатор установки. Вместе с ним оно отправляет случайный идентификатор и время события, версию приложения, операционную систему и архитектуру процессора. Мы считаем первый запуск, запуски основного процесса и подтверждённые обновления. В дневной сводке отмечается, было ли видно окно приложения, был ли звонок или другое использование. В этих записях нет данных аккаунта, сообщений и содержимого звонков.':
+    'L’application crée un identifiant d’installation aléatoire. Elle transmet avec cet identifiant un identifiant d’événement aléatoire, l’heure de l’événement, la version de l’application, le système d’exploitation et l’architecture du processeur. Nous comptons le premier lancement, les lancements du processus principal et les mises à jour confirmées. Un résumé quotidien indique si la fenêtre était visible, si un appel a eu lieu ou si l’application a été utilisée autrement. Ces enregistrements ne contiennent ni données de compte, ni messages, ni contenu des appels.',
+  'При первом успешном входе или регистрации с включённой статистикой мы один раз связываем идентификатор установки с аккаунтом, чтобы посчитать установки, в которых вошли в аккаунт. История запусков и использования к аккаунту не добавляется. Время в области уведомлений не считается активностью человека.':
+    'À la première connexion ou inscription réussie avec les statistiques activées, nous associons une seule fois l’identifiant d’installation au compte pour compter les installations où une connexion a eu lieu. L’historique des lancements et de l’utilisation n’est pas ajouté au compte. Le temps passé dans la zone de notification ne compte pas comme activité d’une personne.',
+  'Параметр «Отправлять анонимную статистику» включён по умолчанию. Чтобы отключить сбор, отправку и привязку установки к аккаунту, выключите этот параметр в настройках приложения для компьютера. Приложение удалит данные, которые ещё не успело отправить.':
+    'L’option « Envoyer des statistiques anonymes » est activée par défaut. Désactivez-la dans les paramètres de l’application pour ordinateur pour arrêter la collecte, l’envoi et l’association de l’installation à un compte. L’application efface les données qui n’ont pas encore été envoyées.',
+  'Сотрудники с доступом к разделу «Люди» видят даты первых действий и последнего посещения, число действий и короткие обозначения недавних комнат. При каждом открытии карточки журнал фиксирует, кто её открыл, условный идентификатор человека и время.':
+    'Les membres du personnel ayant accès à la rubrique Personnes voient les dates des premières actions et de la dernière visite, le nombre d’actions et de courtes références aux salles récentes. À chaque ouverture d’une fiche, le journal d’audit indique qui l’a ouverte, la référence pseudonyme de la personne et l’heure.',
+  'Чтобы ограничить число новых гостевых браузеров и установок с одного адреса, мы временно храним ключ адреса и дневные счётчики. В счётчиках нет IP-адресов и идентификаторов браузеров или установок. Счётчики за прошедшие дни удаляются при плановой очистке.':
+    'Pour limiter le nombre de nouveaux navigateurs invités et d’installations depuis une même adresse, nous conservons temporairement une clé d’adresse et des compteurs journaliers. Les compteurs ne contiennent ni adresses IP ni identifiants de navigateur ou d’installation. Les compteurs des jours écoulés sont supprimés lors du nettoyage programmé.',
+  'Для статистики мы храним 90 дней идентификатор гостевого браузера и время отправки сообщения, а для принятого звонка — время и отметку о том, кто его принял: звонивший или получатель.':
+    'Pour les statistiques, nous conservons pendant 90 jours l’identifiant du navigateur invité et l’heure d’envoi du message. Pour un appel accepté, nous conservons pendant 90 jours l’heure et le côté qui a accepté l’appel, l’appelant ou le destinataire.',
+  'После удаления данных гостевого браузера или установки мы сохраняем только хэш идентификатора и время удаления, чтобы старые записи не появлялись снова.':
+    'Après l’effacement des données d’un navigateur invité ou d’une installation, nous conservons uniquement un hachage de l’identifiant et l’heure de l’effacement pour empêcher la réapparition d’anciennes données.',
+  'Подробные события и дневные сводки хранятся 90 дней с момента получения сервером, затем остаются общие счётчики. Сервер отклоняет записи, если с указанного в них времени прошло больше 7 дней. Даты первого запуска, первого входа и последнего запуска, а также последняя известная версия хранятся до удаления данных установки. При удалении аккаунта мы удаляем его связь с установкой. Чтобы удалить данные установки, напишите нам по адресу из раздела 1 и укажите её идентификатор.':
+    'Les événements détaillés et les résumés quotidiens sont conservés pendant 90 jours à compter de leur réception par le serveur, puis seuls les compteurs agrégés restent. Le serveur rejette les enregistrements dont l’heure déclarée remonte à plus de 7 jours. Les dates du premier lancement, de la première connexion et du dernier lancement, ainsi que la dernière version connue, sont conservées jusqu’à l’effacement des données de l’installation. La suppression du compte efface son lien avec l’installation. Pour effacer les données d’une installation, écrivez à l’adresse indiquée à la section 1 en précisant son identifiant.',
   '4. Сколько хранятся данные': '4. Combien de temps les données sont-elles stockées ?',
   'Данные аккаунта — пока существует аккаунт.': 'Détails du compte - tant que le compte existe.',
   'После запроса на удаление аккаунт можно восстановить в течение':
@@ -3266,11 +3470,11 @@ export const french: Record<MessageKey, string> = {
   'Токен устройства для уведомлений — пока действует сеанс, в котором он получен: удаляется при выходе из аккаунта и вместе с сеансом.':
     "Jeton d'appareil pour les notifications - tant que la session dans laquelle il a été reçu est valide : supprimé lors de la déconnexion du compte et avec la session.",
   'История участия в звонках связана с вами': "L'historique de participation aux appels vous est associé",
-  'дней. Затем из записи удаляются комната, аккаунт, имя гостя, идентификатор браузера или установки приложения, ключ адреса, клиент, операционная система, браузер и данные о связи; остаётся только время в звонке, без привязки к кому-либо, — для общей статистики.':
-    "jours. Le salon, le compte, le nom de l'invité, l’identifiant du navigateur ou de l’installation de l’application, la clé d’adresse, le client, le système d'exploitation, le navigateur et les données de communication sont ensuite supprimés de l'enregistrement ; Il ne reste plus que le temps de l'appel, sans référence à personne, aux statistiques générales.",
+  'дней. Затем из записи удаляются комната, аккаунт, имя гостя, идентификатор браузера или установки приложения, ключ адреса, клиент, операционная система, браузер и данные о связи; остаются время в звонке, тип комнаты и регион сервера связи — для общей статистики.':
+    "jours. Le salon, le compte, le nom de l'invité, l’identifiant du navigateur ou de l’installation de l’application, la clé d’adresse, le client, le système d'exploitation, le navigateur et les données de connexion sont ensuite supprimés de l'enregistrement ; seuls le temps passé en appel, le type de salon et la région du serveur média sont conservés, pour les statistiques globales.",
   'Отметки о том, в какие дни вы пользовались сервисом, —': 'Marque les jours où vous avez utilisé le service -',
-  'дней. Затем остаются только общие счётчики по дням (сколько людей заходило и с каких клиентов), без привязки к людям.':
-    "jours. Ensuite, il n'y a que des compteurs généraux par jour (combien de personnes connectées et à partir de quels clients), sans référence aux personnes.",
+  'дней. Затем остаются только общие счётчики. Отдельно по условному идентификатору аккаунта или браузера мы храним даты первого и последнего известного посещения, первого входа в голос и регистрации, если она была. Мы удаляем эти даты вместе с аккаунтом или по запросу.':
+    'jours. Passé ce délai, seuls les totaux sont conservés. Séparément, sous un identifiant pseudonyme de compte ou de navigateur, nous conservons les dates de la première et de la dernière visite connues, de la première connexion vocale et, le cas échéant, de l’inscription. Nous conservons ces dates jusqu’à la suppression du compte ou les effaçons sur demande.',
   'Отзыв о звонке связан с вашим аккаунтом или идентификатором браузера':
     "La revue d'appel est associée à votre compte ou à votre identifiant de navigateur",
   'дней или до удаления аккаунта, если оно раньше. Затем отзыв остаётся без автора — для статистики качества звонков.':
@@ -3316,8 +3520,8 @@ export const french: Record<MessageKey, string> = {
   'обжаловать наши действия в Роскомнадзоре (Федеральная служба по надзору в сфере связи, информационных технологий и массовых коммуникаций) или в суде.':
     "faites appel de nos actions auprès du Roskomnadzor (Service fédéral de surveillance des communications, des technologies de l'information et des communications de masse) ou devant les tribunaux.",
   'Запросы направляйте на': 'Veuillez envoyer vos demandes à',
-  'с адреса, по которому мы сможем с вами связаться, и укажите логин аккаунта. Мы ответим в течение':
-    "depuis l'adresse à laquelle nous pouvons vous contacter, et indiquez votre identifiant de compte. Nous vous répondrons dans",
+  'с адреса, по которому мы сможем с вами связаться, и укажите логин аккаунта (гостю — идентификатор браузера: мы подскажем, как его найти). Мы ответим в течение':
+    "depuis l'adresse à laquelle nous pouvons vous contacter, et indiquez votre identifiant de compte (un invité indique l’identifiant du navigateur : nous vous expliquerons comment le trouver). Nous vous répondrons dans",
   'рабочих дней.': 'jours ouvrés.',
   '8. Защита данных': '8. Protection des données',
   'Соединение с сервисом шифруется (HTTPS). Доступ к серверу есть только у оператора и защищён ключами. Пароли хранятся в виде хэшей, IP-адреса в журналах сервера — в виде необратимых хэшей, в журнале медиасервера — в сокращённом виде.':

@@ -2,7 +2,15 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { Me } from '@voiceroom/shared/contracts/account';
 import { RoomList } from '@voiceroom/shared/contracts/rooms';
 import { parse } from '../test/helpers/assert';
-import { PASSWORD, boxOf, createPermanentRoom, enterRoom, registerViaUi, uniqueLogin } from './helpers';
+import {
+  PASSWORD,
+  boxOf,
+  createPermanentRoom,
+  dismissHatPromo,
+  enterRoom,
+  registerViaUi,
+  uniqueLogin
+} from './helpers';
 
 const AVATAR_PNG =
   'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAACXBIWXMAAAPoAAAD6AG1e1JrAAAARUlEQVRYhe3XsREAMAhC0YzIOIzoVmaLpHmFvXcifE4z+3OOBeoEIcLxhsuIyoojjEYcLyApJAsoHVi+iklVsyin81wHF4vcPJcf4sTZAAAAAElFTkSuQmCC';
@@ -68,7 +76,7 @@ test('guest dock settings are separate and the account offer moves with the stag
 
     await guest.getByRole('button', { name: 'Настройки', exact: true }).click();
     const settings = guest.getByRole('dialog', { name: 'Настройки', exact: true });
-    const profile = settings.getByRole('region', { name: 'Так вас видят другие' });
+    const profile = settings.getByRole('region', { name: 'Профиль', exact: true });
     const editName = profile.getByRole('button', { name: 'Изменить имя' });
     const nameInput = profile.getByRole('textbox', { name: 'Имя', exact: true });
     await expect(nameInput).toHaveCount(0);
@@ -147,6 +155,7 @@ test('guest dock settings are separate and the account offer moves with the stag
 test('a signed-in permanent room shows the timer by its name and keeps settings in the sidebar', async ({ page }) => {
   const login = uniqueLogin('docksettings');
   await registerViaUi(page, login);
+  await dismissHatPromo(page);
   const roomId = await createPermanentRoom(page, `Settings ${login}`);
   await enterRoom(page, roomId);
 
@@ -176,7 +185,7 @@ test('a signed-in permanent room shows the timer by its name and keeps settings 
   // The profile is edited on the card others see, so the login shows once, on it.
   await expect(settings.getByText(`@${login}`, { exact: true })).toHaveCount(1);
   await expect(
-    settings.getByRole('region', { name: 'Так вас видят другие' }).getByText(`@${login}`, { exact: true })
+    settings.getByRole('region', { name: 'Профиль', exact: true }).getByText(`@${login}`, { exact: true })
   ).toBeVisible();
   await expect(settings.getByRole('textbox', { name: 'Имя', exact: true })).toHaveCount(0);
   await settings.getByRole('button', { name: 'Изменить имя' }).click();
@@ -243,7 +252,8 @@ test('a guest creates an account from the room and is back in the same call as t
   const guest = await joinAsGuest(browser, baseURL, roomId);
   try {
     const call = guest.getByRole('complementary', { name: 'Создать аккаунт' });
-    await expect(call).toContainText('Сохраните эту комнату за собой');
+    // In the New Year season the offer is the hat instead.
+    await expect(call).toContainText(/Сохраните эту комнату за собой|Наденьте новогоднюю шапку/);
     await call.getByRole('button', { name: 'Создать аккаунт' }).click();
 
     const login = uniqueLogin('ctaguest');

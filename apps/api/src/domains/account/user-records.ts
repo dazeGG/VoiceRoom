@@ -7,6 +7,7 @@ import type { AccountLoginEvents, Json, Users } from '../../platform/db/schema.t
 import type { SelfUser as SelfProfile } from '@voiceroom/shared/contracts/account';
 import type { AccountBadge, PublicUser as PublicProfile } from '@voiceroom/shared/contracts/users';
 import { AVATAR_COLOR_KEYS, cleanAvatarColorKey, cleanPresenceStatus } from '@voiceroom/shared/validation';
+import { cleanHat, exposedHat } from '../hats/hats.policy.ts';
 import { epochMillis } from '../../platform/epoch-millis.ts';
 import { avatarUrl } from '../../lib/avatar-url.ts';
 import { RECOVERY_CODE_ALPHABET, RECOVERY_CODE_LENGTH } from '@voiceroom/shared/account-security';
@@ -61,6 +62,8 @@ export function storedUser(row: Selectable<Users>) {
     createdAt: epochMillis(row.created_at) ?? Date.now(),
     displayName: row.display_name || '',
     doNotDisturb: presenceStatus === 'dnd',
+    hatHeart: cleanHat(row.hat_heart),
+    hatWorn: cleanHat(row.hat_worn),
     id: row.id,
     login: row.login,
     passwordHash: row.password_hash,
@@ -94,6 +97,9 @@ export function publicUser(user: ProfileSource | null | undefined): PublicProfil
     displayName: user.displayName || '',
     dnd: presenceStatus === 'dnd',
     doNotDisturb: presenceStatus === 'dnd',
+    // Absent while the source did not load the hat columns; null once it did and there is none.
+    ...(user.hatWorn !== undefined && { hat: exposedHat(user.hatWorn, Date.now()) }),
+    ...(user.hatHeart !== undefined && { heartHat: user.hatHeart }),
     id: user.id,
     login: user.login,
     presenceStatus

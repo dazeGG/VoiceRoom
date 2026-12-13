@@ -83,6 +83,14 @@
   color: var(--vr-accent);
 }
 
+.room-cta-slot__icon--hat {
+  // The ghost hat rises above its avatar, so the box gives up its frame and grows upward.
+  height: auto;
+  padding-top: var(--space-12);
+  border: 0;
+  background: transparent;
+}
+
 .room-cta-slot__copy {
   display: flex;
   flex: 1 1 auto;

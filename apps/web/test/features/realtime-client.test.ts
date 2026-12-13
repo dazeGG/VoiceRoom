@@ -222,6 +222,31 @@ test('a dropped connection reconnects and restores subscriptions on the new sock
   unsubscribe();
 });
 
+test('an explicit join is flagged on its first command and the reconnect omits the flag', async () => {
+  const realtime = await load();
+  const { joinVoiceRoom } = await import('@/entities/room/room-realtime');
+  const unsubscribe = realtime.getAppRealtime().subscribe(() => {});
+  const socket = FakeWebSocket.latest();
+  socket.open();
+  joinVoiceRoom({
+    roomId: 'room-0001',
+    peerId: 'peer-0001',
+    sessionToken: 's'.repeat(32),
+    name: 'Local',
+    explicit: true
+  });
+  expect(socket.sent.find(({ type }) => type === 'room.join')?.payload).toMatchObject({ explicit: true });
+
+  socket.serverClose(1006);
+  await vi.advanceTimersByTimeAsync(10_000);
+  const replacement = FakeWebSocket.latest();
+  replacement.open();
+  const recovered = replacement.sent.find(({ type }) => type === 'room.join');
+  expect(recovered?.payload).toMatchObject({ roomId: 'room-0001' });
+  expect(recovered?.payload).not.toHaveProperty('explicit');
+  unsubscribe();
+});
+
 test('when the server ends the account session, the client stops reconnecting and reports it', async () => {
   const realtime = await load();
   const unsubscribe = realtime.getAppRealtime().subscribe(() => {});

@@ -147,7 +147,8 @@ test('each new Voice journey runs on its feature and on a direct spec change, no
     ['room-realtime', 'apps/web/src/entities/room/room-realtime.ts'],
     ['localization', 'apps/web/src/shared/i18n/LanguageControl.vue'],
     ['desktop-root-boundary', 'apps/web/src/service-worker.ts'],
-    ['mic-stall', 'packages/call/src/engine/services/microphone-service.ts']
+    ['mic-stall', 'packages/call/src/engine/services/microphone-service.ts'],
+    ['new-year-decor', 'apps/web/src/shared/season/new-year.ts']
   ] as const) {
     const specPath = 'e2e/' + spec + '.spec.ts';
     const group = 'voice-' + spec;
@@ -170,6 +171,51 @@ test('each new Voice journey runs on its feature and on a direct spec change, no
     assert.ok(!lanes.includes('voice-features'), path);
     assert.ok(!groups.includes('voice-reactions') && !groups.includes('voice-mic-stall'), path);
   }
+});
+
+test('seasonal leaves select the decor journey and shared surfaces retain their existing coverage', () => {
+  const decor = 'voice-new-year-decor';
+  for (const path of [
+    'packages/ui-kit/src/components/Garland/Garland.vue',
+    'packages/ui-kit/src/components/Snowfall/Snowfall.vue',
+    'packages/ui-kit/src/components/LightTree/light-tree-shape.ts',
+    'packages/ui-kit/src/components/MascotIcon/MascotIcon.vue',
+    'packages/ui-kit/src/styles/components/_garland.scss',
+    'packages/ui-kit/src/styles/components/_snowfall.scss',
+    'packages/ui-kit/src/styles/components/_light-tree.scss',
+    'packages/ui-kit/src/styles/components/_mascot-icon.scss',
+    'apps/web/public/voiceroom-icon-festive.svg',
+    'apps/web/src/shared/season/profile-hat.ts',
+    'apps/web/src/features/home/model/use-festive-header-height.ts',
+    'apps/web/src/features/home/components/settings/PromoCodeDialog.vue',
+    'apps/web/src/features/room/components/GuestTryOn.vue',
+    'apps/web/src/styles/room/_guest-try-on.scss'
+  ]) {
+    const specs = fixtureSpecs('voice-features', route([path]).selection.groups);
+    assert.deepEqual(specs, ['e2e/new-year-decor.spec.ts'], path);
+  }
+  for (const [path, existingGroup] of [
+    ['apps/web/src/features/home/LobbyPage.vue', 'voice-room-edit'],
+    ['apps/web/src/features/home/HomePage.vue', 'voice-room-delete'],
+    ['apps/web/src/features/home/components/LandingHero.vue', 'voice-localization'],
+    ['apps/web/src/features/home/components/SettingsModal.vue', 'voice-localization'],
+    ['apps/web/src/features/home/components/settings/SettingsDialog.vue', 'voice-context-menu'],
+    ['apps/web/src/features/home/components/lobby/Sidebar.vue', 'voice-context-menu'],
+    ['apps/web/src/features/home/components/lobby/SidebarRail.vue', 'voice-context-menu'],
+    ['apps/web/src/features/home/components/lobby/VoiceHome.vue', 'voice-room-realtime'],
+    ['apps/web/src/features/home/components/lobby/DmView.vue', 'voice-context-menu'],
+    ['apps/web/src/features/home/components/lobby/dm/DmProfilePanel.vue', 'voice-context-menu'],
+    ['apps/web/src/features/room/components/RoomTopbar.vue', 'voice-room-realtime'],
+    ['apps/web/src/features/room/components/MobileCallTile.vue', 'voice-guest'],
+    ['apps/web/src/shared/components/Topbar.vue', 'voice-localization'],
+    ['apps/web/src/styles/home/_landing.scss', 'voice-localization'],
+    ['apps/web/src/styles/home/_settings.scss', 'voice-localization']
+  ] as const) {
+    const { groups } = route([path]).selection;
+    assert.ok(groups.includes(decor), path);
+    assert.ok(groups.includes(existingGroup), path);
+  }
+  assert.ok(!route(['apps/web/src/features/home/model/friend-menu.ts']).selection.groups.includes(decor));
 });
 
 test('audit inputs select the dedicated fixture; unrelated app leaves do not', () => {

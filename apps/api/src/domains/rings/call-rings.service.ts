@@ -360,7 +360,15 @@ export function createCallRingService({
       }
       if (inbound && (body.action === 'accept' || body.action === 'join')) {
         return {
-          call: { ...call, phase: 'connecting', attemptResult: 'accepted' } satisfies VoiceCall,
+          call: {
+            ...call,
+            phase: 'connecting',
+            attemptResult: 'accepted',
+            firstAcceptance: call.firstAcceptance ?? {
+              at: now,
+              side: viewer.userId === call.callerId ? 'caller' : 'recipient'
+            }
+          } satisfies VoiceCall,
           result: 'accept' as const
         };
       }

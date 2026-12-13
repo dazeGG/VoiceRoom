@@ -6,13 +6,14 @@ import { t } from '@/shared/i18n';
 import { ChevronLeft, User } from '@lucide/vue';
 import { computed, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import type { AuthUser } from '@/api/auth';
+import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import AttachmentDropOverlay from '@/shared/chat/AttachmentDropOverlay.vue';
 import { getAttachmentComposeStore } from '@/shared/chat/attachment-compose-stores';
 import { AttachmentDrop } from '@/shared/chat/attachment-drop';
 import EmojiText from '@/shared/chat/EmojiText.vue';
 import { DEFAULT_FREQUENT_REACTIONS, loadFrequentReactions } from '@/shared/chat/frequent-reactions';
 import { effectivePresenceStatus, presenceStatusLabel } from '@/shared/presence';
-import { AccountBadge, Avatar, Dialog, IconButton, Splitter } from '@voiceroom/ui-kit/components';
+import { AccountBadge, Avatar, Dialog, Garland, IconButton, Splitter } from '@voiceroom/ui-kit/components';
 import { useCallEntry } from '@/features/friend-call/use-call-entry';
 import CallEntryIcon from '@/features/friend-call/CallEntryIcon.vue';
 import FriendCallStage from '@/features/friend-call/FriendCallStage.vue';
@@ -26,6 +27,7 @@ import DmConversation from './dm/DmConversation.vue';
 import DmProfilePanel from './dm/DmProfilePanel.vue';
 
 const lobby = useLobby();
+const appearance = useAppearanceStore();
 const { pushToast } = useToastsStore();
 
 const { self, portrait } = defineProps<{ self: AuthUser; portrait?: boolean }>();
@@ -192,7 +194,12 @@ const drop = new AttachmentDrop({
   >
     <AttachmentDropOverlay v-if="chatVisible && canCompose && drop.active" />
     <div class="dm-view__col">
-      <div v-if="headerPeer" v-show="!mobileStage" class="dm-view__header">
+      <div
+        v-if="headerPeer"
+        v-show="!mobileStage"
+        class="dm-view__header"
+        :class="{ 'dm-view__header--festive': appearance.festiveDecor }"
+      >
         <IconButton v-if="portrait" :label="t('Назад')" :size="44" @click="back">
           <ChevronLeft aria-hidden="true" />
         </IconButton>
@@ -203,6 +210,7 @@ const drop = new AttachmentDrop({
             :color-key="headerPeer.avatarColorKey"
             :background="headerPeer.avatarAccent || undefined"
             :brand="official"
+            :hat="peer?.hat"
             :size="40"
             :online="presence === 'online'"
             :afk="presence === 'away'"
@@ -259,6 +267,7 @@ const drop = new AttachmentDrop({
         </IconButton>
       </div>
 
+      <Garland v-if="headerPeer && appearance.festiveDecor && !mobileStage" :seed="11" />
       <div ref="panes" class="dm-view__panes">
         <Splitter
           direction="vertical"

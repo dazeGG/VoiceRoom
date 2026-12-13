@@ -130,7 +130,9 @@ test('a member row with no stored colour is listed with the default colour', () 
     display_name: 'Ada',
     avatar_color_key: null,
     avatar_key: null,
-    avatar_accent: null
+    avatar_accent: null,
+    hat_worn: null,
+    hat_heart: null
   });
   assert.equal(member.avatarColorKey, 'blurple');
 });

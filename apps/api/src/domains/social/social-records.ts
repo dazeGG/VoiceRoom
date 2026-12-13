@@ -14,6 +14,7 @@ import { Value } from 'typebox/value';
 import type { DB, DirectMessages, Users } from '../../platform/db/schema.ts';
 import { epochMillis } from '../../platform/epoch-millis.ts';
 import { avatarUrl } from '../../lib/avatar-url.ts';
+import { cleanHat, exposedHat } from '../hats/hats.policy.ts';
 import { OFFICIAL_ACCOUNT_ID } from '@voiceroom/shared/official-account';
 
 export type Metadata = Record<string, unknown>;
@@ -25,6 +26,8 @@ export type UserRow = Pick<
   | 'created_at'
   | 'display_name'
   | 'dnd'
+  | 'hat_heart'
+  | 'hat_worn'
   | 'id'
   | 'login'
   | 'presence_status'
@@ -61,6 +64,8 @@ export function mapPublicUser(row: UserRow) {
     createdAt: epochMillis(row.created_at),
     displayName: row.display_name || '',
     doNotDisturb: presenceStatus === 'dnd',
+    hat: exposedHat(cleanHat(row.hat_worn), Date.now()),
+    heartHat: cleanHat(row.hat_heart),
     id: row.id,
     login: row.login,
     presenceStatus

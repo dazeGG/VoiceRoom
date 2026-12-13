@@ -29,6 +29,7 @@
     "./platform-class": "./src/platform-class.ts",
     "./app-home": "./src/app-home.ts",
     "./visual-identity": "./src/visual-identity.ts",
+    "./new-year-2027": "./src/new-year-2027.ts",
     "./emoji-groups": "./src/emoji-groups.ts",
     "./emoji-skin-tones": "./src/emoji-skin-tones.ts",
     "./account-security": "./src/account-security.ts",
@@ -38,6 +39,8 @@
     "./contracts/users": "./src/contracts/users.ts",
     "./contracts/social": "./src/contracts/social.ts",
     "./contracts/privacy": "./src/contracts/privacy.ts",
+    "./contracts/hats": "./src/contracts/hats.ts",
+    "./contracts/promo": "./src/contracts/promo.ts",
     "./contracts/rings": "./src/contracts/rings.ts",
     "./contracts/account": "./src/contracts/account.ts",
     "./contracts/rooms": "./src/contracts/rooms.ts",
@@ -61,7 +64,8 @@
     "./contracts/devices": "./src/contracts/devices.ts",
     "./contracts/client": "./src/contracts/client.ts",
     "./report-labels": "./src/report-labels.ts",
-    "./feedback-labels": "./src/feedback-labels.ts"
+    "./feedback-labels": "./src/feedback-labels.ts",
+    "./contracts/metrics": "./src/contracts/metrics.ts"
   },
   "scripts": {
     "check": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",

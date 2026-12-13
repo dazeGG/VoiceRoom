@@ -1,3 +1,5 @@
+import type { AvatarHatKind, AvatarHatMotion } from '../AvatarHat/types';
+
 export interface AvatarProps {
   name: string;
   src?: string | null | undefined;
@@ -18,4 +20,8 @@ export interface AvatarProps {
   ringing?: 'ringing' | 'silenced' | undefined;
   /** The VoiceRoom mark in brand volt in place of a picture, for the official account. */
   brand?: boolean | undefined;
+  /** A New Year hat on the head; it rises above the avatar and is never clipped. */
+  hat?: AvatarHatKind | null | undefined;
+  /** How the hat moves; `still` unless the surface is a profile card, the picker or a join. */
+  hatMotion?: AvatarHatMotion | undefined;
 }

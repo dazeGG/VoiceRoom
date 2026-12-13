@@ -16,6 +16,8 @@ import { createMessageProjection } from '../domains/messaging/message-projection
 import { createReplyRepository } from '../domains/messaging/reply.repository.ts';
 import { publicChatMessage } from '../domains/messaging/room-chat-views.ts';
 import { createNotificationDispatch } from '../domains/notifications/notification-dispatch.ts';
+import type { HatsService } from '../domains/hats/hats.service.ts';
+import { startMidnightChecks } from '../domains/hats/midnight.service.ts';
 import { createAccountLifecycle } from '../domains/account/account-lifecycle.ts';
 import { gatePrincipalForPeer, type GatePrincipalPeer } from '../domains/admission/gate-principal.ts';
 import type { ActiveBanRecord } from '../domains/moderation/active-ban.repository.ts';
@@ -33,6 +35,9 @@ import { createFullRoomRealtime, type FullRoomRealtimeRuntime } from './full-roo
 import { sessionAvatarColorKey, sessionDisplayName } from './session.ts';
 import { directMessageFence } from '../domains/messaging/dm-message-fence.repository.ts';
 import { LOG_EVENTS } from '../lib/log-events.ts';
+import { kyselyOn, type Database } from '../platform/db/kysely.ts';
+import { recordGuestAdmission, recordVoiceAttempt } from '../domains/admin/metrics-conversion.repository.ts';
+import { tryMetricsCapture } from '../domains/admin/metrics-capture.policy.ts';
 
 export interface RealtimeHubDeps {
   config: ReturnType<typeof readApiConfig>;
@@ -45,6 +50,8 @@ export interface RealtimeHubDeps {
   onCallVoiceChange?(roomId: string, userId: string, departed: boolean): void;
   /** Removes a stored avatar file (the avatars service, built after the hub). */
   removeAvatar(key: string | null | undefined, log: Pick<FastifyBaseLogger, 'error'> | undefined): Promise<void>;
+  /** The New Year hats service (built after the hub); absent in apps that do not earn hats. */
+  hats?(): Pick<HatsService, 'voiceJoined' | 'voiceAtMidnight' | 'staysRecorded'> | null;
 }
 
 /** What starting the realtime layer for an app needs from it. */
@@ -61,6 +68,15 @@ export function createRealtimeHub(deps: RealtimeHubDeps) {
   const { config, services } = deps;
   // The room runtime takes the clock and timers of the app it starts with.
   let roomRuntime: FullRoomRealtimeRuntime | null = null;
+  function writeConversion(write: (db: Database) => Promise<void>): void {
+    const pool = services.getPool();
+    if (!pool) return;
+    const release = tryMetricsCapture();
+    if (!release) return;
+    void write(kyselyOn(pool))
+      .catch(() => deps.logger().warn('could not record voice conversion'))
+      .finally(release);
+  }
   /** The room runtime; the app starts it before it serves anything that reaches here. */
   function runtime(): FullRoomRealtimeRuntime {
     if (!roomRuntime) throw new Error('The realtime room runtime starts with the app');
@@ -73,6 +89,17 @@ export function createRealtimeHub(deps: RealtimeHubDeps) {
     liveKit: deps.liveKit,
     logger: deps.logger,
     findRoomBan,
+    voiceConversion: {
+      attempt(person, roomId, at) {
+        writeConversion((db) => recordVoiceAttempt(db, person, roomId, at));
+      },
+      guestAdmission(guestId, at) {
+        writeConversion((db) => recordGuestAdmission(db, guestId, at));
+      }
+    },
+    voiceHats: {
+      joined: (input) => void deps.hats?.()?.voiceJoined(input)
+    },
     onCallDeparture: (roomId, userId) => deps.onCallVoiceChange?.(roomId, userId, true),
     accountPresence: {
       onPresenceChange: (friendId, userId, online) => {
@@ -95,6 +122,7 @@ export function createRealtimeHub(deps: RealtimeHubDeps) {
   const voiceStays = createVoiceStays({
     rooms: () => presenceRooms.values(),
     sessions: services.getVoiceSessionRepository,
+    afterRecorded: (sessions) => void deps.hats?.()?.staysRecorded(sessions.map((session) => session.userId)),
     logger: deps.logger
   });
   const messageProjection = createMessageProjection({
@@ -269,7 +297,19 @@ export function createRealtimeHub(deps: RealtimeHubDeps) {
       clientIp: options.clientIp,
       logger: options.logger
     });
-    return { roomRuntime: startedRuntime, wsHandler, widgetWsHandler };
+    const hats = deps.hats?.();
+    const stopMidnightChecks = hats
+      ? startMidnightChecks({
+          now: options.now,
+          setTimeout: options.setTimeout,
+          clearTimeout: options.clearTimeout,
+          *seats() {
+            for (const room of presenceRooms.values()) yield* room.peers.values();
+          },
+          grant: (userIds, at) => void hats.voiceAtMidnight(userIds, at)
+        })
+      : undefined;
+    return { roomRuntime: startedRuntime, wsHandler, widgetWsHandler, stopMidnightChecks };
   }
 
   function invalidateWidgetConnections(): void {
