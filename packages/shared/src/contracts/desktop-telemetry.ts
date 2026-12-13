@@ -118,6 +118,20 @@ export const DesktopAdoptionReport = Type.Object({
       firstLaunches: Count,
       launches: Count,
       versionUpdates: Count,
+      /**
+       * Every Moscow date from `from` to `to`, in order; null before lifecycle tracking began. The values add up to
+       * firstLaunches, launches and versionUpdates. Optional for an API a release behind.
+       */
+      days: Type.Optional(
+        Type.Array(
+          Type.Object({
+            date: DateKey,
+            firstLaunches: Nullable(Count),
+            launches: Nullable(Count),
+            versionUpdates: Nullable(Count)
+          })
+        )
+      ),
       matureInstallations: Count,
       activatedWithin30Days: Count,
       usedWithin30Days: Count

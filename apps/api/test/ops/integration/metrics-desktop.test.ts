@@ -673,7 +673,17 @@ test(
     const live = await report('admin', query);
     assert.equal(live?.siteDownloadClicks, 4);
     assert.deepEqual(live?.assetDownloads, { version: '2.1.0', count: 10 });
-    assert.deepEqual(live?.lifecycle, {
+    assert.ok(live?.lifecycle?.days);
+    const { days, ...lifecycleTotals } = live.lifecycle;
+    assert.equal(days.length, 25);
+    assert.equal(days[0]?.date, '2027-01-03');
+    assert.equal(days.at(-1)?.date, '2027-01-27');
+    for (const field of ['firstLaunches', 'launches', 'versionUpdates'] as const)
+      assert.equal(
+        days.reduce((total, day) => total + (day[field] ?? 0), 0),
+        lifecycleTotals[field]
+      );
+    assert.deepEqual(lifecycleTotals, {
       trackingSince: '2027-01-03',
       partial: true,
       provisional: true,
@@ -686,6 +696,17 @@ test(
       usedWithin30Days: 1
     });
     assert.equal((await report('admin', { from: '2026-12-29', to: '2026-12-30' }))?.lifecycle, null);
+    // A range that starts before tracking: earlier dates are unavailable, not zero.
+    const early = (await report('admin', { from: '2027-01-01', to: '2027-01-04' }))?.lifecycle?.days;
+    assert.deepEqual(
+      early?.map(({ date, launches }) => [date, launches === null]),
+      [
+        ['2027-01-01', true],
+        ['2027-01-02', true],
+        ['2027-01-03', false],
+        ['2027-01-04', false]
+      ]
+    );
     await assert.rejects(db.deleteFrom('metrics_desktop_facts').where('installation_id', '=', used).execute(), {
       code: '23514'
     });

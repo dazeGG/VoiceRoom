@@ -230,6 +230,10 @@ in the main database at startup and records a disable on graceful shutdown.
 Configuration changes take effect when the API restarts. An abrupt shutdown
 does not record a disable. The response includes the number of observed dates. An unreachable
 database or a range without any observed dates produces an unavailable section.
+The optional `days` array holds one entry per Moscow date of the range, in order,
+with `pageviews`, `visits`, `downloadClicks` and `browserClicks`. A date without an
+observed row, including a date before `trackingSince`, has null values, not zero.
+The non-null values add up to the report totals.
 Today is provisional. Frozen daily totals retain their collection evidence.
 
 The tracker counts platform download-button clicks on `/download` as
@@ -567,6 +571,11 @@ labels Desktop lifecycle and use as app-reported. Lifecycle coverage starts
 when the server accepts its first lifecycle fact. The section is unavailable
 before that. The response identifies partial and provisional
 periods and counts late records affecting frozen dates.
+
+The optional `lifecycle.days` array holds `firstLaunches`, `launches` and
+`versionUpdates` for every Moscow date of the range, in order. It combines frozen
+anonymous daily totals with live detail exactly as the totals do, so the values add
+up to them. Dates before lifecycle tracking began are null; a later date without facts is 0.
 
 Site CTA clicks use the acquisition report for the selected dates. Asset
 downloads come from the cached GitHub release manifest and count published
