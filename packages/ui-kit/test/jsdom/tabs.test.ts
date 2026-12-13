@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { defineComponent, ref } from 'vue';
 import { Tabs, TabsPanel } from '@voiceroom/ui-kit/components';
 
@@ -37,4 +37,28 @@ test('tabs move focus, skip disabled tabs, and expose the selected panel', async
 
   await user.keyboard('{Home}');
   await waitFor(() => expect(chat.getAttribute('aria-selected')).toBe('true'));
+});
+
+test('a tab with an address is a link: a plain click selects it without leaving the page', async () => {
+  const user = userEvent.setup();
+  const onSelect = vi.fn();
+  render(Tabs, {
+    props: {
+      modelValue: 'site',
+      'onUpdate:modelValue': onSelect,
+      label: 'Привлечение',
+      items: [
+        { value: 'site', label: 'Сайт', href: '/acquisition' },
+        { value: 'desktop', label: 'Desktop', href: '/acquisition/desktop' }
+      ]
+    }
+  });
+  const desktop = screen.getByRole('tab', { name: 'Desktop' });
+  expect(desktop.getAttribute('href')).toBe('/acquisition/desktop');
+  await user.click(desktop);
+  expect(onSelect).toHaveBeenCalledWith('desktop');
+  // The browser does not follow a plain click; a modified one it does (a new tab).
+  expect(desktop.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }))).toBe(false);
+  const modified = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ctrlKey: true });
+  expect(desktop.dispatchEvent(modified)).toBe(true);
 });

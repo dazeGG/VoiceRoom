@@ -41,6 +41,7 @@ export * from './components/Popover';
 export * from './components/Progress';
 export * from './components/ParticipantTileFace';
 export * from './components/RadioGroup';
+export * from './components/MetricPicker';
 export * from './components/SegmentControl';
 export * from './components/Select';
 export * from './components/SignalBars';

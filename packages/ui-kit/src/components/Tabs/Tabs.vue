@@ -8,6 +8,12 @@ const props = withDefaults(defineProps<TabsProps<T>>(), { variant: 'line', stret
 const value = defineModel<T>({ required: true });
 const countId = useId();
 
+/** A plain click on a link tab selects it through the model; a modified one is left to the browser. */
+function keepOnPage(event: MouseEvent, href: string | undefined): void {
+  if (!href || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+}
+
 function select(next: string | number): void {
   const item = props.items.find(({ value }) => value === next);
   if (item) value.value = item.value;
@@ -30,11 +36,17 @@ function select(next: string | number): void {
         v-for="(item, index) in items"
         :key="item.value"
         :value="item.value"
+        :as="item.href ? 'a' : 'button'"
         :disabled="item.disabled ?? false"
         class="ui-tabs__tab"
         :class="{ 'ui-segment__item': variant === 'segmented' }"
-        v-bind="{ ...(item.id && { id: item.id }), ...(item.panelId && { 'aria-controls': item.panelId }) }"
+        v-bind="{
+          ...(item.href && { href: item.href }),
+          ...(item.id && { id: item.id }),
+          ...(item.panelId && { 'aria-controls': item.panelId })
+        }"
         :aria-describedby="item.count === undefined ? undefined : countId + '-' + index"
+        @click="keepOnPage($event, item.href)"
       >
         {{ item.label }}
         <span
