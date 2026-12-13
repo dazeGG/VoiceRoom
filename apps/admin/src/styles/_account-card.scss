@@ -3,12 +3,11 @@
 .admin-account-card {
   &__layout,
   &__main,
-  &__side,
-  &__charts {
+  &__side {
     display: grid;
     min-width: 0;
     align-content: start;
-    gap: var(--space-16);
+    gap: var(--space-32);
   }
 
   &__layout {
@@ -19,8 +18,21 @@
     }
   }
 
-  &__charts {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-64) * 6)), 1fr));
+  &__header {
+    display: grid;
+    gap: var(--space-12);
+  }
+
+  // Two columns of hairline facts.
+  &__facts {
+    display: grid;
+    gap: 0 var(--space-32);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-64) * 4)), 1fr));
+  }
+
+  // Red only for reports against the account.
+  &__alert {
+    color: var(--vr-danger);
   }
 
   &__identity,
@@ -35,15 +47,6 @@
 
   &__identity {
     gap: var(--space-16);
-
-    & + .admin-account-card__notice {
-      margin-block-start: var(--space-12);
-    }
-  }
-
-  &__name h2 {
-    margin: 0;
-    overflow-wrap: anywhere;
   }
 
   &__names {
@@ -110,5 +113,10 @@
   &__actions {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  // Deleting sits apart from the ordinary actions, with room around it.
+  &__destructive {
+    margin-block-start: var(--space-8);
   }
 }

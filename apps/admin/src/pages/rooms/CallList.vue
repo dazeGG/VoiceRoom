@@ -80,7 +80,6 @@ const days = computed(() => {
     >
       <header class="admin-call-list__day-head">
         <span class="admin-call-list__day-name">{{ formatDayHeading(day, now) }}</span>
-        <span class="admin-call-list__day-line" aria-hidden="true" />
         <span class="admin-call-list__day-sum">
           {{ formatCount(rows.length) }} {{ plural(rows.length, ['звонок', 'звонка', 'звонков']) }} ·
           {{ formatDuration(total) }}

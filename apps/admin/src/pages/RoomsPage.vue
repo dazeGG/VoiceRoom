@@ -50,7 +50,7 @@ useRefreshStatus(() => ({
 </script>
 
 <template>
-  <Stats label="Главное о комнатах">
+  <Stats label="Главное о комнатах" class="admin-stats--figures">
     <Stat
       label="Постоянных комнат"
       :note="staticCounts ? `${formatCount(staticCounts.active)} активных за неделю` : undefined"

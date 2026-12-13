@@ -79,46 +79,48 @@ function choose(id: string): void {
 </script>
 
 <template>
-  <div v-if="view" class="admin-explorer">
-    <MetricPicker
-      class="admin-explorer__picker"
-      :label="label ?? 'Показатель'"
-      :options="options"
-      :model-value="selectedId ?? ''"
-      @update:model-value="choose"
-    />
-    <div class="admin-explorer__main">
-      <div class="admin-explorer__head">
-        <BigNumber
-          :label="`${view.metric.label} · ${period}`"
-          :value="view.value"
-          :change="view.change ?? undefined"
-          :against="view.change ? 'к прошлому периоду' : undefined"
-        />
-        <p v-if="view.hasData && view.hasPrevious" class="admin-explorer__legend">
-          <span class="admin-explorer__key"
-            ><span class="admin-explorer__swatch" aria-hidden="true" />{{ view.legend.current }}</span
-          >
-          <span class="admin-explorer__key"
-            ><span class="admin-explorer__swatch admin-explorer__swatch--dashed" aria-hidden="true" />{{
-              view.legend.previous
-            }}</span
-          >
-        </p>
-      </div>
-      <TimeChart
-        v-if="view.hasData"
-        bare
-        :title="view.metric.label"
-        :labels="labels"
-        :series="view.series"
-        :format="view.metric.format"
-        :floor="view.metric.floor"
-        :top="view.metric.top"
-        :height="260"
+  <div v-if="view" class="admin-explorer-box">
+    <div class="admin-explorer">
+      <MetricPicker
+        class="admin-explorer__picker"
+        :label="label ?? 'Показатель'"
+        :options="options"
+        :model-value="selectedId ?? ''"
+        @update:model-value="choose"
       />
-      <p v-else class="admin-explorer__empty">{{ NO_DATA }}</p>
-      <p class="admin-explorer__what">{{ view.metric.what }}</p>
+      <div class="admin-explorer__main">
+        <div class="admin-explorer__head">
+          <BigNumber
+            :label="`${view.metric.label} · ${period}`"
+            :value="view.value"
+            :change="view.change ?? undefined"
+            :against="view.change ? 'к прошлому периоду' : undefined"
+          />
+          <p v-if="view.hasData && view.hasPrevious" class="admin-explorer__legend">
+            <span class="admin-explorer__key"
+              ><span class="admin-explorer__swatch" aria-hidden="true" />{{ view.legend.current }}</span
+            >
+            <span class="admin-explorer__key"
+              ><span class="admin-explorer__swatch admin-explorer__swatch--dashed" aria-hidden="true" />{{
+                view.legend.previous
+              }}</span
+            >
+          </p>
+        </div>
+        <TimeChart
+          v-if="view.hasData"
+          bare
+          :title="view.metric.label"
+          :labels="labels"
+          :series="view.series"
+          :format="view.metric.format"
+          :floor="view.metric.floor"
+          :top="view.metric.top"
+          :height="220"
+        />
+        <p v-else class="admin-explorer__empty">{{ NO_DATA }}</p>
+        <p class="admin-explorer__what">{{ view.metric.what }}</p>
+      </div>
     </div>
   </div>
 </template>

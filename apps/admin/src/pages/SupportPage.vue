@@ -23,7 +23,7 @@ import {
 import { formatDateTime } from '../format.ts';
 import { useRefreshStatus } from '../frame.ts';
 import Notice from '../Notice.vue';
-import { Avatar, Button, Callout, Card, EmptyState, ListItem, Pill, SegmentControl } from '../ui';
+import { Avatar, Button, Callout, EmptyState, ListItem, Pill, SegmentControl } from '../ui';
 import { useAdminResource } from '../use-admin-resource.ts';
 
 const REFRESH_MS = 60_000;
@@ -301,7 +301,7 @@ const avatarOf = (who: {
 
 <template>
   <Notice v-if="failure && !list" :failure="failure" @retry="reload" />
-  <p v-else-if="!list" class="admin-metric-note" aria-busy="true">Загружаем обращения…</p>
+  <p v-else-if="!list" class="admin-rooms-loading" aria-busy="true">Загружаем обращения…</p>
   <div v-else class="admin-support">
     <section class="admin-support__list" aria-label="Обращения">
       <SegmentControl
@@ -312,9 +312,9 @@ const avatarOf = (who: {
         v-bind="{ ariaLabel: 'Обращения по статусу' }"
         @change="chooseStatus"
       />
-      <Card v-if="threads.length === 0">
-        <EmptyState :title="status === 'open' ? 'Открытых обращений нет' : 'Решённых обращений нет'" compact />
-      </Card>
+      <p v-if="threads.length === 0" class="admin-rooms-empty">
+        {{ status === 'open' ? 'Открытых обращений нет' : 'Решённых обращений нет' }}
+      </p>
       <ul v-else class="admin-support__threads" :aria-label="status === 'open' ? 'Открытые' : 'Решённые'">
         <li v-for="summary in threads" :key="summary.person.id">
           <ListItem
@@ -337,10 +337,10 @@ const avatarOf = (who: {
       </ul>
     </section>
 
-    <Card as="section" class="admin-support-chat" :aria-labelledby="thread ? id + '-chat' : undefined">
+    <section class="admin-support-chat" :aria-labelledby="thread ? id + '-chat' : undefined">
       <EmptyState v-if="!selected" class="admin-support-chat__empty" title="Выберите диалог" compact />
       <Notice v-else-if="threadFailure && !loadingThread && !thread" :failure="threadFailure" @retry="reloadThread" />
-      <p v-else-if="!thread" class="admin-metric-note" aria-busy="true">Загружаем переписку…</p>
+      <p v-else-if="!thread" class="admin-rooms-loading" aria-busy="true">Загружаем переписку…</p>
       <template v-else>
         <header class="admin-support-chat__header">
           <Avatar v-bind="avatarOf({ ...thread.person, displayName: nameOf(thread.person) })" :size="40" />
@@ -474,6 +474,6 @@ const avatarOf = (who: {
           </div>
         </form>
       </template>
-    </Card>
+    </section>
   </div>
 </template>

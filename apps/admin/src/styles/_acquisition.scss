@@ -1,0 +1,197 @@
+@use 'pkg:@voiceroom/ui-kit/styles/mixins' as ui;
+
+// The acquisition pages: two blocks side by side, the empty-site setup, and steps as columns that become rows.
+
+.admin-acq-grid {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: var(--space-32) var(--space-48);
+
+  > * {
+    min-width: 0;
+    flex: 1 1 calc(var(--space-64) * 6 + var(--space-24));
+  }
+}
+
+.admin-acq-column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-32);
+}
+
+.admin-acq-release {
+  margin: 0;
+  color: var(--vr-text-2);
+}
+
+.admin-acq-off {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-64) * 5)), 1fr));
+  align-items: start;
+  gap: var(--space-32) var(--space-48);
+
+  &__lead {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-12);
+  }
+
+  &__title {
+    margin: 0;
+    font: 600 1.5rem/1.2 var(--font-ui);
+    letter-spacing: -0.02em;
+  }
+
+  &__text {
+    max-width: calc(var(--space-64) * 6);
+    margin: 0;
+    color: var(--vr-text-muted);
+  }
+
+  &__steps {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  &__step {
+    display: flex;
+    gap: var(--space-16);
+    border-bottom: calc(var(--space-2) / 2) solid var(--vr-line);
+    padding-block: var(--space-12);
+  }
+
+  &__number {
+    min-width: var(--size-16);
+    color: var(--vr-text-muted);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__body {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  &__step-title {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  &__step-text {
+    color: var(--vr-text-muted);
+  }
+}
+
+// Steps: a column as tall as the step's count is against the first; only the last takes the accent.
+.admin-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-16);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  &__step {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 calc(var(--space-64) * 2 + var(--space-16));
+    flex-direction: column;
+    gap: var(--space-8);
+  }
+
+  &__bar {
+    display: flex;
+    align-items: flex-end;
+    height: var(--size-128);
+    overflow: hidden;
+    border-radius: var(--radius-12);
+    background: var(--vr-bg);
+  }
+
+  &__fill {
+    display: block;
+    width: 100%;
+    height: var(--step-fill, 0%);
+    background: var(--vr-surface-3-hover);
+  }
+
+  &__step--last &__fill {
+    background: var(--vr-accent);
+  }
+
+  &__figure {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-8);
+  }
+
+  &__count {
+    font: 600 1.5rem/1.2 var(--font-ui);
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__share {
+    color: var(--vr-text-2);
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__label {
+    color: var(--vr-text-2);
+  }
+
+  // On a phone each step is a row: the count and its label on the left, a short bar on the right.
+  @include ui.below(ui.$bp-phone) {
+    flex-direction: column;
+    gap: var(--space-12);
+
+    &__step {
+      display: grid;
+      flex: none;
+      grid-template-columns: minmax(0, 1fr) var(--size-128);
+      grid-template-areas:
+        'figure bar'
+        'label bar';
+      align-items: center;
+      gap: var(--space-2) var(--space-16);
+    }
+
+    &__bar {
+      grid-area: bar;
+      height: var(--size-40);
+    }
+
+    &__fill {
+      width: var(--step-fill, 0%);
+      height: 100%;
+    }
+
+    &__bar {
+      align-items: stretch;
+    }
+
+    &__figure {
+      grid-area: figure;
+    }
+
+    &__label {
+      grid-area: label;
+    }
+  }
+}
+
+// A table that keeps its columns whole and scrolls in its own box on a phone.
+.admin-acq-table {
+  min-inline-size: calc(var(--space-64) * 6);
+
+  th,
+  td {
+    white-space: nowrap;
+  }
+}

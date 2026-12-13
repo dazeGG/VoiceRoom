@@ -1,106 +1,25 @@
 import { cleanup, screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
-import { defineComponent, h } from 'vue';
 import type {
   MetricsCoverage,
   MetricsReport,
   PeoplePage as PeoplePageData,
-  PersonDetail,
-  QualityTotals
+  PersonDetail
 } from '@voiceroom/shared/contracts/metrics';
 import PeoplePage from '../src/pages/PeoplePage.vue';
 import AcquisitionFunnelPage from '../src/pages/acquisition/AcquisitionFunnelPage.vue';
-import AudienceActivityPage from '../src/pages/audience/AudienceActivityPage.vue';
-import AudienceRetentionPage from '../src/pages/audience/AudienceRetentionPage.vue';
-import QualityConnectionPage from '../src/pages/quality/QualityConnectionPage.vue';
-import ProductDesktop from '../src/pages/product/ProductDesktop.vue';
-import OverviewMetrics from '../src/pages/overview/OverviewMetrics.vue';
+import OverviewGroups from '../src/pages/overview/OverviewGroups.vue';
 import OverviewPage from '../src/pages/OverviewPage.vue';
 import { allowedTabs, viewsOf } from '../src/tabs.ts';
 import { staffOf, stubApi, type Reply } from './helpers/api.ts';
 import { renderAsStaff } from './helpers/render.ts';
 import { stubChartBox } from './helpers/chart-box.ts';
 
-// The product metrics are read on four pages, each from the same report: shown together here.
-const ProductMetrics = defineComponent({
-  render: () => [h(AudienceActivityPage), h(AudienceRetentionPage), h(AcquisitionFunnelPage), h(QualityConnectionPage)]
-});
-
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.useRealTimers();
-});
-
-test('Desktop adoption renders the three sources and the cohort denominator independently', async () => {
-  const calls = stubApi({
-    'GET /api/admin/metrics/desktop': {
-      body: {
-        ok: true,
-        from: '2026-12-01',
-        to: '2026-12-07',
-        siteDownloadClicks: 0,
-        assetDownloads: { version: '2.1.0', count: 53 },
-        lifecycle: {
-          trackingSince: '2026-12-02',
-          partial: true,
-          provisional: true,
-          lateRecords: 2,
-          firstLaunches: 11,
-          launches: 34,
-          versionUpdates: 3,
-          matureInstallations: 9,
-          activatedWithin30Days: 2,
-          usedWithin30Days: 7
-        }
-      }
-    }
-  });
-  renderAsStaff(ProductDesktop, {
-    props: {
-      range: {
-        kind: 'custom',
-        from: Date.parse('2026-12-01T12:00:00+03:00'),
-        to: Date.parse('2026-12-07T12:00:00+03:00')
-      }
-    }
-  });
-  const panel = within(await screen.findByRole('region', { name: 'Desktop' }));
-  const totals = await panel.findByRole('list', { name: 'Скачивания и запуски Desktop' });
-  const values = within(totals)
-    .getAllByRole('listitem')
-    .map((item) => item.textContent?.trim());
-  expect(values).toEqual([
-    'Нажатия «Скачать» на сайте0',
-    'Скачивания файлов релиза53Версия 2.1.0 · за всё время',
-    'Наблюдаемые первые запуски11',
-    'Запуски основного процесса34',
-    'Подтверждённые обновления3'
-  ]);
-  expect(panel.getByText('Установки с полными 30 днями наблюдения')).toBeTruthy();
-  expect(panel.getByText(/Данные о запусках, обновлениях и использовании сообщает приложение Desktop/)).toBeTruthy();
-  expect(panel.getByText('Для части периода 30 дней ещё не прошли.')).toBeTruthy();
-  expect(new URLSearchParams(calls[0]?.url.search).get('from')).toBe('2026-12-01');
-});
-
-test('Desktop adoption shows unavailable lifecycle coverage while keeping download counts visible', async () => {
-  stubApi({
-    'GET /api/admin/metrics/desktop': {
-      body: {
-        ok: true,
-        from: '2026-12-01',
-        to: '2026-12-07',
-        siteDownloadClicks: 5,
-        assetDownloads: null,
-        lifecycle: null
-      }
-    }
-  });
-  renderAsStaff(ProductDesktop, { props: { range: { kind: 'preset', id: '30d' } } });
-  const panel = within(await screen.findByRole('region', { name: 'Desktop' }));
-  expect(await panel.findByText('Данные об использовании Desktop за этот период недоступны')).toBeTruthy();
-  expect(panel.getByText('5')).toBeTruthy();
 });
 
 test('Overview refreshes the aggregate on focus and every five minutes', async () => {
@@ -203,113 +122,35 @@ const report: MetricsReport = {
   ]
 };
 
-test('Product plots frozen and live daily quality and can select a signal and breakdown', async () => {
-  const restore = stubChartBox();
-  try {
-    const distribution = { count: 4, median: 25, p90: 37, worst: 40 };
-    const totals: QualityTotals = {
-      stays: 3,
-      voiceMinutes: 21,
-      sampledMinutes: 5,
-      signals: {
-        uplinkLossPct: distribution,
-        jitterBufferMs: distribution,
-        rttMs: distribution,
-        concealedPct: distribution,
-        gapsPerMin: distribution
-      },
-      polls: { count: 10, good: 6, unstable: 3, bad: 1, median: 'good', p90: 'unstable', worst: 'bad' }
-    };
-    stubApi({
-      'GET /api/admin/metrics': {
-        body: {
-          ...report,
-          quality: [
-            {
-              ...day,
-              date: '2026-12-06',
-              frozen: true,
-              timezone: 'Europe/Moscow',
-              definitionVersion: 1,
-              coverage: missing,
-              totals,
-              breakdowns: []
-            },
-            {
-              ...day,
-              date: '2026-12-07',
-              frozen: true,
-              timezone: 'Europe/Moscow',
-              definitionVersion: 1,
-              coverage: { ...coverage, provisional: false },
-              totals,
-              breakdowns: []
-            },
-            {
-              ...day,
-              timezone: 'Europe/Moscow',
-              definitionVersion: 1,
-              coverage,
-              totals,
-              breakdowns: [{ ...totals, stays: 1, client: 'desktop_app', region: 'moscow', roomKind: 'static_main' }]
-            }
-          ]
-        }
-      }
-    });
-    renderAsStaff(ProductMetrics);
-    expect(await screen.findByRole('img', { name: 'Оценки связи' })).toBeTruthy();
-    const table = screen.getByRole('region', { name: 'Дневные данные о качестве связи' });
-    expect(within(table).getByText('Сохранено')).toBeTruthy();
-    expect(within(table).getByText('Предварительно')).toBeTruthy();
-    expect(within(table).getByText('Нет данных')).toBeTruthy();
-    expect(within(table).getAllByText('21')).toHaveLength(3);
-
-    await userEvent.click(screen.getByRole('combobox', { name: 'Показатель качества' }));
-    await userEvent.click(await screen.findByRole('option', { name: 'Время туда и обратно (RTT), мс' }));
-    expect(screen.getByRole('img', { name: 'Время туда и обратно (RTT), мс' })).toBeTruthy();
-    expect(within(table).getAllByText('37')).toHaveLength(3);
-
-    await userEvent.click(screen.getByRole('combobox', { name: 'Группа подключений' }));
-    await userEvent.click(await screen.findByRole('option', { name: 'Приложение · Москва · Постоянные' }));
-    expect(within(table).getAllByText('37')).toHaveLength(1);
-    expect(within(table).getByText('1')).toBeTruthy();
-  } finally {
-    restore();
-  }
-});
-
 test('Overview distinguishes loading, provisional results, comparable weeks and unavailable coverage', async () => {
-  const view = renderAsStaff(OverviewMetrics, { props: { report: null, failed: false } });
+  const view = renderAsStaff(OverviewGroups, { props: { report: null, failed: false } });
   expect(screen.getByText('Загружаем метрики…').getAttribute('aria-busy')).toBe('true');
   await view.rerender({ report, failed: false });
-  const live = screen.getByRole('region', { name: 'Живые группы на этой неделе по Москве' });
-  expect(within(live).getAllByText('Предварительно').length).toBeGreaterThan(0);
-  expect(within(live).getByText(/Подключений без известного участника/)).toBeTruthy();
-  expect(within(live).getByText('+1 к тому же времени прошлой недели')).toBeTruthy();
-  expect(within(live).getByText('Подключавшиеся аккаунты за 7 дней')).toBeTruthy();
+  const live = screen.getByRole('region', { name: 'Живые группы' });
+  expect(within(live).getByText(/Эта неделя по Москве · Предварительно/)).toBeTruthy();
+  expect(within(live).getByText('+1 к прошлой неделе')).toBeTruthy();
+  // The seven-day activity and the unknown-person line live in the Audience section.
+  expect(within(live).queryByText(/Подключений без известного участника/)).toBeNull();
+  expect(within(live).queryByText('Подключавшиеся аккаунты за 7 дней')).toBeNull();
+  await userEvent.click(within(live).getByRole('button', { name: 'Подробнее' }));
+  expect(view.emitted().openAudience).toHaveLength(1);
   await view.rerender({ report: { ...report, groups: [{ ...groups, coverage: missing }] }, failed: false });
   expect(screen.getByText('Нет данных за эту неделю')).toBeTruthy();
 });
 
-test('Product shows funnel denominators, cohort zeroes, missing data and small cohort privacy', async () => {
+test('Product shows funnel denominators and creators', async () => {
   const restore = stubChartBox();
   try {
     stubApi({ 'GET /api/admin/metrics': { body: report } });
-    renderAsStaff(ProductMetrics);
-    expect(await screen.findByRole('img', { name: 'Значимая активность · DAU' })).toBeTruthy();
-    const cohorts = screen.getByRole('region', { name: 'Возвращаемость людей' });
-    expect(within(cohorts).getByText('2 из 4')).toBeTruthy();
-    expect(within(cohorts).getByText('0 из 4')).toBeTruthy();
-    expect(within(cohorts).getByText('Нет данных')).toBeTruthy();
-    expect(within(cohorts).queryByText(/50%/)).toBeNull();
-    expect(screen.getByText(/Последнее окно закроется/)).toBeTruthy();
-    expect(screen.getByText('Создатель 1')).toBeTruthy();
-    const funnel = screen.getByRole('list', { name: 'Вход в войс' });
-    expect(within(funnel).getAllByText('1 из 2')).toHaveLength(3);
-    expect(screen.getByRole('link', { name: 'Потери, джиттер и задержка в звонках' }).getAttribute('href')).toBe(
-      '/calls'
-    );
+    renderAsStaff(AcquisitionFunnelPage);
+    expect(await screen.findByText('Создатель 1')).toBeTruthy();
+    const funnel = screen.getByRole('list', { name: 'От ссылки до разговора' });
+    expect(
+      within(funnel)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent?.replace(/\s+/g, ' ').trim())
+    ).toEqual(['2 Открыли ссылку', '1 50% Попытались войти', '1 50% Подключились', '1 50% Провели 5 минут вместе']);
+    expect(screen.getByText('1 из 1')).toBeTruthy();
   } finally {
     restore();
   }

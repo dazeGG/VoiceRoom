@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import type { AdminWidgets, WidgetRuntimeOwnerState } from '@voiceroom/shared/contracts/admin';
 import { formatCount } from '../../format.ts';
-import { Panel, Pill } from '../../ui';
+import { FactList, FactRow, Pill } from '../../ui';
 
 const ROLE_NAMES: Record<WidgetRuntimeOwnerState['role'], string> = { api: 'API', gate: 'gate' };
 
@@ -26,80 +26,58 @@ const owners = computed(() => ownersStatus(state.value));
 </script>
 
 <template>
-  <Panel>
+  <div class="admin-widget-state">
     <div class="admin-widget-state__groups">
       <div>
         <h3 class="admin-widget-state__facts-title">Приём</h3>
-        <dl class="admin-widget-state__facts">
-          <div class="admin-widget-state__facts-row">
-            <dt>Приём звонков с сайтов</dt>
-            <dd>
-              <Pill :tone="state.admissionEnabled ? 'success' : 'neutral'" compact>
-                {{ state.admissionEnabled ? 'включён' : 'выключен' }}
-              </Pill>
-            </dd>
-          </div>
-          <div class="admin-widget-state__facts-row">
-            <dt>Граница комнат виджета</dt>
-            <dd>
-              <span v-if="state.boundaryRequired" class="admin-widget-state__facts-sub">не снимается</span>
-              <Pill :tone="state.boundaryRequired ? 'success' : 'neutral'" compact>
-                {{ state.boundaryRequired ? 'включена' : 'не включалась' }}
-              </Pill>
-            </dd>
-          </div>
-          <div class="admin-widget-state__facts-row">
-            <dt>Флаг сервера</dt>
-            <dd class="admin-metric-mono">WIDGET_ENABLED={{ state.flagEnabled ? 'true' : 'false' }}</dd>
-          </div>
-          <div class="admin-widget-state__facts-row">
-            <dt>API и gate</dt>
-            <dd>
-              <span class="admin-widget-state__facts-sub">поколение {{ formatCount(state.recoveryGeneration) }}</span>
-              <Pill :tone="owners.tone" compact>
-                {{ owners.text }}
-              </Pill>
-            </dd>
-          </div>
-        </dl>
+        <FactList label="Приём">
+          <FactRow label="Приём звонков с сайтов">
+            <Pill :tone="state.admissionEnabled ? 'success' : 'neutral'" compact>
+              {{ state.admissionEnabled ? 'включён' : 'выключен' }}
+            </Pill>
+          </FactRow>
+          <FactRow label="Граница комнат виджета">
+            <span v-if="state.boundaryRequired" class="admin-widget-state__facts-sub">не снимается</span>
+            <Pill :tone="state.boundaryRequired ? 'success' : 'neutral'" compact>
+              {{ state.boundaryRequired ? 'включена' : 'не включалась' }}
+            </Pill>
+          </FactRow>
+          <FactRow label="Флаг сервера">
+            <span class="admin-metric-mono">WIDGET_ENABLED={{ state.flagEnabled ? 'true' : 'false' }}</span>
+          </FactRow>
+          <FactRow label="API и gate">
+            <span class="admin-widget-state__facts-sub">поколение {{ formatCount(state.recoveryGeneration) }}</span>
+            <Pill :tone="owners.tone" compact>
+              {{ owners.text }}
+            </Pill>
+          </FactRow>
+        </FactList>
       </div>
       <div>
         <h3 class="admin-widget-state__facts-title">Лимиты из конфига</h3>
-        <dl class="admin-widget-state__facts">
-          <div class="admin-widget-state__facts-row">
-            <dt>Мест в комнате</dt>
-            <dd>
-              <span class="admin-widget-state__facts-sub">MAX_ROOM_PEERS</span>
-              {{ formatCount(limits.maxRoomPeers) }}
-            </dd>
-          </div>
-          <div class="admin-widget-state__facts-row">
-            <dt>Новых комнат с одного IP</dt>
-            <dd>
-              <span class="admin-widget-state__facts-sub">ROOM_CREATE_RATE_LIMIT</span>
-              {{ formatCount(limits.createRateLimit) }} {{ windowText(limits.createRateWindowMs) }}
-            </dd>
-          </div>
-          <div class="admin-widget-state__facts-row">
-            <dt>Проверка от ботов</dt>
-            <dd>
-              <span class="admin-widget-state__facts-sub">ROOM_CREATE_POW_DIFFICULTY</span>
-              сложность {{ formatCount(limits.powDifficulty) }}
-            </dd>
-          </div>
-          <div class="admin-widget-state__facts-row">
-            <dt>Чат в комнате</dt>
-            <dd>
-              <span class="admin-widget-state__facts-sub">граница</span>
-              выключен
-            </dd>
-          </div>
-        </dl>
+        <FactList label="Лимиты из конфига">
+          <FactRow label="Мест в комнате">
+            <span class="admin-widget-state__facts-sub">MAX_ROOM_PEERS</span>
+            {{ formatCount(limits.maxRoomPeers) }}
+          </FactRow>
+          <FactRow label="Новых комнат с одного IP">
+            <span class="admin-widget-state__facts-sub">ROOM_CREATE_RATE_LIMIT</span>
+            {{ formatCount(limits.createRateLimit) }} {{ windowText(limits.createRateWindowMs) }}
+          </FactRow>
+          <FactRow label="Проверка от ботов">
+            <span class="admin-widget-state__facts-sub">ROOM_CREATE_POW_DIFFICULTY</span>
+            сложность {{ formatCount(limits.powDifficulty) }}
+          </FactRow>
+          <FactRow label="Чат в комнате">
+            <span class="admin-widget-state__facts-sub">граница</span>
+            выключен
+          </FactRow>
+        </FactList>
       </div>
     </div>
     <p class="admin-metric-note">
       Включение и выключение — <span class="admin-metric-mono">scripts/cd/activate-widget.sh</span>, откат —
       <span class="admin-metric-mono">widget-recovery.ts</span> на сервере.
     </p>
-  </Panel>
+  </div>
 </template>

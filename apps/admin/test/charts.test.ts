@@ -161,3 +161,21 @@ test('a bare chart has no frame or legend, its axis on the right, a dot where th
   await userEvent.setup().pointer({ target: svg, coords: { clientX: 4 } });
   expect(screen.getByRole('status').textContent).toContain('Прошлые 30 дней: 15');
 });
+
+test('a chart with seven points or fewer names every date, and the axis does not waste the plot', async () => {
+  const labels = ['07.12', '08.12', '09.12', '10.12', '11.12', '12.12', '13.12'];
+  render(TimeChart, {
+    props: {
+      title: 'Неделя',
+      labels,
+      series: [{ name: 'Люди', values: [12, 30, 51, 40, 22, 18, 9], color: 'var(--vr-accent)' }]
+    }
+  });
+  const svg = await screen.findByRole('img', { name: 'Неделя' });
+  expect([...svg.querySelectorAll('text[text-anchor="middle"]')].map((node) => node.textContent)).toEqual(labels);
+  expect([...svg.querySelectorAll('text[text-anchor="end"]')].map((node) => node.textContent?.trim())).toEqual([
+    '0',
+    '30',
+    '60'
+  ]);
+});

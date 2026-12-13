@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { formatCount } from '../format.ts';
+import { formatCount, formatShare } from '../format.ts';
 
 export interface RankItem {
   label: string;
@@ -19,7 +19,6 @@ const props = defineProps<{
   format?: ((count: number) => string) | undefined;
 }>();
 
-const percent = new Intl.NumberFormat('ru-RU', { style: 'percent', maximumFractionDigits: 0 });
 const rows = computed(() => {
   const largest = Math.max(0, ...props.items.map((item) => item.count));
   const total = props.items.reduce((sum, item) => sum + item.count, 0);
@@ -28,7 +27,7 @@ const rows = computed(() => {
     return {
       ...item,
       count: (props.format ?? formatCount)(item.count),
-      share: share === null ? '' : percent.format(share),
+      share: share === null ? '' : formatShare(share),
       bar: largest > 0 ? `${String(Math.round((item.count / largest) * 100))}%` : '0%'
     };
   });

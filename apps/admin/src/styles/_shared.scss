@@ -22,10 +22,25 @@
   }
 }
 
+// A foldable block of a page: a plain heading with a chevron, set apart from the one above by a hairline.
 .admin-section {
+  border-top: calc(var(--space-2) / 2) solid var(--vr-line);
+  padding-top: var(--space-16);
+
+  // The heading looks as a page section's: 16px in the text colour.
+  &__title {
+    font: 600 1rem/1.3 var(--font-ui);
+  }
+
+  &__toggle {
+    // The chevron button starts where the page content does.
+    margin-inline-start: calc(-1 * var(--space-4));
+  }
+
   &__link {
     margin-inline-start: auto;
     color: var(--vr-text-muted);
+    font-size: 0.8125rem;
   }
 
   @media (prefers-reduced-motion: no-preference) {

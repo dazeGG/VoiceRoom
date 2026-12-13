@@ -37,7 +37,8 @@ test('a period becomes one figure by its mode, and its change is worded without 
   expect(aggregate(undefined, 'sum')).toBeNull();
   expect(changeText(120, 100)).toBe('+20%');
   expect(changeText(80, 100)).toBe('−20%');
-  expect(changeText(100, 100)).toBe('0%');
+  expect(changeText(100, 100)).toBe('без изменений');
+  expect(changeText(40, 40, 'points')).toBe('без изменений');
   expect(changeText(10.5, 10)).toBe('+5%');
   expect(changeText(10.2, 10)).toBe('+2%');
   expect(changeText(9.95, 10)).toBe('−0,5%');

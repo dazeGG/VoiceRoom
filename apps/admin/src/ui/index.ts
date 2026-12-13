@@ -1,12 +1,8 @@
 export {
-  AlertDialog,
   Avatar,
   AvatarStack,
-  Badge,
   Button,
   Callout,
-  Card,
-  DropdownMenu,
   EmptyState,
   IconButton,
   ListItem,
@@ -14,15 +10,10 @@ export {
   Progress,
   SegmentControl,
   Select,
-  SettingsGroup,
   Skeleton,
-  Spinner,
   Switch,
   TableScroll,
-  Tabs,
-  Tag,
-  TextField,
-  Tooltip
+  TextField
 } from '@voiceroom/ui-kit/components';
 export { default as AccountBadge } from './AccountBadge.vue';
 export { default as Dialog } from './Dialog.vue';

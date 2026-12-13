@@ -6,10 +6,13 @@ const PAD = { top: 10, right: 12, bottom: 22, left: 44 };
 /** A bare chart keeps its value axis on the right, where the line ends. */
 const BARE_PAD = { top: 10, right: 48, bottom: 22, left: 4 };
 
-/** The smallest of 1, 2 or 5 times a power of ten that is at least `value`. */
+/** The round sizes an axis step may take, times a power of ten. */
+const ROUND_STEPS = [1, 2, 3, 4, 5, 6, 8, 10];
+
+/** The smallest round step (1, 2, 3, 4, 5, 6 or 8 times a power of ten) that is at least `value`. */
 function niceStep(value: number): number {
   const power = 10 ** Math.floor(Math.log10(value));
-  for (const step of [1, 2, 5, 10]) if (step * power >= value) return step * power;
+  for (const step of ROUND_STEPS) if (step * power >= value) return step * power;
   return 10 * power;
 }
 
@@ -19,10 +22,12 @@ function countMax(value: number): number {
 }
 
 const X_LABELS = 5;
+/** Up to this many points every one is named, so the dates stay evenly spaced. */
+const ALL_LABELS = 7;
 
-/** Up to five labels spread evenly from the first to the last. */
+/** Every label of a short chart, else five spread evenly from the first to the last. */
 function labelIndexes(count: number): Set<number> {
-  if (count <= X_LABELS) return new Set(Array.from({ length: count }, (_, index) => index));
+  if (count <= ALL_LABELS) return new Set(Array.from({ length: count }, (_, index) => index));
   return new Set(Array.from({ length: X_LABELS }, (_, k) => Math.round((k * (count - 1)) / (X_LABELS - 1))));
 }
 
@@ -34,12 +39,9 @@ function lastValue(values: readonly (number | null)[]): number | null {
   return null;
 }
 
-/** A round top for the axis: 1, 2, 2.5 or 5 times a power of ten. */
+/** A round top for the axis: a round step times a power of ten. */
 function niceMax(value: number): number {
-  if (!(value > 0)) return 1;
-  const power = 10 ** Math.floor(Math.log10(value));
-  for (const step of [1, 2, 2.5, 5, 10]) if (step * power >= value) return step * power;
-  return 10 * power;
+  return value > 0 ? niceStep(value) : 1;
 }
 
 const props = withDefaults(

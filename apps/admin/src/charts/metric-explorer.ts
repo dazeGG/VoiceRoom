@@ -40,9 +40,11 @@ const MINUS = '−';
 const signed = (value: number, text: string) => (value > 0 ? `+${text}` : value < 0 ? `${MINUS}${text}` : text);
 
 /**
- * «+12%» or «+1,5 п.п.»; null when there is nothing honest to say: no previous period, or a
+ * «+12%», «+1,5 п.п.» or «без изменений» when it is zero; null when there is nothing honest to say: no previous period, or a
  * percent of a previous figure of zero.
  */
+export const NO_CHANGE = 'без изменений';
+
 export function changeText(
   current: number | null,
   previous: number | null,
@@ -51,11 +53,13 @@ export function changeText(
   if (current === null || previous === null) return null;
   if (unit === 'points') {
     const delta = Math.round((current - previous) * 10) / 10;
+    if (delta === 0) return NO_CHANGE;
     return `${signed(delta, oneDecimal.format(Math.abs(delta)))} п.п.`;
   }
   if (previous === 0) return null;
   const percent = ((current - previous) / Math.abs(previous)) * 100;
   const shown = Math.abs(percent) < 10 ? Math.round(percent * 10) / 10 : Math.round(percent);
+  if (shown === 0) return NO_CHANGE;
   return `${signed(shown, oneDecimal.format(Math.abs(shown)))}%`;
 }
 

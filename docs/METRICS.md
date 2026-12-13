@@ -125,13 +125,13 @@ report every five minutes and when the window gains focus.
 
 | Screen | Measures |
 |---|---|
-| «Обзор» | Live groups for the current Moscow week, with overlap hours, unique people, room kinds and unknown-person coverage. Where detail covers it, the previous week is clipped to the same elapsed time and uses stays closed by that point. The page also shows meaningful people and connected accounts. |
-| «Продукт» | Daily, seven-day and 30-day meaningful people, the signed-in overlay and action breakdown, with the connected-account baseline. Weekly room kinds and overlap separate shared time from the legacy voice person-hours series. |
-| «Продукт» | First-observed account and guest cohorts with W1, W2 and W4 counts and denominators. An eligible return week with no return shows zero. An untracked or future week is unavailable, an incomplete one is provisional, and cohorts below five have counts without rates. |
-| «Продукт» | The 30-day voice and registration funnels, source counts and known/unknown creator summaries. The creator breakdown contains anonymous weekly rows sorted by the four counts. Creator numbers have no continuity across weeks. Older frozen rows may only have known/unknown totals. |
-| «Продукт» | Daily voice quality for all closed stays or one client, media region and room category combination, with links to call history and feedback. |
-| «Продукт» | Site pageviews, visits by source, CTA clicks and distinct-visit CTA rates for the selected period. |
-| «Люди» | Account and guest lists paginated by last observation, with up to 90 selected Moscow dates. A row contains an opaque reference, kind, account display name or guest pseudonym, the Moscow week of first observation, the date of last observation and a recency bucket. List filters use fields visible on the row. Audited detail shows milestones, coverage, recent qualifying actions and up to eight short room references. Detail also shows the most recent in-window voice name for unlinked guests or an opaque reference to the current account card for linked guests. |
+| «Обзор» | Live groups for the current Moscow week: rooms, overlap hours, unique people and room kinds. Where detail covers it, the previous week is clipped to the same elapsed time and uses stays closed by that point. Meaningful people appear in the week chart; the seven-day activity windows, connected accounts and unknown-person stays and hours are on «Аудитория». |
+| «Аудитория» → «Активность» | Daily, seven-day and 30-day meaningful people, the signed-in overlay and action breakdown, with the connected-account baseline. Weekly room kinds and overlap separate shared time from the legacy voice person-hours series. |
+| «Аудитория» → «Возвращаемость» | First-observed account and guest cohorts with W1, W2 and W4 counts and denominators. An eligible return week with no return shows zero. An untracked or future week is unavailable, an incomplete one is provisional, and cohorts below five have counts without rates. |
+| «Привлечение» → «Воронка» | The 30-day voice and registration funnels, source counts and known/unknown creator summaries. The creator breakdown contains anonymous weekly rows sorted by the four counts. Creator numbers have no continuity across weeks. Older frozen rows may only have known/unknown totals. |
+| «Качество» → «Связь» | Daily voice quality for all closed stays or one client, media region and room category combination, with links to call history and feedback. |
+| «Привлечение» → «Сайт» | Site pageviews, visits by source, CTA clicks and distinct-visit CTA rates for the selected period. |
+| «Аудитория» → «Люди» | Account and guest lists paginated by last observation, with up to 90 selected Moscow dates. A row contains an opaque reference, kind, account display name or guest pseudonym, the Moscow week of first observation, the date of last observation and a recency bucket. List filters use fields visible on the row. Audited detail shows milestones, coverage, recent qualifying actions and up to eight short room references. Detail also shows the most recent in-window voice name for unlinked guests or an opaque reference to the current account card for linked guests. |
 
 Voice steps count distinct people and must occur in order within one room:
 valid link open, explicit attempt, confirmed admission, then five continuous
@@ -443,7 +443,7 @@ with collection off, then repeat with the tracker working and a successful
 retention run during the window. Start the enabled window after Compose has
 settled. In a separate shell during that window, run
 `sudo systemctl start voiceroom-umami-retention@production.service`, exercise the two public
-CTAs, and check that «Продукт» receives the counts. Use the same probe below
+CTAs, and check that «Привлечение» → «Сайт» receives the counts. Use the same probe below
 for both windows, with `label=baseline` or `label=enabled`. Leave API request
 logging at info for both runs. Run the probe in Bash as a journal reader.
 

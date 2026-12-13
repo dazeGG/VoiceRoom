@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import type { CallEvent, RoomStay } from '@voiceroom/shared/contracts/admin';
 import { formatClock } from '../../format.ts';
-import { EmptyState, Panel } from '../../ui';
+import { PageSection } from '../../ui';
 import { personName } from './call-people.ts';
 
 const EVENT_TONES: Partial<Record<CallEvent['kind'], string>> = {
@@ -70,9 +70,12 @@ const nameOf = (id: string | null) => (id ? names.value.get(id) : undefined) ?? 
 </script>
 
 <template>
-  <Panel title="Что происходило" class="admin-call__wide" flush>
-    <template #aside><span class="admin-call__note">входы, экран, связь, процессор</span></template>
-    <EmptyState v-if="!events.length" compact title="Ничего не записано" />
+  <PageSection
+    class="admin-call__section admin-call__wide"
+    title="Что происходило"
+    note="входы, экран, связь, процессор"
+  >
+    <p v-if="!events.length" class="admin-rooms-empty">Ничего не записано</p>
     <ol v-else class="admin-call-events">
       <li v-for="(event, index) in events" :key="`${event.at}-${event.kind}-${event.stayId ?? ''}-${index}`">
         <span class="admin-call-events__at admin-rooms-mono">{{ formatClock(event.at) }}</span>
@@ -85,5 +88,5 @@ const nameOf = (id: string | null) => (id ? names.value.get(id) : undefined) ?? 
         <span>Звонок завершён</span>
       </li>
     </ol>
-  </Panel>
+  </PageSection>
 </template>

@@ -1,15 +1,4 @@
 .admin-product {
-  &__quality,
-  &__quality-filters {
-    display: grid;
-    min-inline-size: 0;
-    gap: var(--space-12);
-  }
-
-  &__quality-filters {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-64) * 4)), 1fr));
-  }
-
   &__scroll {
     max-block-size: min(calc(var(--space-64) * 8), 70vh);
   }
@@ -58,36 +47,10 @@
       font-weight: 400;
     }
 
-    &--quality thead th:first-child {
-      position: sticky;
-      inset-inline-start: 0;
-      background: var(--vr-surface);
-    }
-
     .admin-product__coverage {
       min-inline-size: calc(var(--space-64) * 2);
       max-inline-size: calc(var(--space-64) * 4);
       white-space: normal;
     }
-  }
-
-  &__cell {
-    display: grid;
-    min-height: var(--size-32);
-    place-items: center;
-    border-radius: var(--radius-8);
-    background: color-mix(in oklch, var(--vr-accent) var(--heat, 6%), transparent);
-    font-weight: 600;
-
-    &--pending {
-      background: transparent;
-      color: var(--vr-text-muted);
-      font-weight: 400;
-    }
-  }
-
-  &__foot {
-    border-block-start: calc(var(--space-2) / 2) solid var(--vr-line);
-    padding: var(--space-12) var(--space-16);
   }
 }

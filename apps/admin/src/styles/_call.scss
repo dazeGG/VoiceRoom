@@ -2,7 +2,7 @@
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: var(--space-20);
+  gap: var(--space-24);
 
   &__head,
   &__title,
@@ -14,8 +14,18 @@
     gap: var(--space-8);
   }
 
+  &__actions {
+    margin-inline-start: auto;
+  }
+
+  // The blocks of the page: set apart by a hairline and space.
+  &__section {
+    border-top: calc(var(--space-2) / 2) solid var(--vr-line);
+    padding-top: var(--space-16);
+  }
+
   &__head {
-    gap: var(--space-12) var(--space-20);
+    gap: var(--space-12) var(--space-16);
   }
 
   &__head-text {
@@ -40,7 +50,7 @@
   &__shared {
     margin: 0;
     border-top: calc(var(--space-2) / 2) solid var(--vr-line);
-    padding: var(--space-12) var(--space-16);
+    padding: var(--space-12) var(--space-8) 0;
   }
 
   &__feedback-link {
@@ -50,7 +60,7 @@
 
   &__pair {
     align-items: flex-start;
-    gap: var(--space-16);
+    gap: var(--space-24) var(--space-32);
 
     > * {
       min-width: 0;
@@ -66,7 +76,7 @@
   &__wide:has(.admin-minute-chart) {
     display: flex;
     flex-direction: column;
-    gap: var(--space-12);
+    gap: var(--space-16);
   }
 }
 
@@ -93,10 +103,14 @@
   }
 }
 
+// The chosen person: a side panel, the one filled block of the page.
 .admin-call-person {
   display: flex;
   flex-direction: column;
   gap: var(--space-12);
+  border-radius: var(--radius-16);
+  padding: var(--space-16);
+  background: var(--vr-surface-3);
 
   &__head {
     display: flex;
@@ -127,11 +141,8 @@
   }
 
   &__verdict {
-    border: calc(var(--space-2) / 2) solid
-      color-mix(in oklch, var(--admin-tone, var(--vr-line-strong)) 30%, transparent);
-    border-radius: var(--radius-12);
-    padding: var(--space-8) var(--space-12);
-    background: color-mix(in oklch, var(--admin-tone, var(--vr-surface-3)) 10%, var(--vr-surface));
+    border-inline-start: var(--space-2) solid var(--admin-tone, var(--vr-line-strong));
+    padding: var(--space-4) var(--space-12);
     font-size: 0.8125rem;
   }
 
@@ -153,6 +164,8 @@
       display: flex;
       justify-content: space-between;
       gap: var(--space-12);
+      border-top: calc(var(--space-2) / 2) solid var(--vr-line);
+      padding-top: var(--space-8);
     }
 
     dd {
@@ -166,7 +179,7 @@
 
 .admin-call-events {
   margin: 0;
-  padding: 0 0 var(--space-8);
+  padding: 0;
   list-style: none;
 
   > li {
@@ -174,8 +187,12 @@
     grid-template-columns: var(--size-48) var(--icon-16) minmax(0, 1fr);
     align-items: start;
     gap: var(--space-8);
-    padding: var(--space-8) var(--space-16);
+    padding: var(--space-8) var(--space-8);
     font-size: 0.84375rem;
+  }
+
+  > li + li {
+    border-top: calc(var(--space-2) / 2) solid var(--vr-line);
   }
 
   &__at {
@@ -197,7 +214,11 @@
   flex-direction: column;
   gap: var(--space-8);
   border-top: calc(var(--space-2) / 2) solid var(--vr-line);
-  padding: var(--space-12) var(--space-16);
+  padding: var(--space-12) var(--space-8);
+
+  &:first-of-type {
+    border-top: 0;
+  }
 
   &__head,
   &__tags {
@@ -259,8 +280,7 @@
     position: relative;
     height: calc(var(--space-64) + var(--space-32));
     overflow: hidden;
-    border-radius: var(--radius-10);
-    background: var(--vr-surface-2);
+    border-block: calc(var(--space-2) / 2) solid var(--vr-line);
 
     svg {
       display: block;

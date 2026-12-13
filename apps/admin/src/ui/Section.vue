@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ChevronDown } from '@lucide/vue';
-import { Button } from '@voiceroom/ui-kit/components';
+import { IconButton } from '@voiceroom/ui-kit/components';
 import { useId, useTemplateRef } from 'vue';
 import { useSectionState } from './use-section-state.ts';
 
@@ -23,12 +23,18 @@ function toggle(): void {
 <template>
   <section ref="section" class="admin-section" :aria-labelledby="uid + '-heading'">
     <header class="admin-section__header">
-      <h2 :id="uid + '-heading'" class="admin-section__title">
-        <Button size="sm" :aria-expanded="model ?? open" :aria-controls="uid + '-body'" @click="toggle">
-          <template #icon><ChevronDown class="admin-section__chevron" aria-hidden="true" /></template>
-          {{ title }}
-        </Button>
-      </h2>
+      <IconButton
+        :label="title"
+        :size="28"
+        :tooltip="false"
+        class="admin-section__toggle"
+        :aria-expanded="model ?? open"
+        :aria-controls="uid + '-body'"
+        @click="toggle"
+      >
+        <ChevronDown class="admin-section__chevron" aria-hidden="true" />
+      </IconButton>
+      <h2 :id="uid + '-heading'" class="admin-section__title">{{ title }}</h2>
       <slot name="summary" />
       <div v-if="$slots.link" class="admin-section__link"><slot name="link" /></div>
     </header>

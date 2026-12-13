@@ -59,10 +59,10 @@ test('a ranking lists its rows with the count and the share, each row as long as
   });
   const rows = within(screen.getByRole('list', { name: 'Источники визитов' })).getAllByRole('listitem');
   expect(rows.map((row) => row.textContent?.replace(/[\s\u00a0]+/g, ' ').trim())).toEqual([
-    'Прямой переход 500 50 %',
-    'Поиск 250 25 %',
+    'Прямой переход 500 50%',
+    'Поиск 250 25%',
     // A share given by the caller wins over the one worked out.
-    'Соцсети 250 10 %'
+    'Соцсети 250 10%'
   ]);
   expect(rows.map((row) => row.style.getPropertyValue('--rank-bar'))).toEqual(['100%', '50%', '50%']);
 });
@@ -74,12 +74,12 @@ test('a ranking of nothing has no bars and no shares to divide by zero', () => {
   expect(row.textContent).not.toContain('NaN');
 });
 
-test('a meter is a named level with its value in words, or says there is no reading', () => {
+test('a meter is a named level with its value in words; with no reading it draws no track', () => {
   const view = render(MeterRow, { props: { label: 'Диск', percent: 62.4, valueText: '50 из 80 ГБ' } });
   expect(screen.getByRole('progressbar', { name: 'Диск' }).getAttribute('aria-valuenow')).toBe('62.4');
   expect(screen.getByText('50 из 80 ГБ')).toBeTruthy();
   view.unmount();
   render(MeterRow, { props: { label: 'Память', percent: null } });
   expect(screen.getByText('Нет данных')).toBeTruthy();
-  expect(screen.getByRole('progressbar', { name: 'Память' }).hasAttribute('aria-valuenow')).toBe(false);
+  expect(screen.queryByRole('progressbar', { name: 'Память' })).toBeNull();
 });

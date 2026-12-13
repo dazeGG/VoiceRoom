@@ -525,7 +525,16 @@ test('the rooms section shows only persistent rooms and its history link opens c
 
 const acquisitionRoutes: Record<string, Route> = {
   'GET /api/admin/metrics/acquisition': { body: { ok: true, available: false } },
-  'GET /api/admin/metrics/desktop': { body: { ok: true, available: false } }
+  'GET /api/admin/metrics/desktop': {
+    body: {
+      ok: true,
+      from: '2026-12-01',
+      to: '2026-12-14',
+      siteDownloadClicks: null,
+      assetDownloads: null,
+      lifecycle: null
+    }
+  }
 };
 
 test('a section made of pages shows them as tabs: each is a link with an address of its own and back returns', async () => {
@@ -548,7 +557,7 @@ test('a section made of pages shows them as tabs: each is a link with an address
 
   await userEvent.click(desktop);
   expect(window.location.pathname).toBe('/acquisition/desktop');
-  expect(await screen.findByRole('region', { name: 'Desktop' })).toBeTruthy();
+  expect(await screen.findByText('Приложение ещё не прислало данных за этот период')).toBeTruthy();
   expect(desktop.getAttribute('aria-selected')).toBe('true');
   expect(
     within(await menu())
@@ -591,7 +600,7 @@ test('the period chosen on a page stays while moving between the pages of its se
   );
   expect(await screen.findByRole('button', { name: '7 дней' })).toBeTruthy();
   await userEvent.click(screen.getByRole('tab', { name: 'Desktop' }));
-  expect(await screen.findByRole('region', { name: 'Desktop' })).toBeTruthy();
+  expect(await screen.findByText('Приложение ещё не прислало данных за этот период')).toBeTruthy();
   expect(screen.getByRole('button', { name: '7 дней' })).toBeTruthy();
   // Another section starts over on its own.
   await userEvent.click(within(await menu()).getByRole('link', { name: 'Качество' }));

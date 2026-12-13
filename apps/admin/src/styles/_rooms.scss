@@ -9,15 +9,35 @@
 }
 
 .admin-rooms-quiet,
-.admin-rooms-loading {
+.admin-rooms-loading,
+.admin-rooms-empty {
   color: var(--vr-text-muted);
   font-size: 0.8125rem;
 }
 
-.admin-rooms-loading {
+// A list with nothing to show says so on one line, in the place the list would take.
+.admin-rooms-loading,
+.admin-rooms-empty {
   margin: 0;
-  padding: var(--space-24);
-  text-align: center;
+  padding-block: var(--space-8);
+}
+
+// The figures a page opens with: a quiet row of large numbers, no rules between them.
+.admin-stats--figures {
+  gap: var(--space-16) var(--space-32);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-64) * 2 + var(--space-24))), 1fr));
+
+  .admin-stat {
+    border-inline-start: 0;
+    padding: 0;
+  }
+
+  .admin-stat__value {
+    font-size: 2rem;
+    line-height: 1.15;
+    white-space: nowrap;
+    letter-spacing: -0.02em;
+  }
 }
 
 .admin-rooms-end {
@@ -44,7 +64,8 @@
 }
 
 .admin-history__pager {
-  justify-content: center;
+  justify-content: flex-end;
+  padding-block-start: var(--space-8);
 }
 
 .admin-history__foot {
@@ -156,26 +177,30 @@
 }
 
 .admin-live,
-.admin-call-list,
-.admin-static {
+.admin-call-list {
   &__head,
   &__row {
     display: grid;
     grid-template-columns: var(--admin-room-columns);
     align-items: center;
     gap: var(--space-12);
-    padding: var(--space-8) var(--space-16);
+    padding: var(--space-8);
   }
 }
 
 .admin-live__head,
 .admin-call-list__head,
 .admin-live__peers-head,
-.admin-static__row--head,
 .admin-call-people__head {
   color: var(--vr-text-muted);
   font-size: 0.75rem;
-  font-weight: 600;
+  font-weight: 400;
+}
+
+.admin-live__head,
+.admin-call-list__head,
+.admin-call-people__head {
+  border-bottom: calc(var(--space-2) / 2) solid var(--vr-line-strong);
 }
 
 .admin-live {
@@ -206,12 +231,13 @@
     list-style: none;
   }
 
-  &__room,
+  &__room + &__room,
   &__peer + &__peer {
     border-top: calc(var(--space-2) / 2) solid var(--vr-line);
   }
 
   &__row {
+    border-radius: var(--radius-10);
     cursor: pointer;
 
     &:hover,
@@ -256,9 +282,7 @@
   }
 
   &__peers {
-    border-top: calc(var(--space-2) / 2) solid var(--vr-line);
-    padding: var(--space-4) var(--space-16) var(--space-8) var(--size-56);
-    background: var(--vr-surface-2);
+    padding: var(--space-4) var(--space-8) var(--space-12) var(--size-48);
   }
 
   &__peers-head,
@@ -338,19 +362,14 @@
   &__day-head {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-12);
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-4) var(--space-12);
     font-size: 0.8125rem;
   }
 
   &__day-name {
     font-weight: 600;
-  }
-
-  &__day-line {
-    height: calc(var(--space-2) / 2);
-    flex: 1;
-    background: var(--vr-line);
   }
 
   &__day-sum,
@@ -363,19 +382,16 @@
   &__rows {
     min-width: calc(var(--space-64) * 13);
     margin: 0;
-    border: calc(var(--space-2) / 2) solid var(--vr-line);
-    border-radius: var(--radius-16);
     padding: 0;
-    background: var(--vr-surface);
     list-style: none;
   }
 
-  &__item + &__item,
-  &__detail {
+  &__item + &__item {
     border-top: calc(var(--space-2) / 2) solid var(--vr-line);
   }
 
   &__row {
+    border-radius: var(--radius-10);
     cursor: pointer;
 
     &:hover,
@@ -407,8 +423,7 @@
   }
 
   &__detail {
-    padding: var(--space-8) var(--space-16) var(--space-12) var(--size-56);
-    background: var(--vr-surface-2);
+    padding: var(--space-8) var(--space-8) var(--space-12) var(--size-48);
   }
 }
 
@@ -486,11 +501,8 @@
 }
 
 .admin-static {
-  --admin-room-columns: minmax(calc(var(--space-64) * 3 + var(--space-24)), 1.5fr)
-    minmax(calc(var(--space-64) + var(--size-56)), 0.8fr) repeat(2, calc(var(--space-64) + var(--space-24)))
-    calc(var(--space-64) + var(--space-32)) minmax(calc(var(--space-64) * 2), 0.9fr)
-    minmax(calc(var(--space-64) * 2 + var(--space-48)), 1.1fr) calc(var(--space-64) + var(--space-32)) var(--size-36);
-  min-width: calc(var(--space-64) * 18 + var(--space-20));
+  font-size: 0.875rem;
+  white-space: nowrap;
 
   &__toolbar,
   &__sort,
@@ -508,13 +520,10 @@
     font-size: 0.8125rem;
   }
 
-  &__row + &__row {
-    border-top: calc(var(--space-2) / 2) solid var(--vr-line);
-  }
-
+  // The room's picture, name and pills lie in a row inside the cell.
   &__room {
     display: flex;
-    min-width: 0;
+    min-width: calc(var(--space-64) * 3);
     align-items: center;
     gap: var(--space-8);
   }
@@ -530,7 +539,6 @@
   &__owner {
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   &__room-name {
@@ -550,17 +558,15 @@
 
   &__foot {
     justify-content: space-between;
-    border-top: calc(var(--space-2) / 2) solid var(--vr-line);
-    padding: var(--space-12) var(--space-16);
     color: var(--vr-text-muted);
-    font-size: 0.78125rem;
+    font-size: 0.8125rem;
   }
 }
 
 .admin-timeline {
   --admin-timeline-name: calc(var(--space-64) * 3);
   min-width: calc(var(--space-64) * 14);
-  padding: var(--space-12) var(--space-16) var(--space-16);
+  padding: 0;
 
   &__axis,
   &__row {
