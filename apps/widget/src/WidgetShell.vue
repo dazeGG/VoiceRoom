@@ -31,6 +31,8 @@ import { useWidgetSession } from './session';
 const props = defineProps<{ bootstrap: WidgetBootstrap }>();
 const session = useWidgetSession();
 const { entry } = session;
+const site = props.bootstrap.entry;
+if (site?.name) entry.name = site.name;
 const devices = useRoomDeviceUiStore();
 const toast = useToastUiStore();
 const notice = computed(() => toast.items.at(-1));
@@ -90,7 +92,10 @@ function receiveExpansion(event: MessageEvent<unknown>) {
   expandable.value = true;
   expanded.value = message.active;
 }
-onMounted(() => window.addEventListener('message', receiveExpansion));
+onMounted(() => {
+  window.addEventListener('message', receiveExpansion);
+  if (site?.autoJoin) void join();
+});
 onBeforeUnmount(() => {
   window.removeEventListener('message', receiveExpansion);
   session.dispose();
@@ -139,6 +144,9 @@ function enter(action: () => Promise<void>) {
   panel.value = null;
   return run(action);
 }
+function join() {
+  return enter(() => (site ? session.meet(site.roomKey) : session.join(code.value)));
+}
 function leave() {
   panel.value = null;
   session.leave();
@@ -170,13 +178,16 @@ function leave() {
         v-model:name="entry.name"
         v-model:code="code"
         :title="bootstrap.config.title"
+        :known-room="Boolean(site)"
+        :known-name="Boolean(site?.name)"
+        :busy="entry.busy"
         @create="enter(session.create)"
-        @join="enter(() => session.join(code))"
+        @join="join"
       />
       <WidgetCallLayout
         v-else
         :members="participants"
-        :room-code="entry.roomId"
+        :room-code="site ? '' : entry.roomId"
         :status="entry.status"
         :voice-recovery-failed="entry.voiceRecoveryFailed"
         :quality="state.localConnectionQuality"

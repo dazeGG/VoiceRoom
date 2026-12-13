@@ -23,3 +23,5 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Entry: Story = {};
+
+export const KnownGuest: Story = { args: { knownRoom: true, knownName: true } };

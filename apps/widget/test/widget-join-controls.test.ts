@@ -18,6 +18,16 @@ test('join controls update guest fields and keep create separate from join submi
   expect(view.emitted().join).toHaveLength(1);
 });
 
+test('a room chosen by the site leaves one button, and asks for a name only when the site gave none', async () => {
+  const view = render(WidgetJoinControls, { props: { knownRoom: true, knownName: true } });
+  expect(view.container.querySelectorAll('input')).toHaveLength(0);
+  expect(screen.queryByRole('button', { name: 'Создать комнату' })).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Войти в звонок' }));
+  expect(view.emitted().join).toHaveLength(1);
+  await view.rerender({ knownName: false });
+  expect(screen.getByLabelText('Ваше имя')).toBeTruthy();
+});
+
 test('preview join controls cannot create, join or acquire media', async () => {
   const fetchSpy = vi.spyOn(globalThis, 'fetch');
   try {

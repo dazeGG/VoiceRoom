@@ -33,6 +33,7 @@ const props = withDefaults(
       cameraStream?: MediaStream | null;
       hat?: HatId | null;
     }[];
+    /** Empty when the site has chosen the room and there is no code to pass on. */
     roomCode: string;
     status: string;
     voiceRecoveryFailed?: boolean;
@@ -186,10 +187,11 @@ function openParticipantMenu(event: MouseEvent | KeyboardEvent, member: (typeof 
   <div ref="call" class="widget-call" @keydown.esc="escape">
     <span class="widget-call__sr-only" role="status">{{ status }}</span>
     <header
+      v-if="roomCode || floating"
       class="widget-call__header widget-call__chrome"
       :class="{ 'widget-call__header--copy-feedback': copyResult }"
     >
-      <Tooltip text="Скопировать код комнаты" side="bottom" :portal-target="call ?? undefined">
+      <Tooltip v-if="roomCode" text="Скопировать код комнаты" side="bottom" :portal-target="call ?? undefined">
         <Button
           class="widget-call__code-button"
           variant="plain"

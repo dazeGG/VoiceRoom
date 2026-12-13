@@ -182,6 +182,9 @@ function roomsHarness({
     async getRoom(roomId) {
       return taken.includes(roomId) ? storedRoom({ id: roomId }) : null;
     },
+    async claimKeyedRoom() {
+      return null;
+    },
     async createRoomWithQuota(input) {
       calls.created.push(input);
       return created || { status: 'created', room: storedRoom({ id: input.roomId }) };

@@ -106,8 +106,29 @@ export function widgetOrigin(value: string): string {
   }
   return url.origin;
 }
+
+export const WidgetRoomKey = Type.String({ pattern: '^[A-Za-z0-9_-]{32,128}$' });
+/**
+ * What a site that knows its visitor passes next to the configuration: everyone
+ * with the same secret key meets in one room, so nobody types a code or a name.
+ */
+export const WidgetEntry = Type.Object(
+  {
+    roomKey: WidgetRoomKey,
+    name: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),
+    autoJoin: Type.Optional(Type.Boolean())
+  },
+  { additionalProperties: false }
+);
+export type WidgetEntry = Static<typeof WidgetEntry>;
+export function parseWidgetEntry(value: unknown): WidgetEntry {
+  if (!Value.Check(WidgetEntry, value)) throw new Error('Invalid widget entry');
+  return { ...value };
+}
+
 export interface WidgetBootstrap {
   config: WidgetConfig;
+  entry?: WidgetEntry;
   parentOrigin: string;
   nonce: string;
 }
@@ -116,14 +137,20 @@ export function parseWidgetBootstrap(fragment: string): WidgetBootstrap {
   const fields = new URLSearchParams(fragment.replace(/^#/, ''));
   const keys: string[] = [];
   fields.forEach((_value, key) => keys.push(key));
-  if (keys.some((key) => !['config', 'parentOrigin', 'nonce'].includes(key)) || keys.length !== 3)
+  const required = ['config', 'parentOrigin', 'nonce'];
+  const entry = fields.get('entry');
+  if (
+    keys.some((key) => key !== 'entry' && !required.includes(key)) ||
+    keys.length !== required.length + (entry === null ? 0 : 1)
+  )
     throw new Error('Invalid widget bootstrap');
   const nonce = fields.get('nonce') ?? '';
   if (!/^[a-f0-9]{32,128}$/.test(nonce)) throw new Error('Invalid widget nonce');
   return {
     config: decodeWidgetConfig(fields.get('config') ?? ''),
     parentOrigin: widgetOrigin(fields.get('parentOrigin') ?? ''),
-    nonce
+    nonce,
+    ...(entry === null ? {} : { entry: parseWidgetEntry(JSON.parse(entry)) })
   };
 }
 export const WidgetMessage = Type.Object(
@@ -160,7 +187,7 @@ export const WidgetRoomInfo = Type.Object({
 });
 
 export const WidgetCreateRoomBody = Type.Object(
-  { chat: Type.Boolean(), proof: Type.Optional(RoomProof) },
+  { chat: Type.Boolean(), proof: Type.Optional(RoomProof), roomKey: Type.Optional(WidgetRoomKey) },
   { additionalProperties: false }
 );
 export const WidgetCodeParams = Type.Object({ code: Type.String() });

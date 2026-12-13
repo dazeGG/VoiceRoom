@@ -196,6 +196,47 @@ test('solves proof of work before anonymous room creation and joins with the sub
   expect(session.entry).toMatchObject({ roomId, joined: true });
 });
 
+test('a room key joins an open room at once and solves the proof only to open a new one', async () => {
+  const roomKey = 'k'.repeat(32);
+  const proof = {
+    ok: true,
+    required: true,
+    algorithm: 'sha256',
+    challenge: 'widget-proof',
+    difficulty: 0,
+    expiresAt: Date.now() + 60_000
+  };
+  let open = true;
+  const bodies: unknown[] = [];
+  const fetch = vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === '/api/pow-challenge') return Response.json(proof);
+    if (path === roomPath) return status();
+    if (path !== '/api/widget/rooms') throw new Error(`Unexpected request: ${path}`);
+    const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : null;
+    bodies.push(body);
+    if (open || JSON.stringify(body).includes('proof')) return Response.json(createdRoom);
+    return Response.json({ ok: false, error: 'Proof required', code: 'pow_required' }, { status: 403 });
+  });
+  vi.stubGlobal('fetch', fetch);
+  vi.stubGlobal('crypto', webcrypto);
+  const { session } = setup();
+
+  session.entry.name = 'Маша';
+  await session.meet(roomKey);
+  expect(bodies).toEqual([{ chat: false, roomKey }]);
+  expect(mountGuestRoomClient).toHaveBeenLastCalledWith(roomId, 'Маша', expect.any(Number));
+
+  session.leave();
+  state.joined = false;
+  open = false;
+  await session.meet(roomKey);
+  expect(bodies.slice(1)).toEqual([
+    { chat: false, roomKey },
+    { chat: false, roomKey, proof: { challenge: proof.challenge, nonce: 0 } }
+  ]);
+  expect(session.entry).toMatchObject({ roomId, joined: true });
+});
+
 test('leave before a status lookup resolves prevents a late entry', async () => {
   const lookup = Promise.withResolvers<Response>();
   const fetch = vi.fn(() => lookup.promise);
