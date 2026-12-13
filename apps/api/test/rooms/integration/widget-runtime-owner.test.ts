@@ -53,9 +53,10 @@ async function fixture(t: TestContext) {
     // The client may hear of the end before the server has released the advisory lock.
     const deadline = Date.now() + 5000;
     for (;;) {
-      const held = await database.pool.query("SELECT 1 FROM pg_locks WHERE locktype='advisory' AND pid=$1", [
-        row.rows[0].pid
-      ]);
+      const held = await database.pool.query<{ pid: number }>(
+        "SELECT pid FROM pg_locks WHERE locktype='advisory' AND pid=$1",
+        [row.rows[0].pid]
+      );
       if (held.rowCount === 0) return;
       assert.ok(Date.now() < deadline, 'the ended session must release its advisory lock');
       await setImmediate();
@@ -187,17 +188,20 @@ test('a new process takes over a row whose owner crashed, only after the grace',
     [crashed]
   );
   let time = 1_000_000;
-  let takeovers = 0;
-  const api = f.owner('api', undefined, undefined, { now: () => time, tookOver: () => (takeovers += 1) });
+  const logged: unknown[] = [];
+  const api = f.owner('api', undefined, undefined, {
+    now: () => time,
+    logger: { warn: (details) => logged.push(details) }
+  });
   assert.equal(await api.start(), false);
   time += 14_000;
   await api.tick();
   assert.equal(await api.capture(), null);
-  assert.equal(takeovers, 0);
+  assert.deepEqual(logged, []);
   time += 1_000;
   await api.tick();
   assert.equal(await api.capture(), '0');
-  assert.equal(takeovers, 1);
+  assert.deepEqual(logged, [{ evt: 'widget.owner_taken_over', role: 'api' }]);
   assert.equal(await f.acknowledgment('api'), null, 'the acknowledgement of the crashed owner must not survive');
 });
 

@@ -1,6 +1,8 @@
 // One widget owner per process role. Main traffic never depends on this authority.
 import crypto from 'node:crypto';
 import type pg from 'pg';
+import { LOG_EVENTS } from '../../lib/log-events.ts';
+import type { Logger } from '../../platform/types.ts';
 export const WIDGET_OWNER_NAMESPACE = 870113;
 export type WidgetOwnerRole = 'api' | 'gate';
 /** A process that cannot confirm its row within this time stops serving widgets. */
@@ -22,7 +24,7 @@ export function createWidgetRuntimeOwner({
   role,
   quiesce,
   lost,
-  tookOver,
+  logger,
   now = Date.now,
   takeoverGraceMs = TAKEOVER_GRACE_MS,
   confirmationTimeoutMs = CONFIRMATION_TIMEOUT_MS
@@ -31,8 +33,7 @@ export function createWidgetRuntimeOwner({
   role: WidgetOwnerRole;
   quiesce: () => Promise<boolean>;
   lost: () => void;
-  /** Called when the row of an owner that ended without releasing it was taken over. */
-  tookOver?: () => void;
+  logger?: Pick<Logger, 'warn'>;
   now?: () => number;
   takeoverGraceMs?: number;
   confirmationTimeoutMs?: number;
@@ -140,7 +141,11 @@ export function createWidgetRuntimeOwner({
       predecessor = null;
       valid = true;
       served = true;
-      if (ownerId !== null) tookOver?.();
+      if (ownerId !== null)
+        logger?.warn(
+          { evt: LOG_EVENTS.WIDGET_OWNER_TAKEN_OVER, role },
+          'took over widgets from an owner that ended without releasing them'
+        );
       await acknowledge();
       return valid;
     } catch (error) {

@@ -289,11 +289,7 @@ function createLiveKitAuthGateService({
           role: 'gate',
           quiesce,
           lost: cutWidgets,
-          tookOver: () =>
-            logger.warn(
-              { evt: LOG_EVENTS.WIDGET_OWNER_TAKEN_OVER, role: 'gate' },
-              'took over widgets from an owner that ended without releasing them'
-            )
+          logger
         })
       : null;
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -301,11 +297,12 @@ function createLiveKitAuthGateService({
   let mediaSweep: Promise<void> | null = null;
   let sweep: Promise<void> | null = null;
   let started = false;
-  function sweepOwner(): Promise<void> {
+  function sweepOwner(owner: WidgetRuntimeOwner): Promise<void> {
     if (sweep) return sweep;
     // The API applies migrations after this process can start, so the first
     // attempts may fail. A tick retries until this gate owns the widgets.
-    sweep = (owner?.tick() ?? Promise.resolve())
+    sweep = owner
+      .tick()
       .catch(() => cutWidgets())
       .finally(() => {
         sweep = null;
@@ -347,9 +344,9 @@ function createLiveKitAuthGateService({
       mediaTimer.unref();
     }
     if (!owner) return;
-    timer = setInterval(() => void sweepOwner(), 250);
+    timer = setInterval(() => void sweepOwner(owner), 250);
     timer.unref();
-    await sweepOwner();
+    await sweepOwner(owner);
   }
   async function stop(): Promise<void> {
     if (timer) clearInterval(timer);
