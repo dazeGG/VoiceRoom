@@ -1,7 +1,7 @@
 // The admin app's frame: the menu opens the sections a role may see, in their
 // groups, starts on the first of them when the address names another, and
 // counts the open reports for those who review them; it folds and keeps that;
-// the top bar says where you are, how fresh the numbers are and asks again on
+// the page header says where you are, how fresh the numbers are and asks again on
 // a click; the search finds accounts and rooms and opens them.
 
 import { screen, waitFor, within } from '@testing-library/vue';
@@ -118,9 +118,9 @@ test('a superadmin sees every section in the menu order, the staff one included'
   renderWithApp(App);
   expect(await sections()).toEqual([
     'Обзор',
-    'Продукт',
-    'Люди',
-    'Отзывы',
+    'Привлечение',
+    'Аудитория',
+    'Качество',
     'Сервер',
     'Пользователи',
     'Звонки',
@@ -327,7 +327,7 @@ test('the widgets section is in the menu only for those who may see the rooms', 
   expect(await sections()).toEqual(['Пользователи', 'Жалобы']);
 });
 
-test("an account's card puts the account's name in the top bar under the accounts", async () => {
+test("an account's card puts the account's name in the page header under the accounts", async () => {
   window.history.replaceState(null, '', '/accounts/u-alice');
   const detail: AccountDetail = {
     ok: true,
@@ -344,12 +344,12 @@ test("an account's card puts the account's name in the top bar under the account
   signedInAs('moderator', 0, { 'GET /api/admin/accounts/u-alice': { body: detail } });
   renderWithApp(App);
   const title = await screen.findByRole('heading', { level: 1, name: 'Алиса' });
-  const topbar = screen.getAllByRole('banner').find((banner) => banner.contains(title));
-  if (!topbar) throw new Error('The top bar is missing');
-  expect(within(topbar).getByText('Пользователи')).toBeTruthy();
+  const header = title.closest('header');
+  if (!header) throw new Error('The page header is missing');
+  expect(within(header).getByText('Пользователи')).toBeTruthy();
 });
 
-test('the top bar says how fresh the rooms are and asks again on a click', async () => {
+test('the page header says how fresh the rooms are and asks again on a click', async () => {
   window.history.replaceState(null, '', '/rooms');
   let asked = 0;
   signedInAs('moderator', 0, {
@@ -521,4 +521,98 @@ test('the rooms section shows only persistent rooms and its history link opens c
   await userEvent.click(within(rooms).getByRole('button', { name: /История звонков/ }));
   expect(await screen.findByRole('region', { name: 'История звонков' })).toBeTruthy();
   expect(window.location.pathname).toBe('/calls/history/kitchen');
+});
+
+const acquisitionRoutes: Record<string, Route> = {
+  'GET /api/admin/metrics/acquisition': { body: { ok: true, available: false } },
+  'GET /api/admin/metrics/desktop': { body: { ok: true, available: false } }
+};
+
+test('a section made of pages shows them as tabs: each is a link with an address of its own and back returns', async () => {
+  window.history.replaceState(null, '', '/acquisition');
+  signedInAs('admin', 0, acquisitionRoutes);
+  renderWithApp(App);
+  const tabs = await screen.findByRole('tablist', { name: 'Привлечение' });
+  const site = within(tabs).getByRole('tab', { name: 'Сайт' });
+  const desktop = within(tabs).getByRole('tab', { name: 'Desktop' });
+  expect(site.getAttribute('aria-selected')).toBe('true');
+  expect(site.getAttribute('href')).toBe('/acquisition');
+  expect(desktop.getAttribute('href')).toBe('/acquisition/desktop');
+  expect(within(tabs).getByRole('tab', { name: 'Воронка' }).getAttribute('href')).toBe('/acquisition/funnel');
+  // The menu entry stays current on every page of its section.
+  expect(
+    within(await menu())
+      .getByRole('link', { name: 'Привлечение' })
+      .getAttribute('aria-current')
+  ).toBe('page');
+
+  await userEvent.click(desktop);
+  expect(window.location.pathname).toBe('/acquisition/desktop');
+  expect(await screen.findByRole('region', { name: 'Desktop' })).toBeTruthy();
+  expect(desktop.getAttribute('aria-selected')).toBe('true');
+  expect(
+    within(await menu())
+      .getByRole('link', { name: 'Привлечение' })
+      .getAttribute('aria-current')
+  ).toBe('page');
+
+  window.history.back();
+  await waitFor(() => expect(window.location.pathname).toBe('/acquisition'));
+  await waitFor(() => expect(site.getAttribute('aria-selected')).toBe('true'));
+});
+
+test('the old addresses open their new pages in place of themselves', async () => {
+  for (const [old, now] of [
+    ['/product', '/audience'],
+    ['/people', '/audience/people'],
+    ['/feedback', '/quality/feedback']
+  ] as const) {
+    window.history.replaceState(null, '', old);
+    const before = window.history.length;
+    signedInAs('admin', 0, {
+      'GET /api/admin/people': { body: { ok: true, items: [], total: 0, from: '2026-11-01', to: '2026-11-30' } }
+    });
+    const view = renderWithApp(App);
+    await menu();
+    expect(window.location.pathname).toBe(now);
+    // Replaced, not pushed: back does not lead to the old address.
+    expect(window.history.length).toBe(before);
+    view.unmount();
+  }
+});
+
+test('the period chosen on a page stays while moving between the pages of its section', async () => {
+  window.history.replaceState(null, '', '/acquisition');
+  signedInAs('admin', 0, acquisitionRoutes);
+  renderWithApp(App);
+  await userEvent.click(await screen.findByRole('button', { name: '30 дней' }));
+  await userEvent.click(
+    within(await screen.findByRole('group', { name: 'Готовые периоды' })).getByRole('button', { name: '7 дней' })
+  );
+  expect(await screen.findByRole('button', { name: '7 дней' })).toBeTruthy();
+  await userEvent.click(screen.getByRole('tab', { name: 'Desktop' }));
+  expect(await screen.findByRole('region', { name: 'Desktop' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '7 дней' })).toBeTruthy();
+  // Another section starts over on its own.
+  await userEvent.click(within(await menu()).getByRole('link', { name: 'Качество' }));
+  expect(await screen.findByRole('button', { name: '30 дней' })).toBeTruthy();
+});
+
+test('a role that may not open a section is taken to the first it may open', async () => {
+  window.history.replaceState(null, '', '/audience/people');
+  signedInAs('moderator');
+  renderWithApp(App);
+  await menu();
+  await waitFor(() => expect(window.location.pathname).toBe('/accounts'));
+});
+
+test('Ctrl+K opens a folded menu and puts the cursor in the search', async () => {
+  window.localStorage.setItem('vr-admin-sidebar-collapsed', 'true');
+  signedInAs('moderator');
+  renderWithApp(App);
+  await screen.findByRole('button', { name: 'Развернуть боковую панель' });
+  expect(screen.queryByRole('combobox', { name: 'Поиск по аккаунтам и комнатам' })).toBeNull();
+  await userEvent.keyboard('{Control>}k{/Control}');
+  const search = await screen.findByRole('combobox', { name: 'Поиск по аккаунтам и комнатам' });
+  await waitFor(() => expect(document.activeElement).toBe(search));
 });

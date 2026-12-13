@@ -93,7 +93,7 @@ function cell(value: number | keyof typeof verdicts | null | undefined) {
     <div class="admin-product__quality">
       <div class="admin-metric-toolbar">
         <Button href="/calls" variant="outline" size="sm">Потери, джиттер и задержка в звонках</Button>
-        <Button href="/feedback" variant="outline" size="sm">Отзывы о звонках</Button>
+        <Button href="/quality/feedback" variant="outline" size="sm">Отзывы о звонках</Button>
       </div>
       <EmptyState v-if="!days.length" title="Нет дневных данных о качестве связи" compact />
       <template v-else>

@@ -1,6 +1,7 @@
 import { cleanup, screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
+import { defineComponent, h } from 'vue';
 import type {
   MetricsCoverage,
   MetricsReport,
@@ -9,14 +10,22 @@ import type {
   QualityTotals
 } from '@voiceroom/shared/contracts/metrics';
 import PeoplePage from '../src/pages/PeoplePage.vue';
-import ProductMetrics from '../src/pages/product/ProductMetrics.vue';
+import AcquisitionFunnelPage from '../src/pages/acquisition/AcquisitionFunnelPage.vue';
+import AudienceActivityPage from '../src/pages/audience/AudienceActivityPage.vue';
+import AudienceRetentionPage from '../src/pages/audience/AudienceRetentionPage.vue';
+import QualityConnectionPage from '../src/pages/quality/QualityConnectionPage.vue';
 import ProductDesktop from '../src/pages/product/ProductDesktop.vue';
 import OverviewMetrics from '../src/pages/overview/OverviewMetrics.vue';
 import OverviewPage from '../src/pages/OverviewPage.vue';
-import { allowedTabs } from '../src/tabs.ts';
+import { allowedTabs, viewsOf } from '../src/tabs.ts';
 import { staffOf, stubApi, type Reply } from './helpers/api.ts';
 import { renderAsStaff } from './helpers/render.ts';
 import { stubChartBox } from './helpers/chart-box.ts';
+
+// The product metrics are read on four pages, each from the same report: shown together here.
+const ProductMetrics = defineComponent({
+  render: () => [h(AudienceActivityPage), h(AudienceRetentionPage), h(AcquisitionFunnelPage), h(QualityConnectionPage)]
+});
 
 afterEach(() => {
   cleanup();
@@ -248,7 +257,7 @@ test('Product plots frozen and live daily quality and can select a signal and br
         }
       }
     });
-    renderAsStaff(ProductMetrics, { props: { range: { kind: 'preset', id: '30d' } } });
+    renderAsStaff(ProductMetrics);
     expect(await screen.findByRole('img', { name: 'Оценки связи' })).toBeTruthy();
     const table = screen.getByRole('region', { name: 'Дневные данные о качестве связи' });
     expect(within(table).getByText('Сохранено')).toBeTruthy();
@@ -287,7 +296,7 @@ test('Product shows funnel denominators, cohort zeroes, missing data and small c
   const restore = stubChartBox();
   try {
     stubApi({ 'GET /api/admin/metrics': { body: report } });
-    renderAsStaff(ProductMetrics, { props: { range: { kind: 'preset', id: '30d' } } });
+    renderAsStaff(ProductMetrics);
     expect(await screen.findByRole('img', { name: 'Значимая активность · DAU' })).toBeTruthy();
     const cohorts = screen.getByRole('region', { name: 'Возвращаемость людей' });
     expect(within(cohorts).getByText('2 из 4')).toBeTruthy();
@@ -344,10 +353,13 @@ const detail: PersonDetail = {
   }
 };
 
-test('People is available from the menu only to admins and does not fetch with a moderator session', () => {
-  expect(allowedTabs(staffOf('moderator').permissions)).not.toContain('people');
-  expect(allowedTabs(staffOf('admin').permissions)).toContain('people');
-  expect(allowedTabs(staffOf('superadmin').permissions)).toContain('people');
+test('People is a page of the audience only for admins and does not fetch with a moderator session', () => {
+  const peopleOf = (role: 'moderator' | 'admin' | 'superadmin') =>
+    viewsOf('audience', staffOf(role).permissions).map(({ id }) => id);
+  expect(allowedTabs(staffOf('moderator').permissions)).not.toContain('audience');
+  expect(peopleOf('moderator')).not.toContain('people');
+  expect(peopleOf('admin')).toContain('people');
+  expect(peopleOf('superadmin')).toContain('people');
   const calls = stubApi({});
   renderAsStaff(PeoplePage, {}, 'moderator');
   expect(screen.getByText('Этот раздел недоступен вашей роли.')).toBeTruthy();

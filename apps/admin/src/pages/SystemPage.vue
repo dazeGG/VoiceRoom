@@ -4,7 +4,8 @@ import type { SystemNodeSample, SystemSample } from '@voiceroom/shared/contracts
 import { networkLevelOfValue } from '@voiceroom/shared/network-quality';
 import { fetchSystemStats } from '../api/admin.ts';
 import { formatBytes, formatMs, formatPercent, formatSampleTime } from '../format.ts';
-import { SYSTEM_PRESETS, systemQuery, type TimeRange } from '../time-range.ts';
+import { usePeriod } from '../frame.ts';
+import { SYSTEM_PRESETS, systemQuery } from '../time-range.ts';
 import { Stat, Stats, type Tone } from '../ui';
 import ServerRegionPicker from '../ui/ServerRegionPicker.vue';
 import { SERVER_REGIONS, type RegionSelection } from '../ui/server-region.ts';
@@ -12,7 +13,6 @@ import { lossIn, lossOut, MEDIA_MIN_PACKETS, percent, primaryNode, worstLoss } f
 import TimeChart from '../charts/TimeChart.vue';
 import type { ChartSeries } from '../charts/chart-series.ts';
 import Notice from '../Notice.vue';
-import TimeRangePicker from '../TimeRangePicker.vue';
 import { useAdminResource } from '../use-admin-resource.ts';
 
 const GB = 1024 ** 3;
@@ -60,7 +60,13 @@ function toneOf(value: number | null): Tone {
 }
 
 const region = shallowRef<RegionSelection>('all');
-const range = shallowRef<TimeRange>({ kind: 'preset', id: '24h' });
+const range = usePeriod({
+  section: 'system',
+  presets: SYSTEM_PRESETS,
+  withTime: true,
+  initial: { kind: 'preset', id: '24h' },
+  resolved: () => resolved.value
+});
 const {
   data: stats,
   failure,
@@ -322,7 +328,6 @@ const regionalCharts = computed<SystemChart[]>(() => {
 
 <template>
   <div class="admin-metric-toolbar">
-    <TimeRangePicker :value="range" :presets="SYSTEM_PRESETS" with-time :resolved="resolved" @change="range = $event" />
     <ServerRegionPicker :value="region" label="Сервер" all-label="Оба сервера" @change="region = $event" />
     <span v-if="loading && stats" class="admin-metric-note">Обновляем…</span>
     <span v-if="times.length" class="admin-metric-note">{{ bucketNote }}</span>
@@ -371,6 +376,7 @@ const regionalCharts = computed<SystemChart[]>(() => {
         <Stat
           label="Медиасервер"
           dot="neutral"
+          wide
           :note="
             node.latest.sfuRssBytes === null
               ? 'LiveKit не ответил'
@@ -387,6 +393,7 @@ const regionalCharts = computed<SystemChart[]>(() => {
         <Stat
           v-if="node.role === 'primary' || node.latest.videoScreensMax !== null"
           label="Видео"
+          wide
           :dot="toneOf(percent(node.latest.videoMbpsMax, node.latest.videoBudgetMbps))"
           :note="
             node.latest.videoScreensMax === null
@@ -401,7 +408,7 @@ const regionalCharts = computed<SystemChart[]>(() => {
                 : `${oneDecimal.format(node.latest.videoMbpsMax)} из ${mbit(node.latest.videoBudgetMbps)}`
           }}</Stat
         >
-        <Stat label="Потери медиа" :dot="lossTone(worstLoss(node.latest))" note="к серверу / от сервера">{{
+        <Stat label="Потери медиа" wide :dot="lossTone(worstLoss(node.latest))" note="к серверу / от сервера">{{
           `${lossText(lossIn(node.latest))} / ${lossText(lossOut(node.latest))}`
         }}</Stat>
         <Stat

@@ -6,7 +6,7 @@ import TimeRangePicker from '../src/TimeRangePicker.vue';
 import { renderFixture } from './helpers/render.ts';
 import { PRODUCT_PRESETS, type TimeRange } from '../src/time-range.ts';
 
-test('custom dates preserve zero checked presets through focus until explicit selection', async () => {
+test('custom dates leave no ready-made span marked until one is chosen again', async () => {
   const changed = vi.fn<(next: TimeRange) => void>();
   renderFixture(() => {
     const value = ref<TimeRange>({ kind: 'preset', id: '7d' });
@@ -21,19 +21,26 @@ test('custom dates preserve zero checked presets through focus until explicit se
         }
       });
   });
-  await userEvent.click(screen.getByRole('button', { name: 'Свой период' }));
+  await userEvent.click(screen.getByRole('button', { name: '7 дней' }));
+  // The span in force is the marked one.
+  expect(
+    within(screen.getByRole('group', { name: 'Готовые периоды' })).getByRole('button', {
+      name: '7 дней',
+      pressed: true
+    })
+  ).toBeTruthy();
   await userEvent.click(screen.getByRole('button', { name: 'Показать' }));
   expect(changed.mock.lastCall?.[0].kind).toBe('custom');
-  const group = within(screen.getByRole('radiogroup', { name: 'Период' }));
-  expect(group.queryAllByRole('radio', { checked: true })).toHaveLength(0);
+  expect(screen.queryByRole('dialog')).toBeNull();
   changed.mockClear();
-  await userEvent.tab({ shift: true });
-  expect(document.activeElement).toBe(group.getByRole('radio', { name: '7 дней' }));
-  await userEvent.tab();
+
+  await userEvent.click(screen.getByRole('button', { name: /^Период: / }));
+  const group = within(await screen.findByRole('group', { name: 'Готовые периоды' }));
+  expect(group.queryAllByRole('button', { pressed: true })).toHaveLength(0);
   expect(changed).not.toHaveBeenCalled();
-  expect(group.queryAllByRole('radio', { checked: true })).toHaveLength(0);
-  await userEvent.click(group.getByRole('radio', { name: '14 дней' }));
+  await userEvent.click(group.getByRole('button', { name: '14 дней' }));
   expect(changed).toHaveBeenLastCalledWith({ kind: 'preset', id: '14d' });
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 test('invalid custom range stays editable and focused until corrected', async () => {
@@ -41,7 +48,7 @@ test('invalid custom range stays editable and focused until corrected', async ()
   render(TimeRangePicker, {
     props: { value: { kind: 'preset', id: '7d' }, presets: PRODUCT_PRESETS, withTime: false, onChange: changed }
   });
-  await userEvent.click(screen.getByRole('button', { name: 'Свой период' }));
+  await userEvent.click(screen.getByRole('button', { name: '7 дней' }));
   const from = screen.getByLabelText('С');
   const to = screen.getByLabelText('По');
   await userEvent.clear(from);
@@ -60,5 +67,5 @@ test('invalid custom range stays editable and focused until corrected', async ()
   await userEvent.click(apply);
   expect(changed).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole('dialog')).toBeNull();
-  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Свой период' }));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '7 дней' }));
 });

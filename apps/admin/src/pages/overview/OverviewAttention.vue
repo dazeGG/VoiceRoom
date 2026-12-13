@@ -18,7 +18,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   openReports: [];
-  openTab: [tab: AdminTab];
+  openTab: [tab: AdminTab, view?: string];
   openAccount: [accountId: string];
   openCall: [call: CallRef];
 }>();
@@ -99,7 +99,8 @@ const cards = computed(() => {
         .join(' · '),
       tone: 'warning',
       action: call ? 'К звонку' : 'Все отзывы',
-      open: () => (call ? emit('openCall', { kind: 'finished', callId: call.id }) : emit('openTab', 'feedback'))
+      open: () =>
+        call ? emit('openCall', { kind: 'finished', callId: call.id }) : emit('openTab', 'quality', 'feedback')
     });
   }
   return attention;

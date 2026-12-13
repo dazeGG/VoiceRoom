@@ -128,3 +128,36 @@ test('bars draw no fill under them', async () => {
   const svg = await screen.findByRole('img', { name: 'Запросы' });
   expect(svg.querySelector('path[fill]')).toBeNull();
 });
+
+test('a bare chart has no frame or legend, its axis on the right, a dot where the line ends and keeps the tooltip', async () => {
+  render(TimeChart, {
+    props: {
+      title: 'Визиты',
+      bare: true,
+      floor: 10,
+      top: 50,
+      labels: ['01.10', '02.10', '03.10'],
+      series: [
+        { name: 'Эти 30 дней', values: [20, 30, null], color: 'var(--vr-accent)' },
+        { name: 'Прошлые 30 дней', values: [15, 25, 35], color: 'var(--vr-text-3)', dashed: true }
+      ]
+    }
+  });
+  const svg = await screen.findByRole('img', { name: 'Визиты' });
+  expect(svg.closest('figure')?.querySelector('figcaption')).toBeNull();
+  // The axis runs from the floor to the top, its labels left-aligned on the right of the plot.
+  const axis = [...svg.querySelectorAll('text[text-anchor="start"]')].map((node) => node.textContent?.trim());
+  expect(axis).toEqual(['10', '30', '50']);
+  expect(svg.querySelectorAll('text[text-anchor="end"]')).toHaveLength(0);
+  // The first line ends at its last known value, not at the gap after it.
+  const dot = must(svg.querySelector('circle.admin-chart__end'), 'the end dot');
+  const first = must(svg.querySelector('path[stroke]'), 'the first line').getAttribute('d') ?? '';
+  const lastPoint = first.split('L').at(-1);
+  expect(`${Number(dot.getAttribute('cx')).toFixed(1)},${Number(dot.getAttribute('cy')).toFixed(1)}`).toBe(lastPoint);
+  const lines = [...svg.querySelectorAll('path[stroke]')];
+  expect(lines.map((line) => line.classList.contains('admin-chart__line--dashed'))).toEqual([false, true]);
+
+  vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, PLOT_WIDTH, 180));
+  await userEvent.setup().pointer({ target: svg, coords: { clientX: 4 } });
+  expect(screen.getByRole('status').textContent).toContain('Прошлые 30 дней: 15');
+});

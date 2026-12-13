@@ -10,25 +10,39 @@ import CallPage from './pages/CallPage.vue';
 import CallsPage from './pages/CallsPage.vue';
 import FeedbackPage from './pages/FeedbackPage.vue';
 import OverviewPage from './pages/OverviewPage.vue';
-import ProductPage from './pages/ProductPage.vue';
 import PeoplePage from './pages/PeoplePage.vue';
+import AcquisitionDesktopPage from './pages/acquisition/AcquisitionDesktopPage.vue';
+import AcquisitionFunnelPage from './pages/acquisition/AcquisitionFunnelPage.vue';
+import AcquisitionSitePage from './pages/acquisition/AcquisitionSitePage.vue';
+import AudienceActivityPage from './pages/audience/AudienceActivityPage.vue';
+import AudienceRetentionPage from './pages/audience/AudienceRetentionPage.vue';
+import QualityConnectionPage from './pages/quality/QualityConnectionPage.vue';
 import ReportsPage from './pages/ReportsPage.vue';
 import RoomsPage from './pages/RoomsPage.vue';
 import StaffPage from './pages/StaffPage.vue';
 import SupportPage from './pages/SupportPage.vue';
 import SystemPage from './pages/SystemPage.vue';
 import WidgetsPage from './pages/WidgetsPage.vue';
-import GlobalSearch from './shell/GlobalSearch.vue';
+import PageHeader from './shell/PageHeader.vue';
 import Sidebar from './shell/Sidebar.vue';
-import Topbar from './shell/Topbar.vue';
 import { useCan, useStaffStore } from './staff.store.ts';
-import { TAB_GROUPS, TAB_LABELS, TAB_TITLES, allowedTabs, type AdminTab, type CallRef } from './tabs.ts';
+import {
+  TAB_LABELS,
+  TAB_TITLES,
+  TAB_VIEWS,
+  allowedTabs,
+  pathOf,
+  viewsOf,
+  type AdminLocation,
+  type AdminTab,
+  type CallRef
+} from './tabs.ts';
 import { useAdminLocation } from './use-admin-location.ts';
 import Notice from './Notice.vue';
 
 const session = useStaffStore();
 const { location, go } = useAdminLocation();
-const { pageTitle, refresh } = provideFrame();
+const { pageTitle, refresh, period } = provideFrame();
 const openReports = ref(0);
 const canReview = useCan('reports.review');
 const supportUnread = ref(0);
@@ -45,20 +59,33 @@ const tabs = computed(() => (session.staff ? allowedTabs(session.staff.permissio
 const tab = computed(() => (tabs.value.includes(location.value.tab) ? location.value.tab : tabs.value[0]));
 const onCard = computed(() => tab.value === 'accounts' && location.value.accountId !== null);
 const call = computed(() => (tab.value === 'calls' ? location.value.call : undefined));
-const crumb = computed(() => {
-  if (onCard.value) return TAB_LABELS.accounts;
-  if (call.value) return TAB_LABELS.calls;
+const views = computed(() => {
   const current = tab.value;
-  return current ? (TAB_GROUPS.find((group) => group.tabs.includes(current))?.label ?? '') : '';
+  return current && session.staff ? viewsOf(current, session.staff.permissions) : [];
 });
+const view = computed(() => {
+  const list = views.value;
+  return list.find(({ id }) => id === location.value.view)?.id ?? list[0]?.id ?? null;
+});
+const viewTabs = computed(() =>
+  views.value.map(({ id, label }) => ({
+    value: id,
+    label,
+    href: pathOf({ tab: tab.value ?? 'overview', view: id, accountId: null })
+  }))
+);
+const crumb = computed(() => (onCard.value ? TAB_LABELS.accounts : call.value ? TAB_LABELS.calls : null));
 const title = computed(() => {
   if (onCard.value) return pageTitle.value ?? 'Аккаунт';
   if (call.value) return 'Звонок';
   return tab.value ? TAB_TITLES[tab.value] : '';
 });
 
-function selectTab(next: AdminTab): void {
-  go({ tab: next, accountId: null });
+function selectTab(next: AdminTab, nextView?: string): void {
+  go({ tab: next, view: nextView, accountId: null });
+}
+function selectView(next: string): void {
+  if (tab.value) go({ tab: tab.value, view: next, accountId: null });
 }
 function showReports(): void {
   selectTab('reports');
@@ -132,10 +159,20 @@ watch(canSupport, (allowed, _, onCleanup) => {
   });
 });
 
-watch([tab, () => location.value.tab], ([current, requested]) => {
-  if (current && current !== requested) go({ tab: current, accountId: null }, true);
+// Where the address says a section or page this role may not open (or an old one), the first it may open takes its place.
+const redirect = computed<AdminLocation | null>(() => {
+  const current = tab.value;
+  if (!current) return null;
+  if (current !== location.value.tab) return { tab: current, accountId: null };
+  const first = views.value[0]?.id;
+  if (!first) return null;
+  const requested = location.value.view;
+  if (requested !== undefined && views.value.some(({ id }) => id === requested)) return null;
+  if (requested === undefined && first === TAB_VIEWS[current]?.[0]?.id) return null;
+  return { tab: current, view: first, accountId: null };
 });
-watch([tab, () => location.value.accountId, call], () => main.value?.scrollTo?.({ top: 0 }), { flush: 'post' });
+watch(redirect, (next) => next && go(next, true), { immediate: true });
+watch([tab, view, () => location.value.accountId, call], () => main.value?.scrollTo?.({ top: 0 }), { flush: 'post' });
 </script>
 
 <template>
@@ -151,16 +188,21 @@ watch([tab, () => location.value.accountId, call], () => main.value?.scrollTo?.(
       :support-unread="supportUnread"
       @select="selectTab"
       @sign-out="signOut"
+      @open-account="openAccount"
+      @open-room="openRoomHistory"
     />
     <div class="admin-frame__column">
-      <Topbar
-        :crumb="crumb"
+      <PageHeader
         :title="title"
+        :crumb="crumb"
         :refresh="refresh"
+        :period="period"
         :still="call?.kind === 'finished' ? 'Звонок завершён · данные не меняются' : null"
-      >
-        <GlobalSearch @open-account="openAccount" @open-room="openRoomHistory" />
-      </Topbar>
+        :tabs="viewTabs"
+        :tabs-label="title"
+        :current-tab="view ?? undefined"
+        @select-tab="selectView"
+      />
       <main ref="main" class="admin-frame__main">
         <div v-if="tab === 'accounts'" class="admin-frame__content">
           <AccountsPage
@@ -202,12 +244,23 @@ watch([tab, () => location.value.accountId, call], () => main.value?.scrollTo?.(
             @open-call="openCall"
           />
           <RoomsPage v-else-if="tab === 'rooms'" @open-room-history="openRoomHistory" />
-          <ProductPage v-else-if="tab === 'product'" />
-          <PeoplePage v-else-if="tab === 'people'" @open-account="openAccount" />
+          <template v-else-if="tab === 'acquisition'">
+            <AcquisitionDesktopPage v-if="view === 'desktop'" />
+            <AcquisitionFunnelPage v-else-if="view === 'funnel'" />
+            <AcquisitionSitePage v-else />
+          </template>
+          <template v-else-if="tab === 'audience'">
+            <PeoplePage v-if="view === 'people'" @open-account="openAccount" />
+            <AudienceRetentionPage v-else-if="view === 'retention'" />
+            <AudienceActivityPage v-else />
+          </template>
+          <template v-else-if="tab === 'quality'">
+            <FeedbackPage v-if="view === 'feedback'" />
+            <QualityConnectionPage v-else />
+          </template>
           <SystemPage v-else-if="tab === 'system'" />
           <WidgetsPage v-else-if="tab === 'widgets'" @open-account="openAccount" @open-call="openCall" />
           <ReportsPage v-else-if="tab === 'reports'" @resolved="setOpenReports" @open-account="openAccount" />
-          <FeedbackPage v-else-if="tab === 'feedback'" />
         </div>
       </main>
     </div>

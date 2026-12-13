@@ -8,6 +8,12 @@
     gap: var(--space-12);
   }
 
+  // The kit's select fills its parent; the filter has a width of its own beside the search.
+  &__filter {
+    min-width: 0;
+    flex: 0 1 calc(var(--space-64) * 3 + var(--space-16));
+  }
+
   &__count,
   &__quiet,
   &__message {

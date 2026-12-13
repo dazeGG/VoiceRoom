@@ -6,6 +6,7 @@ import {
   SYSTEM_PRESETS,
   fromInputValue,
   moscowDay,
+  previousRange,
   productQuery,
   rangeLabel,
   systemQuery,
@@ -53,4 +54,33 @@ test('a span is named, and an input value round-trips through a moment', () => {
   expect(fromInputValue('2026-10-16T09:05', true)).toBe(local);
   expect(fromInputValue('', true)).toBeNull();
   expect(fromInputValue('not a date', false)).toBeNull();
+});
+
+test('the range before a range is as long and ends where the other begins', () => {
+  const now = Date.parse('2026-10-16T10:00:00Z');
+  const before = (range: Parameters<typeof previousRange>[0]) => {
+    const previous = previousRange(range, PRODUCT_PRESETS, now);
+    return previous && productQuery(previous, PRODUCT_PRESETS, now);
+  };
+  // The last 7 days are the 10th to the 16th; the seven before are the 3rd to the 9th.
+  expect(before({ kind: 'preset', id: '7d' })).toEqual({ from: '2026-10-03', to: '2026-10-09' });
+  expect(before({ kind: 'preset', id: '30d' })).toEqual({ from: '2026-08-18', to: '2026-09-16' });
+  // Nothing comes before «Всё время», and an unknown choice has no length.
+  expect(previousRange({ kind: 'preset', id: 'all' }, PRODUCT_PRESETS, now)).toBeNull();
+  expect(previousRange({ kind: 'preset', id: 'gone' }, PRODUCT_PRESETS, now)).toBeNull();
+  // One's own days: the 1st to the 10th is ten days, so the 21st to the 30th of September come before.
+  expect(
+    before({ kind: 'custom', from: new Date(2026, 9, 1, 12).getTime(), to: new Date(2026, 9, 10, 12).getTime() })
+  ).toEqual({ from: '2026-09-21', to: '2026-09-30' });
+  // A range of moments is simply shifted back by its own length.
+  expect(previousRange({ kind: 'preset', id: '3h' }, SYSTEM_PRESETS, now)).toEqual({
+    kind: 'custom',
+    from: now - 6 * HOUR,
+    to: now - 3 * HOUR
+  });
+  expect(previousRange({ kind: 'custom', from: 10 * HOUR, to: 14 * HOUR }, SYSTEM_PRESETS, now)).toEqual({
+    kind: 'custom',
+    from: 6 * HOUR,
+    to: 10 * HOUR
+  });
 });

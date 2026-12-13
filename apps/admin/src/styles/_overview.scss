@@ -29,6 +29,8 @@
   gap: var(--space-12);
 
   &__card {
+    display: grid;
+    align-content: start;
     gap: var(--space-8);
 
     &--urgent {

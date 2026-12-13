@@ -37,6 +37,26 @@ export const SYSTEM_PRESETS: readonly RangePreset[] = [
   { id: '30d', label: 'Последние 30 дней', short: '30 дней', spanMs: 30 * DAY }
 ];
 
+/**
+ * The range of the same length that ends right before this one, to set beside it; null for
+ * «Всё время», which has nothing before it. Ranges of whole days (the product's) keep whole days.
+ */
+export function previousRange(range: TimeRange, presets: readonly RangePreset[], now: number): TimeRange | null {
+  const byDay = presets.every((preset) => preset.spanMs === null || preset.spanMs % DAY === 0);
+  if (range.kind === 'custom') {
+    if (!(range.to >= range.from)) return null;
+    if (!byDay) return { kind: 'custom', from: range.from - (range.to - range.from), to: range.from };
+    const days = Math.round((range.to - range.from) / DAY) + 1;
+    return { kind: 'custom', from: range.from - days * DAY, to: range.from - DAY };
+  }
+  const spanMs = presets.find((item) => item.id === range.id)?.spanMs ?? null;
+  if (spanMs === null) return null;
+  // "Last 7 days" is today and the six before it; the seven before those end the day before.
+  return byDay
+    ? { kind: 'custom', from: now - 2 * spanMs + DAY, to: now - spanMs }
+    : { kind: 'custom', from: now - 2 * spanMs, to: now - spanMs };
+}
+
 const moscowDate = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Europe/Moscow',
   year: 'numeric',

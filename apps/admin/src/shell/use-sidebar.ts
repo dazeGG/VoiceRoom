@@ -96,6 +96,11 @@ export function useSidebar() {
     if (event.pointerType === 'mouse' && event.buttons === 0 && collapsed.value && !drag) hovered.value = true;
   }
 
+  /** Opens the folded menu over the content without the pointer: the search shortcut needs its field. */
+  function pinPreview(): void {
+    if (collapsed.value && !drag) hovered.value = true;
+  }
+
   function hidePreview(): void {
     hovered.value = false;
   }
@@ -166,6 +171,7 @@ export function useSidebar() {
     resizing,
     toggle,
     showPreview,
+    pinPreview,
     hidePreview,
     startResize,
     resize,

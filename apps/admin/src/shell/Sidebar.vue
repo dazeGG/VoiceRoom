@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ExternalLink, LogOut, PanelLeftClose, PanelLeftOpen } from '@lucide/vue';
+import { ExternalLink, LogOut, PanelLeftClose, PanelLeftOpen, Search } from '@lucide/vue';
 import { Avatar, IconButton, ListItem, MascotIcon, Separator, type AvatarProps } from '@voiceroom/ui-kit/components';
-import { computed, useId, useTemplateRef } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, useId, useTemplateRef } from 'vue';
 import type { StaffRole } from '@voiceroom/shared/contracts/staff';
 import type { Staff } from '../staff.store.ts';
 import { TAB_LABELS, pathOf, type AdminTab } from '../tabs.ts';
+import GlobalSearch from './GlobalSearch.vue';
 import SidebarNavigation from './SidebarNavigation.vue';
 import { useSidebar } from './use-sidebar.ts';
 
@@ -15,7 +16,12 @@ const props = defineProps<{
   openReports: number;
   supportUnread?: number;
 }>();
-const emit = defineEmits<{ select: [tab: AdminTab]; signOut: [] }>();
+const emit = defineEmits<{
+  select: [tab: AdminTab];
+  signOut: [];
+  openAccount: [id: string];
+  openRoom: [room: { id: string; name: string | null }];
+}>();
 
 const roles: Record<StaffRole, string> = { moderator: 'модератор', admin: 'админ', superadmin: 'суперадмин' };
 const {
@@ -27,6 +33,7 @@ const {
   resizing,
   toggle,
   showPreview,
+  pinPreview,
   hidePreview,
   startResize,
   resize,
@@ -46,6 +53,33 @@ const avatar = computed<AvatarProps>(() => ({
   size: 32
 }));
 const toggleHost = useTemplateRef<HTMLElement>('toggleHost');
+const search = useTemplateRef<InstanceType<typeof GlobalSearch>>('search');
+
+/** Ctrl+K: the folded menu opens over the content so the field is there to type in. */
+async function focusSearch(): Promise<void> {
+  if (!visible.value) {
+    pinPreview();
+    await nextTick();
+  }
+  search.value?.focus();
+}
+function onShortcut(event: KeyboardEvent): void {
+  if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
+  event.preventDefault();
+  if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], [role="alertdialog"]')) return;
+  void focusSearch();
+}
+onMounted(() => document.addEventListener('keydown', onShortcut));
+onBeforeUnmount(() => document.removeEventListener('keydown', onShortcut));
+
+function openAccount(id: string): void {
+  hidePreview();
+  emit('openAccount', id);
+}
+function openRoom(room: { id: string; name: string | null }): void {
+  hidePreview();
+  emit('openRoom', room);
+}
 
 function select(tab: AdminTab, event: MouseEvent): void {
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
@@ -70,6 +104,9 @@ function resizeFromKey(event: KeyboardEvent): void {
   >
     <div v-if="layoutCollapsed" class="admin-sidebar__rail">
       <MascotIcon class="admin-sidebar__mark" variant="still" tone="brand" :size="24" />
+      <IconButton label="Найти" :size="32" class="admin-sidebar__rail-search" @click="focusSearch">
+        <Search aria-hidden="true" />
+      </IconButton>
       <SidebarNavigation
         :tabs="tabs"
         :current="current"
@@ -102,8 +139,9 @@ function resizeFromKey(event: KeyboardEvent): void {
         @click="select(first, $event)"
       >
         <MascotIcon class="admin-sidebar__mark" variant="still" tone="brand" :size="24" />
-        <span><strong>VoiceRoom</strong><small>Админка</small></span>
+        <strong>VoiceRoom</strong>
       </a>
+      <GlobalSearch ref="search" class="admin-sidebar__search" @open-account="openAccount" @open-room="openRoom" />
       <SidebarNavigation
         :tabs="tabs"
         :current="current"

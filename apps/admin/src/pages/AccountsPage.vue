@@ -149,7 +149,9 @@ function closeCard(): void {
       >
         <template #leading><Search aria-hidden="true" /></template>
       </TextField>
-      <Select :model-value="filter" :options="filters" label="Показать" @value-change="changeFilter" />
+      <div class="admin-accounts__filter">
+        <Select :model-value="filter" :options="filters" label="Показать" @value-change="changeFilter" />
+      </div>
       <span v-if="page" class="admin-accounts__count">
         {{ page.total ? `${formatCount(shownFrom)}–${formatCount(shownTo)} из ${formatCount(page.total)}` : 'Никого'
         }}{{ loading ? ' · обновляем…' : '' }}

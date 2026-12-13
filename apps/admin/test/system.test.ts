@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest';
 import SystemPage from '../src/pages/SystemPage.vue';
 import { stubApi } from './helpers/api.ts';
 import { renderAsStaff } from './helpers/render.ts';
+import { renderInFrame } from './helpers/render-in-frame.ts';
 import { stubChartBox } from './helpers/chart-box.ts';
 import type { SystemSample } from '@voiceroom/shared/contracts/admin';
 import { at, DAY, denied, HOUR, mediaSample, must, primaryNode, sample, system } from './helpers/stats-fixtures.ts';
@@ -28,7 +29,7 @@ test('the server section draws the minutes over the chosen span and says when th
     'GET /api/admin/system': () =>
       empty ? { body: { ...system, samples: [], from: at - HOUR, bucketSeconds: 60 } } : { body: system }
   });
-  renderAsStaff(SystemPage);
+  renderInFrame(SystemPage);
 
   expect(await screen.findByRole('img', { name: 'Процессор' })).toBeTruthy();
   expect(screen.getByRole('img', { name: 'Запросы' })).toBeTruthy();
@@ -41,13 +42,20 @@ test('the server section draws the minutes over the chosen span and says when th
   expect(span(must(calls[0], 'the first request').url)).toBe(DAY);
 
   empty = true;
-  const spans = screen.getByRole('radiogroup', { name: 'Период' });
-  await userEvent.click(within(spans).getByRole('radio', { name: '1 ч' }));
+  // The span is chosen in the page header.
+  await userEvent.click(screen.getByRole('button', { name: 'Сутки' }));
+  await userEvent.click(
+    within(await screen.findByRole('group', { name: 'Готовые периоды' })).getByRole('button', { name: '1 ч' })
+  );
   expect(await screen.findByText(/Замеров за этот период нет/)).toBeTruthy();
   expect(span(must(calls.at(-1), 'the last request').url)).toBe(HOUR);
-  // The picker stays so a longer span can be chosen.
+  // The control stays so a longer span can be chosen.
+  await userEvent.click(screen.getByRole('button', { name: '1 ч' }));
   expect(
-    within(screen.getByRole('radiogroup', { name: 'Период' })).getByRole('radio', { name: '1 ч', checked: true })
+    within(await screen.findByRole('group', { name: 'Готовые периоды' })).getByRole('button', {
+      name: '1 ч',
+      pressed: true
+    })
   ).toBeTruthy();
 });
 

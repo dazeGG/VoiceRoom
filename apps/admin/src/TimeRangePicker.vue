@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { Calendar } from '@lucide/vue';
+import { Calendar, ChevronDown } from '@lucide/vue';
 import { Field } from '@voiceroom/ui-kit/components';
 import { fromInputValue, rangeLabel, toInputValue, type RangePreset, type TimeRange } from './time-range.ts';
-import { Button, Popover, SegmentControl, TextField } from './ui';
+import { Button, Popover, TextField } from './ui';
 
 const props = defineProps<{
   value: TimeRange;
@@ -17,11 +17,16 @@ const toText = ref('');
 const invalid = ref(false);
 const custom = computed(() => props.value.kind === 'custom');
 const inputType = computed(() => (props.withTime ? 'datetime-local' : 'date'));
-const label = computed(() => (custom.value ? rangeLabel(props.value, props.presets, props.withTime) : 'Свой период'));
+// The button says the span in few words; the list inside says it in full.
+const label = computed(() => {
+  const { value, presets, withTime } = props;
+  return value.kind === 'preset'
+    ? (presets.find((preset) => preset.id === value.id)?.short ?? value.id)
+    : rangeLabel(value, presets, withTime);
+});
 const covered = computed(() =>
   props.resolved ? rangeLabel({ kind: 'custom', ...props.resolved }, props.presets, props.withTime) : ''
 );
-const options = computed(() => props.presets.map(({ id, short }) => ({ value: id, label: short })));
 
 function prefill(): void {
   const now = Date.now();
@@ -29,6 +34,11 @@ function prefill(): void {
   fromText.value = toInputValue(span.from, props.withTime);
   toText.value = toInputValue(span.to, props.withTime);
   invalid.value = false;
+}
+
+function choose(id: string, close: () => void): void {
+  emit('change', { kind: 'preset', id });
+  close();
 }
 
 function apply(close: () => void): void {
@@ -44,34 +54,43 @@ function apply(close: () => void): void {
 </script>
 
 <template>
-  <div class="admin-range">
-    <SegmentControl
-      v-bind="{ ariaLabel: 'Период' }"
-      :value="value.kind === 'preset' ? value.id : ''"
-      :options="options"
-      @change="(id) => emit('change', { kind: 'preset', id })"
-    />
-    <Popover role="dialog" aria-label="Период" title="Свой период" placement="bottom-start" flip>
-      <template #trigger="{ open, toggle, panelId }">
-        <Button
-          :variant="custom ? 'soft' : 'outline'"
-          aria-haspopup="dialog"
-          :aria-expanded="open"
-          :aria-controls="panelId"
-          :aria-label="custom ? `Свой период: ${label}` : label"
-          @click="
-            () => {
-              if (!open) prefill();
-              toggle();
-            }
-          "
-        >
-          <template #icon><Calendar aria-hidden="true" /></template>
-          {{ label }}
-        </Button>
-      </template>
-      <template #content="{ close }">
-        <form class="admin-range__form" @submit.prevent="apply(close)">
+  <Popover role="dialog" aria-label="Период" placement="bottom-end" flip>
+    <template #trigger="{ open, toggle, panelId }">
+      <Button
+        variant="outline"
+        aria-haspopup="dialog"
+        :aria-expanded="open"
+        :aria-controls="panelId"
+        :aria-label="custom ? `Период: ${label}` : label"
+        @click="
+          () => {
+            if (!open) prefill();
+            toggle();
+          }
+        "
+      >
+        <template #icon><Calendar aria-hidden="true" /></template>
+        {{ label }}
+        <ChevronDown aria-hidden="true" />
+      </Button>
+    </template>
+    <template #content="{ close }">
+      <div class="admin-range">
+        <div class="admin-range__presets" role="group" aria-label="Готовые периоды">
+          <Button
+            v-for="preset in presets"
+            :key="preset.id"
+            size="sm"
+            :variant="value.kind === 'preset' && value.id === preset.id ? 'soft' : 'plain'"
+            :aria-pressed="value.kind === 'preset' && value.id === preset.id"
+            :title="preset.label"
+            @click="choose(preset.id, close)"
+          >
+            {{ preset.short }}
+          </Button>
+        </div>
+        <p v-if="covered && !custom" class="admin-range__covered">{{ covered }}</p>
+        <form class="admin-range__form" aria-label="Свой период" @submit.prevent="apply(close)">
           <Field label="С">
             <TextField
               v-model="fromText"
@@ -93,8 +112,7 @@ function apply(close: () => void): void {
           <p v-if="invalid" class="admin-range__error" role="alert">Начало должно быть раньше конца.</p>
           <Button type="submit" variant="primary" size="sm">Показать</Button>
         </form>
-      </template>
-    </Popover>
-    <span v-if="covered && !custom" class="admin-range__covered">{{ covered }}</span>
-  </div>
+      </div>
+    </template>
+  </Popover>
 </template>

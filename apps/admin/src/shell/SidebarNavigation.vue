@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import {
+  Activity,
   AudioLines,
+  ChartNoAxesColumn,
   CodeXml,
   Flag,
   House,
@@ -8,7 +10,6 @@ import {
   LifeBuoy,
   Server,
   ShieldCheck,
-  ThumbsUp,
   TrendingUp,
   Users
 } from '@lucide/vue';
@@ -29,9 +30,9 @@ const emit = defineEmits<{ select: [tab: AdminTab, event: MouseEvent] }>();
 
 const icons = {
   overview: LayoutDashboard,
-  product: TrendingUp,
-  people: Users,
-  feedback: ThumbsUp,
+  acquisition: TrendingUp,
+  audience: Activity,
+  quality: ChartNoAxesColumn,
   system: Server,
   accounts: Users,
   calls: AudioLines,
@@ -59,7 +60,11 @@ const countLabel = (tab: AdminTab) => (tab === 'support' ? 'непрочитан
     class="admin-sidebar__nav"
     :class="{ 'admin-sidebar__nav--compact': compact }"
   >
-    <NavListGroup v-for="group in groups" :key="group.label" v-bind="compact ? {} : { label: group.label }">
+    <NavListGroup
+      v-for="group in groups"
+      :key="group.label ?? 'main'"
+      v-bind="compact || group.label === null ? {} : { label: group.label }"
+    >
       <NavListItem
         v-for="tab in group.tabs"
         :key="tab"

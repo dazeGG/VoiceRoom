@@ -83,8 +83,8 @@ test('the dashboard shows the numbers of now and of today, how they moved, and t
   expect(screen.queryByRole('region', { name: 'Последние звонки' })).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: 'Вся история' }));
   expect(onOpenTab).toHaveBeenLastCalledWith('calls');
-  await userEvent.click(screen.getByRole('button', { name: 'Подробнее в «Продукте»' }));
-  expect(onOpenTab).toHaveBeenLastCalledWith('product');
+  await userEvent.click(screen.getByRole('button', { name: 'Подробнее в «Аудитории»' }));
+  expect(onOpenTab).toHaveBeenLastCalledWith('audience');
 
   const server = screen.getByRole('region', { name: 'Сервер' });
   expect(within(server).getByText('LiveKit работает')).toBeTruthy();
@@ -190,7 +190,7 @@ test('a voice worse than the norm, an overloaded client and bad answers each ask
   await userEvent.click(within(attention).getByRole('button', { name: 'Открыть звонки' }));
   expect(onOpenTab).toHaveBeenLastCalledWith('calls');
   await userEvent.click(within(attention).getByRole('button', { name: 'Все отзывы' }));
-  expect(onOpenTab).toHaveBeenLastCalledWith('feedback');
+  expect(onOpenTab).toHaveBeenLastCalledWith('quality', 'feedback');
   expect(screen.queryByRole('list', { name: 'Сейчас в звонках' })).toBeNull();
   expect(screen.queryByRole('region', { name: 'Отзывы за 7 дней' })).toBeNull();
 });

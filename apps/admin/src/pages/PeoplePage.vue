@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { MAX_PEOPLE_DAYS, type PeopleQuery } from '@voiceroom/shared/contracts/metrics';
 import { fetchPeople } from '../api/metrics.ts';
 import { formatDay } from '../format.ts';
+import { usePeriod } from '../frame.ts';
 import Notice from '../Notice.vue';
 import { useCan } from '../staff.store.ts';
-import TimeRangePicker from '../TimeRangePicker.vue';
-import { PRODUCT_PRESETS, type TimeRange } from '../time-range.ts';
+import { PRODUCT_PRESETS } from '../time-range.ts';
 import { Button, Callout, EmptyState, ListItem, Panel, SegmentControl } from '../ui';
 import { useAdminResource } from '../use-admin-resource.ts';
 import { metricsQuery } from './metric-report.ts';
@@ -17,8 +17,12 @@ const canView = useCan('people.view');
 const kind = ref<PeopleQuery['kind']>('account');
 const offset = ref(0);
 const personRef = ref('');
-const range = shallowRef<TimeRange>({ kind: 'preset', id: '30d' });
 const presets = PRODUCT_PRESETS.filter(({ id }) => id === '7d' || id === '30d' || id === '90d');
+// Its own range: the people list reaches back 90 days at most, which the other pages' choices do not.
+const range = usePeriod({ section: 'people', presets, resolved: () => resolved.value });
+watch(range, () => {
+  offset.value = 0;
+});
 const kinds = [
   { value: 'account', label: 'Аккаунты' },
   { value: 'guest', label: 'Гости' }
@@ -51,10 +55,6 @@ function changeKind(value: string) {
   kind.value = value;
   offset.value = 0;
 }
-function changeRange(value: TimeRange) {
-  range.value = value;
-  offset.value = 0;
-}
 </script>
 
 <template>
@@ -62,13 +62,6 @@ function changeRange(value: TimeRange) {
   <template v-else>
     <div class="admin-metric-toolbar">
       <SegmentControl :value="kind" :options="kinds" v-bind="{ ariaLabel: 'Кого показать' }" @change="changeKind" />
-      <TimeRangePicker
-        :value="range"
-        :presets="presets"
-        :with-time="false"
-        :resolved="resolved"
-        @change="changeRange"
-      />
     </div>
     <p class="admin-metric-note">Период последнего наблюдения · до 90 дней · МСК</p>
     <Notice v-if="failure && !busy" :failure="failure" @retry="reload" />

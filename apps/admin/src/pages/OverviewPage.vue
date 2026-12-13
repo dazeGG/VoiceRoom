@@ -23,7 +23,7 @@ const DAY = 24 * HOUR;
 
 const emit = defineEmits<{
   openReports: [];
-  openTab: [tab: AdminTab];
+  openTab: [tab: AdminTab, view?: string];
   openAccount: [accountId: string];
   openCall: [call: CallRef];
 }>();
@@ -126,7 +126,7 @@ const count = (value: number | undefined) => (value === undefined ? '—' : form
       :can-review="canReview"
       :now="now"
       @open-reports="emit('openReports')"
-      @open-tab="emit('openTab', $event)"
+      @open-tab="(...target) => emit('openTab', ...target)"
       @open-account="emit('openAccount', $event)"
       @open-call="emit('openCall', $event)"
     />
@@ -158,7 +158,7 @@ const count = (value: number | undefined) => (value === undefined ? '—' : form
     <section>
       <div class="admin-overview__heading">
         <h2>Часы в войсе</h2>
-        <Button size="sm" variant="plain" @click="emit('openTab', 'product')">Подробнее в «Продукте»</Button>
+        <Button size="sm" variant="plain" @click="emit('openTab', 'audience')">Подробнее в «Аудитории»</Button>
       </div>
       <Stats label="Часы в войсе">
         <Stat label="Сегодня" dot="success">
