@@ -2,11 +2,13 @@
 import { computed } from 'vue';
 import type { SiteAnalyticsSource } from '@voiceroom/shared/contracts/metrics';
 import MetricExplorer from '../../charts/MetricExplorer.vue';
+import { withUnfinishedDay } from '../../charts/metric-explorer.ts';
 import { formatCount, formatDay, plural } from '../../format.ts';
 import { useRefreshStatus, usePeriod } from '../../frame.ts';
 import Notice from '../../Notice.vue';
 import { PRODUCT_PRESETS } from '../../time-range.ts';
 import { FactList, FactRow, PageSection, RankList, Stat, Stats, type RankItem } from '../../ui';
+import { endsToday } from '../day-series.ts';
 import { formatSpan, periodWords } from './acquisition-days.ts';
 import SiteOff from './SiteOff.vue';
 import SiteWeeks from './SiteWeeks.vue';
@@ -26,7 +28,10 @@ const { data, failure, busy, loadedAt, reload, before } = useAcquisition(range);
 useRefreshStatus(() => ({ at: loadedAt.value, everyMs: REFRESH_MS, busy: busy.value, reload }));
 
 const report = computed<SiteReport | null>(() => (data.value?.available ? data.value : null));
-const metrics = computed(() => (report.value ? siteMetrics(report.value, before.value) : null));
+const metrics = computed(() => {
+  const own = report.value && siteMetrics(report.value, before.value);
+  return own ? withUnfinishedDay(own, endsToday(report.value?.days?.at(-1)?.date)) : null;
+});
 const labels = computed(() => report.value?.days?.map((day) => formatDay(day.date)) ?? []);
 const words = computed(() => periodWords(report.value?.days?.length ?? 0));
 const sources = computed<RankItem[]>(() =>

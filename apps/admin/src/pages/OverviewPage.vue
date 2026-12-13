@@ -2,11 +2,13 @@
 import { computed } from 'vue';
 import { fetchLiveRooms, fetchOverview, fetchProductStats, fetchRoomCalls, fetchSystemStats } from '../api/admin.ts';
 import { fetchAcquisition, fetchMetrics } from '../api/metrics.ts';
+import { formatCount } from '../format.ts';
 import { useRefreshStatus } from '../frame.ts';
 import Notice from '../Notice.vue';
 import { useCan } from '../staff.store.ts';
 import type { AdminTab, CallRef } from '../tabs.ts';
 import { moscowDay, PRODUCT_PRESETS, productQuery } from '../time-range.ts';
+import { SERVER_REGIONS } from '../ui/server-region.ts';
 import { useAdminResource } from '../use-admin-resource.ts';
 import OverviewAttention from './overview/OverviewAttention.vue';
 import OverviewGroups from './overview/OverviewGroups.vue';
@@ -103,6 +105,12 @@ const hoursWeek = computed(() => {
   if (minutes !== undefined) return minutes / 60;
   return week.value ? sumVoiceHours(week.value.current) : null;
 });
+/** People in voice by media server, as a quiet addition to the calls of now. */
+const regionalPeers = computed(() =>
+  overview.value?.liveByRegion
+    ?.map(({ region, voicePeers }) => `${SERVER_REGIONS[region].label} ${formatCount(voicePeers)}`)
+    .join(' · ')
+);
 const errors = computed(() => system.data.value?.samples.reduce((sum, sample) => sum + sample.http5xx, 0) ?? null);
 </script>
 
@@ -128,6 +136,7 @@ const errors = computed(() => system.data.value?.samples.reduce((sum, sample) =>
           v-if="live.data.value"
           :rooms="live.data.value.rooms"
           :now="now"
+          :by-region="regionalPeers"
           @open-call="emit('openCall', $event)"
           @open-calls="emit('openTab', 'calls')"
         />
@@ -139,6 +148,7 @@ const errors = computed(() => system.data.value?.samples.reduce((sum, sample) =>
         :active-yesterday="activeYesterday"
         :hours-yesterday="hoursYesterday"
         :hours-week="hoursWeek"
+        :show-live-calls="!canRooms"
       />
     </div>
 

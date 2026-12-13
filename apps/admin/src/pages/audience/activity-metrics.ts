@@ -13,6 +13,10 @@ export interface ActivityGroup {
   id: ActivityGroupId;
   label: string;
   metrics: ExplorerMetric[];
+  /** The days of the group's chart: the shared axis, or with «Всё время» the part where the group has anything. */
+  axis: string[];
+  /** The group is made of the metrics report alone, which covers a limited number of days. */
+  fromReport: boolean;
 }
 
 export const ACTIVITY_GROUP_LABELS: Record<ActivityGroupId, string> = {
@@ -349,8 +353,30 @@ function statsMetrics(sources: ActivitySources, axis: readonly string[], trackin
 
 const GROUP_ORDER: readonly ActivityGroupId[] = ['people', 'accounts', 'talk', 'rooms'];
 
-/** The groups of metrics, without the empty ones. */
-export function activityGroups(sources: ActivitySources, trackingNote: string): ActivityGroup[] {
+/**
+ * The metrics on the days from the first one that any of them measured. A report that is cut to its cap on
+ * «Всё время» would otherwise sit under an axis that is mostly empty.
+ */
+function fromFirstMeasured(metrics: ExplorerMetric[], axis: string[]): { metrics: ExplorerMetric[]; axis: string[] } {
+  const first = axis.findIndex((_, index) => metrics.some((metric) => metric.current[index] != null));
+  if (first <= 0) return { metrics, axis };
+  const cut = <T>(values: readonly T[] | undefined) => values?.slice(first);
+  return {
+    axis: axis.slice(first),
+    metrics: metrics.map((metric) => ({
+      ...metric,
+      current: cut(metric.current) ?? [],
+      previous: cut(metric.previous)
+    }))
+  };
+}
+
+/** The groups of metrics, without the empty ones; `allTime` trims each one's axis to where it has data. */
+export function activityGroups(
+  sources: ActivitySources,
+  trackingNote: string,
+  { allTime = false }: { allTime?: boolean } = {}
+): ActivityGroup[] {
   const axis = activityAxis(sources);
   const fromStats = statsMetrics(sources, axis, trackingNote);
   const groups: Record<ActivityGroupId, ExplorerMetric[]> = {
@@ -359,9 +385,10 @@ export function activityGroups(sources: ActivitySources, trackingNote: string): 
     talk: fromStats.get('talk') ?? [],
     rooms: fromStats.get('rooms') ?? []
   };
-  return GROUP_ORDER.map((id) => ({ id, label: ACTIVITY_GROUP_LABELS[id], metrics: groups[id] })).filter(
-    (group) => group.metrics.length > 0
-  );
+  return GROUP_ORDER.map((id) => {
+    const shown = allTime ? fromFirstMeasured(groups[id], axis) : { metrics: groups[id], axis };
+    return { id, label: ACTIVITY_GROUP_LABELS[id], ...shown, fromReport: id === 'people' };
+  }).filter((group) => group.metrics.length > 0);
 }
 
 export const activityLabels = (axis: readonly string[]): string[] => axis.map(formatDay);

@@ -76,7 +76,7 @@
 
       // The chosen row is filled.
       &:has([aria-pressed='true']) {
-        background: var(--vr-surface-2);
+        background: var(--vr-surface-3);
       }
     }
 
@@ -109,7 +109,7 @@
 
   &__name {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     gap: var(--space-4);
     font-weight: 600;

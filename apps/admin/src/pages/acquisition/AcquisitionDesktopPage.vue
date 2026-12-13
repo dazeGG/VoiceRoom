@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import MetricExplorer from '../../charts/MetricExplorer.vue';
-import type { ExplorerMetric } from '../../charts/metric-explorer.ts';
+import { withUnfinishedDay, type ExplorerMetric } from '../../charts/metric-explorer.ts';
 import { formatCount, formatDay, plural } from '../../format.ts';
 import { usePeriod, useRefreshStatus } from '../../frame.ts';
 import Notice from '../../Notice.vue';
 import { PRODUCT_PRESETS } from '../../time-range.ts';
 import { BigNumber, EmptyState, PageSection, Stat, Stats } from '../../ui';
+import { endsToday } from '../day-series.ts';
 import { formatSpan, periodWords } from './acquisition-days.ts';
 import { desktopMetrics } from './desktop-metrics.ts';
 import { siteSeries } from './site-metrics.ts';
@@ -49,7 +50,13 @@ const siteMetric = computed<ExplorerMetric | null>(() => {
     what: 'Нажатия кнопки скачивания на странице загрузки сайта: это не загрузка установщика и не первый запуск.'
   };
 });
-const metrics = computed(() => [...(lifecycleMetrics.value ?? []), ...(siteMetric.value ? [siteMetric.value] : [])]);
+const lastDay = computed(() => (lifecycle.value?.days ?? siteReport.value?.days)?.at(-1)?.date);
+const metrics = computed(() =>
+  withUnfinishedDay(
+    [...(lifecycleMetrics.value ?? []), ...(siteMetric.value ? [siteMetric.value] : [])],
+    endsToday(lastDay.value)
+  )
+);
 const words = computed(() => periodWords(labels.value.length));
 
 /** What the explorer has no series for, kept as plain figures. */

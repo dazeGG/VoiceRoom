@@ -1,9 +1,9 @@
 import { computed, type Ref } from 'vue';
 import { MAX_METRICS_DAYS } from '@voiceroom/shared/contracts/metrics';
 import { fetchMetrics } from '../api/metrics.ts';
-import { previousRange, PRODUCT_PRESETS, type TimeRange } from '../time-range.ts';
+import { PRODUCT_PRESETS, type TimeRange } from '../time-range.ts';
 import { useAdminResource } from '../use-admin-resource.ts';
-import { metricsQuery } from './metric-report.ts';
+import { metricsQuery, previousMetricsQuery } from './metric-report.ts';
 
 /** The product metrics report for a range, reloaded when the range changes. */
 export function useMetricsReport(range: Ref<TimeRange>, refreshMs?: number) {
@@ -21,10 +21,8 @@ export function useMetricsReport(range: Ref<TimeRange>, refreshMs?: number) {
 export function usePreviousMetricsReport(range: Ref<TimeRange>) {
   const resource = useAdminResource(
     async () => {
-      const earlier = previousRange(range.value, PRODUCT_PRESETS, Date.now());
-      return earlier
-        ? await fetchMetrics(metricsQuery(earlier, PRODUCT_PRESETS, Date.now(), MAX_METRICS_DAYS)).catch(() => null)
-        : null;
+      const earlier = previousMetricsQuery(range.value, PRODUCT_PRESETS, Date.now(), MAX_METRICS_DAYS);
+      return earlier ? await fetchMetrics(earlier).catch(() => null) : null;
     },
     [range],
     { failureText: 'Не удалось загрузить прошлый период' }

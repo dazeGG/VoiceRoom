@@ -3,7 +3,7 @@
 
 import { cleanup, screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import AudienceActivityPage from '../src/pages/audience/AudienceActivityPage.vue';
 import AudienceRetentionPage from '../src/pages/audience/AudienceRetentionPage.vue';
 import { dayRange } from '../src/pages/day-series.ts';
@@ -173,4 +173,61 @@ test('retention with no cohorts says so, and the registration weeks still show',
   renderInFrame(AudienceRetentionPage);
   expect(await screen.findByText('Нет когорт за выбранный период')).toBeTruthy();
   expect(await screen.findByRole('row', { name: /12 октября/ })).toBeTruthy();
+});
+
+test('an empty heat cell is explained to a screen reader, not left a bare dash', async () => {
+  stubApi({
+    'GET /api/admin/product': { body: product },
+    'GET /api/admin/metrics': {
+      body: reportOf(['2026-12-07'], {
+        retention: [
+          cohort('2026-12-07', 20, {
+            windows: {
+              w1: { retained: 10, rate: 0.5, coverage },
+              w2: { retained: null, rate: null, coverage },
+              w4: { retained: null, rate: null, coverage: missing }
+            }
+          })
+        ]
+      })
+    }
+  });
+  renderInFrame(AudienceRetentionPage);
+  const table = within(await screen.findByRole('region', { name: 'Возвращаемость людей' }));
+  expect(table.getAllByText('неделя ещё не закончилась или не учтена').length).toBeGreaterThan(0);
+  const cell = table.getAllByText('неделя ещё не закончилась или не учтена')[0]?.closest('td');
+  expect(cell?.textContent).toContain('неделя ещё не закончилась');
+});
+
+test('the retention page loads the product days once, the activity page also the period before', async () => {
+  const productCalls = (calls: ReturnType<typeof stubApi>) =>
+    calls.filter(({ url }) => url.pathname === '/api/admin/product').length;
+  const retention = stubApi({ 'GET /api/admin/product': { body: product }, 'GET /api/admin/metrics': metricsFor });
+  renderInFrame(AudienceRetentionPage);
+  await screen.findByRole('region', { name: 'Возвращаемость по неделе регистрации' });
+  expect(productCalls(retention)).toBe(1);
+  cleanup();
+
+  const activity = stubApi({ 'GET /api/admin/product': { body: product }, 'GET /api/admin/metrics': metricsFor });
+  renderInFrame(AudienceActivityPage);
+  await screen.findByRole('img', { name: 'Люди за день' });
+  await vi.waitFor(() => expect(productCalls(activity)).toBe(2));
+});
+
+test('«Что делают» counts the day, the 7 days or the 30 days, each against its own people', async () => {
+  stubApi({ 'GET /api/admin/product': { body: product }, 'GET /api/admin/metrics': metricsFor });
+  renderInFrame(AudienceActivityPage);
+  expect(await screen.findByRole('list', { name: 'Что делают за 7 дней' })).toBeTruthy();
+  const choice = screen.getByRole('radiogroup', { name: 'За какой срок' });
+  expect(within(choice).getByRole('radio', { name: '7 дней', checked: true })).toBeTruthy();
+
+  await userEvent.click(within(choice).getByRole('radio', { name: 'День' }));
+  const day = within(screen.getByRole('list', { name: 'Что делают за день' })).getAllByRole('listitem');
+  // The last day of the fixture: 39 people in the daily window, all of whom spoke.
+  expect(day[0]?.textContent).toMatch(/Говорят дольше минуты\s*39\s*100\s?%/);
+  expect(screen.getByText(/Доля из 39 чел\. за день/)).toBeTruthy();
+
+  await userEvent.click(within(choice).getByRole('radio', { name: '30 дней' }));
+  const month = within(screen.getByRole('list', { name: 'Что делают за 30 дней' })).getAllByRole('listitem');
+  expect(month[0]?.textContent).toMatch(/Говорят дольше минуты\s*119\s*100\s?%/);
 });

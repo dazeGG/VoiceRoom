@@ -256,7 +256,7 @@ watch([tab, view, () => location.value.accountId, call], () => main.value?.scrol
           </template>
           <template v-else-if="tab === 'quality'">
             <FeedbackPage v-if="view === 'feedback'" />
-            <QualityConnectionPage v-else />
+            <QualityConnectionPage v-else @open-calls="showCalls" />
           </template>
           <SystemPage v-else-if="tab === 'system'" />
           <WidgetsPage v-else-if="tab === 'widgets'" @open-account="openAccount" @open-call="openCall" />

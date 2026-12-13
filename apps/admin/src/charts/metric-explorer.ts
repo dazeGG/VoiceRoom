@@ -18,8 +18,37 @@ export interface ExplorerMetric {
   /** The axis starts here (zero by default) and ends at `top` (rounded up from the data by default). */
   floor?: number | undefined;
   top?: number | undefined;
+  /**
+   * The last point of `current` is a day that has not ended. Its figure stays on the chart and in the big value, but the
+   * change leaves it out of both sides: the finished days against as many days from the start of the period before.
+   */
+  unfinishedLast?: boolean | undefined;
   /** What the metric counts, in a sentence. */
   what: string;
+}
+
+/** The note that goes with a change counted without the unfinished day. */
+export const UNFINISHED_DAY_NOTE = 'Сравнение без сегодняшнего дня';
+
+/** The same metrics, each marked as ending in an unfinished day (or not). */
+export const withUnfinishedDay = (metrics: readonly ExplorerMetric[], unfinished: boolean): ExplorerMetric[] =>
+  unfinished ? metrics.map((metric) => ({ ...metric, unfinishedLast: true })) : [...metrics];
+
+/**
+ * The two figures the change is made of. By default they are the whole periods; with an unfinished last day both
+ * lose it, the previous one keeping the same number of days from its start. Null when nothing is left to compare
+ * (the period is only the unfinished day).
+ */
+export function comparedFigures(metric: ExplorerMetric): { current: number | null; previous: number | null } | null {
+  if (!metric.unfinishedLast) {
+    return { current: aggregate(metric.current, metric.mode), previous: aggregate(metric.previous, metric.mode) };
+  }
+  const finished = metric.current.length - 1;
+  if (finished < 1) return null;
+  return {
+    current: aggregate(metric.current.slice(0, finished), metric.mode),
+    previous: aggregate(metric.previous?.slice(0, finished), metric.mode)
+  };
 }
 
 const known = (values: readonly (number | null)[] | undefined): number[] =>

@@ -344,17 +344,30 @@ test('someone who does not review reports is not shown them, nor the calls witho
 test('the calls of now are rows that open the call, five of them, and the rest are behind «Все звонки»', async () => {
   const onOpenCall = vi.fn();
   const onOpenTab = vi.fn();
-  stubApi({ ...routes, 'GET /api/admin/rooms': { body: { ok: true, rooms: [raid, lobby] } } });
+  stubApi({
+    ...routes,
+    'GET /api/admin/overview': {
+      body: { ...overview, liveByRegion: [{ region: 'moscow', voiceRooms: 1, voicePeers: 3 }] }
+    },
+    'GET /api/admin/rooms': { body: { ok: true, rooms: [raid, lobby] } }
+  });
   const view = renderAsStaff(OverviewPage, { props: { ...NAV, onOpenCall, onOpenTab } });
 
   const now = within(await screen.findByRole('region', { name: 'Сейчас в звонках' }));
-  expect(await now.findByText('3 человека в 2 комнатах')).toBeTruthy();
+  expect(await now.findByText('3 человека в 2 комнатах · Москва 3')).toBeTruthy();
   expect(now.getByText('Плохая у 1')).toBeTruthy();
   expect(now.getByText('Хорошая')).toBeTruthy();
   expect(now.getByText('Петербург')).toBeTruthy();
   expect(now.getByText('Москва')).toBeTruthy();
   expect(now.queryByRole('button', { name: 'Все звонки' })).toBeNull();
-  await userEvent.click(now.getByRole('button', { name: 'Открыть звонок: Рейд' }));
+  // The row's name replaces its content for a screen reader, so it carries all of it.
+  const row = now.getByRole('button', {
+    name: /^Открыть звонок: Рейд, 2 человека, идёт 1 ч \d+ мин, сервер Петербург, связь: плохая у 1$/
+  });
+  expect(
+    now.getByRole('button', { name: /^Открыть звонок: Лобби, 1 человек, .*сервер Москва, связь: хорошая$/ })
+  ).toBeTruthy();
+  await userEvent.click(row);
   expect(onOpenCall).toHaveBeenLastCalledWith({ kind: 'live', roomId: 'raid' });
   view.unmount();
 
@@ -366,6 +379,15 @@ test('the calls of now are rows that open the call, five of them, and the rest a
   expect(list.getByText('7 человек в 7 комнатах')).toBeTruthy();
   await userEvent.click(list.getByRole('button', { name: 'Все звонки' }));
   expect(onOpenTab).toHaveBeenLastCalledWith('calls');
+});
+
+test("a role without the right to see rooms still sees how many people are in calls, among today's figures", async () => {
+  stubApi(routes);
+  const pinia = createPinia();
+  useStaffStore(pinia).staff = { ...staffOf('admin'), permissions: ['stats.view'] };
+  renderWithApp(OverviewPage, { props: NAV }, pinia);
+  await screen.findByText('сейчас онлайн');
+  expect(figure('звонков').getByText('сейчас 3 человека в 1 комнате')).toBeTruthy();
 });
 
 test('with nobody in a call the section says so', async () => {

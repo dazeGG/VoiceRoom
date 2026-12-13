@@ -3,13 +3,16 @@
 
 import { cleanup, screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { dayRange } from '../src/pages/day-series.ts';
 import QualityConnectionPage from '../src/pages/quality/QualityConnectionPage.vue';
-import { stubApi } from './helpers/api.ts';
+import { createPinia } from 'pinia';
+import { useStaffStore } from '../src/staff.store.ts';
+import { stubApi, staffOf } from './helpers/api.ts';
 import { stubChartBox } from './helpers/chart-box.ts';
 import { missing, quality, qualityDay, reportOf } from './helpers/metrics-report-fixture.ts';
 import { renderInFrame } from './helpers/render-in-frame.ts';
+import { renderWithApp } from './helpers/render.ts';
 
 let restoreChartBox = () => {};
 beforeEach(() => {
@@ -171,4 +174,26 @@ test('days recorded only in part give no comparison with the period before', asy
   renderInFrame(QualityConnectionPage);
   await screen.findByRole('img', { name: 'Хорошая связь' });
   expect(screen.queryByText('прошлые 30 дней')).toBeNull();
+});
+
+test('the link to calls moves inside the app on a plain click, and is left to the browser when modified', async () => {
+  stubApi({ 'GET /api/admin/metrics': report });
+  const onOpenCalls = vi.fn();
+  renderInFrame(QualityConnectionPage, { props: { onOpenCalls } });
+  const link = await screen.findByRole('link', { name: 'Потери, джиттер и задержка в звонках' });
+  const modified = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ctrlKey: true });
+  expect(link.dispatchEvent(modified)).toBe(true);
+  expect(onOpenCalls).not.toHaveBeenCalled();
+  const plain = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+  expect(link.dispatchEvent(plain)).toBe(false);
+  expect(onOpenCalls).toHaveBeenCalledTimes(1);
+});
+
+test('a role without the right to see calls has no link to them', async () => {
+  stubApi({ 'GET /api/admin/metrics': report });
+  const pinia = createPinia();
+  useStaffStore(pinia).staff = { ...staffOf('admin'), permissions: ['stats.view'] };
+  renderWithApp(QualityConnectionPage, {}, pinia);
+  await screen.findByRole('img', { name: 'Хорошая связь' });
+  expect(screen.queryByRole('link', { name: 'Потери, джиттер и задержка в звонках' })).toBeNull();
 });

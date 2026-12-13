@@ -302,7 +302,7 @@ const avatarOf = (who: {
 <template>
   <Notice v-if="failure && !list" :failure="failure" @retry="reload" />
   <p v-else-if="!list" class="admin-rooms-loading" aria-busy="true">Загружаем обращения…</p>
-  <div v-else class="admin-support">
+  <div v-else class="admin-support" :class="{ 'admin-support--idle': !selected }">
     <section class="admin-support__list" aria-label="Обращения">
       <SegmentControl
         kind="tabs"
@@ -321,16 +321,19 @@ const avatarOf = (who: {
             interactive
             :selected="summary.person.id === selected"
             :avatar="avatarOf({ ...summary.person, displayName: nameOf(summary.person) })"
-            :caption="preview(summary)"
             @activate="choose(summary.person.id)"
           >
             <template #title>
               {{ nameOf(summary.person) }}
               <span class="admin-metric-mono admin-metric-note">@{{ summary.person.login }}</span>
             </template>
+            <!-- The marker sits with the preview: beside the date it squeezed the name down to a letter. -->
+            <template #caption>
+              <Pill v-if="summary.unread" tone="accent" dot compact>не прочитано</Pill>
+              {{ preview(summary) }}
+            </template>
             <template #meta>
               <span class="admin-metric-note">{{ formatWhen(summary.lastMessage?.at ?? null) }}</span>
-              <Pill v-if="summary.unread" tone="accent" dot compact>не прочитано</Pill>
             </template>
           </ListItem>
         </li>

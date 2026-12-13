@@ -5,7 +5,8 @@ import { useRefreshStatus, usePeriod } from '../../frame.ts';
 import Notice from '../../Notice.vue';
 import { PRODUCT_PRESETS } from '../../time-range.ts';
 import { SegmentControl } from '../../ui';
-import { periodWords } from '../day-series.ts';
+import { withUnfinishedDay } from '../../charts/metric-explorer.ts';
+import { CUT_NOTE, cutToCap, endsToday, isAllTime, periodWords } from '../day-series.ts';
 import { usePreviousMetricsReport, useMetricsReport } from '../use-metrics-report.ts';
 import AudienceActions from './AudienceActions.vue';
 import AudienceGroups from './AudienceGroups.vue';
@@ -13,7 +14,7 @@ import { activityAxis, activityGroups, activityLabels, type ActivityGroupId } fr
 import { REFRESH_MS, useProductStats } from './use-product-stats.ts';
 
 const range = usePeriod({ section: 'audience', presets: PRODUCT_PRESETS, resolved: () => resolved.value });
-const stats = useProductStats(range);
+const stats = useProductStats(range, { withPrevious: true });
 const { resolved, trackingNote } = stats;
 const metrics = useMetricsReport(range, REFRESH_MS);
 const previousReport = usePreviousMetricsReport(range);
@@ -36,10 +37,13 @@ const sources = computed(() => ({
   previousStats: stats.previous.value
 }));
 const axis = computed(() => activityAxis(sources.value));
-const groups = computed(() => activityGroups(sources.value, trackingNote.value));
-const words = computed(() => periodWords(range.value, axis.value));
+const groups = computed(() => activityGroups(sources.value, trackingNote.value, { allTime: isAllTime(range.value) }));
 const chosenGroup = ref<ActivityGroupId>('people');
 const group = computed(() => groups.value.find((item) => item.id === chosenGroup.value) ?? groups.value[0]);
+const groupAxis = computed(() => group.value?.axis ?? axis.value);
+const cut = computed(() => !!group.value?.fromReport && cutToCap(range.value, groupAxis.value));
+const words = computed(() => periodWords(range.value, groupAxis.value, cut.value));
+const metricsOfGroup = computed(() => withUnfinishedDay(group.value?.metrics ?? [], endsToday(groupAxis.value.at(-1))));
 const chosenMetric = ref('');
 const choices = computed(() => groups.value.map((item) => ({ value: item.id, label: item.label })));
 const loading = computed(
@@ -75,11 +79,12 @@ function chooseGroup(id: string): void {
     <MetricExplorer
       v-model="chosenMetric"
       label="Показатели"
-      :metrics="group.metrics"
-      :labels="activityLabels(axis)"
+      :metrics="metricsOfGroup"
+      :labels="activityLabels(groupAxis)"
       :period="words.period"
       :legend="words.legend"
     />
+    <p v-if="cut" class="admin-metric-note">{{ CUT_NOTE }}</p>
     <div class="admin-audience__pair">
       <AudienceActions v-if="metrics.data.value" :latest="metrics.data.value.activity.at(-1)" />
       <AudienceGroups v-if="metrics.data.value" :weeks="metrics.data.value.groups" />

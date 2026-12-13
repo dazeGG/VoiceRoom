@@ -1,3 +1,5 @@
+@use 'pkg:@voiceroom/ui-kit/styles/mixins' as ui;
+
 .admin-rooms-scroll {
   min-width: 0;
   overflow-x: auto;
@@ -518,6 +520,12 @@
     margin-inline-start: auto;
     color: var(--vr-text-muted);
     font-size: 0.8125rem;
+
+    // Narrow, the label and the select fill the line from its start, not the right-hand end.
+    @include ui.below(ui.$bp-phone) {
+      width: 100%;
+      margin-inline-start: 0;
+    }
   }
 
   // The room's picture, name and pills lie in a row inside the cell.

@@ -1,12 +1,17 @@
 // Moscow days as 'YYYY-MM-DD' keys: the axis of a daily chart, a series set on it, and the words for a span of days.
 
+import { MAX_METRICS_DAYS } from '@voiceroom/shared/contracts/metrics';
 import { plural } from '../format.ts';
-import { PRODUCT_PRESETS, type TimeRange } from '../time-range.ts';
+import { moscowDay, PRODUCT_PRESETS, type TimeRange } from '../time-range.ts';
 
 const DAY_MS = 86_400_000;
 
 const dayNumber = (day: string) => Math.round(Date.parse(`${day}T00:00:00Z`) / DAY_MS);
 const dayKey = (number: number) => new Date(number * DAY_MS).toISOString().slice(0, 10);
+
+/** Whether the last day of a period is today (Moscow), a day that has not ended: its figures are still growing. */
+export const endsToday = (lastDay: string | undefined, now = Date.now()): boolean =>
+  lastDay !== undefined && lastDay === moscowDay(now);
 
 export const addDays = (day: string, count: number): string => dayKey(dayNumber(day) + count);
 
@@ -63,8 +68,23 @@ export interface PeriodWords {
   legend: { current: string; previous: string };
 }
 
-/** A period in words, for a range and the days it came to. */
-export function periodWords(range: TimeRange, days: readonly string[]): PeriodWords {
+/**
+ * Whether «Всё время» was cut: a metrics report covers at most `MAX_METRICS_DAYS` days, so when it fills them all
+ * it shows the last of them, not everything.
+ */
+export const cutToCap = (range: TimeRange, days: readonly unknown[], cap = MAX_METRICS_DAYS): boolean =>
+  isAllTime(range) && days.length >= cap;
+
+/** The quiet note that goes with a cut period. */
+export const CUT_NOTE = `Показаны последние ${formatDaysCount(MAX_METRICS_DAYS)}: за больший срок отчёт не строится.`;
+
+export const isAllTime = (range: TimeRange): boolean => range.kind === 'preset' && range.id === 'all';
+
+/**
+ * A period in words, for a range and the days it came to. With `capped` «Всё время» is named by the span
+ * that is really shown.
+ */
+export function periodWords(range: TimeRange, days: readonly string[], capped = false): PeriodWords {
   const first = days[0];
   const last = days.at(-1);
   if (range.kind === 'preset') {
@@ -76,6 +96,11 @@ export function periodWords(range: TimeRange, days: readonly string[]): PeriodWo
         legend: { current: `эти ${formatDaysCount(count)}`, previous: `прошлые ${formatDaysCount(count)}` }
       };
     }
+    if (capped)
+      return {
+        period: `последние ${formatDaysCount(days.length)}`,
+        legend: { current: 'этот период', previous: 'прошлый период' }
+      };
     return { period: 'всё время', legend: { current: 'этот период', previous: 'прошлый период' } };
   }
   return {

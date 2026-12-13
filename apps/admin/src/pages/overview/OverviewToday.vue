@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { AdminOverview } from '@voiceroom/shared/contracts/admin';
-import { formatCount, formatHours, plural } from '../../format.ts';
+import { formatCount, formatHours, formatPeople, plural } from '../../format.ts';
 import { PageSection } from '../../ui';
 
 const props = defineProps<{
@@ -11,6 +11,8 @@ const props = defineProps<{
   /** Voice hours of yesterday and of the last seven days, when known. */
   hoursYesterday: number | null;
   hoursWeek: number | null;
+  /** Without the right to see rooms nothing else shows who is in calls now, so the total goes here. */
+  showLiveCalls?: boolean;
 }>();
 
 const dateText = new Intl.DateTimeFormat('ru-RU', {
@@ -57,7 +59,11 @@ const figures = computed(() => {
       value: callsToday === null ? '—' : formatCount(callsToday),
       label: 'звонков',
       note: [
-        live.voiceRooms > 0 ? `идёт ${formatCount(live.voiceRooms)}` : '',
+        props.showLiveCalls && live.voiceRooms > 0
+          ? `сейчас ${formatPeople(live.voicePeers)} в ${formatCount(live.voiceRooms)} ${plural(live.voiceRooms, ['комнате', 'комнатах', 'комнатах'])}`
+          : live.voiceRooms > 0
+            ? `идёт ${formatCount(live.voiceRooms)}`
+            : '',
         today.callsYesterday === undefined ? '' : `вчера ${formatCount(today.callsYesterday)}`,
         today.callsLast7Days === undefined ? '' : `за 7 дней ${formatCount(today.callsLast7Days)}`
       ]

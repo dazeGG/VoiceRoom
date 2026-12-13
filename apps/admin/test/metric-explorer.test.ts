@@ -5,7 +5,13 @@ import { cleanup, render, screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import MetricExplorer from '../src/charts/MetricExplorer.vue';
-import { aggregate, changeText, type ExplorerMetric } from '../src/charts/metric-explorer.ts';
+import {
+  aggregate,
+  changeText,
+  comparedFigures,
+  withUnfinishedDay,
+  type ExplorerMetric
+} from '../src/charts/metric-explorer.ts';
 import { stubChartBox } from './helpers/chart-box.ts';
 
 let restoreChartBox = () => {};
@@ -143,4 +149,49 @@ test('the legend can be worded by the caller', async () => {
   });
   expect(screen.getByText('этот год')).toBeTruthy();
   expect(screen.getByText('прошлый год')).toBeTruthy();
+});
+
+test('with an unfinished last day the change counts finished days only, while the figure and chart keep today', async () => {
+  // Four days of 10, 20, 30 and a partial 5 today; the period before had four full days of 20.
+  const unfinished = metric({ id: 'visits', label: 'Визиты', current: [10, 20, 30, 5], unfinishedLast: true });
+  expect(comparedFigures(unfinished)).toEqual({ current: 60, previous: 60 });
+  render(MetricExplorer, { props: props([unfinished]) });
+  // The big value is the whole period; the change is 60 against the first three days of the earlier one: none.
+  expect(screen.getAllByText('65').length).toBeGreaterThan(0);
+  expect(screen.getByText('без изменений', { selector: '.admin-big-number__change' })).toBeTruthy();
+  expect(screen.getByText('Сравнение без сегодняшнего дня')).toBeTruthy();
+  // Today stays on the chart.
+  expect(await screen.findByRole('img', { name: 'Визиты' })).toBeTruthy();
+});
+
+test('an unfinished last day is left out of the last-value and average comparisons the same way', () => {
+  const last = metric({
+    id: 'a',
+    label: 'А',
+    mode: 'last',
+    current: [10, 20, 99],
+    previous: [5, 10, 20],
+    unfinishedLast: true
+  });
+  // The last finished day against the same day of the earlier period.
+  expect(comparedFigures(last)).toEqual({ current: 20, previous: 10 });
+  const average = metric({
+    id: 'b',
+    label: 'Б',
+    mode: 'average',
+    current: [10, 20, 0],
+    previous: [10, 10, 40],
+    unfinishedLast: true
+  });
+  expect(comparedFigures(average)).toEqual({ current: 15, previous: 10 });
+  // Only today: nothing to compare, and no note about it.
+  const today = metric({ id: 'c', label: 'В', current: [7], previous: [9], unfinishedLast: true });
+  expect(comparedFigures(today)).toBeNull();
+  render(MetricExplorer, { props: { ...props([today]), labels: ['14.12'] } });
+  expect(screen.queryByText('Сравнение без сегодняшнего дня')).toBeNull();
+  expect(screen.queryByText(/к прошлому периоду/)).toBeNull();
+  // Finished periods are compared whole, as before.
+  expect(comparedFigures(metric({ id: 'd', label: 'Г' }))).toEqual({ current: 100, previous: 80 });
+  expect(withUnfinishedDay([metric({ id: 'e', label: 'Д' })], false)[0]?.unfinishedLast).toBeUndefined();
+  expect(withUnfinishedDay([metric({ id: 'e', label: 'Д' })], true)[0]?.unfinishedLast).toBe(true);
 });

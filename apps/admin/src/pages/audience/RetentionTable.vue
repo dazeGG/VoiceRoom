@@ -36,7 +36,10 @@ const percentText = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 })
           </th>
           <td class="admin-data-table__num">{{ row.size }}</td>
           <td v-for="(cell, index) in row.cells" :key="index" class="admin-heat__col">
-            <span v-if="cell.kind === 'empty'" class="admin-heat__cell admin-heat__cell--empty">—</span>
+            <span v-if="cell.kind === 'empty'" class="admin-heat__cell admin-heat__cell--empty"
+              ><span aria-hidden="true">—</span
+              ><span class="admin-heat__hint">неделя ещё не закончилась или не учтена</span></span
+            >
             <span v-else-if="cell.kind === 'rate'" class="admin-heat__cell" :style="{ '--heat': heat(cell.percent) }"
               >{{ percentText.format(cell.percent) }}%<span v-if="cell.mark" class="admin-heat__mark">{{
                 cell.mark

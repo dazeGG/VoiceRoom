@@ -4,10 +4,13 @@ import { Disclosure } from '@voiceroom/ui-kit/components';
 import MetricExplorer from '../../charts/MetricExplorer.vue';
 import { usePeriod, useRefreshStatus } from '../../frame.ts';
 import Notice from '../../Notice.vue';
+import { useCan } from '../../staff.store.ts';
+import { pathOf } from '../../tabs.ts';
 import { PRODUCT_PRESETS } from '../../time-range.ts';
 import { Button, EmptyState, Select } from '../../ui';
 import { formatDay } from '../../format.ts';
-import { periodWords } from '../day-series.ts';
+import { withUnfinishedDay } from '../../charts/metric-explorer.ts';
+import { CUT_NOTE, cutToCap, endsToday, periodWords } from '../day-series.ts';
 import { usePreviousMetricsReport, useMetricsReport } from '../use-metrics-report.ts';
 import QualityBreakdowns from './QualityBreakdowns.vue';
 import QualityDays from './QualityDays.vue';
@@ -19,7 +22,16 @@ import {
   type QualityMetricId
 } from './quality-view.ts';
 
+const emit = defineEmits<{ openCalls: [] }>();
+const canRooms = useCan('rooms.view');
 const REFRESH_MS = 300_000;
+
+/** A plain click moves inside the app; a modified one keeps its address for the browser (a new tab). */
+function openCalls(event: MouseEvent): void {
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+  event.preventDefault();
+  emit('openCalls');
+}
 const range = usePeriod({ section: 'quality', presets: PRODUCT_PRESETS });
 const { data: report, failure, busy, loadedAt, reload } = useMetricsReport(range, REFRESH_MS);
 const previous = usePreviousMetricsReport(range);
@@ -32,7 +44,9 @@ const group = computed(() =>
   options.value.some(({ value }) => value === chosenGroup.value) ? chosenGroup.value : ALL_CONNECTIONS
 );
 const view = computed(() => qualityMetrics(days.value, previous.data.value?.quality ?? null, group.value));
-const words = computed(() => periodWords(range.value, view.value.axis));
+const metrics = computed(() => withUnfinishedDay(view.value.metrics, endsToday(view.value.axis.at(-1))));
+const cut = computed(() => cutToCap(range.value, view.value.axis));
+const words = computed(() => periodWords(range.value, view.value.axis, cut.value));
 const chosenMetric = ref('');
 const metric = computed<QualityMetricId>(
   () => QUALITY_METRICS.find((item) => item.id === chosenMetric.value)?.id ?? 'good'
@@ -56,18 +70,26 @@ const hasSamples = computed(() =>
         size="sm"
         @update:model-value="chosenGroup = $event ?? ALL_CONNECTIONS"
       />
-      <Button href="/calls" variant="outline" size="sm">Потери, джиттер и задержка в звонках</Button>
+      <Button
+        v-if="canRooms"
+        :href="pathOf({ tab: 'calls', accountId: null })"
+        variant="outline"
+        size="sm"
+        @click="openCalls"
+        >Потери, джиттер и задержка в звонках</Button
+      >
     </div>
     <EmptyState v-if="!days.length" title="Нет дневных данных о качестве связи" compact />
     <template v-else>
       <MetricExplorer
         v-model="chosenMetric"
         label="Показатели связи"
-        :metrics="view.metrics"
+        :metrics="metrics"
         :labels="view.axis.map(formatDay)"
         :period="words.period"
         :legend="words.legend"
       />
+      <p v-if="cut" class="admin-metric-note">{{ CUT_NOTE }}</p>
       <p v-if="!hasSamples" class="admin-metric-note">Нет замеров за выбранный период.</p>
       <Disclosure title="По дням" :count="days.length">
         <p class="admin-metric-note">

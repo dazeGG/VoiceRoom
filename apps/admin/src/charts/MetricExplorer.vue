@@ -4,7 +4,14 @@ import { MetricPicker, type MetricPickerOption } from '@voiceroom/ui-kit/compone
 import { BigNumber } from '../ui';
 import TimeChart from './TimeChart.vue';
 import type { ChartSeries } from './chart-series.ts';
-import { aggregate, changeText, hasData, type ExplorerMetric } from './metric-explorer.ts';
+import {
+  aggregate,
+  changeText,
+  comparedFigures,
+  hasData,
+  UNFINISHED_DAY_NOTE,
+  type ExplorerMetric
+} from './metric-explorer.ts';
 
 const NO_DATA = 'Нет данных';
 
@@ -31,10 +38,10 @@ const selected = computed(() => props.metrics.find((metric) => metric.id === sel
 
 function describe(metric: ExplorerMetric) {
   const current = aggregate(metric.current, metric.mode);
-  const previous = aggregate(metric.previous, metric.mode);
+  const compared = comparedFigures(metric);
   return {
     value: current === null ? NO_DATA : metric.format(current),
-    change: changeText(current, previous, metric.changeUnit)
+    change: compared ? changeText(compared.current, compared.previous, metric.changeUnit) : null
   };
 }
 
@@ -65,7 +72,16 @@ const view = computed(() => {
       dashed: true
     });
   }
-  return { metric, value, change, legend, series, hasData: hasData(metric), hasPrevious: series.length > 1 };
+  return {
+    metric,
+    value,
+    change,
+    legend,
+    series,
+    hasData: hasData(metric),
+    hasPrevious: series.length > 1,
+    withoutToday: Boolean(change && metric.unfinishedLast)
+  };
 });
 
 function known(values: readonly (number | null)[] | undefined): boolean {
@@ -97,6 +113,7 @@ function choose(id: string): void {
             :against="view.change ? 'к прошлому периоду' : undefined"
           />
           <p v-if="view.hasData && view.hasPrevious" class="admin-explorer__legend">
+            <span v-if="view.withoutToday">{{ UNFINISHED_DAY_NOTE }}</span>
             <span class="admin-explorer__key"
               ><span class="admin-explorer__swatch" aria-hidden="true" />{{ view.legend.current }}</span
             >

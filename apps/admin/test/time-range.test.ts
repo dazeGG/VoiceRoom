@@ -6,6 +6,7 @@ import {
   SYSTEM_PRESETS,
   fromInputValue,
   moscowDay,
+  previousProductQuery,
   previousRange,
   productQuery,
   rangeLabel,
@@ -28,7 +29,11 @@ test('spans turn into the days and moments the server is asked for', () => {
     to: '2026-10-16'
   });
   expect(
-    productQuery({ kind: 'custom', from: Date.parse('2026-10-01T09:00:00Z'), to: now }, PRODUCT_PRESETS, now)
+    productQuery(
+      { kind: 'custom', from: new Date(2026, 9, 1, 12).getTime(), to: new Date(2026, 9, 16, 12).getTime() },
+      PRODUCT_PRESETS,
+      now
+    )
   ).toEqual({
     from: '2026-10-01',
     to: '2026-10-16'
@@ -58,16 +63,13 @@ test('a span is named, and an input value round-trips through a moment', () => {
 
 test('the range before a range is as long and ends where the other begins', () => {
   const now = Date.parse('2026-10-16T10:00:00Z');
-  const before = (range: Parameters<typeof previousRange>[0]) => {
-    const previous = previousRange(range, PRODUCT_PRESETS, now);
-    return previous && productQuery(previous, PRODUCT_PRESETS, now);
-  };
+  const before = (range: Parameters<typeof previousRange>[0]) => previousProductQuery(range, PRODUCT_PRESETS, now);
   // The last 7 days are the 10th to the 16th; the seven before are the 3rd to the 9th.
   expect(before({ kind: 'preset', id: '7d' })).toEqual({ from: '2026-10-03', to: '2026-10-09' });
   expect(before({ kind: 'preset', id: '30d' })).toEqual({ from: '2026-08-18', to: '2026-09-16' });
   // Nothing comes before «Всё время», and an unknown choice has no length.
-  expect(previousRange({ kind: 'preset', id: 'all' }, PRODUCT_PRESETS, now)).toBeNull();
-  expect(previousRange({ kind: 'preset', id: 'gone' }, PRODUCT_PRESETS, now)).toBeNull();
+  expect(before({ kind: 'preset', id: 'all' })).toBeNull();
+  expect(before({ kind: 'preset', id: 'gone' })).toBeNull();
   // One's own days: the 1st to the 10th is ten days, so the 21st to the 30th of September come before.
   expect(
     before({ kind: 'custom', from: new Date(2026, 9, 1, 12).getTime(), to: new Date(2026, 9, 10, 12).getTime() })

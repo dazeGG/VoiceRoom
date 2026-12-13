@@ -175,6 +175,19 @@
     }
   }
 
+  // With no conversation open there is nothing below the list: it takes the room, not a quarter of it.
+  .admin-support--idle {
+    .admin-support__list {
+      max-block-size: none;
+      flex: 1 1 auto;
+      border-block-end: 0;
+    }
+
+    .admin-support-chat {
+      display: none;
+    }
+  }
+
   .admin-support-chat {
     flex: 1;
     gap: var(--space-8);
