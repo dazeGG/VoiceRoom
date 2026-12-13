@@ -57,3 +57,17 @@ test('messages reject unsupported versions, commands and extra data', () => {
     active: true
   });
 });
+test('a site may name the room and the guest; a malformed room key is refused', () => {
+  const entry = { roomKey: 'k'.repeat(32), name: 'Маша', autoJoin: true };
+  const fields = (value: unknown) =>
+    new URLSearchParams({
+      config: encodeWidgetConfig(defaultWidgetConfig),
+      parentOrigin: 'https://school.test',
+      nonce: 'ab'.repeat(24),
+      entry: JSON.stringify(value)
+    });
+  assert.deepEqual(parseWidgetBootstrap(`#${fields(entry)}`).entry, entry);
+  for (const invalid of [{ ...entry, roomKey: 'short' }, { ...entry, roomKey: `${entry.roomKey} ` }, { name: 'Маша' }])
+    assert.throws(() => parseWidgetBootstrap(`#${fields(invalid)}`));
+  assert.throws(() => parseWidgetBootstrap(`#${fields(entry)}&entry=%7B%7D`));
+});

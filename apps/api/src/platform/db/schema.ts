@@ -959,6 +959,7 @@ export interface Rooms {
   room_icon_key: Generated<string>;
   updated_at: Generated<Timestamp>;
   widget_chat_enabled: Generated<boolean>;
+  widget_key_hash: string | null;
 }
 
 export interface RoomServerMutes {

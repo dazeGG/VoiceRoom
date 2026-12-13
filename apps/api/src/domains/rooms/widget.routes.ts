@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import {
@@ -24,10 +25,21 @@ export function registerWidgetRoomRoutes(
     {
       schema: {
         body: WidgetCreateRoomBody,
-        response: { 201: WidgetRoomCreated, '4xx': RoomFailure, 503: RoomFailure }
+        response: { 200: WidgetRoomCreated, 201: WidgetRoomCreated, '4xx': RoomFailure, 503: RoomFailure }
       }
     },
     async (request, reply) => {
+      const opened = (roomId: string) => ({
+        ok: true as const,
+        roomId,
+        chat: false,
+        maxRoomPeers: deps.maxRoomPeers
+      });
+      const { roomKey } = request.body;
+      const widgetKeyHash = roomKey && createHash('sha256').update(roomKey).digest('hex');
+      // Joining a room that is already open costs its guests neither quota nor proof.
+      const existing = widgetKeyHash ? await deps.rooms.claimKeyedRoom(widgetKeyHash) : null;
+      if (existing) return reply.code(200).send(opened(existing.id));
       const ip = ctx.clientIp(request.raw);
       const rate = deps.createLimiter.check(ip);
       if (!rate.allowed)
@@ -43,18 +55,14 @@ export function registerWidgetRoomRoutes(
         ownerId: null,
         name: '',
         kind: 'widget',
-        widgetChatEnabled: false
+        widgetChatEnabled: false,
+        ...(widgetKeyHash ? { widgetKeyHash } : {})
       });
       if (created.status === 'quota_exceeded')
         return reply.code(429).send(failure('Too many temporary rooms', { code: 'temporary_room_quota' }));
       if (created.status !== 'created')
         return reply.code(503).send(failure('Room capacity unavailable', { code: 'room_full' }));
-      return reply.code(201).send({
-        ok: true as const,
-        roomId: created.room.id,
-        chat: false,
-        maxRoomPeers: deps.maxRoomPeers
-      });
+      return reply.code(201).send(opened(created.room.id));
     }
   );
   app.get(

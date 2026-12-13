@@ -185,6 +185,22 @@ export function createWidgetSession({
     error.value = reason instanceof Error ? reason.message : 'Не удалось подключиться';
   }
 
+  async function openRoom(signal: AbortSignal, roomKey?: string): Promise<string> {
+    const request = async (proof?: Awaited<ReturnType<typeof widgetProof>>) => {
+      const body = { chat: false, ...(roomKey ? { roomKey } : {}), ...(proof ? { proof } : {}) };
+      return (await widgetRequest('/api/widget/rooms', WidgetRoomCreated, body, signal)).roomId;
+    };
+    if (roomKey) {
+      try {
+        // Somebody may already be there, and then no proof is needed.
+        return await request();
+      } catch (reason) {
+        if (!(reason instanceof WidgetApiError && reason.code === 'pow_required')) throw reason;
+      }
+    }
+    return request(await widgetProof(signal));
+  }
+
   async function enter(resolveCode: (signal: AbortSignal) => Promise<string>): Promise<void> {
     if (busy.value || joined.value) return;
     leave();
@@ -232,17 +248,8 @@ export function createWidgetSession({
   return {
     ports,
     entry,
-    create: () =>
-      enter(async (signal) => {
-        const proof = await widgetProof(signal);
-        const room = await widgetRequest(
-          '/api/widget/rooms',
-          WidgetRoomCreated,
-          { chat: false, ...(proof ? { proof } : {}) },
-          signal
-        );
-        return room.roomId;
-      }),
+    create: () => enter((signal) => openRoom(signal)),
+    meet: (roomKey: string) => enter((signal) => openRoom(signal, roomKey)),
     join: (code: string) => enter(async () => code.trim()),
     leave,
     dispose: leave,
