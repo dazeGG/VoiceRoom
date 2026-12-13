@@ -10,7 +10,7 @@ import { toDate, toMillis } from '../../platform/epoch-millis.ts';
 import type { RoomKind, RoomSurface } from './room-surface.policy.ts';
 
 /** A room row, plus the per-user columns some listings add. */
-type OptionalRoomColumns = 'kind' | 'widget_chat_enabled' | 'media_region' | 'media_revision';
+type OptionalRoomColumns = 'kind' | 'widget_chat_enabled' | 'widget_key_hash' | 'media_region' | 'media_revision';
 
 export type RoomRow = Omit<Selectable<Rooms>, OptionalRoomColumns> &
   Partial<Pick<Selectable<Rooms>, OptionalRoomColumns>> & {
@@ -87,16 +87,32 @@ async function countOwnedStaticRooms(db: Database, userId: string): Promise<numb
   return row?.count || 0;
 }
 
-async function countTemporaryRoomsForIp(db: Database, creatorIp: string): Promise<number> {
+/** Rooms a site opened by key have their own allowance: a key means one known meeting, not another free room. */
+async function countTemporaryRoomsForIp(db: Database, creatorIp: string, keyed: boolean): Promise<number> {
   const row = await db
     .selectFrom('rooms')
     .select(countAll)
     .where('creator_ip', '=', creatorIp)
+    .where('widget_key_hash', keyed ? 'is not' : 'is', null)
     .where('deleted_at', 'is', null)
     .where('is_static', '=', false)
     .where('kind', '!=', 'call')
     .executeTakeFirst();
   return row?.count || 0;
+}
+
+/** The live room of a key. An empty one starts its idle time again, so it outlives the join that follows. */
+async function claimKeyedRoom(db: Database, widgetKeyHash: string, now: number): Promise<StoredRoom | null> {
+  const row = await db
+    .updateTable('rooms')
+    .set({
+      empty_since: sql<Date | null>`CASE WHEN empty_since IS NULL THEN NULL ELSE ${toDate(now)}::timestamptz END`
+    })
+    .where('widget_key_hash', '=', widgetKeyHash)
+    .where('deleted_at', 'is', null)
+    .returningAll()
+    .executeTakeFirst();
+  return mapRoomOrNull(row);
 }
 
 async function countLiveRooms(db: Database): Promise<number> {
@@ -118,6 +134,7 @@ async function countLiveTemporaryRooms(db: Database): Promise<number> {
 type NewRoom = {
   kind: RoomKind;
   widgetChatEnabled: boolean;
+  widgetKeyHash?: string | null;
   id: string;
   creatorIp: string;
   isStatic: boolean;
@@ -138,6 +155,7 @@ function insertRoom(db: Database, room: NewRoom) {
       id: room.id,
       kind: room.kind,
       widget_chat_enabled: room.widgetChatEnabled,
+      ...(room.widgetKeyHash ? { widget_key_hash: room.widgetKeyHash } : {}),
       creator_ip: room.creatorIp,
       is_static: room.isStatic,
       owner_id: room.ownerId,
@@ -216,10 +234,12 @@ export function createRoomRepository({ db, roomIdleTtlMs = 15 * 60 * 1000 }: { d
     creatorIp,
     kind = 'main',
     widgetChatEnabled = false,
+    widgetKeyHash = null,
     isStatic = false,
     ownerId = null,
     name = '',
     mediaRegion,
+    maxKeyedRoomsPerIp = 0,
     maxOwnedStaticRoomsPerUser = 3,
     maxQuotaRoomsPerIp = 0,
     maxRooms = 100,
@@ -230,10 +250,12 @@ export function createRoomRepository({ db, roomIdleTtlMs = 15 * 60 * 1000 }: { d
     creatorIp?: unknown;
     kind?: RoomSurface;
     widgetChatEnabled?: boolean;
+    widgetKeyHash?: string | null;
     isStatic?: boolean;
     ownerId?: string | null;
     name?: unknown;
     mediaRegion?: RoomMediaRegion;
+    maxKeyedRoomsPerIp?: number;
     maxOwnedStaticRoomsPerUser?: number;
     maxQuotaRoomsPerIp?: number;
     maxRooms?: number;
@@ -257,8 +279,14 @@ export function createRoomRepository({ db, roomIdleTtlMs = 15 * 60 * 1000 }: { d
           return { room: null, status: 'quota_exceeded' };
         }
       }
-      if (!isStatic && maxTempRoomsPerIp > 0) {
-        if ((await countTemporaryRoomsForIp(trx, normalizedCreatorIp)) >= maxTempRoomsPerIp) {
+      if (widgetKeyHash) {
+        // Two guests may arrive together; the second one gets the room of the first.
+        const existing = await claimKeyedRoom(trx, widgetKeyHash, now);
+        if (existing) return { room: existing, status: 'created' };
+      }
+      const maxRoomsPerIp = widgetKeyHash ? maxKeyedRoomsPerIp : maxTempRoomsPerIp;
+      if (!isStatic && maxRoomsPerIp > 0) {
+        if ((await countTemporaryRoomsForIp(trx, normalizedCreatorIp, Boolean(widgetKeyHash))) >= maxRoomsPerIp) {
           return { room: null, status: 'quota_exceeded' };
         }
       }
@@ -274,6 +302,7 @@ export function createRoomRepository({ db, roomIdleTtlMs = 15 * 60 * 1000 }: { d
         id,
         kind,
         widgetChatEnabled,
+        widgetKeyHash,
         creatorIp: normalizedCreatorIp,
         isStatic: Boolean(isStatic),
         ownerId: ownerId || null,
@@ -450,7 +479,7 @@ export function createRoomRepository({ db, roomIdleTtlMs = 15 * 60 * 1000 }: { d
   }
 
   function countQuotaRoomsForIp(creatorIp: unknown): Promise<number> {
-    return countTemporaryRoomsForIp(db, typeof creatorIp === 'string' ? creatorIp : '');
+    return countTemporaryRoomsForIp(db, typeof creatorIp === 'string' ? creatorIp : '', false);
   }
 
   async function countOwnedStaticRoomsForUser(userId: string | null | undefined): Promise<number> {
@@ -603,6 +632,7 @@ export function createRoomRepository({ db, roomIdleTtlMs = 15 * 60 * 1000 }: { d
   }
 
   return {
+    claimKeyedRoom: (widgetKeyHash: string, now: number = Date.now()) => claimKeyedRoom(db, widgetKeyHash, now),
     isWidgetAdmissionEnabled,
     countEmptyRoomsForIp,
     countOwnedStaticRoomsForUser,

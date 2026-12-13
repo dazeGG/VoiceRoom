@@ -3,14 +3,27 @@ import {
   DEFAULT_WIDGET_WIDTH,
   decodeWidgetEmbedConfig,
   encodeWidgetConfig,
+  parseWidgetEntry,
   parseWidgetMessage,
-  widgetOrigin
+  widgetOrigin,
+  type WidgetEntry
 } from '@voiceroom/shared/contracts/widget';
 import { createWidgetLauncher } from '@voiceroom/ui-kit/components/widget-launcher';
 import { createWidgetFrameExpansion } from '@voiceroom/ui/widget-frame-expansion';
 
+function readEntry({ roomKey, guestName, autoJoin }: DOMStringMap): WidgetEntry | null {
+  if (roomKey === undefined) return null;
+  const name = guestName?.trim();
+  return parseWidgetEntry({
+    roomKey,
+    ...(name ? { name } : {}),
+    ...(autoJoin === undefined ? {} : { autoJoin: true })
+  });
+}
+
 export function mountWidget(container: HTMLElement, serviceOrigin: string): () => void {
   const config = decodeWidgetEmbedConfig(container.dataset.config ?? '');
+  const entry = readEntry(container.dataset);
   const origin = widgetOrigin(serviceOrigin);
   const parentOrigin = widgetOrigin(window.location.origin);
   const nonce = Array.from(crypto.getRandomValues(new Uint8Array(24)), (byte) =>
@@ -24,6 +37,7 @@ export function mountWidget(container: HTMLElement, serviceOrigin: string): () =
       : 'microphone; camera; autoplay; clipboard-write';
   frame.referrerPolicy = 'no-referrer';
   const fragment = new URLSearchParams({ config: encodeWidgetConfig(config), parentOrigin, nonce });
+  if (entry) fragment.set('entry', JSON.stringify(entry));
   frame.src = `${origin}/embed/v1#${fragment}`;
   const width = config.width ? `${config.width}px` : `var(--voiceroom-width,${DEFAULT_WIDGET_WIDTH}px)`;
   const height = config.height ? `${config.height}px` : `var(--voiceroom-height,${DEFAULT_WIDGET_HEIGHT}px)`;

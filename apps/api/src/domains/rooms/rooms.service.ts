@@ -16,14 +16,17 @@ export type CreateRoomResult =
 export interface RoomsStore {
   roomIdExists?(roomId: string): Promise<boolean>;
   getRoom(roomId: string): Promise<StoredRoom | null>;
+  claimKeyedRoom(widgetKeyHash: string): Promise<StoredRoom | null>;
   createRoomWithQuota(input: {
     kind?: RoomSurface;
     widgetChatEnabled?: boolean;
+    widgetKeyHash?: string;
     creatorIp: string;
     isStatic: boolean;
     ownerId: string | null;
     name: string;
     mediaRegion?: RoomMediaRegion;
+    maxKeyedRoomsPerIp?: number;
     maxOwnedStaticRoomsPerUser: number;
     maxRooms: number;
     maxTempRoomsPerIp: number;
@@ -37,6 +40,8 @@ export interface RoomLimits {
   maxRooms: number;
   maxOwnedStaticRoomsPerUser: number;
   maxTempRoomsPerIp: number;
+  /** Live rooms opened by site keys; 0 or absent means no limit. */
+  maxKeyedRoomsPerIp?: number;
 }
 
 export interface RoomsServiceDeps {
@@ -69,6 +74,7 @@ export function createRoomCreation(
   async function createRoom(input: {
     kind?: RoomSurface;
     widgetChatEnabled?: boolean;
+    widgetKeyHash?: string;
     creatorIp: string;
     isStatic: boolean;
     ownerId: string | null;
@@ -81,6 +87,7 @@ export function createRoomCreation(
     return deps.store().createRoomWithQuota({
       ...room,
       ...(mediaRegion ? { mediaRegion } : {}),
+      ...(deps.limits.maxKeyedRoomsPerIp ? { maxKeyedRoomsPerIp: deps.limits.maxKeyedRoomsPerIp } : {}),
       maxOwnedStaticRoomsPerUser: deps.limits.maxOwnedStaticRoomsPerUser,
       maxRooms: deps.limits.maxRooms,
       maxTempRoomsPerIp: deps.limits.maxTempRoomsPerIp,
@@ -122,7 +129,13 @@ export function createRoomsService(deps: RoomsServiceDeps) {
     return { status: 'deleted' };
   }
 
-  return { createRoom, checkOwner, rename, remove };
+  return {
+    createRoom,
+    claimKeyedRoom: (widgetKeyHash: string) => deps.store().claimKeyedRoom(widgetKeyHash),
+    checkOwner,
+    rename,
+    remove
+  };
 }
 
 export type RoomsService = ReturnType<typeof createRoomsService>;

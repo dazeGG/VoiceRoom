@@ -104,7 +104,8 @@ export function createDomainServices(deps: DomainServiceDeps) {
     limits: {
       maxRooms: config.MAX_ROOMS,
       maxOwnedStaticRoomsPerUser: config.MAX_STATIC_ROOMS_PER_USER,
-      maxTempRoomsPerIp: config.MAX_TEMP_ROOMS_PER_IP
+      maxTempRoomsPerIp: config.MAX_TEMP_ROOMS_PER_IP,
+      maxKeyedRoomsPerIp: config.MAX_KEYED_ROOMS_PER_IP
     },
     announceRoomUpdate: (roomId, room) => hub.roomLifecycle.announceRoomUpdate(roomId, room),
     finishRoomDeletion: (roomId, options) => hub.roomLifecycle.finishRoomDeletion(roomId, options)
