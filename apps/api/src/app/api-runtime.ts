@@ -28,6 +28,7 @@ import {
   resolveCursorHmacKeys as resolveCursorHmacKeysFor
 } from './config.ts';
 import { registerApiRoutes } from './api-routes.ts';
+import { LOG_EVENTS } from '../lib/log-events.ts';
 import { createLogger, hashIp } from '../lib/logger.ts';
 import { getClientIp } from '../lib/rate-limit.ts';
 import { createRateLimits } from './rate-limits.ts';
@@ -516,7 +517,12 @@ export function createApiRuntime({
           pool,
           role: 'api',
           quiesce: () => hub.reconcileWidgetAdmission(true),
-          lost: () => hub.invalidateWidgetConnections()
+          lost: () => hub.invalidateWidgetConnections(),
+          tookOver: () =>
+            appLogger.warn(
+              { evt: LOG_EVENTS.WIDGET_OWNER_TAKEN_OVER, role: 'api' },
+              'took over widgets from an owner that ended without releasing them'
+            )
         });
         await widgetOwner.start();
       }

@@ -19,8 +19,13 @@ async function fixture(t: TestContext) {
       await database.cleanup();
     }
   });
-  function owner(role: WidgetOwnerRole, quiesce = async () => true, lost: () => void = () => undefined) {
-    const next = createWidgetRuntimeOwner({ pool: database.pool, role, quiesce, lost });
+  function owner(
+    role: WidgetOwnerRole,
+    quiesce = async () => true,
+    lost: () => void = () => undefined,
+    options: Partial<Parameters<typeof createWidgetRuntimeOwner>[0]> = {}
+  ) {
+    const next = createWidgetRuntimeOwner({ pool: database.pool, role, quiesce, lost, ...options });
     owners.push(next);
     return next;
   }
@@ -37,7 +42,16 @@ async function fixture(t: TestContext) {
     assert.ok(result.rows[0]);
     return result.rows[0].generation;
   }
-  return { ...database, owner, enable, acknowledgment };
+  /** Ends the database session of an owner, as a crash of its process does. */
+  async function endSession(role: WidgetOwnerRole) {
+    const row = await database.pool.query<{ pid: number }>(
+      'SELECT backend_pid AS pid FROM widget_runtime_owners WHERE role=$1',
+      [role]
+    );
+    assert.ok(row.rows[0]);
+    await database.pool.query('SELECT pg_terminate_backend($1)', [row.rows[0].pid]);
+  }
+  return { ...database, owner, enable, acknowledgment, endSession };
 }
 
 test('only one owner per role may authorize widgets while API and gate remain independent', async (t) => {
@@ -126,7 +140,7 @@ test('failed quiescence cannot acknowledge recovery and clean stop permits a fre
   assert.equal(await f.acknowledgment('api'), '0');
 });
 
-test('lost owner connection fails closed without silently taking over an unquiesced predecessor', async (t) => {
+test('lost owner connection fails closed and the row is left to its owner during the grace', async (t) => {
   const f = await fixture(t);
   await f.enable();
   const lost = Promise.withResolvers<void>();
@@ -136,12 +150,7 @@ test('lost owner connection fails closed without silently taking over an unquies
     () => lost.resolve()
   );
   await api.start();
-  const row = await f.pool.query<{ pid: number }>(
-    'SELECT backend_pid AS pid FROM widget_runtime_owners WHERE role=$1',
-    ['api']
-  );
-  assert.ok(row.rows[0]);
-  await f.pool.query('SELECT pg_terminate_backend($1)', [row.rows[0].pid]);
+  await f.endSession('api');
   await lost.promise;
   assert.equal(api.valid(), false);
   assert.equal(await api.capture(), null);
@@ -157,6 +166,92 @@ test('lost owner connection fails closed without silently taking over an unquies
     ['api']
   );
   assert.equal(retained.rows[0]?.owner_id, api.id);
+});
+
+test('a new process takes over a row whose owner crashed, only after the grace', async (t) => {
+  const f = await fixture(t);
+  await f.enable();
+  const crashed = '11111111-1111-4111-8111-111111111111';
+  await f.pool.query(
+    "UPDATE widget_runtime_owners SET owner_id=$1,backend_pid=1,acknowledged_generation=0 WHERE role='api'",
+    [crashed]
+  );
+  let time = 1_000_000;
+  let takeovers = 0;
+  const api = f.owner('api', undefined, undefined, { now: () => time, tookOver: () => (takeovers += 1) });
+  assert.equal(await api.start(), false);
+  time += 14_000;
+  await api.tick();
+  assert.equal(await api.capture(), null);
+  assert.equal(takeovers, 0);
+  time += 1_000;
+  await api.tick();
+  assert.equal(await api.capture(), '0');
+  assert.equal(takeovers, 1);
+  assert.equal(await f.acknowledgment('api'), null, 'the acknowledgement of the crashed owner must not survive');
+});
+
+test('a row taken by another owner during the grace starts the wait again', async (t) => {
+  const f = await fixture(t);
+  await f.enable();
+  const claimBy = (id: string) =>
+    f.pool.query("UPDATE widget_runtime_owners SET owner_id=$1,backend_pid=1 WHERE role='api'", [id]);
+  await claimBy('11111111-1111-4111-8111-111111111111');
+  let time = 1_000_000;
+  const api = f.owner('api', undefined, undefined, { now: () => time });
+  await api.start();
+  await claimBy('22222222-2222-4222-8222-222222222222');
+  time += 20_000;
+  await api.tick();
+  assert.equal(await api.capture(), null);
+  time += 15_000;
+  await api.tick();
+  assert.equal(await api.capture(), '0');
+});
+
+test('an owner that lost its session serves widgets again only after its own are quiesced', async (t) => {
+  const f = await fixture(t);
+  await f.enable();
+  const lost = Promise.withResolvers<void>();
+  let time = 1_000_000;
+  let clean = false;
+  const api = f.owner(
+    'api',
+    async () => clean,
+    () => lost.resolve(),
+    { now: () => time }
+  );
+  assert.equal(await api.start(), true);
+  await f.endSession('api');
+  await lost.promise;
+  time += 2_000;
+  await api.tick();
+  time += 20_000;
+  await api.tick();
+  assert.equal(await api.capture(), null, 'widgets that are not quiesced block the return');
+  clean = true;
+  time += 2_000;
+  await api.tick();
+  assert.equal(await api.capture(), '0');
+});
+
+test('an owner whose confirmation hangs stops serving widgets', async (t) => {
+  const f = await fixture(t);
+  await f.enable();
+  const lost = Promise.withResolvers<void>();
+  const api = f.owner('api', undefined, () => lost.resolve(), { confirmationTimeoutMs: 200 });
+  assert.equal(await api.start(), true);
+  const blocker = await f.pool.connect();
+  try {
+    await blocker.query('BEGIN');
+    await blocker.query('LOCK TABLE widget_runtime_owners IN ACCESS EXCLUSIVE MODE');
+    await assert.rejects(api.allows('0'), /timeout/i);
+    await lost.promise;
+    assert.equal(api.valid(), false);
+  } finally {
+    await blocker.query('ROLLBACK');
+    blocker.release();
+  }
 });
 
 test('operator recovery cannot accept stale empty occupancy and an earlier owner acknowledgment', async (t) => {
