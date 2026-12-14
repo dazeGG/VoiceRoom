@@ -13,8 +13,9 @@ const MAX_KEPT = 50;
 export function createReportGate<T>({
   keepMs = KEEP_MS,
   maxWaiting = MAX_WAITING,
+  maxKept = MAX_KEPT,
   now = Date.now
-}: { keepMs?: number; maxWaiting?: number; now?: () => number } = {}) {
+}: { keepMs?: number; maxWaiting?: number; maxKept?: number; now?: () => number } = {}) {
   const pending = new Map<string, Promise<T>>();
   const kept = new Map<string, { value: T; until: number }>();
   let last: Promise<unknown> = Promise.resolve();
@@ -22,7 +23,7 @@ export function createReportGate<T>({
   function keep(key: string, value: T): void {
     for (const [other, { until }] of kept) if (until <= now()) kept.delete(other);
     const oldest = kept.keys().next();
-    if (kept.size >= MAX_KEPT && !oldest.done) kept.delete(oldest.value);
+    if (kept.size >= maxKept && !oldest.done) kept.delete(oldest.value);
     kept.set(key, { value, until: now() + keepMs });
   }
 

@@ -89,3 +89,25 @@ test('a failed report is not kept and does not block the next one', async () => 
   await finish('a');
   assert.equal(await retried, 'a');
 });
+
+test('a new report takes the place of an expired one first, then of the oldest', async () => {
+  let now = 0;
+  const gate = createReportGate<string>({ keepMs: 1000, maxKept: 2, now: () => now });
+  const built: string[] = [];
+  const read = (name: string) =>
+    gate(name, () => {
+      built.push(name);
+      return Promise.resolve(name);
+    });
+  await read('a');
+  now = 500;
+  await read('b');
+  now = 1000;
+  await read('c');
+  await read('b');
+  assert.deepEqual(built, ['a', 'b', 'c']);
+  await read('d');
+  await read('c');
+  await read('b');
+  assert.deepEqual(built, ['a', 'b', 'c', 'd', 'b']);
+});
