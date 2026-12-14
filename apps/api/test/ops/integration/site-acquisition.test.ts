@@ -208,8 +208,8 @@ test(
     assert.equal(sum('visits'), first.visits);
     assert.equal(sum('downloadClicks'), first.download.clicks);
     assert.equal(sum('browserClicks'), first.openInBrowser.clicks);
-    assert.equal(first.days[0]?.visits, 2);
-    assert.ok(first.days.slice(1).every((day) => day.visits === null));
+    assert.equal(first.days.at(-1)?.visits, 2);
+    assert.ok(first.days.slice(0, -1).every((day) => day.visits === null));
     assert.deepEqual(first.download, { clicks: 2, visits: 1, rate: 0.5 });
     assert.deepEqual(first.openInBrowser, { clicks: 1, visits: 1, rate: 0.5 });
     assert.deepEqual(
