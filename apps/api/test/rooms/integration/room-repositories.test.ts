@@ -128,7 +128,7 @@ test('a created room reads back; avatars change only on live static rooms', { sk
 });
 
 test('a main or widget room can start in moscow and a meeting stays in petersburg', { skip }, async (t) => {
-  const { store } = await setup(t);
+  const { pool, store } = await setup(t);
   const moscow = await store.createRoomWithQuota({
     roomId: 'msk',
     creatorIp: 'ip',
@@ -138,6 +138,9 @@ test('a main or widget room can start in moscow and a meeting stays in petersbur
   assert.equal(moscow.status, 'created');
   assert.equal(moscow.room?.mediaRegion, 'moscow');
   assert.equal(moscow.room?.mediaRevision, 0);
+  await pool.query(
+    'UPDATE widget_boundary_activation SET widget_boundary_required = true, widget_admission_enabled = true'
+  );
   const widget = await store.createRoom({ roomId: 'widget', kind: 'widget', mediaRegion: 'moscow' });
   assert.equal(widget.mediaRegion, 'moscow');
   const meet = await store.createRoom({ roomId: 'meeting', kind: 'meet', mediaRegion: 'moscow' });

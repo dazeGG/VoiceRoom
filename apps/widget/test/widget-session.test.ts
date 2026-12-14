@@ -112,7 +112,11 @@ class FakeSocket extends EventTarget {
 
 function setup(camera = true, mediaRegion?: 'moscow' | 'spb' | 'auto') {
   const setCallActive = vi.fn<(active: boolean) => void>();
-  const session = createWidgetSession({ camera, mediaRegion, setCallActive });
+  const session = createWidgetSession({
+    camera,
+    ...(mediaRegion ? { mediaRegion } : {}),
+    setCallActive
+  });
   sessions.push(session);
   return { session, setCallActive };
 }
