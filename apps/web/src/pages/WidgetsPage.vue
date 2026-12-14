@@ -440,6 +440,7 @@ async function copyCode() {
                         status="В комнате"
                         quality="good"
                         :camera-allowed="cameraAllowed"
+                        :screen-allowed="cameraAllowed"
                         :expandable="true"
                         :expanded="demoExpanded"
                         :floating="config.mode === 'floating'"

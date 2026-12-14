@@ -12,7 +12,7 @@ type SurfaceCeiling = Omit<RoomCapabilities, 'maxPeers'> & { guestOnly: boolean;
 
 export const ROOM_SURFACE_CEILINGS: Readonly<Record<RoomSurface, Readonly<SurfaceCeiling>>> = {
   main: { screenShare: true, camera: true, chat: 'persistent', guestOnly: false, requiresWidgetOwner: false },
-  widget: { screenShare: false, camera: true, chat: 'none', guestOnly: true, requiresWidgetOwner: true },
+  widget: { screenShare: true, camera: true, chat: 'none', guestOnly: true, requiresWidgetOwner: true },
   meet: { screenShare: true, camera: true, chat: 'ephemeral', guestOnly: true, requiresWidgetOwner: false }
 };
 

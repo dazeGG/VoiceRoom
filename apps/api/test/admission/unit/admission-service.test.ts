@@ -700,7 +700,7 @@ test('mute permissions and "already gone" classification', () => {
 });
 
 test('server mute stays inside the declared grant and the surface ceiling', () => {
-  const { CAMERA, MICROPHONE, SCREEN_SHARE } = TrackSource;
+  const { CAMERA, MICROPHONE, SCREEN_SHARE, SCREEN_SHARE_AUDIO } = TrackSource;
   // Muting drops only the microphone from what the participant was granted.
   const muted = resolveServerMutePermission({ canPublishSources: [MICROPHONE, CAMERA, SCREEN_SHARE] }, true, 'meet');
   assert.deepEqual(
@@ -715,7 +715,7 @@ test('server mute stays inside the declared grant and the surface ceiling', () =
   assert.deepEqual([silent.canPublish, silent.canPublishSources], [false, []]);
   // A grant without a source list falls back to the surface ceiling.
   const malformed = resolveServerMutePermission({}, true, 'widget');
-  assert.deepEqual(malformed.canPublishSources, [CAMERA]);
+  assert.deepEqual(malformed.canPublishSources, [CAMERA, SCREEN_SHARE, SCREEN_SHARE_AUDIO]);
 });
 
 test('live widget mute and unmute preserve the camera and data denial', async () => {
@@ -759,7 +759,14 @@ test('live widget unmute intersects legacy and overbroad grants with the widget 
     });
     const result = await admin.setParticipantMuted('widget-room', 'peer', false, 'widget');
     assert.deepEqual(result, { status: 'applied' });
-    assert.deepEqual(updates, [[sources.length ? [CAMERA, MICROPHONE] : [MICROPHONE, CAMERA], false]]);
+    assert.deepEqual(updates, [
+      [
+        sources.length
+          ? [CAMERA, SCREEN_SHARE, SCREEN_SHARE_AUDIO, MICROPHONE]
+          : [MICROPHONE, CAMERA, SCREEN_SHARE, SCREEN_SHARE_AUDIO],
+        false
+      ]
+    ]);
   }
 });
 
@@ -880,7 +887,7 @@ test('widget admission derives its narrow media sources from trusted scope and r
   assert.deepEqual(await widget.service.admit(request()), { status: 'refused', reason: 'room_not_found' });
   assert.equal(widget.calls.issued.length, 0);
   assert.equal((await widget.service.admit(request({ surface: 'widget' }))).status, 'issued');
-  assert.equal(widget.calls.issued[0]?.canPublishScreen, false);
+  assert.equal(widget.calls.issued[0]?.canPublishScreen, true);
   assert.equal(widget.calls.issued[0]?.canPublishMicrophone, true);
   assert.deepEqual(await widget.service.admit(request({ surface: 'widget', user: { id: 'account' } })), {
     status: 'refused',

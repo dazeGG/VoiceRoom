@@ -92,7 +92,7 @@ import /etc/caddy/sites.d/*.caddy
       defer
       -X-Frame-Options
       import {$WIDGET_POLICY:/etc/caddy/widget-csp.caddy}
-      Permissions-Policy "microphone=(self), camera=(self), display-capture=(), geolocation=(), payment=()"
+      Permissions-Policy "microphone=(self), camera=(self), display-capture=(self), geolocation=(), payment=()"
       Cache-Control "no-cache"
       X-Robots-Tag "noindex"
     }
