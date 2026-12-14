@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { Button, Popover, SegmentControl, TableScroll, TextField } from '@voiceroom/ui-kit/components';
-import GlobalSearch from '../../src/shell/GlobalSearch.vue';
 import Sidebar from '../../src/shell/Sidebar.vue';
 import type { Staff } from '../../src/staff.store.ts';
 import TimeRangePicker from '../../src/TimeRangePicker.vue';
@@ -47,7 +46,6 @@ const range = ref<TimeRange>({ kind: 'preset', id: '7d' });
             </table>
           </TableScroll>
         </Panel>
-        <GlobalSearch />
         <div class="admin-metric-toolbar">
           <Button @click="open = true">Open modal</Button>
           <SegmentControl

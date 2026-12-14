@@ -232,18 +232,20 @@ test('story pauses for urgent dialog without marking seen', async ({ page }) => 
 });
 test('custom range retains unchecked presets until explicit choice', async ({ page }) => {
   await page.goto('http://127.0.0.1:15181/test/browser/');
-  await page.getByRole('button', { name: 'Свой период', exact: true }).click();
+  await page.getByRole('button', { name: '7 дней', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Период', exact: true });
   await dialog.getByLabel('С', { exact: true }).fill('2026-11-01');
   await dialog.getByLabel('По', { exact: true }).fill('2026-11-10');
   await dialog.getByRole('button', { name: 'Показать', exact: true }).click();
   await expect(page.getByLabel('Range', { exact: true })).toHaveText('custom');
-  const group = page.getByRole('radiogroup', { name: 'Период', exact: true });
-  await expect(group.getByRole('radio', { checked: true })).toHaveCount(0);
-  await group.getByRole('radio').first().focus();
+  await page.getByRole('button', { name: /^Период: / }).click();
+  const group = dialog.getByRole('group', { name: 'Готовые периоды', exact: true });
+  await expect(group.getByRole('button').first()).toBeVisible();
+  await expect(group.getByRole('button', { pressed: true })).toHaveCount(0);
+  await group.getByRole('button').first().focus();
   await page.keyboard.press('Tab');
   await expect(page.getByLabel('Range', { exact: true })).toHaveText('custom');
-  await group.getByRole('radio').first().focus();
+  await group.getByRole('button').first().focus();
   await page.keyboard.press('Space');
   await expect(page.getByLabel('Range', { exact: true })).toHaveText('preset');
 });
