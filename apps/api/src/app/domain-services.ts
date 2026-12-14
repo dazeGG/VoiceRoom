@@ -15,6 +15,7 @@ import { createAdminService } from '../domains/admin/admin.service.ts';
 import { createAdminAccountsService } from '../domains/admin/admin-accounts.service.ts';
 import { callSince, createAdminRoomsService, isAdminPresenceRoom } from '../domains/admin/admin-rooms.service.ts';
 import { createAdminWidgetsService } from '../domains/admin/admin-widgets.service.ts';
+import { createReportGate } from '../domains/admin/metrics-report-gate.service.ts';
 import { createMetricsReportService } from '../domains/admin/metrics-report.service.ts';
 import { createMetricsDesktopService } from '../domains/admin/metrics-desktop.service.ts';
 import { createSiteAcquisitionService } from '../domains/admin/site-acquisition.service.ts';
@@ -394,7 +395,7 @@ export function createDomainServices(deps: DomainServiceDeps) {
   });
 
   const metricsDatabase = () => kyselyOn(required(services.getPool()));
-  const metricsReport = createMetricsReportService({ staff, database: metricsDatabase });
+  const metricsReport = createMetricsReportService({ staff, database: metricsDatabase, gate: createReportGate() });
   const siteAcquisition = createSiteAcquisitionService(staff, services.getSiteAcquisitionDatabase, metricsDatabase);
   const siteCollection = createSiteCollection(config.SITE_ANALYTICS);
   async function recordSiteCollectionStatus(enabled: boolean) {

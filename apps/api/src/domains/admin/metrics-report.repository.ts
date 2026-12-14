@@ -66,6 +66,9 @@ function liveInputs<T>(input: T | null): T {
   return input;
 }
 
+// Above the slowest statement seen on a quiet server (about 25 s), below the pool's own 60 s.
+const REPORT_STATEMENT_TIMEOUT = '40s';
+
 type ReportDays = { start: number; end: number; from: string; to: string };
 const dayText = sql<string>`to_char(day, 'YYYY-MM-DD')`.as('date');
 const weekText = sql<string>`to_char(week, 'YYYY-MM-DD')`.as('date');
@@ -76,6 +79,7 @@ export function readMetricsReport(db: Database, dates: ReportDays, asOf: Date): 
     .setIsolationLevel('repeatable read')
     .setAccessMode('read only')
     .execute(async (trx) => {
+      await sql`SET LOCAL statement_timeout = ${sql.lit(REPORT_STATEMENT_TIMEOUT)}`.execute(trx);
       const { start, end, from, to } = dates;
       const firstWeek = moscowWeek(start);
       const lastWeek = moscowWeek(end);
