@@ -110,19 +110,18 @@ describe('widget loader', () => {
     const { frame } = create({ camera: false });
     expect(frame.allow).toBe("microphone; camera 'none'; autoplay; clipboard-write");
     const legacy = create();
-    expect(legacy.frame.allow).toContain('camera');
+    expect(legacy.frame.allow).toBe('microphone; camera; display-capture; fullscreen; autoplay; clipboard-write');
   });
   it('retains explicit inline sizes for old embeds', () => {
     const { frame } = create({ mode: 'inline', width: 420, height: 640 });
     expect(frame.style.width).toBe('min(420px, 100%)');
     expect(frame.style.height).toContain('640px');
   });
-  it('creates independent instances without capture delegation beyond mic/camera and retains frame on collapse', () => {
+  it('creates independent instances and retains frame on collapse', () => {
     const a = create();
     const b = create();
     const nonceA = new URL(a.frame.src).hash;
     expect(nonceA).not.toBe(new URL(b.frame.src).hash);
-    expect(a.frame.allow).not.toContain('display-capture');
     expect(a.frame.referrerPolicy).toBe('no-referrer');
     for (let i = 0; i < 10; i++) {
       a.button.click();

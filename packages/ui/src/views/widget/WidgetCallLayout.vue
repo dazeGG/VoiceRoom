@@ -10,7 +10,10 @@ import {
   Mic,
   MicOff,
   Minimize2,
+  MonitorPlay,
   PhoneOff,
+  ScreenShare,
+  ScreenShareOff,
   Video,
   VideoOff
 } from '@lucide/vue';
@@ -31,6 +34,8 @@ const props = withDefaults(
       muted?: boolean;
       speaking?: boolean;
       cameraStream?: MediaStream | null;
+      /** Shares a screen that is not open here. */
+      screen?: boolean;
       hat?: HatId | null;
     }[];
     /** Empty when the site has chosen the room and there is no code to pass on. */
@@ -42,6 +47,11 @@ const props = withDefaults(
     outputMuted?: boolean;
     camera?: boolean;
     cameraAllowed?: boolean;
+    screenAllowed?: boolean;
+    screenSharing?: boolean;
+    screenDisabled?: boolean;
+    /** The `screen` slot is open, and the tiles make room for it. */
+    screenViewing?: boolean;
     floating?: boolean;
     preview?: boolean;
     expandable?: boolean;
@@ -67,6 +77,7 @@ const connection = computed(() => {
   }
 });
 const call = useTemplateRef<HTMLElement>('call');
+const screenLabel = computed(() => (props.screenSharing ? 'Закончить показ экрана' : 'Показать экран'));
 const expandLabel = computed(() => (props.expanded ? 'Вернуть размер виджета' : 'Развернуть виджет'));
 
 const controls = computed(() =>
@@ -129,6 +140,8 @@ const emit = defineEmits<{
   collapse: [];
   closePanel: [];
   expand: [expanded: boolean];
+  toggleScreen: [];
+  watchScreen: [id: string];
 }>();
 
 const codeNode = ref<HTMLElement | null>(null);
@@ -184,7 +197,7 @@ function openParticipantMenu(event: MouseEvent | KeyboardEvent, member: (typeof 
 </script>
 
 <template>
-  <div ref="call" class="widget-call" @keydown.esc="escape">
+  <div ref="call" class="widget-call" :class="{ 'widget-call--screen': screenViewing }" @keydown.esc="escape">
     <span class="widget-call__sr-only" role="status">{{ status }}</span>
     <header
       v-if="roomCode || floating"
@@ -217,6 +230,8 @@ function openParticipantMenu(event: MouseEvent | KeyboardEvent, member: (typeof 
       </IconButton>
     </header>
 
+    <div v-if="$slots.screen" v-show="screenViewing" class="widget-call__screen"><slot name="screen" /></div>
+
     <ul ref="grid" class="tile-grid widget-call__tiles" aria-label="Участники звонка" tabindex="0">
       <li v-for="member in members" :key="member.id">
         <div
@@ -246,6 +261,17 @@ function openParticipantMenu(event: MouseEvent | KeyboardEvent, member: (typeof 
             :local="member.self === true"
           />
         </div>
+        <IconButton
+          v-if="member.screen"
+          class="widget-call__watch"
+          :size="32"
+          variant="primary"
+          :label="`Смотреть экран: ${member.name}`"
+          :tooltip-target="call ?? undefined"
+          @click="$emit('watchScreen', member.id)"
+        >
+          <MonitorPlay aria-hidden="true" />
+        </IconButton>
       </li>
     </ul>
 
@@ -259,7 +285,7 @@ function openParticipantMenu(event: MouseEvent | KeyboardEvent, member: (typeof 
     >
       <slot />
     </div>
-    <div class="room-dock room-dock--widget widget-call__chrome" role="group" aria-label="Управление звонком">
+    <div class="room-dock room-dock--widget" role="group" aria-label="Управление звонком">
       <div class="room-dock__shell">
         <div v-for="control in controls" :key="control.device" class="room-dock__cluster">
           <div class="room-dock__split" :class="control.tint && `room-dock__split--${control.tint}`">
@@ -286,6 +312,19 @@ function openParticipantMenu(event: MouseEvent | KeyboardEvent, member: (typeof 
             </IconButton>
           </div>
         </div>
+        <IconButton
+          v-if="screenAllowed"
+          class="room-dock__button room-dock__button--screen"
+          :size="44"
+          :label="screenLabel"
+          :tooltip-target="call ?? undefined"
+          :aria-pressed="screenSharing"
+          :disabled="preview || screenDisabled"
+          @click="$emit('toggleScreen')"
+        >
+          <ScreenShareOff v-if="screenSharing" aria-hidden="true" />
+          <ScreenShare v-else aria-hidden="true" />
+        </IconButton>
         <span class="room-dock__divider" aria-hidden="true"></span>
         <div class="room-dock__connection-wrap">
           <Tooltip :text="connection.label" :portal-target="call ?? undefined">

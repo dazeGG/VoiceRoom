@@ -11,6 +11,8 @@ import { installCallPorts } from '@voiceroom/call/engine/ports';
 import { createParticipant } from '@voiceroom/call/engine/room/participants';
 import { refreshDevices, switchNoiseMode } from '@voiceroom/call/engine/ui/devices';
 import type * as deviceControls from '@voiceroom/call/engine/ui/devices';
+import { leaveScreenView } from '@voiceroom/call/engine/ui/screen-view';
+import { canCaptureScreen } from '../src/screen-capture';
 import WidgetShell from '../src/WidgetShell.vue';
 import { createWidgetSession, widgetSessionKey } from '../src/session';
 
@@ -69,7 +71,8 @@ function renderShell(
     name: 'Guest',
     status: 'В комнате',
     joined,
-    cameraAllowed: camera
+    cameraAllowed: camera,
+    screenAllowed: camera
   });
   const view = render(WidgetShell, {
     props: {
@@ -243,4 +246,38 @@ test('hats of the people in the call show on their tiles; nobody gets a try-on o
   const hats = [...view.container.querySelectorAll('.ui-avatar-hat')].map((hat) => hat.getAttribute('data-hat'));
   expect(hats).toEqual(['antlers']);
   expect(screen.queryByRole('button', { name: 'Примерить шапку' })).toBeNull();
+});
+
+function remoteSharer() {
+  const peer = createParticipant({ id: 'alex', name: 'Алекс' });
+  peer.screen = true;
+  return peer;
+}
+
+test('a screen somebody starts sharing opens by itself and can be opened again after it was closed', async () => {
+  renderShell();
+  await screen.findByRole('button', { name: 'Выйти' });
+  expect(state.viewedScreenPeerId).toBe('');
+  remoteSharer();
+  await vi.waitFor(() => expect(state.viewedScreenPeerId).toBe('alex'));
+  expect(screen.queryByRole('button', { name: 'Смотреть экран: Алекс' })).toBeNull();
+  await leaveScreenView({ keepPreview: true });
+  await fireEvent.click(await screen.findByRole('button', { name: 'Смотреть экран: Алекс' }));
+  await vi.waitFor(() => expect(state.viewedScreenPeerId).toBe('alex'));
+});
+
+test('the screen button appears only where the browser and the site allow sharing', async () => {
+  const { entry } = renderShell();
+  await screen.findByRole('button', { name: 'Выйти' });
+  expect(screen.queryByRole('button', { name: 'Показать экран' })).toBeNull();
+  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getDisplayMedia: vi.fn() } });
+  installed.push(() => Reflect.deleteProperty(navigator, 'mediaDevices'));
+  expect(canCaptureScreen(document)).toBe(true);
+  Object.defineProperty(document, 'featurePolicy', { configurable: true, value: { allowsFeature: () => false } });
+  installed.push(() => Reflect.deleteProperty(document, 'featurePolicy'));
+  expect(canCaptureScreen(document)).toBe(false);
+  Reflect.deleteProperty(document, 'featurePolicy');
+  expect(entry.screenAllowed).toBe(true);
+  renderShell();
+  expect(await screen.findByRole('button', { name: 'Показать экран' })).toBeTruthy();
 });

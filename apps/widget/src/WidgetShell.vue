@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { Button, Callout, Field, IconButton, Select, Slider } from '@voiceroom/ui-kit/components';
-import { onMounted, onBeforeUnmount, ref, computed, useTemplateRef } from 'vue';
+import { onMounted, onBeforeUnmount, ref, computed, useTemplateRef, watch } from 'vue';
 import { X } from '@lucide/vue';
 import { WIDGET_SERVICE_URL, parseWidgetMessage, type WidgetBootstrap } from '@voiceroom/shared/contracts/widget';
 import { WidgetCallLayout, WidgetJoinControls } from '@voiceroom/ui/widget';
 import { state } from '@voiceroom/call/engine/core/room-runtime.store';
 import { isMicrophoneShownMuted } from '@voiceroom/call/engine/core/microphone-mute';
 import { NOISE_MODE_SELECT_OPTIONS, useRoomDeviceUiStore } from '@voiceroom/call/engine/core/room-device-ui.store';
+import { useScreenUiStore } from '@voiceroom/call/engine/core/screen-ui.store';
 import { useToastUiStore } from '@voiceroom/call/engine/core/toast-ui.store';
 import {
   getParticipantAudioPreference,
@@ -19,14 +20,18 @@ import {
   setLocalAppAudioSuppressed,
   unlockAudio
 } from '@voiceroom/call/engine/services/media-playback-service';
-import { toggleMicrophoneMuted } from '@voiceroom/call/engine/ui/controls';
+import { handleScreenButtonClick } from '@voiceroom/call/engine/services/screen-share-service';
+import { getScreenControlsView, toggleMicrophoneMuted } from '@voiceroom/call/engine/ui/controls';
 import {
   refreshDevices,
   switchMicrophone,
   switchNoiseMode,
   switchOutputDevice
 } from '@voiceroom/call/engine/ui/devices';
+import { enterScreenView } from '@voiceroom/call/engine/ui/screen-view';
+import { canCaptureScreen } from './screen-capture';
 import { useWidgetSession } from './session';
+import WidgetScreen from './WidgetScreen.vue';
 
 const props = defineProps<{ bootstrap: WidgetBootstrap }>();
 const session = useWidgetSession();
@@ -35,6 +40,8 @@ const site = props.bootstrap.entry;
 if (site?.name) entry.name = site.name;
 const devices = useRoomDeviceUiStore();
 const toast = useToastUiStore();
+const screenUi = useScreenUiStore();
+const screenCapture = canCaptureScreen();
 const notice = computed(() => toast.items.at(-1));
 const shell = useTemplateRef<HTMLElement>('shell');
 const code = ref('');
@@ -57,10 +64,26 @@ const participants = computed(() =>
     muted: peer.isLocal ? isMicrophoneShownMuted() || peer.serverMuted : peer.muted || peer.serverMuted,
     speaking: peer.speaking,
     hat: peer.hat ?? null,
+    screen: entry.screenAllowed && !peer.isLocal && peer.screen && state.viewedScreenPeerId !== peer.id,
     cameraStream: entry.cameraAllowed && peer.camera ? peer.cameraStream : null
   }))
 );
 const selectedParticipant = computed(() => participants.value.find(({ id }) => id === participantId.value));
+const screenControls = computed(getScreenControlsView);
+const sharedScreens = computed(() =>
+  entry.joined && entry.screenAllowed
+    ? [...state.peers.values()].filter((p) => !p.isLocal && p.screen).map((p) => p.id)
+    : []
+);
+// The frame is small and has no list of streams, so a new screen opens by itself.
+watch(
+  sharedScreens,
+  (current, previous = []) => {
+    const started = current.find((id) => !previous.includes(id));
+    if (started && !state.viewedScreenPeerId) void run(() => enterScreenView(started));
+  },
+  { immediate: true }
+);
 const visiblePanel = computed(() => {
   if (panel.value === 'participant' && !selectedParticipant.value) return null;
   if (panel.value === 'camera' && !entry.cameraAllowed) return null;
@@ -195,6 +218,10 @@ function leave() {
         :output-muted="state.localAppAudioSuppressed || outputBlocked"
         :camera="Boolean(state.localCameraStream)"
         :camera-allowed="entry.cameraAllowed"
+        :screen-allowed="entry.screenAllowed && screenCapture"
+        :screen-sharing="screenControls.ariaPressed"
+        :screen-disabled="screenControls.disabled"
+        :screen-viewing="screenUi.stageVisible"
         :expandable="expandable"
         :expanded="expanded"
         :floating="bootstrap.config.mode === 'floating'"
@@ -202,11 +229,14 @@ function leave() {
         @toggle-device="toggleDevice"
         @device="togglePanel"
         @participant="showParticipant"
+        @toggle-screen="run(handleScreenButtonClick)"
+        @watch-screen="(id) => run(() => enterScreenView(id))"
         @leave="leave"
         @collapse="notify('requestCollapse')"
         @expand="(active) => notify('requestExpand', active)"
         @close-panel="panel = null"
       >
+        <template v-if="entry.screenAllowed" #screen><WidgetScreen /></template>
         <div class="widget-call__panel-head">
           <strong>{{ panelTitle }}</strong>
           <IconButton label="Закрыть" :tooltip-target="shell ?? undefined" @click="panel = null">
