@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { MAX_PEOPLE_DAYS, type PeopleQuery } from '@voiceroom/shared/contracts/metrics';
 import { fetchPeople } from '../api/metrics.ts';
 import { formatDay } from '../format.ts';
+import { usePeriod } from '../frame.ts';
 import Notice from '../Notice.vue';
 import { useCan } from '../staff.store.ts';
-import TimeRangePicker from '../TimeRangePicker.vue';
-import { PRODUCT_PRESETS, type TimeRange } from '../time-range.ts';
-import { Button, Callout, EmptyState, ListItem, Panel, SegmentControl } from '../ui';
+import { PRODUCT_PRESETS } from '../time-range.ts';
+import { Button, Callout, EmptyState, PageSection, SegmentControl, TableScroll } from '../ui';
 import { useAdminResource } from '../use-admin-resource.ts';
+import { formatDayMonth } from './day-series.ts';
 import { metricsQuery } from './metric-report.ts';
 import PersonCard from './people/PersonCard.vue';
 
@@ -17,13 +18,22 @@ const canView = useCan('people.view');
 const kind = ref<PeopleQuery['kind']>('account');
 const offset = ref(0);
 const personRef = ref('');
-const range = shallowRef<TimeRange>({ kind: 'preset', id: '30d' });
 const presets = PRODUCT_PRESETS.filter(({ id }) => id === '7d' || id === '30d' || id === '90d');
+// Its own range: the people list reaches back 90 days at most, which the other pages' choices do not.
+const range = usePeriod({ section: 'people', presets, resolved: () => resolved.value });
+watch(range, () => {
+  offset.value = 0;
+});
 const kinds = [
   { value: 'account', label: 'Аккаунты' },
   { value: 'guest', label: 'Гости' }
 ];
 const limit = 25;
+const RECENCY: Record<'within_7_days' | 'within_30_days' | 'older', string> = {
+  within_7_days: 'За 7 дней',
+  within_30_days: 'За 30 дней',
+  older: 'Давно'
+};
 
 const {
   data: page,
@@ -51,38 +61,43 @@ function changeKind(value: string) {
   kind.value = value;
   offset.value = 0;
 }
-function changeRange(value: TimeRange) {
-  range.value = value;
-  offset.value = 0;
-}
 </script>
 
 <template>
   <Callout v-if="!canView" tone="info" text="Этот раздел недоступен вашей роли." />
-  <template v-else>
+  <div v-else class="admin-people">
     <div class="admin-metric-toolbar">
       <SegmentControl :value="kind" :options="kinds" v-bind="{ ariaLabel: 'Кого показать' }" @change="changeKind" />
-      <TimeRangePicker
-        :value="range"
-        :presets="presets"
-        :with-time="false"
-        :resolved="resolved"
-        @change="changeRange"
-      />
+      <p class="admin-metric-note">Период последнего наблюдения · до 90 дней · МСК</p>
     </div>
-    <p class="admin-metric-note">Период последнего наблюдения · до 90 дней · МСК</p>
     <Notice v-if="failure && !busy" :failure="failure" @retry="reload" />
     <p v-else-if="busy || !page" aria-busy="true" class="admin-metric-note">Загружаем список людей…</p>
-    <Panel v-else :title="kind === 'guest' ? 'Гости' : 'Аккаунты'">
+    <PageSection v-else :title="kind === 'guest' ? 'Гости' : 'Аккаунты'">
       <EmptyState v-if="!page.items.length" title="За этот период никого не нашли" compact />
-      <ListItem
-        v-for="person in page.items"
-        :key="person.ref"
-        interactive
-        :text="person.kind === 'guest' ? `Гость ${person.label}` : person.label"
-        :caption="formatDay(person.lastSeenDate)"
-        @activate="personRef = person.ref"
-      />
+      <TableScroll v-else variant="plain" :label="kind === 'guest' ? 'Список гостей' : 'Список аккаунтов'">
+        <table class="admin-data-table">
+          <thead>
+            <tr>
+              <th scope="col">Кто</th>
+              <th scope="col">Впервые пришли</th>
+              <th scope="col">Недавность</th>
+              <th scope="col" class="admin-data-table__num">Последний раз</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="person in page.items" :key="person.ref">
+              <th scope="row">
+                <Button variant="plain" size="sm" @click="personRef = person.ref">{{
+                  person.kind === 'guest' ? `Гость ${person.label}` : person.label
+                }}</Button>
+              </th>
+              <td>с {{ formatDayMonth(person.firstSeenWeek) }}</td>
+              <td>{{ RECENCY[person.activity] }}</td>
+              <td class="admin-data-table__num">{{ formatDay(person.lastSeenDate) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </TableScroll>
       <div v-if="offset || page.nextOffset !== null" class="admin-metric-toolbar">
         <Button size="sm" variant="outline" :disabled="offset === 0" @click="offset = Math.max(0, offset - limit)"
           >Назад</Button
@@ -95,7 +110,7 @@ function changeRange(value: TimeRange) {
           >Дальше</Button
         >
       </div>
-    </Panel>
+    </PageSection>
     <PersonCard
       v-if="personRef"
       :key="personRef"
@@ -103,5 +118,5 @@ function changeRange(value: TimeRange) {
       @close="personRef = ''"
       @open-account="emit('openAccount', $event)"
     />
-  </template>
+  </div>
 </template>

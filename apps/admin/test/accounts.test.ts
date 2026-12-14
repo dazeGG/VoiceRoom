@@ -102,9 +102,11 @@ test('the list asks for what is searched, filtered and sorted, and a row shows t
   await userEvent.type(screen.getByRole('searchbox', { name: 'Поиск аккаунта' }), 'ali');
   await waitFor(() => expect(lastParam(asked(), 'q')).toBe('ali'));
 
-  await userEvent.click(screen.getByRole('combobox', { name: 'Показать' }));
-  await userEvent.click(await screen.findByRole('option', { name: 'Заблокированные' }));
+  await userEvent.click(screen.getByRole('radio', { name: 'Заблокированные' }));
   await waitFor(() => expect(lastParam(asked(), 'filter')).toBe('blocked'));
+  await userEvent.click(screen.getByRole('combobox', { name: 'Другие фильтры' }));
+  await userEvent.click(await screen.findByRole('option', { name: 'Удаляются' }));
+  await waitFor(() => expect(lastParam(asked(), 'filter')).toBe('deleting'));
 
   await userEvent.click(screen.getByRole('button', { name: 'Дней' }));
   await waitFor(() => expect(lastParam(asked(), 'sort')).toBe('activeDays'));
@@ -116,7 +118,7 @@ test('the list asks for what is searched, filtered and sorted, and a row shows t
   expect(alice.getAttribute('aria-pressed')).toBe('true');
   expect(onOpenAccount).not.toHaveBeenCalled();
   const panel = await screen.findByRole('complementary', { name: 'Аккаунт: Алиса' });
-  await userEvent.click(within(panel).getByRole('button', { name: 'Открыть карточку аккаунта' }));
+  await userEvent.click(within(panel).getByRole('button', { name: 'Открыть карточку' }));
   expect(onOpenAccount).toHaveBeenCalledWith('u-alice');
 });
 
@@ -153,7 +155,7 @@ test('the card blocks with a term and a reason, then offers to lift it', async (
     props: { accountId: 'u-alice', onOpenAccount: vi.fn(), onOpenCall: vi.fn(), onShowCalls: vi.fn() }
   });
 
-  await screen.findByRole('heading', { name: /Алиса/ });
+  await screen.findByRole('region', { name: 'Аккаунт' });
   expect(screen.getByText('Кухня')).toBeTruthy();
   expect(screen.getByText('Chrome · Windows')).toBeTruthy();
   await userEvent.click(screen.getByRole('button', { name: 'Заблокировать…' }));

@@ -2,6 +2,8 @@
 
 .ui-field {
   display: grid;
+  // A control never makes its field wider than the room it is given.
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-6);
   min-width: 0;
 

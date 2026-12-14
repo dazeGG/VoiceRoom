@@ -4,7 +4,7 @@ import { ThumbsDown, ThumbsUp } from '@lucide/vue';
 import type { AdminCallFeedbackEntry } from '@voiceroom/shared/contracts/feedback';
 import { CALL_FEEDBACK_TAG_LABELS } from '@voiceroom/shared/feedback-labels';
 import { formatClock, formatCount, formatMinutes, formatPercent, plural } from '../../format.ts';
-import { EmptyState, Panel, Pill } from '../../ui';
+import { PageSection, Pill } from '../../ui';
 
 const props = defineProps<{ entries: readonly AdminCallFeedbackEntry[] }>();
 const bad = computed(() => props.entries.filter((entry) => entry.rating === 'bad').length);
@@ -29,13 +29,11 @@ function feedbackLine(entry: AdminCallFeedbackEntry): string {
 </script>
 
 <template>
-  <Panel id="feedback" title="Отзывы после звонка" flush>
-    <template #aside>
-      <Pill v-if="bad" tone="danger" compact
-        >{{ formatCount(bad) }} {{ plural(bad, ['плохой', 'плохих', 'плохих']) }}</Pill
-      >
+  <PageSection id="feedback" class="admin-call__section" title="Отзывы после звонка">
+    <template v-if="bad" #note>
+      <Pill tone="danger" compact>{{ formatCount(bad) }} {{ plural(bad, ['плохой', 'плохих', 'плохих']) }}</Pill>
     </template>
-    <EmptyState v-if="!entries.length" compact title="Отзывов нет" />
+    <p v-if="!entries.length" class="admin-rooms-empty">Отзывов нет</p>
     <article v-for="entry in entries" :key="entry.id" class="admin-call-answer">
       <div class="admin-call-answer__head">
         <span
@@ -54,5 +52,5 @@ function feedbackLine(entry: AdminCallFeedbackEntry): string {
       <p v-if="entry.comment" class="admin-call-answer__comment">«{{ entry.comment }}»</p>
       <p class="admin-call__note">{{ feedbackLine(entry) }}</p>
     </article>
-  </Panel>
+  </PageSection>
 </template>

@@ -97,3 +97,9 @@ test('a hint is part of the button and its accessible name', () => {
   render(Button, { props: { hint: 'Вы покинете «123»' }, slots: { default: 'Позвонить' } });
   expect(screen.getByRole('button', { name: 'Позвонить Вы покинете «123»' })).toBeTruthy();
 });
+
+test('a button used as a link is never underlined', () => {
+  document.head.append(buttonStyle);
+  render(Button, { props: { href: '/somewhere' }, slots: { default: 'Открыть' } });
+  expect(getComputedStyle(screen.getByRole('link', { name: 'Открыть' })).textDecorationLine).toBe('none');
+});

@@ -41,12 +41,18 @@ a {
   display: flex;
   height: 100dvh;
   overflow: hidden;
+  background: var(--vr-bg);
 
+  // One rounded sheet on the page background: the page header on top, the page scrolling under it.
   &__column {
     display: flex;
     min-width: 0;
     flex: 1;
     flex-direction: column;
+    margin: var(--space-8) var(--space-8) var(--space-8) 0;
+    border-radius: var(--radius-20);
+    background: var(--vr-surface-2);
+    overflow: hidden;
   }
 
   &__main {
@@ -59,8 +65,8 @@ a {
     display: flex;
     min-width: 0;
     flex-direction: column;
-    gap: var(--space-20);
-    padding: var(--space-24) var(--space-32) var(--size-56);
+    gap: var(--space-24);
+    padding: var(--space-24) var(--space-40) var(--size-56);
 
     &--fill {
       block-size: 100%;
@@ -78,49 +84,50 @@ a {
   }
 }
 
-.admin-topbar {
-  z-index: 1;
+.admin-page-head {
   display: flex;
-  min-height: var(--space-64);
-  align-items: center;
+  flex: none;
+  flex-direction: column;
   gap: var(--space-16);
-  border-bottom: calc(var(--space-2) / 2) solid var(--vr-line);
-  padding: var(--space-8) var(--space-32);
-  background: var(--vr-bg);
+  padding: var(--space-24) var(--space-40) 0;
 
-  &__location {
-    display: flex;
-    min-width: 0;
-    align-items: center;
-    gap: var(--space-8);
+  &__crumb {
+    margin: 0 0 calc(-1 * var(--space-8));
+    color: var(--vr-text-muted);
+    font-size: 0.8125rem;
   }
 
-  &__crumb,
+  &__row {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-12) var(--space-24);
+  }
+
+  &__title {
+    min-width: 0;
+    margin: 0;
+    font: 600 1.75rem/1.2 var(--font-ui);
+    letter-spacing: -0.02em;
+    overflow-wrap: anywhere;
+  }
+
+  &__tools {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-12);
+  }
+
   &__still {
     color: var(--vr-text-muted);
     font-size: 0.8125rem;
   }
 
-  &__chevron {
-    width: var(--icon-16);
-    height: var(--icon-16);
-    flex: none;
-    color: var(--vr-text-3);
-  }
-
-  &__title {
-    overflow: hidden;
-    max-width: calc(var(--space-64) * 5 + var(--space-40));
-    margin: 0;
-    font-size: 1.125rem;
-    font-weight: 600;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  @include ui.below(ui.$bp-narrow) {
-    flex-wrap: wrap;
-    gap: var(--space-8) var(--space-12);
+  @include ui.below(ui.$bp-phone) {
     padding-inline: var(--space-16);
   }
 }
@@ -167,20 +174,5 @@ a {
 
 .admin-search {
   position: relative;
-  max-width: calc(var(--space-64) * 8 + var(--space-8));
-  min-width: var(--space-64);
-  flex: 1;
-  margin-inline: auto;
-
-  @include ui.below(ui.$bp-narrow) {
-    max-width: none;
-    flex-basis: 100%;
-    order: 1;
-  }
-
-  @include ui.below(ui.$bp-phone) {
-    &__shortcut {
-      display: none;
-    }
-  }
+  min-width: 0;
 }

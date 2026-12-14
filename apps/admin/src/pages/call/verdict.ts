@@ -93,7 +93,7 @@ export function verdictOf(minutes: readonly VoiceMinute[]): Verdict {
   const load =
     systemPct === null || appPct === null
       ? ''
-      : ` Система занята на ${Math.round(systemPct)} %, сам VoiceRoom брал ${Math.round(appPct)} %.`;
+      : ` Система занята на ${Math.round(systemPct)}%, сам VoiceRoom брал ${Math.round(appPct)}%.`;
 
   // Most of the trouble falls on the overload, and the network was not the reason.
   if (onCritical.length * 2 >= troubled.length && onNetwork.length * 2 < troubled.length) {

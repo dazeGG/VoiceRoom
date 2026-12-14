@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { ArrowUpRight, PhoneCall } from '@lucide/vue';
+import { ArrowUpRight, PhoneCall, X } from '@lucide/vue';
 import type { AccountDetail, BlockDuration, LiveRoom, RoomCall } from '@voiceroom/shared/contracts/admin';
 import { blockAccount, fetchAccount, fetchRoomCalls, signOutAccount, unblockAccount } from '../api/admin.ts';
 import {
@@ -18,7 +18,7 @@ import {
 import Notice from '../Notice.vue';
 import { useCan } from '../staff.store.ts';
 import type { CallRef } from '../tabs.ts';
-import { Avatar, Button, Callout, Card, EmptyState, ListItem, Pill, Progress, type Tone } from '../ui';
+import { Avatar, Button, Callout, FactList, FactRow, IconButton, ListItem, Pill, Progress, type Tone } from '../ui';
 import { useAdminResource } from '../use-admin-resource.ts';
 import AccountBlockDialog from './AccountBlockDialog.vue';
 import QualityBar from './rooms/QualityBar.vue';
@@ -28,7 +28,13 @@ import { qualityOfMinutes, qualityShares } from './rooms/quality.ts';
 import { useAccountActions } from './use-account-actions.ts';
 
 const props = defineProps<{ userId: string; liveRooms: readonly LiveRoom[] }>();
-const emit = defineEmits<{ openCard: [accountId: string]; openCall: [call: CallRef]; showCalls: []; changed: [] }>();
+const emit = defineEmits<{
+  openCard: [accountId: string];
+  openCall: [call: CallRef];
+  showCalls: [];
+  changed: [];
+  close: [];
+}>();
 const REFRESH_MS = 30_000;
 const RECENT_CALLS = 3;
 const BUSY_SYSTEM_PCT = 90;
@@ -76,6 +82,14 @@ const status = computed<{ label: string; tone: Tone }>(() => {
   if (account.value?.status === 'blocked') return { label: 'заблокирован', tone: 'danger' };
   return account.value?.online ? { label: 'в сети', tone: 'success' } : { label: 'не в сети', tone: 'neutral' };
 });
+
+const clients = computed(() =>
+  [
+    account.value?.clients.desktopApp ? 'приложение' : '',
+    account.value?.clients.browser ? 'браузер' : '',
+    account.value?.clients.mobile ? 'телефон' : ''
+  ].filter(Boolean)
+);
 
 const toneOf = (value: number | null, warning: number, danger: number) =>
   value === null || value < warning ? '' : value < danger ? 'admin-tone--warning' : 'admin-tone--danger';
@@ -140,74 +154,61 @@ function describeCall(call: RoomCall) {
 <template>
   <aside class="admin-account-panel" :aria-label="name ? `Аккаунт: ${name}` : 'Аккаунт'">
     <Notice v-if="failure && !detail" :failure="failure" @retry="reload" />
-    <Card v-else-if="!detail || !account" class="admin-account-panel__card"><p aria-busy="true">Загружаем…</p></Card>
+    <p v-else-if="!detail || !account" class="admin-account-panel__quiet" aria-busy="true">Загружаем…</p>
     <template v-else>
-      <Card class="admin-account-panel__card" as="section">
-        <div class="admin-account-panel__identity">
-          <Avatar
-            :name="name"
-            :src="account.avatarUrl"
-            :color-key="account.avatarColorKey"
-            :background="account.avatarAccent"
-            :size="48"
-          />
-          <div>
-            <h2>{{ name }}</h2>
-            <span class="admin-account-panel__login">@{{ account.login }} · id {{ account.id }}</span>
-          </div>
+      <header class="admin-account-panel__identity">
+        <Avatar
+          :name="name"
+          :src="account.avatarUrl"
+          :color-key="account.avatarColorKey"
+          :background="account.avatarAccent"
+          :size="48"
+        />
+        <div class="admin-account-panel__names">
+          <h2>{{ name }}</h2>
+          <span class="admin-account-panel__login">@{{ account.login }} · id {{ account.id }}</span>
           <Pill :tone="status.tone" dot compact>{{ status.label }}</Pill>
         </div>
-        <Button
-          v-if="inCall"
-          variant="soft"
-          layout="spaced"
-          wrap
-          @click="emit('openCall', { kind: 'live', roomId: inCall.roomId })"
-        >
-          <PhoneCall aria-hidden="true" />
-          <span
-            >Сейчас в звонке: <b>{{ inCall.name }}</b></span
-          >
-          <ArrowUpRight aria-hidden="true" />
-        </Button>
-        <dl class="admin-account-panel__facts">
-          <div>
-            <dt>Регистрация</dt>
-            <dd>{{ formatNumericDate(account.createdAt) }}</dd>
-          </div>
-          <div>
-            <dt>Последний визит</dt>
-            <dd>{{ account.online ? 'в сети' : formatAgo(account.lastSeenAt, now) }}</dd>
-          </div>
-          <div>
-            <dt>Активных дней за 90</dt>
-            <dd>{{ formatCount(account.activeDays) }}</dd>
-          </div>
-          <div>
-            <dt>В войсе за 90 дней</dt>
-            <dd>{{ formatMinutes(account.voiceMinutes) }}</dd>
-          </div>
-          <div>
-            <dt>Сообщений</dt>
-            <dd>{{ formatCount(account.messages) }}</dd>
-          </div>
-          <div>
-            <dt>Комнаты</dt>
-            <dd>
-              {{ formatCount(detail.ownedRooms.length) }}
-              {{ plural(detail.ownedRooms.length, ['своя', 'своих', 'своих']) }} · участник
-              {{ formatCount(detail.memberOf) }}
-            </dd>
-          </div>
-        </dl>
-      </Card>
+        <IconButton label="Закрыть" :size="32" @click="emit('close')"><X aria-hidden="true" /></IconButton>
+      </header>
 
-      <Card
-        v-if="detail.voice30d !== undefined"
-        class="admin-account-panel__card"
-        as="section"
-        aria-label="Связь за 30 дней"
+      <Button
+        v-if="inCall"
+        variant="soft"
+        layout="spaced"
+        wrap
+        @click="emit('openCall', { kind: 'live', roomId: inCall.roomId })"
       >
+        <PhoneCall aria-hidden="true" />
+        <span
+          >Сейчас в звонке: <b>{{ inCall.name }}</b></span
+        >
+        <ArrowUpRight aria-hidden="true" />
+      </Button>
+
+      <FactList label="Сведения об аккаунте">
+        <FactRow label="Регистрация" :value="formatNumericDate(account.createdAt)" />
+        <FactRow label="Последний визит" :value="account.online ? 'в сети' : formatAgo(account.lastSeenAt, now)" />
+        <FactRow label="Активных дней за 90" :value="formatCount(account.activeDays)" />
+        <FactRow label="В войсе за 90 дней" :value="formatMinutes(account.voiceMinutes)" />
+        <FactRow label="Сообщений" :value="formatCount(account.messages)" />
+        <FactRow
+          label="Комнаты"
+          :value="`${formatCount(detail.ownedRooms.length)} ${plural(detail.ownedRooms.length, ['своя', 'своих', 'своих'])} · участник ${formatCount(detail.memberOf)}`"
+        />
+        <FactRow label="Клиенты" :value="clients.length ? clients.join(', ') : '—'" />
+        <FactRow label="Жалобы на аккаунт">
+          <span v-if="detail.reports.against" class="admin-account-panel__alert">{{
+            formatCount(detail.reports.against)
+          }}</span>
+          <template v-else>—</template>
+          <span v-if="detail.reports.againstOpen" class="admin-fact__note"
+            >открытых: {{ formatCount(detail.reports.againstOpen) }}</span
+          >
+        </FactRow>
+      </FactList>
+
+      <section v-if="detail.voice30d !== undefined" class="admin-account-panel__section" aria-label="Связь за 30 дней">
         <header class="admin-account-panel__head">
           <h3>Связь за 30 дней</h3>
           <span v-if="voice">{{ formatMinutes(voice.minutes) }}</span>
@@ -222,37 +223,36 @@ function describeCall(call: RoomCall) {
             >
             <span><i class="admin-account-panel__dot--bad" aria-hidden="true" />плохо {{ shares.bad }}%</span>
           </div>
-          <dl class="admin-account-panel__network">
-            <div v-for="cell in netCells" :key="cell.label">
-              <dt>{{ cell.label }}</dt>
-              <dd :class="cell.tone">{{ cell.value }}</dd>
-            </div>
-          </dl>
+          <FactList label="Показатели связи">
+            <FactRow v-for="cell in netCells" :key="cell.label" :label="cell.label">
+              <span :class="['admin-account-panel__tone', cell.tone]">{{ cell.value }}</span>
+            </FactRow>
+          </FactList>
         </template>
         <p v-else class="admin-account-panel__quiet">За 30 дней не был в войсе.</p>
-      </Card>
+      </section>
 
-      <Card v-if="cpu" class="admin-account-panel__card" as="section" aria-label="Процессор в звонках">
+      <section v-if="cpu" class="admin-account-panel__section" aria-label="Процессор в звонках">
         <header class="admin-account-panel__head">
           <h3>Процессор в звонках</h3>
           <span>по отчётам клиента</span>
         </header>
         <Progress v-if="cpu.appAvgPct !== null" label="VoiceRoom" :value="cpu.appAvgPct" />
-        <p v-else>VoiceRoom —</p>
+        <p v-else class="admin-account-panel__quiet">VoiceRoom —</p>
         <Progress
           v-if="cpu.systemAvgPct !== null"
           label="Вся система"
           :value="cpu.systemAvgPct"
           :error="cpu.systemAvgPct >= BUSY_SYSTEM_PCT"
         />
-        <p v-else>Вся система —</p>
+        <p v-else class="admin-account-panel__quiet">Вся система —</p>
         <p class="admin-account-panel__quiet">{{ cpuConclusion(cpu, voice?.quality.bad ?? 0) }}</p>
-      </Card>
+      </section>
 
-      <Card v-if="canRooms" class="admin-account-panel__card" as="section" aria-label="Последние звонки">
+      <section v-if="canRooms" class="admin-account-panel__section" aria-label="Последние звонки">
         <header class="admin-account-panel__head">
           <h3>Последние звонки</h3>
-          <Button variant="plain" size="sm" @click="emit('showCalls')">Все</Button>
+          <Button variant="plain" size="xs" @click="emit('showCalls')">Все</Button>
         </header>
         <p v-if="callsFailure && !calls" class="admin-account-panel__quiet">{{ callsFailure.message }}</p>
         <ul v-else-if="latest.length" class="admin-account-panel__calls">
@@ -270,20 +270,26 @@ function describeCall(call: RoomCall) {
             </ListItem>
           </li>
         </ul>
-        <EmptyState v-else-if="calls" title="Звонков не было" compact />
+        <p v-else-if="calls" class="admin-account-panel__quiet">Звонков не было.</p>
         <p v-else class="admin-account-panel__quiet" aria-busy="true">Загружаем…</p>
-      </Card>
+      </section>
 
       <Callout v-if="actionError && dialog !== 'sign-out'" :title="actionError" tone="danger" role="alert" />
       <div class="admin-account-panel__actions">
-        <Button variant="primary" @click="emit('openCard', userId)">Открыть карточку аккаунта</Button>
+        <Button variant="primary" @click="emit('openCard', userId)">Открыть карточку</Button>
         <template v-if="!account.admin && canModerate">
           <Button :disabled="busy || !detail.devices.length" @click="dialog = 'sign-out'">Разлогинить везде</Button>
-          <Button v-if="account.status === 'active'" variant="danger-ghost" :disabled="busy" @click="dialog = 'block'"
+          <Button
+            v-if="account.status === 'active'"
+            class="admin-account-panel__destructive"
+            variant="danger-ghost"
+            :disabled="busy"
+            @click="dialog = 'block'"
             >Заблокировать</Button
           >
           <Button
             v-else-if="canUnblock && !detail.deletion?.byAdmin"
+            class="admin-account-panel__destructive"
             variant="danger-ghost"
             :disabled="busy"
             @click="runInline(() => unblockAccount(userId), 'Не удалось разблокировать')"

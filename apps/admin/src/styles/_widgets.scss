@@ -1,45 +1,27 @@
 .admin-widget-state {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--space-12);
+
   &__groups {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-64) * 6)), 1fr));
-    gap: var(--space-20);
-  }
-
-  &__facts {
-    margin: 0;
+    gap: var(--space-8) var(--space-40);
   }
 
   &__facts-title {
-    margin: 0 0 var(--space-8);
+    margin: 0 0 var(--space-4);
     color: var(--vr-text-muted);
     font-size: 0.8125rem;
-    font-weight: 600;
+    font-weight: 400;
   }
 
-  &__facts-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-4) var(--space-12);
-    border-block-start: calc(var(--space-2) / 2) solid var(--vr-line);
-    padding-block: var(--space-8);
-
-    dd {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: var(--space-8);
-      margin: 0;
-    }
-  }
-
+  // A value here is a few things in a row: its note, then the value itself.
   &__facts-sub {
+    margin-inline-end: var(--space-8);
     color: var(--vr-text-muted);
     font-size: 0.75rem;
-  }
-
-  &__loading {
-    padding: var(--space-16);
+    font-weight: 400;
   }
 }

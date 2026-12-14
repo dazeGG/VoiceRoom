@@ -53,6 +53,14 @@ export const SiteAnalyticsIntake = Type.Object(
 );
 export type SiteAnalyticsIntake = Static<typeof SiteAnalyticsIntake>;
 
+/** Null for a Moscow date without an observed row: an empty date is unavailable, not zero. */
+const AcquisitionDay = Type.Object({
+  date: DateKey,
+  pageviews: Nullable(Count),
+  visits: Nullable(Count),
+  downloadClicks: Nullable(Count),
+  browserClicks: Nullable(Count)
+});
 const AcquisitionClick = Type.Object({
   clicks: Count,
   visits: Count,
@@ -71,6 +79,8 @@ export const AcquisitionReport = Type.Union([
     provisional: Type.Boolean(),
     pageviews: Count,
     visits: Count,
+    /** Every Moscow date from `from` to `to`, in order. Their non-null values add up to the totals. Optional for an API a release behind. */
+    days: Type.Optional(Type.Array(AcquisitionDay)),
     sources: Type.Array(Type.Object({ source: SiteAnalyticsSource, visits: Count })),
     download: AcquisitionClick,
     openInBrowser: AcquisitionClick

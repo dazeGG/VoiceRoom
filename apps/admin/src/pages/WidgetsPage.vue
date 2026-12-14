@@ -8,7 +8,7 @@ import { useRefreshStatus } from '../frame.ts';
 import Notice from '../Notice.vue';
 import { useCan } from '../staff.store.ts';
 import type { CallRef } from '../tabs.ts';
-import { Button, Callout, EmptyState, Panel, Pill, Section, Stat, Stats, useSectionState } from '../ui';
+import { Button, Callout, Pill, Section, Stat, Stats, useSectionState } from '../ui';
 import { useAdminResource } from '../use-admin-resource.ts';
 import CallFilters from './rooms/CallFilters.vue';
 import CallList from './rooms/CallList.vue';
@@ -119,7 +119,7 @@ function showPage(index: number): void {
 </script>
 
 <template>
-  <Stats label="Главное о виджетах">
+  <Stats label="Главное о виджетах" class="admin-stats--figures">
     <Stat label="В звонках" :note="rooms ? roomsText(rooms.length) : undefined" dot="success">{{
       rooms ? formatPeople(people) : '…'
     }}</Stat>
@@ -165,7 +165,7 @@ function showPage(index: number): void {
     <template #link>меняется только командой оператора</template>
     <Notice v-if="widgetsFailure && !widgets" :failure="widgetsFailure" @retry="reloadWidgets" />
     <WidgetState v-else-if="widgets" :widgets="widgets" />
-    <Panel v-else><p class="admin-metric-note" aria-busy="true">Загружаем…</p></Panel>
+    <p v-else class="admin-rooms-loading" aria-busy="true">Загружаем…</p>
   </Section>
 
   <Section id="live" page="widgets" title="Сейчас в звонках">
@@ -177,22 +177,20 @@ function showPage(index: number): void {
     </template>
     <template #link>обновляется каждые 5 с</template>
     <Notice v-if="live.failure.value && !rooms" :failure="live.failure.value" @retry="live.reload" />
-    <Panel v-else flush>
-      <p v-if="!rooms" class="admin-metric-note admin-widget-state__loading" aria-busy="true">Загружаем…</p>
-      <EmptyState v-else-if="rooms.length === 0" title="Сейчас никто не в звонке из виджета" compact />
-      <LiveCalls
-        v-else
-        :rooms="rooms"
-        :now="now"
-        :open="openLive"
-        :pick="livePick"
-        :show-owner="false"
-        label="Сейчас в звонках из виджетов"
-        @toggle="openLive = toggled(openLive, $event)"
-        @open-call="emit('openCall', { kind: 'live', roomId: $event.roomId })"
-        @open-account="emit('openAccount', $event)"
-      />
-    </Panel>
+    <p v-else-if="!rooms" class="admin-rooms-loading" aria-busy="true">Загружаем…</p>
+    <p v-else-if="rooms.length === 0" class="admin-rooms-empty">Сейчас никто не в звонке из виджета</p>
+    <LiveCalls
+      v-else
+      :rooms="rooms"
+      :now="now"
+      :open="openLive"
+      :pick="livePick"
+      :show-owner="false"
+      label="Сейчас в звонках из виджетов"
+      @toggle="openLive = toggled(openLive, $event)"
+      @open-call="emit('openCall', { kind: 'live', roomId: $event.roomId })"
+      @open-account="emit('openAccount', $event)"
+    />
   </Section>
 
   <Section id="history" ref="historySection" v-model:open="historyExpanded" page="widgets" title="История звонков">
@@ -200,19 +198,16 @@ function showPage(index: number): void {
       <CallFilters v-if="canOrigin && shown" :filters="shown.filters" @change="showFilters" />
     </template>
     <Notice v-if="historyFailure && !shown" :failure="historyFailure" @retry="reloadHistory" />
-    <Panel v-else-if="!shown"><p class="admin-metric-note" aria-busy="true">Загружаем…</p></Panel>
+    <p v-else-if="!shown" class="admin-rooms-loading" aria-busy="true">Загружаем…</p>
     <template v-else>
       <Callout v-if="historyFailure" tone="danger" :title="historyFailure.message" role="alert" />
-      <Panel v-if="shown.calls.length === 0">
-        <EmptyState
-          compact
-          :title="
-            shown.filters.ipKey || shown.filters.clientId
-              ? 'С этим участником звонков из виджетов не было'
-              : 'Звонков из виджетов пока не было'
-          "
-        />
-      </Panel>
+      <p v-if="shown.calls.length === 0" class="admin-rooms-empty">
+        {{
+          shown.filters.ipKey || shown.filters.clientId
+            ? 'С этим участником звонков из виджетов не было'
+            : 'Звонков из виджетов пока не было'
+        }}
+      </p>
       <CallList
         v-else
         :calls="shown.calls"
@@ -228,7 +223,7 @@ function showPage(index: number): void {
           <template #icon><ChevronLeft aria-hidden="true" /></template>
           Назад
         </Button>
-        <span class="admin-metric-note" aria-current="page">Страница {{ pageIndex + 1 }}</span>
+        <span class="admin-rooms-quiet" aria-current="page">Страница {{ pageIndex + 1 }}</span>
         <Button size="sm" :disabled="historyBusy || !hasNextPage" @click="showPage(pageIndex + 1)">
           Дальше <ChevronRight aria-hidden="true" />
         </Button>

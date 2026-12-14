@@ -15,6 +15,12 @@ export function formatPercent(value: number | null): string {
   return value === null ? '—' : `${oneDecimal.format(value)}%`;
 }
 
+/** A share (0 to 1) as a percent, written the same everywhere: «41%», no space. */
+export function formatShare(share: number, maxDigits = 0): string {
+  const factor = 10 ** maxDigits;
+  return `${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: maxDigits }).format(Math.round(share * 100 * factor) / factor)}%`;
+}
+
 export function formatBytes(value: number | null): string {
   if (value === null) return '—';
   const units = ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ'];

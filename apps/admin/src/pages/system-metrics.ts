@@ -28,3 +28,8 @@ export function worstLoss(sample: SystemNodeSample): number | null {
   const outgoing = lossOut(sample);
   return incoming === null ? outgoing : outgoing === null ? incoming : Math.max(incoming, outgoing);
 }
+
+/** The status of a share of a resource: amber from 70%, red from 90%, none while it is not measured. */
+export function meterLevel(value: number | null): { warning: boolean; error: boolean } {
+  return { warning: value !== null && value >= 70 && value < 90, error: value !== null && value >= 90 };
+}

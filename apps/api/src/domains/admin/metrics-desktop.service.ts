@@ -4,6 +4,7 @@ import type { Database } from '../../platform/db/kysely.ts';
 import type { DesktopReleaseService } from '../ops/desktop-release.service.ts';
 import type { StaffCheck } from '../staff/staff-check.ts';
 import { calendarDate, moscowDay, moscowMidnight } from './metrics-calendar.policy.ts';
+import { desktopSeries } from './metrics-daily-series.policy.ts';
 import { DESKTOP_WINDOW_MS, desktopGuard, readDesktopDays } from './metrics-desktop-history.repository.ts';
 import { reportDays } from './metrics-range.policy.ts';
 import type { createSiteAcquisitionService } from './site-acquisition.service.ts';
@@ -31,6 +32,7 @@ async function lifecycleReport(db: Database, start: number, end: number, asOf: D
         firstLaunches: sum('first_launches'),
         launches: sum('launches'),
         versionUpdates: sum('version_updates'),
+        days: desktopSeries(rows, first, start, end),
         matureInstallations: sum('mature'),
         activatedWithin30Days: sum('activated'),
         usedWithin30Days: sum('used')

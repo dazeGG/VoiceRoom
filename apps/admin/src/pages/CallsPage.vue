@@ -16,7 +16,7 @@ import type { RegionSelection } from '../ui/server-region.ts';
 import { useCan } from '../staff.store.ts';
 import type { CallRef } from '../tabs.ts';
 import { useAdminResource } from '../use-admin-resource.ts';
-import { Button, Callout, EmptyState, Panel, Pill, Section, SegmentControl, Stat, Stats, useSectionState } from '../ui';
+import { Button, Callout, PageSection, Pill, Section, SegmentControl, Stat, Stats, useSectionState } from '../ui';
 import CallList from './rooms/CallList.vue';
 import CallFilters from './rooms/CallFilters.vue';
 import type { CallOriginFilters, OriginPick } from './rooms/call-filters.ts';
@@ -369,7 +369,7 @@ function openTimelineRoom(room: LiveRoom): void {
 </script>
 
 <template>
-  <Stats label="Главное о звонках">
+  <Stats label="Главное о звонках" class="admin-stats--figures">
     <Stat label="В звонках" :note="rooms ? roomsCount : undefined" dot="success">{{
       rooms ? formatPeople(peopleInVoice) : '…'
     }}</Stat>
@@ -413,23 +413,21 @@ function openTimelineRoom(room: LiveRoom): void {
     <Notice v-if="liveFailure && !visibleRooms" :failure="liveFailure" @retry="reloadLive" />
     <template v-else>
       <Callout v-if="liveFailure" :title="liveFailure.message" tone="danger" role="alert" />
-      <Panel flush>
-        <p v-if="!visibleRooms" class="admin-rooms-loading" aria-busy="true">Загружаем…</p>
-        <EmptyState v-else-if="!visibleRooms.length" title="Сейчас никто не в звонке" compact />
-        <LiveCalls
-          v-else
-          :rooms="visibleRooms"
-          show-region
-          :now="now"
-          :open="openLive"
-          :pick="livePick"
-          show-history
-          @toggle="(roomId) => (openLive = toggled(openLive, roomId))"
-          @show-history="(room) => showRoomHistory({ id: room.roomId, name: room.name }, true)"
-          @open-call="(room) => emit('openCall', { kind: 'live', roomId: room.roomId })"
-          @open-account="emit('openAccount', $event)"
-        />
-      </Panel>
+      <p v-if="!visibleRooms" class="admin-rooms-loading" aria-busy="true">Загружаем…</p>
+      <p v-else-if="!visibleRooms.length" class="admin-rooms-empty">Сейчас никто не в звонке</p>
+      <LiveCalls
+        v-else
+        :rooms="visibleRooms"
+        show-region
+        :now="now"
+        :open="openLive"
+        :pick="livePick"
+        show-history
+        @toggle="(roomId) => (openLive = toggled(openLive, roomId))"
+        @show-history="(room) => showRoomHistory({ id: room.roomId, name: room.name }, true)"
+        @open-call="(room) => emit('openCall', { kind: 'live', roomId: room.roomId })"
+        @open-account="emit('openAccount', $event)"
+      />
     </template>
   </Section>
 
@@ -467,13 +465,13 @@ function openTimelineRoom(room: LiveRoom): void {
     </template>
 
     <Notice v-if="historyFailure && historyUnavailable" :failure="historyFailure" @retry="reloadHistory" />
-    <Panel v-else-if="!shown || (historyUnavailable && historyBusy)">
-      <p class="admin-rooms-loading" aria-busy="true">Загружаем…</p>
-    </Panel>
+    <p v-else-if="!shown || (historyUnavailable && historyBusy)" class="admin-rooms-loading" aria-busy="true">
+      Загружаем…
+    </p>
     <template v-else>
       <Callout v-if="historyFailure" :title="historyFailure.message" tone="danger" role="alert" />
       <template v-if="view === 'calls'">
-        <Panel v-if="!callsPage?.calls.length"><EmptyState title="Завершённых звонков пока нет" compact /></Panel>
+        <p v-if="!callsPage?.calls.length" class="admin-rooms-empty">Завершённых звонков пока нет</p>
         <template v-else>
           <CallList
             :calls="callsPage.calls"
@@ -509,29 +507,24 @@ function openTimelineRoom(room: LiveRoom): void {
         </template>
       </template>
       <template v-else>
-        <Panel flush>
-          <EmptyState
-            v-if="!day || (!day.calls.length && !timelineLive.length)"
-            compact
-            :title="dayIsToday ? 'Сегодня звонков не было' : 'В этот день звонков не было'"
-          />
-          <DayTimeline
-            v-else
-            :day-start="day.dayStart"
-            :now="now"
-            :calls="day.calls"
-            :live="timelineLive"
-            :selected-id="picked"
-            @select="(call) => (picked = picked === call.id ? null : call.id)"
-            @open-live="openTimelineRoom"
-          />
-        </Panel>
-        <Panel
+        <p v-if="!day || (!day.calls.length && !timelineLive.length)" class="admin-rooms-empty">
+          {{ dayIsToday ? 'Сегодня звонков не было' : 'В этот день звонков не было' }}
+        </p>
+        <DayTimeline
+          v-else
+          :day-start="day.dayStart"
+          :now="now"
+          :calls="day.calls"
+          :live="timelineLive"
+          :selected-id="picked"
+          @select="(call) => (picked = picked === call.id ? null : call.id)"
+          @open-live="openTimelineRoom"
+        />
+        <PageSection
           v-if="pickedCall"
-          flush
           :title="`${pickedCall.roomName || pickedCall.roomId} · ${formatClock(pickedCall.startedAt)}–${formatClock(pickedCall.endedAt)}`"
         >
-          <template #aside>
+          <template #note>
             <span class="admin-history__picked">
               {{ formatDuration(pickedCall.endedAt - pickedCall.startedAt) }}
               <Button
@@ -546,7 +539,7 @@ function openTimelineRoom(room: LiveRoom): void {
           <div class="admin-rooms-scroll" role="region" aria-label="Таблица участников" tabindex="0">
             <CallPeople :call="pickedCall" :pick="historyPick" @open-account="emit('openAccount', $event)" />
           </div>
-        </Panel>
+        </PageSection>
       </template>
     </template>
     <p v-if="shown?.keepDays" class="admin-history__foot">

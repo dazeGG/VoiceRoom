@@ -1,20 +1,22 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { fetchLiveRooms, fetchOverview, fetchProductStats, fetchRoomCalls, fetchSystemStats } from '../api/admin.ts';
-import { fetchMetrics } from '../api/metrics.ts';
-import { formatCount, formatHours, formatPeople, plural } from '../format.ts';
+import { fetchAcquisition, fetchMetrics } from '../api/metrics.ts';
+import { formatCount } from '../format.ts';
 import { useRefreshStatus } from '../frame.ts';
 import Notice from '../Notice.vue';
 import { useCan } from '../staff.store.ts';
 import type { AdminTab, CallRef } from '../tabs.ts';
 import { moscowDay, PRODUCT_PRESETS, productQuery } from '../time-range.ts';
-import { Button, Pill, Section, Stat, Stats } from '../ui';
 import { SERVER_REGIONS } from '../ui/server-region.ts';
 import { useAdminResource } from '../use-admin-resource.ts';
 import OverviewAttention from './overview/OverviewAttention.vue';
-import OverviewDelta from './overview/OverviewDelta.vue';
-import OverviewMetrics from './overview/OverviewMetrics.vue';
+import OverviewGroups from './overview/OverviewGroups.vue';
+import OverviewLive from './overview/OverviewLive.vue';
 import OverviewServer from './overview/OverviewServer.vue';
+import OverviewToday from './overview/OverviewToday.vue';
+import OverviewWeek from './overview/OverviewWeek.vue';
+import { weekKeys } from './overview/overview-week.ts';
 
 const REFRESH_MS = 30_000;
 const LIVE_REFRESH_MS = 5000;
@@ -23,7 +25,7 @@ const DAY = 24 * HOUR;
 
 const emit = defineEmits<{
   openReports: [];
-  openTab: [tab: AdminTab];
+  openTab: [tab: AdminTab, view?: string];
   openAccount: [accountId: string];
   openCall: [call: CallRef];
 }>();
@@ -33,16 +35,25 @@ const dashboard = useAdminResource(fetchOverview, [], {
   failureText: 'Не удалось загрузить обзор',
   refreshMs: REFRESH_MS
 });
-const product = useAdminResource(
-  () => fetchProductStats(productQuery({ kind: 'preset', id: '14d' }, PRODUCT_PRESETS, Date.now())),
-  [],
-  { failureText: 'Не удалось загрузить статистику', refreshMs: REFRESH_MS }
-);
+/** The fourteen finished days before today: this week and the one before it. */
+const finishedDays = () => {
+  const now = Date.now();
+  return { from: moscowDay(now - 14 * DAY), to: moscowDay(now - DAY) };
+};
+const product = useAdminResource(() => fetchProductStats(finishedDays()), [], {
+  failureText: 'Не удалось загрузить статистику',
+  refreshMs: REFRESH_MS
+});
 const metrics = useAdminResource(
   () => fetchMetrics(productQuery({ kind: 'preset', id: '14d' }, PRODUCT_PRESETS, Date.now())),
   [],
   { failureText: 'Не удалось загрузить продуктовые метрики', refreshMs: 300_000, refreshOnFocus: true }
 );
+// Visits are an extra: the chart gets them when the site report has a value for each day, and goes without otherwise.
+const site = useAdminResource(() => fetchAcquisition(finishedDays()), [], {
+  failureText: 'Статистика сайта недоступна',
+  refreshMs: 300_000
+});
 const system = useAdminResource(
   () => {
     const to = Date.now();
@@ -64,6 +75,7 @@ function reload(): void {
   dashboard.reload();
   product.reload();
   metrics.reload();
+  site.reload();
   system.reload();
   live.reload();
   recent.reload();
@@ -72,53 +84,40 @@ useRefreshStatus(() => ({ at: dashboard.loadedAt.value, everyMs: REFRESH_MS, bus
 
 const now = computed(() => dashboard.heardAt.value ?? Date.now());
 const overview = dashboard.data;
-const today = computed(() => overview.value?.today);
 const days = computed(() => product.data.value?.days ?? []);
-const dayKey = (offset: number) => {
-  const day = today.value?.day;
-  if (!day) return '';
-  return moscowDay(Date.parse(`${day}T00:00:00+03:00`) + offset * DAY);
+const week = computed(() => (overview.value ? weekKeys(overview.value.today.day) : null));
+const sumVoiceHours = (keys: readonly string[]) => {
+  const found = days.value.filter((day) => keys.includes(day.day));
+  return found.length === keys.length
+    ? found.reduce((sum, day) => sum + day.voiceAccountHours + day.voiceGuestHours, 0)
+    : null;
 };
-const yesterday = computed(() => days.value.find((day) => day.day === dayKey(-1)));
-function daysBetween(from: number, to: number) {
-  const start = dayKey(from);
-  const end = dayKey(to);
-  return days.value.filter((day) => day.day >= start && day.day <= end);
-}
-const week = computed(() => daysBetween(-6, 0));
-const previousWeek = computed(() => daysBetween(-13, -7));
-const sumVoiceHours = (days: typeof week.value) =>
-  days.reduce((sum, day) => sum + day.voiceAccountHours + day.voiceGuestHours, 0);
-const hoursToday = computed(() => (today.value?.voiceMinutes ?? 0) / 60);
+const yesterdayKey = computed(() => week.value?.current.at(-1) ?? '');
+const activeYesterday = computed(
+  () => days.value.find((day) => day.day === yesterdayKey.value)?.activeAccounts ?? null
+);
 const hoursYesterday = computed(() => {
-  const minutes = today.value?.voiceMinutesYesterday;
-  if (minutes !== undefined) return minutes / 60;
-  return yesterday.value ? sumVoiceHours([yesterday.value]) : null;
+  const minutes = overview.value?.today.voiceMinutesYesterday;
+  return minutes === undefined ? sumVoiceHours([yesterdayKey.value]) : minutes / 60;
 });
 const hoursWeek = computed(() => {
-  const minutes = today.value?.voiceMinutesLast7Days;
+  const minutes = overview.value?.today.voiceMinutesLast7Days;
   if (minutes !== undefined) return minutes / 60;
-  return week.value.length === 7 ? sumVoiceHours(week.value) : null;
+  return week.value ? sumVoiceHours(week.value.current) : null;
 });
-const hoursPreviousWeek = computed(() => (previousWeek.value.length === 7 ? sumVoiceHours(previousWeek.value) : null));
-const newThisWeek = computed(() => week.value.reduce((sum, day) => sum + day.newAccounts, 0));
+/** People in voice by media server, as a quiet addition to the calls of now. */
 const regionalPeers = computed(() =>
   overview.value?.liveByRegion
     ?.map(({ region, voicePeers }) => `${SERVER_REGIONS[region].label} ${formatCount(voicePeers)}`)
     .join(' · ')
 );
 const errors = computed(() => system.data.value?.samples.reduce((sum, sample) => sum + sample.http5xx, 0) ?? null);
-
-const hours = (value: number | null) => (value === null ? '—' : formatHours(value));
-const roundedHours = (value: number) => Math.round(value * 10) / 10;
-const count = (value: number | undefined) => (value === undefined ? '—' : formatCount(value));
 </script>
 
 <template>
-  <OverviewMetrics :report="metrics.data.value" :failed="Boolean(metrics.failure.value)" @retry="metrics.reload" />
   <Notice v-if="dashboard.failure.value && !overview" :failure="dashboard.failure.value" @retry="dashboard.reload" />
   <p v-else-if="!overview" class="admin-metric-note" aria-busy="true">Загружаем…</p>
-  <template v-else>
+  <div v-else class="admin-overview">
     <OverviewAttention
       :overview="overview"
       :rooms="live.data.value?.rooms ?? null"
@@ -126,124 +125,47 @@ const count = (value: number | undefined) => (value === undefined ? '—' : form
       :can-review="canReview"
       :now="now"
       @open-reports="emit('openReports')"
-      @open-tab="emit('openTab', $event)"
+      @open-tab="(...target) => emit('openTab', ...target)"
       @open-account="emit('openAccount', $event)"
       @open-call="emit('openCall', $event)"
     />
 
-    <section>
-      <div class="admin-overview__heading">
-        <h2>Сейчас</h2>
-        <Button v-if="canRooms" size="sm" variant="plain" @click="emit('openTab', 'calls')">Открыть звонки</Button>
-      </div>
-      <Stats label="Сейчас">
-        <Stat label="В звонках" dot="success">
-          {{ formatCount(overview.live.voiceRooms) }}
-          {{ plural(overview.live.voiceRooms, ['комната', 'комнаты', 'комнат']) }}
-          <template #note>
-            {{ formatPeople(overview.live.voicePeers) }}
-            <template v-if="regionalPeers"> · {{ regionalPeers }} </template>
-          </template>
-        </Stat>
-        <Stat
-          label="Онлайн"
-          dot="accent"
-          :note="`и ${formatCount(overview.live.guestConnections)} гостевых подключений`"
-        >
-          {{ formatCount(overview.live.onlineAccounts) }}
-        </Stat>
-      </Stats>
-    </section>
-
-    <section>
-      <div class="admin-overview__heading">
-        <h2>Часы в войсе</h2>
-        <Button size="sm" variant="plain" @click="emit('openTab', 'product')">Подробнее в «Продукте»</Button>
-      </div>
-      <Stats label="Часы в войсе">
-        <Stat label="Сегодня" dot="success">
-          {{ hours(hoursToday) }}
-          <template v-if="hoursYesterday !== null" #note>
-            <OverviewDelta
-              :current="roundedHours(hoursToday)"
-              :previous="roundedHours(hoursYesterday)"
-              unit="ч к вчера"
-            />
-          </template>
-        </Stat>
-        <Stat label="Вчера">{{ hours(hoursYesterday) }}</Stat>
-        <Stat label="За 7 дней">
-          {{ hours(hoursWeek) }}
-          <template v-if="hoursWeek !== null && hoursPreviousWeek !== null" #note>
-            <OverviewDelta
-              :current="roundedHours(hoursWeek)"
-              :previous="roundedHours(hoursPreviousWeek)"
-              unit="ч к прошлой неделе"
-            />
-          </template>
-        </Stat>
-      </Stats>
-    </section>
-
-    <section>
-      <div class="admin-overview__heading">
-        <h2>Звонки</h2>
-        <Button v-if="canRooms" size="sm" variant="plain" @click="emit('openTab', 'calls')">Вся история</Button>
-      </div>
-      <Stats label="Звонки">
-        <Stat label="Сегодня">
-          {{ count(overview.today.calls === undefined ? undefined : overview.today.calls + overview.live.voiceRooms) }}
-          <template #note>
-            <template v-if="overview.today.calls !== undefined && overview.today.callsYesterday !== undefined">
-              <OverviewDelta :current="overview.today.calls" :previous="overview.today.callsYesterday" unit="к вчера" />
-              ·
-            </template>
-            {{ formatCount(overview.live.voiceRooms) }} идут
-          </template>
-        </Stat>
-        <Stat label="Вчера">{{ count(overview.today.callsYesterday) }}</Stat>
-        <Stat label="За 7 дней">{{ count(overview.today.callsLast7Days) }}</Stat>
-      </Stats>
-    </section>
-
-    <section>
-      <div class="admin-overview__heading"><h2>Люди</h2></div>
-      <Stats label="Люди">
-        <Stat label="Активны сегодня" dot="accent">
-          {{ formatCount(overview.today.activeAccounts) }}
-          <template v-if="yesterday" #note>
-            <OverviewDelta
-              :current="overview.today.activeAccounts"
-              :previous="yesterday.activeAccounts"
-              unit="к вчера"
-            />
-          </template>
-        </Stat>
-        <Stat label="Новых сегодня" dot="info">
-          {{ formatCount(overview.today.newAccounts) }}
-          <template v-if="yesterday || week.length === 7" #note>
-            <OverviewDelta
-              v-if="yesterday"
-              :current="overview.today.newAccounts"
-              :previous="yesterday.newAccounts"
-              unit="к вчера"
-            />
-            <template v-if="week.length === 7"
-              >{{ yesterday ? ' · ' : '' }}{{ formatCount(newThisWeek) }} за неделю</template
-            >
-          </template>
-        </Stat>
-      </Stats>
-    </section>
-
-    <Section id="server" page="overview" title="Сервер">
-      <template #summary>
-        <Pill :tone="overview.livekit ? 'success' : 'danger'" dot>
-          LiveKit {{ overview.livekit ? 'работает' : 'выключен' }}
-        </Pill>
+    <div class="admin-overview__now" :class="{ 'admin-overview__now--solo': !canRooms }">
+      <template v-if="canRooms">
+        <OverviewLive
+          v-if="live.data.value"
+          :rooms="live.data.value.rooms"
+          :now="now"
+          :by-region="regionalPeers"
+          @open-call="emit('openCall', $event)"
+          @open-calls="emit('openTab', 'calls')"
+        />
+        <Notice v-else-if="live.failure.value" :failure="live.failure.value" @retry="live.reload" />
+        <p v-else class="admin-metric-note" aria-busy="true">Загружаем звонки…</p>
       </template>
-      <template #link><Button size="sm" variant="plain" @click="emit('openTab', 'system')">Подробнее</Button></template>
-      <OverviewServer :overview="overview" :errors="errors" :now="now" />
-    </Section>
-  </template>
+      <OverviewToday
+        :overview="overview"
+        :active-yesterday="activeYesterday"
+        :hours-yesterday="hoursYesterday"
+        :hours-week="hoursWeek"
+        :show-live-calls="!canRooms"
+      />
+    </div>
+
+    <OverviewWeek
+      :today="overview.today.day"
+      :product="product.data.value"
+      :failure="product.failure.value"
+      :report="metrics.data.value"
+      :site="site.data.value"
+      @retry="product.reload"
+    />
+    <OverviewGroups
+      :report="metrics.data.value"
+      :failed="Boolean(metrics.failure.value)"
+      @retry="metrics.reload"
+      @open-audience="emit('openTab', 'audience')"
+    />
+    <OverviewServer :overview="overview" :errors="errors" :now="now" @open-system="emit('openTab', 'system')" />
+  </div>
 </template>

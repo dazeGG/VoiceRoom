@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Avatar, Combobox, Kbd, type AvatarProps, type ComboboxOption } from '@voiceroom/ui-kit/components';
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
+import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import type { AccountRow, LiveRoom } from '@voiceroom/shared/contracts/admin';
 import { fetchAccounts, fetchLiveRooms } from '../api/admin.ts';
 import { useCan } from '../staff.store.ts';
@@ -93,15 +93,12 @@ function avatarFor(option: ComboboxOption): AvatarProps {
   }
   return { name: '#', shape: 'squircle', background: 'var(--vr-surface-3)', size: 28 };
 }
-function onShortcut(event: KeyboardEvent): void {
-  if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
-  event.preventDefault();
-  if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], [role="alertdialog"]')) return;
+/** Puts the cursor in the field; the menu owns the Ctrl+K shortcut, since the field is not always there. */
+function focus(): void {
   input()?.focus();
   input()?.select();
 }
-onMounted(() => document.addEventListener('keydown', onShortcut));
-onBeforeUnmount(() => document.removeEventListener('keydown', onShortcut));
+defineExpose({ focus });
 
 function choose(option: ComboboxOption): void {
   const hit = byValue.value.get(option.value);
@@ -128,7 +125,7 @@ function choose(option: ComboboxOption): void {
       :loading="loading"
       label="Поиск по аккаунтам и комнатам"
       results-label="Найдено"
-      placeholder="Аккаунт, логин, комната или id"
+      placeholder="Найти"
       @select="choose"
     >
       <template #trailing

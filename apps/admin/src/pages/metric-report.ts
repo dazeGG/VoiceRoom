@@ -4,18 +4,29 @@ import type {
   MetricsGroups,
   EntrySource
 } from '@voiceroom/shared/contracts/metrics';
-import { moscowDay, productQuery, toInputValue, type RangePreset, type TimeRange } from '../time-range.ts';
+import {
+  previousProductQuery,
+  productQuery,
+  shiftDay,
+  type DayQuery,
+  type RangePreset,
+  type TimeRange
+} from '../time-range.ts';
 
-const DAY = 86_400_000;
+/** A report covers at most `maxDays` days; an earlier start is moved up to the earliest day it can have. */
+function clampDays({ from, to }: DayQuery, maxDays: number): DayQuery {
+  const earliest = shiftDay(to, 1 - maxDays);
+  return { from: from < earliest ? earliest : from, to };
+}
 
 export function metricsQuery(range: TimeRange, presets: readonly RangePreset[], now: number, maxDays: number) {
-  const { from, to } =
-    range.kind === 'custom'
-      ? { from: toInputValue(range.from, false), to: toInputValue(range.to, false) }
-      : productQuery(range, presets, now);
-  const end = Date.parse(`${to}T00:00:00+03:00`);
-  const earliest = moscowDay(end - (maxDays - 1) * DAY);
-  return { from: from < earliest ? earliest : from, to };
+  return clampDays(productQuery(range, presets, now), maxDays);
+}
+
+/** The days of the period right before the range, or null when there is none. */
+export function previousMetricsQuery(range: TimeRange, presets: readonly RangePreset[], now: number, maxDays: number) {
+  const before = previousProductQuery(range, presets, now);
+  return before && clampDays(before, maxDays);
 }
 
 export const GROUP_LABELS: Record<keyof MetricsGroups['roomKinds'], string> = {

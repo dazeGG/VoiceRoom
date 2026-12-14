@@ -13,13 +13,12 @@ import Notice from '../../Notice.vue';
 import {
   Button,
   Callout,
-  EmptyState,
   IconButton,
-  Panel,
   Pill,
   RoomAvatar,
   SegmentControl,
   Select,
+  TableScroll,
   TextField
 } from '../../ui';
 import QualityCell from './QualityCell.vue';
@@ -123,41 +122,46 @@ const shownTo = computed(() => (props.page ? Math.min(props.page.total, props.pa
   <Notice v-if="failure && !page" :failure="failure" @retry="emit('retry')" />
   <template v-else>
     <Callout v-if="failure" :title="failure.message" tone="danger" role="alert" />
-    <Panel flush>
-      <p v-if="!page" class="admin-rooms-loading" aria-busy="true">Загружаем…</p>
-      <EmptyState v-else-if="!page.rooms.length" title="Таких комнат нет" compact />
-      <div v-else class="admin-rooms-scroll">
-        <div class="admin-static" role="table" aria-label="Постоянные комнаты">
-          <div class="admin-static__row admin-static__row--head" role="row">
-            <span role="columnheader">Комната</span><span role="columnheader">Владелец</span>
-            <span role="columnheader" class="admin-rooms-end">Участников</span>
-            <span role="columnheader" class="admin-rooms-end">Звонков</span>
-            <span role="columnheader" class="admin-rooms-end">В войсе</span>
-            <span role="columnheader">Последний звонок</span><span role="columnheader">Связь в звонках</span>
-            <span role="columnheader">Создана</span><span role="columnheader" aria-label="История" />
-          </div>
-          <div v-for="room in page.rooms" :key="room.id" class="admin-static__row" role="row">
-            <span role="cell" class="admin-static__room">
-              <RoomAvatar :room-id="room.id" :name="room.name" :src="room.avatarUrl" />
-              <span class="admin-static__room-text">
-                <span class="admin-static__room-name">{{ room.name }}</span>
-                <span class="admin-static__room-code admin-rooms-mono">{{ room.id }}</span>
-              </span>
-              <Pill v-if="room.live" tone="success" dot compact>в звонке</Pill>
-              <Pill v-else-if="isQuiet(room, now)" compact>пустует</Pill>
-            </span>
-            <span role="cell" class="admin-static__owner admin-rooms-mono">{{
-              room.owner ? '@' + room.owner.login : '—'
-            }}</span>
-            <span role="cell" class="admin-rooms-end admin-rooms-mono">{{ formatCount(room.members) }}</span>
-            <span role="cell" class="admin-rooms-end admin-rooms-mono">{{ formatCount(room.calls30d) }}</span>
-            <span role="cell" class="admin-rooms-end admin-rooms-mono">{{ formatMinutes(room.voiceMinutes30d) }}</span>
-            <span role="cell" class="admin-static__last" :class="{ 'admin-static__last--live': room.live }">
+    <p v-if="!page" class="admin-rooms-loading" aria-busy="true">Загружаем…</p>
+    <p v-else-if="!page.rooms.length" class="admin-rooms-empty">Таких комнат нет</p>
+    <TableScroll v-else variant="plain" label="Таблица постоянных комнат">
+      <table class="admin-data-table admin-static" aria-label="Постоянные комнаты">
+        <thead>
+          <tr>
+            <th scope="col">Комната</th>
+            <th scope="col">Владелец</th>
+            <th scope="col" class="admin-data-table__num">Участников</th>
+            <th scope="col" class="admin-data-table__num">Звонков</th>
+            <th scope="col" class="admin-data-table__num">В войсе</th>
+            <th scope="col">Последний звонок</th>
+            <th scope="col">Связь в звонках</th>
+            <th scope="col">Создана</th>
+            <th scope="col" aria-label="История" />
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="room in page.rooms" :key="room.id">
+            <td>
+              <div class="admin-static__room">
+                <RoomAvatar :room-id="room.id" :name="room.name" :src="room.avatarUrl" />
+                <span class="admin-static__room-text">
+                  <span class="admin-static__room-name">{{ room.name }}</span>
+                  <span class="admin-static__room-code admin-rooms-mono">{{ room.id }}</span>
+                </span>
+                <Pill v-if="room.live" tone="success" dot compact>в звонке</Pill>
+                <Pill v-else-if="isQuiet(room, now)" compact>пустует</Pill>
+              </div>
+            </td>
+            <td class="admin-static__owner admin-rooms-mono">{{ room.owner ? '@' + room.owner.login : '—' }}</td>
+            <td class="admin-data-table__num">{{ formatCount(room.members) }}</td>
+            <td class="admin-data-table__num">{{ formatCount(room.calls30d) }}</td>
+            <td class="admin-data-table__num">{{ formatMinutes(room.voiceMinutes30d) }}</td>
+            <td class="admin-static__last" :class="{ 'admin-static__last--live': room.live }">
               {{ room.live ? 'сейчас' : room.lastCallAt === null ? '—' : formatAgo(room.lastCallAt, now) }}
-            </span>
-            <span role="cell"><QualityCell :quality="room.quality30d" long none="нет звонков" /></span>
-            <span role="cell" class="admin-rooms-mono">{{ formatNumericDate(room.createdAt) }}</span>
-            <span role="cell">
+            </td>
+            <td><QualityCell :quality="room.quality30d" long none="нет звонков" /></td>
+            <td>{{ formatNumericDate(room.createdAt) }}</td>
+            <td>
               <IconButton
                 :label="`История звонков: ${room.name}`"
                 :size="28"
@@ -165,27 +169,27 @@ const shownTo = computed(() => (props.page ? Math.min(props.page.total, props.pa
                 @click="emit('showHistory', room)"
                 ><History aria-hidden="true"
               /></IconButton>
-            </span>
-          </div>
-        </div>
-      </div>
-      <footer v-if="page && page.total > 0" class="admin-static__foot">
-        <span
-          >Показано {{ formatCount(shownFrom) }}–{{ formatCount(shownTo) }} из {{ formatCount(page.total)
-          }}{{ busy ? ' · обновляем…' : '' }}</span
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </TableScroll>
+    <footer v-if="page && page.total > 0" class="admin-static__foot">
+      <span
+        >Показано {{ formatCount(shownFrom) }}–{{ formatCount(shownTo) }} из {{ formatCount(page.total)
+        }}{{ busy ? ' · обновляем…' : '' }}</span
+      >
+      <nav v-if="lastPage > 1" class="admin-static__pages" aria-label="Страницы комнат">
+        <Button size="sm" :disabled="view.page <= 1 || busy" @click="emit('change', { ...view, page: view.page - 1 })"
+          >Назад</Button
         >
-        <nav v-if="lastPage > 1" class="admin-static__pages" aria-label="Страницы комнат">
-          <Button size="sm" :disabled="view.page <= 1 || busy" @click="emit('change', { ...view, page: view.page - 1 })"
-            >Назад</Button
-          >
-          <Button
-            size="sm"
-            :disabled="view.page >= lastPage || busy"
-            @click="emit('change', { ...view, page: view.page + 1 })"
-            >Дальше</Button
-          >
-        </nav>
-      </footer>
-    </Panel>
+        <Button
+          size="sm"
+          :disabled="view.page >= lastPage || busy"
+          @click="emit('change', { ...view, page: view.page + 1 })"
+          >Дальше</Button
+        >
+      </nav>
+    </footer>
   </template>
 </template>

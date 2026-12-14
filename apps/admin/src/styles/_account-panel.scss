@@ -1,22 +1,31 @@
-.admin-account-panel {
-  display: grid;
-  min-width: 0;
-  gap: var(--space-12);
+// The side panel of the list: one filled block with the account, its facts and its actions.
 
-  &__card {
-    display: grid;
-    gap: var(--space-12);
-  }
+.admin-account-panel {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--space-16);
+  border-radius: var(--radius-16);
+  padding: var(--space-20);
+  background: var(--vr-surface-3);
 
   &__identity {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: var(--space-8);
+    align-items: start;
+    gap: var(--space-12);
+  }
+
+  &__names {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-4);
 
     h2 {
       margin: 0;
-      font-size: 1rem;
+      font: 600 1.125rem/1.25 var(--font-ui);
       overflow-wrap: anywhere;
     }
   }
@@ -28,8 +37,7 @@
 
   &__login,
   &__quiet,
-  &__head span,
-  dt {
+  &__head span {
     color: var(--vr-text-muted);
   }
 
@@ -39,40 +47,40 @@
     font-size: 0.8125rem;
   }
 
+  // Sections are set apart by a hairline, not boxed.
+  &__section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-12);
+    border-block-start: calc(var(--space-2) / 2) solid var(--vr-line);
+    padding-block-start: var(--space-16);
+  }
+
   &__head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-8);
 
     h3 {
       margin: 0;
-      font-size: 0.9375rem;
+      font: 600 0.9375rem/1.3 var(--font-ui);
     }
   }
 
-  &__facts,
-  &__network {
-    display: grid;
-    margin: 0;
-    gap: var(--space-6) var(--space-12);
-    font-size: 0.8125rem;
-
-    dd {
-      margin: 0;
-      color: var(--admin-tone, var(--vr-text));
-      font-variant-numeric: tabular-nums;
-    }
+  // Facts sit closer than on a page: the panel is narrow and long.
+  .admin-fact {
+    padding-block: var(--space-8);
   }
 
-  &__facts > div {
-    display: flex;
-    justify-content: space-between;
-    gap: var(--space-8);
+  &__tone {
+    color: var(--admin-tone, inherit);
   }
 
-  &__network {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  // Red only for reports against the account.
+  &__alert {
+    color: var(--vr-danger);
   }
 
   &__legend {
@@ -122,5 +130,10 @@
   &__actions {
     display: grid;
     gap: var(--space-8);
+  }
+
+  // A sanction sits apart from the ordinary actions.
+  &__destructive {
+    margin-block-start: var(--space-8);
   }
 }

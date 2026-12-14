@@ -37,6 +37,20 @@ export const SYSTEM_PRESETS: readonly RangePreset[] = [
   { id: '30d', label: 'Последние 30 дней', short: '30 дней', spanMs: 30 * DAY }
 ];
 
+/**
+ * The range of moments of the same length that ends where this one begins, to set beside it; null for a preset
+ * without a span. Product ranges of whole days use `previousProductQuery`, which counts Moscow days.
+ */
+export function previousRange(range: TimeRange, presets: readonly RangePreset[], now: number): TimeRange | null {
+  if (range.kind === 'custom') {
+    if (!(range.to >= range.from)) return null;
+    return { kind: 'custom', from: range.from - (range.to - range.from), to: range.from };
+  }
+  const spanMs = presets.find((item) => item.id === range.id)?.spanMs ?? null;
+  if (spanMs === null) return null;
+  return { kind: 'custom', from: now - 2 * spanMs, to: now - spanMs };
+}
+
 const moscowDate = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Europe/Moscow',
   year: 'numeric',
@@ -49,13 +63,41 @@ export function moscowDay(at: number): string {
   return moscowDate.format(at);
 }
 
-/** The product days a range asks for; the server clamps them to what exists. */
-export function productQuery(range: TimeRange, presets: readonly RangePreset[], now: number) {
-  if (range.kind === 'custom') return { from: moscowDay(range.from), to: moscowDay(range.to) };
+const DAY_NUMBER = (day: string) => Math.round(Date.parse(`${day}T00:00:00Z`) / DAY);
+
+/** A 'YYYY-MM-DD' day moved by whole calendar days; no clock, no zone. */
+export function shiftDay(day: string, count: number): string {
+  return new Date((DAY_NUMBER(day) + count) * DAY).toISOString().slice(0, 10);
+}
+
+export interface DayQuery {
+  from: string;
+  to: string;
+}
+
+/**
+ * The product days a range asks for; the server clamps them to what exists. A preset ends on today's Moscow day.
+ * A custom range holds the dates the administrator typed (local noon), so they are read in local time, not Moscow's.
+ */
+export function productQuery(range: TimeRange, presets: readonly RangePreset[], now: number): DayQuery {
+  if (range.kind === 'custom') return { from: toInputValue(range.from, false), to: toInputValue(range.to, false) };
   const preset = presets.find((item) => item.id === range.id);
-  if (!preset || preset.spanMs === null) return { from: '2000-01-01', to: moscowDay(now) };
+  const today = moscowDay(now);
+  if (!preset || preset.spanMs === null) return { from: '2000-01-01', to: today };
   // "Last 7 days" is today and the six before it.
-  return { from: moscowDay(now - preset.spanMs + DAY), to: moscowDay(now) };
+  return { from: shiftDay(today, 1 - Math.round(preset.spanMs / DAY)), to: today };
+}
+
+/**
+ * The days right before a product range, as many as it has, ending the day before it starts: calendar
+ * arithmetic on day keys, so no browser zone can move it. Null for «Всё время» and for a range turned backwards.
+ */
+export function previousProductQuery(range: TimeRange, presets: readonly RangePreset[], now: number): DayQuery | null {
+  if (range.kind === 'preset' && presets.find((item) => item.id === range.id)?.spanMs == null) return null;
+  const { from, to } = productQuery(range, presets, now);
+  const days = DAY_NUMBER(to) - DAY_NUMBER(from) + 1;
+  if (days < 1) return null;
+  return { from: shiftDay(from, -days), to: shiftDay(from, -1) };
 }
 
 /** The moments a server range asks for. */

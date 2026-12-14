@@ -1,5 +1,5 @@
 import { onBeforeUnmount, onMounted, shallowRef } from 'vue';
-import { locationFromPath, pathOf, type AdminLocation } from './tabs.ts';
+import { isLegacyPath, locationFromPath, pathOf, type AdminLocation } from './tabs.ts';
 
 export function useAdminLocation() {
   function read(): AdminLocation {
@@ -11,6 +11,7 @@ export function useAdminLocation() {
       const query = params.size ? `?${params}` : '';
       window.history.replaceState(null, '', pathOf(next) + query + hash);
     }
+    if (isLegacyPath(pathname)) window.history.replaceState(null, '', pathOf(next) + search + hash);
     return next;
   }
   const location = shallowRef(read());

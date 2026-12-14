@@ -1,53 +1,134 @@
-.admin-overview__heading,
-.admin-overview-server__node {
+@use 'pkg:@voiceroom/ui-kit/styles/mixins' as ui;
+
+// The overview: what needs attention, who is in calls now and today's figures, the week, the live groups and the server.
+
+.admin-overview {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-8);
-}
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--space-32);
 
-.admin-overview__heading {
-  justify-content: space-between;
+  &__now {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--space-32);
 
-  h2 {
-    margin: 0;
-    font-size: 0.8125rem;
-    font-weight: 600;
+    > * {
+      min-width: 0;
+      flex: 1 1 calc(var(--space-64) * 4);
+    }
+
+    // The calls list is the wide one; today's figures take the rest of the row.
+    > :first-child:not(:last-child) {
+      flex: 3 1 calc(var(--space-64) * 5);
+    }
   }
-}
-
-.admin-overview-nodes {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-64) * 6)), 1fr));
-  align-items: start;
-  gap: var(--space-24);
 }
 
 .admin-attention {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-64) * 3 + var(--space-48))), 1fr));
-  gap: var(--space-12);
+  border-radius: var(--radius-16);
+  padding: var(--space-4) var(--space-16);
+  background: var(--vr-surface-3);
 
-  &__card {
-    gap: var(--space-8);
+  &__list {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
 
-    &--urgent {
-      border-color: color-mix(in oklch, var(--vr-danger) 30%, transparent);
+  &__row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8) var(--space-12);
+    border-bottom: calc(var(--space-2) / 2) solid var(--vr-line);
+    padding-block: var(--space-12);
+
+    &:last-child {
+      border-bottom: 0;
     }
   }
 
-  &__label {
+  &__icon {
+    width: var(--icon-18);
+    height: var(--icon-18);
+    flex: none;
+    color: var(--vr-warning);
+
+    &--danger {
+      color: var(--vr-danger);
+    }
+  }
+
+  &__text {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 calc(var(--space-64) * 3);
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-2) var(--space-12);
+    margin: 0;
+  }
+
+  &__detail {
+    color: var(--vr-text-muted);
+    font-size: 0.875rem;
+  }
+}
+
+.admin-now-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  > li {
+    border-bottom: calc(var(--space-2) / 2) solid var(--vr-line);
+
+    &:last-child {
+      border-bottom: 0;
+    }
+  }
+}
+
+.admin-now-row {
+  grid-template-columns: minmax(0, 1fr) auto auto auto auto;
+  align-items: center;
+  gap: var(--space-16);
+  width: 100%;
+  min-height: var(--size-56);
+  padding-inline: var(--space-8);
+
+  @media (width <= #{ui.$bp-phone}) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-4) var(--space-12);
+    padding-block: var(--space-8);
+  }
+
+  &__name {
+    min-width: 0;
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__since,
+  &__region,
+  &__state {
+    color: var(--vr-text-2);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  &__state {
     display: inline-flex;
     align-items: center;
     gap: var(--space-8);
-    color: var(--vr-text-2);
-    font-size: 0.8125rem;
-
-    svg {
-      width: var(--icon-16);
-      height: var(--icon-16);
-      color: var(--admin-tone);
-    }
   }
 
   &__dot {
@@ -57,107 +138,137 @@
     border-radius: var(--radius-pill);
     background: var(--admin-tone, var(--vr-text-3));
   }
+}
 
-  &__value {
-    font: 600 1.375rem/1.2 var(--font-mono);
+.admin-now-more {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.admin-today {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-24) var(--space-16);
+  margin: 0;
+
+  &__figure {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: var(--space-2);
   }
 
-  &__action {
-    margin-block-start: auto;
+  &__value {
+    order: 1;
+    margin: 0;
+    font: 600 2rem/1.1 var(--font-ui);
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__label {
+    order: 2;
+    color: var(--vr-text-2);
+    font-size: 0.875rem;
+  }
+
+  &__note {
+    order: 3;
+    margin: 0;
+    color: var(--vr-text-muted);
+    font-size: 0.75rem;
   }
 }
 
-.admin-overview-delta {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--admin-tone, inherit);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
+.admin-groups {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-16) var(--space-24);
+  margin: 0;
 
-  svg {
-    width: var(--icon-12);
-    height: var(--icon-12);
+  // On a phone each figure is a line: the number, what it is, how it changed.
+  @media (width <= #{ui.$bp-phone}) {
+    grid-template-columns: minmax(0, 1fr);
+
+    .admin-groups__figure {
+      flex-flow: row wrap;
+      align-items: baseline;
+      gap: var(--space-2) var(--space-12);
+    }
+  }
+
+  &__figure {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  &__value {
+    order: 1;
+    margin: 0;
+    font: 600 1.75rem/1.1 var(--font-ui);
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__label {
+    order: 2;
+    color: var(--vr-text-2);
+    font-size: 0.875rem;
+  }
+
+  &__change {
+    order: 3;
+    margin: 0;
+    color: var(--vr-text-muted);
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
   }
 }
 
 .admin-overview-server {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-64) + var(--space-48))), 1fr));
-  gap: var(--space-12);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-64) * 5)), 1fr));
+  align-items: start;
+  gap: var(--space-24) var(--space-32);
 
-  &__node,
-  &__facts {
-    grid-column: 1 / -1;
-  }
-
-  &__gauge {
-    display: grid;
-    gap: var(--space-4);
-  }
-
-  &__gauge-head {
+  &__node {
     display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: var(--space-4);
-    font-size: 0.8125rem;
-
-    strong {
-      font-variant-numeric: tabular-nums;
-    }
+    min-width: 0;
+    flex-direction: column;
+    gap: var(--space-16);
   }
 
-  &__meter {
-    display: block;
-    width: 100%;
-    height: var(--space-8);
-    appearance: none;
-    overflow: hidden;
-    border: 0;
-    border-radius: var(--radius-pill);
-    background: var(--vr-surface-3);
-
-    &::-webkit-meter-bar {
-      height: 100%;
-      border: 0;
-      background: var(--vr-surface-3);
-    }
-
-    &::-webkit-meter-optimum-value,
-    &::-webkit-meter-suboptimum-value,
-    &::-webkit-meter-even-less-good-value {
-      background: var(--admin-tone, var(--vr-text-3));
-    }
-
-    &::-moz-meter-bar {
-      background: var(--admin-tone, var(--vr-text-3));
-    }
+  &__name {
+    margin: 0;
+    font-weight: 600;
   }
 
-  &__facts {
+  &__meters {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-64) * 2)), 1fr));
-    gap: var(--space-8) var(--space-16);
+    gap: var(--space-16) var(--space-24);
+  }
+
+  &__line {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-4) var(--space-24);
     margin: 0;
-    border-top: calc(var(--space-2) / 2) solid var(--vr-line);
-    padding-top: var(--space-12);
-    font-size: 0.8125rem;
+    color: var(--vr-text-2);
+    font-variant-numeric: tabular-nums;
+  }
 
-    > div {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      gap: var(--space-4);
-    }
+  &__livekit {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-8);
+  }
 
-    dt {
-      color: var(--vr-text-muted);
-    }
-
-    dd {
-      margin: 0;
-      font-variant-numeric: tabular-nums;
-    }
+  &__dot {
+    width: var(--space-8);
+    height: var(--space-8);
+    flex: none;
+    border-radius: var(--radius-pill);
+    background: var(--admin-tone, var(--vr-text-3));
   }
 }
