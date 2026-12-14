@@ -1,0 +1,31 @@
+// The connection page: the group filter and links, the explorer, the days behind a disclosure, and two tables side by side.
+
+.admin-quality {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--space-32);
+
+  &__pair {
+    display: grid;
+    min-width: 0;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-64) * 6)), 1fr));
+    gap: var(--space-32) var(--space-48);
+  }
+
+  &__days {
+    min-inline-size: calc(var(--space-64) * 10);
+  }
+
+  &__coverage {
+    min-inline-size: calc(var(--space-64) * 2);
+    max-inline-size: calc(var(--space-64) * 4);
+    color: var(--vr-text-muted);
+    font-size: 0.8125rem;
+  }
+}
+
+.admin-quality__group {
+  flex: 0 1 calc(var(--space-64) * 5);
+  min-inline-size: 0;
+}

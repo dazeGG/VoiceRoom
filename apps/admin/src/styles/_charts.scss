@@ -8,6 +8,15 @@
   padding: var(--space-16);
   background: var(--vr-surface-2);
 
+  // The page words the title and the legend: nothing frames the chart.
+  &--bare {
+    gap: var(--space-8);
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    background: transparent;
+  }
+
   &__head,
   &__legend {
     display: flex;
@@ -93,6 +102,10 @@
     }
   }
 
+  &__end {
+    stroke: none;
+  }
+
   &__cursor {
     stroke: var(--vr-line-strong);
     stroke-dasharray: var(--space-4);
@@ -138,25 +151,31 @@
 }
 
 .admin-range {
-  display: flex;
+  display: grid;
   min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-8) var(--space-12);
+  gap: var(--space-12);
+
+  &__presets {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4);
+  }
 
   &__form {
     display: grid;
     gap: var(--space-12);
+    border-top: calc(var(--space-2) / 2) solid var(--vr-line);
+    padding-top: var(--space-12);
   }
 
   &__error,
   &__covered {
+    margin: 0;
     color: var(--vr-text-muted);
     font-size: 0.8125rem;
   }
 
   &__error {
-    margin: 0;
     color: var(--vr-danger);
   }
 }

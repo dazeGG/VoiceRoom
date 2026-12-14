@@ -1,7 +1,7 @@
-// The reports section: open reports by message (two reports of one message
-// are one card, ×2), the chosen one shown with the message as it stands now,
-// one decision closing every report of that message, the panel's count of open
-// reports following what is shown, and the list asked again every minute.
+// The reports section: a queue of open reports by message (two reports of one
+// message are one block), each with the message as it stands now and its own
+// actions, one decision closing every report of that message, the panel's count
+// of open reports following what is shown, and the list asked again every minute.
 
 import { cleanup, screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
@@ -49,10 +49,14 @@ function adminReport(
   };
 }
 
-const cards = () => within(screen.getByRole('list', { name: 'Открытые жалобы' })).getAllByRole('button');
-const detail = () => screen.getByRole('region', { name: 'Оскорбления или угрозы' });
+const blocks = () => within(screen.getByRole('list', { name: 'Открытые жалобы' })).getAllByRole('article');
+const block = (text: string) => {
+  const found = blocks().find((item) => within(item).queryByText(text));
+  if (!found) throw new Error(`no report block with ${text}`);
+  return found;
+};
 
-test('two reports of one message are one card, and removing it drops both', async () => {
+test('two reports of one message are one block, and removing it drops both', async () => {
   const calls = stubApi({
     'GET /api/admin/reports': {
       body: {
@@ -71,43 +75,43 @@ test('two reports of one message are one card, and removing it drops both', asyn
 
   await screen.findByRole('list', { name: 'Открытые жалобы' });
   // The newest report first; m1 was reported twice.
-  const [m1, m2, ...rest] = cards();
-  if (!m1 || !m2 || rest.length) throw new Error('two cards expected');
+  const [m1, m2, ...rest] = blocks();
+  if (!m1 || !m2 || rest.length) throw new Error('two blocks expected');
   expect(within(m1).getByText('текст m1')).toBeTruthy();
-  expect(within(m1).getByLabelText('2 жалобы')).toBeTruthy();
+  expect(within(m1).getByText('2 жалобы на это сообщение')).toBeTruthy();
   expect(within(m2).getByText('текст m2')).toBeTruthy();
   await waitFor(() => expect(onResolved).toHaveBeenLastCalledWith(3));
 
-  // The first is shown at once, with its place and its comment.
-  expect(within(detail()).getByText('2 жалобы на это сообщение')).toBeTruthy();
-  expect(within(detail()).getByText(/Комната «Кухня»/)).toBeTruthy();
-  expect(within(detail()).getAllByText('грубит')).toHaveLength(2);
+  // Its place and its comments stand in the block.
+  expect(within(m1).getByText(/Комната «Кухня»/)).toBeTruthy();
+  expect(within(m1).getAllByText('грубит')).toHaveLength(2);
 
-  await userEvent.click(within(detail()).getByRole('button', { name: 'Удалить сообщение' }));
+  await userEvent.click(within(m1).getByRole('button', { name: 'Удалить сообщение' }));
   await waitFor(() => expect(screen.queryByText('текст m1')).toBeNull());
   expect(calls.find((call) => call.method === 'POST')?.body).toEqual({ action: 'remove_message' });
-  // The next message is shown; the panel's count follows: one report is left open.
-  expect(within(detail()).getByText('текст m2')).toBeTruthy();
+  // The next message is left; the panel's count follows: one report is left open.
+  expect(within(block('текст m2')).getByText('текст m2')).toBeTruthy();
   await waitFor(() => expect(onResolved).toHaveBeenLastCalledWith(1));
 });
 
-test('a card picks the report shown, and the author opens their card', async () => {
-  stubApi({
+test('each block opens its own author, and dismisses its own report', async () => {
+  const calls = stubApi({
     'GET /api/admin/reports': {
       body: { ok: true, reports: [adminReport('r1', 'm1'), adminReport('r2', 'm2', { authorUserId: 'u-carol' })] }
-    }
+    },
+    'POST /api/admin/reports/r2/resolve': { body: { ok: true, resolved: 1 } }
   });
   const onOpenAccount = vi.fn();
   renderAsStaff(ReportsPage, { props: { onResolved: vi.fn(), onOpenAccount } }, 'moderator');
   await screen.findByRole('list', { name: 'Открытые жалобы' });
 
-  const second = cards().find((card) => within(card).queryByText('текст m2'));
-  if (!second) throw new Error('no card of m2');
-  await userEvent.click(second);
-  expect(second.getAttribute('aria-pressed')).toBe('true');
-  expect(within(detail()).getByText('текст m2')).toBeTruthy();
-  await userEvent.click(within(detail()).getByRole('button', { name: 'Аккаунт автора' }));
+  const second = block('текст m2');
+  await userEvent.click(within(second).getByRole('button', { name: 'Аккаунт автора' }));
   expect(onOpenAccount).toHaveBeenCalledWith('u-carol');
+  await userEvent.click(within(second).getByRole('button', { name: 'Отклонить' }));
+  await waitFor(() => expect(screen.queryByText('текст m2')).toBeNull());
+  expect(calls.find((call) => call.method === 'POST')?.body).toEqual({ action: 'dismiss' });
+  expect(screen.getByText('текст m1')).toBeTruthy();
 });
 
 test('user reports share the open count and account navigation with message reports', async () => {
@@ -140,7 +144,7 @@ test('user reports share the open count and account navigation with message repo
   expect(onOpenAccount).toHaveBeenCalledWith('u-carol');
   await userEvent.click(within(users).getByRole('button', { name: 'Рассмотрено' }));
   expect(await within(users).findByText('Жалоб на пользователей нет')).toBeTruthy();
-  expect(within(detail()).getByText('текст m1')).toBeTruthy();
+  expect(block('текст m1')).toBeTruthy();
   await waitFor(() => expect(onResolved).toHaveBeenLastCalledWith(1));
 });
 
@@ -183,7 +187,7 @@ test('a DM report shows the attachments captured with it after the message is go
   });
   renderAsStaff(ReportsPage, { props: { onResolved: vi.fn(), onOpenAccount: vi.fn() } }, 'moderator');
 
-  const attachments = await within(await screen.findByRole('region', { name: 'Оскорбления или угрозы' })).findByRole(
+  const attachments = await within(await screen.findByRole('article', { name: 'Оскорбления или угрозы' })).findByRole(
     'list',
     { name: 'Вложения' }
   );
@@ -206,8 +210,10 @@ test('a refused decision leaves the report in place and says why', async () => {
 
   await userEvent.click(await screen.findByRole('button', { name: 'Удалить сообщение' }));
 
-  expect((await screen.findByRole('alert')).textContent).toBeTruthy();
-  expect(within(detail()).getByText('текст m1')).toBeTruthy();
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toBeTruthy();
+  // The reason stands in the block of the report that was refused, and the report stays.
+  expect(within(block('текст m1')).getByRole('alert')).toBe(alert);
 });
 
 test('the list asks again every minute', async () => {
@@ -219,7 +225,7 @@ test('the list asks again every minute', async () => {
 
   reports = [adminReport('r1', 'm1'), adminReport('r9', 'm9', {}, Date.UTC(2026, 9, 14))];
   await vi.advanceTimersByTimeAsync(60_000);
-  await waitFor(() => expect(cards()).toHaveLength(2));
+  await waitFor(() => expect(blocks()).toHaveLength(2));
 });
 
 test('the review tells a role without it that the section is not for them', async () => {
@@ -231,4 +237,36 @@ test('the review tells a role without it that the section is not for them', asyn
   });
   renderAsStaff(ReportsPage, { props: { onResolved: vi.fn(), onOpenAccount: vi.fn() } }, 'moderator');
   expect(await screen.findByText('Этот раздел недоступен вашей роли.')).toBeTruthy();
+});
+
+test('with no open reports the queue says so on one line', async () => {
+  stubApi({ 'GET /api/admin/reports': { body: { ok: true, reports: [] } } });
+  renderAsStaff(ReportsPage, { props: { onResolved: vi.fn(), onOpenAccount: vi.fn() } }, 'moderator');
+  expect(await screen.findByText('Открытых жалоб нет')).toBeTruthy();
+  expect(screen.queryByRole('list', { name: 'Открытые жалобы' })).toBeNull();
+});
+
+test('a report with no text, no comment and no author account still has its block', async () => {
+  stubApi({
+    'GET /api/admin/reports': {
+      body: {
+        ok: true,
+        reports: [adminReport('r1', 'm1', { text: '', authorUserId: null, authorName: '' })].map((r) => ({
+          ...r,
+          comment: ''
+        }))
+      }
+    }
+  });
+  renderAsStaff(ReportsPage, { props: { onResolved: vi.fn(), onOpenAccount: vi.fn() } }, 'moderator');
+  const [only] = await screen.findAllByRole('article');
+  if (!only) throw new Error('one block expected');
+  expect(within(only).getByText('(без текста)')).toBeTruthy();
+  expect(within(only).queryByRole('button', { name: 'Аккаунт автора' })).toBeNull();
+});
+
+test('a failed load of the reports offers to try again', async () => {
+  stubApi({ 'GET /api/admin/reports': { status: 500, body: { ok: false, error: 'boom', code: 'internal_error' } } });
+  renderAsStaff(ReportsPage, { props: { onResolved: vi.fn(), onOpenAccount: vi.fn() } }, 'moderator');
+  expect(await screen.findByRole('button', { name: /Повторить|Попробовать/ })).toBeTruthy();
 });

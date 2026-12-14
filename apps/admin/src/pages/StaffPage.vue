@@ -21,7 +21,7 @@ import {
   Dialog,
   EmptyState,
   ListItem,
-  Panel,
+  PageSection,
   Pill,
   Select,
   TextField,
@@ -85,11 +85,8 @@ async function grant(): Promise<void> {
 <template>
   <Notice v-if="failure && !loading" :failure="failure" @retry="reload" />
   <div v-else class="admin-staff">
-    <Panel title="Сотрудники" class="admin-staff__main">
-      <template v-if="staff" #aside
-        ><small>{{ formatPeople(staff.length) }}</small></template
-      >
-      <p v-if="!staff" aria-busy="true">Загружаем…</p>
+    <PageSection title="Сотрудники" :note="staff ? formatPeople(staff.length) : undefined" class="admin-staff__main">
+      <p v-if="!staff" class="admin-staff__quiet" aria-busy="true">Загружаем…</p>
       <EmptyState v-else-if="!staff.length" title="Сотрудников пока нет" compact />
       <ul v-else class="admin-staff__list" aria-label="Сотрудники">
         <li v-for="member in staff" :key="member.user.id" class="admin-staff__member">
@@ -119,10 +116,10 @@ async function grant(): Promise<void> {
           >
         </li>
       </ul>
-    </Panel>
+    </PageSection>
 
     <div class="admin-staff__side">
-      <Panel title="Выдать роль">
+      <PageSection title="Выдать роль">
         <form class="admin-staff__grant" @submit.prevent="grant">
           <Field label="Логин">
             <TextField v-model="login" variant="mono" placeholder="login" autocomplete="off" :spellcheck="false">
@@ -136,9 +133,9 @@ async function grant(): Promise<void> {
         </form>
         <Callout v-if="message?.tone === 'error'" :title="message.text" tone="danger" role="alert" />
         <p v-else-if="message" class="admin-staff__quiet" role="status">{{ message.text }}</p>
-      </Panel>
+      </PageSection>
 
-      <Panel title="Кто что может">
+      <PageSection title="Кто что может">
         <ul class="admin-staff__summary" aria-label="Права по ролям">
           <li v-for="rank in ranked" :key="rank">
             <div class="admin-staff__summary-line">
@@ -159,7 +156,7 @@ async function grant(): Promise<void> {
           </li>
         </ul>
         <Button @click="rightsOpen = true"><Table2 aria-hidden="true" />Таблица прав</Button>
-      </Panel>
+      </PageSection>
     </div>
 
     <Dialog

@@ -1,38 +1,44 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { AccountDetail } from '@voiceroom/shared/contracts/admin';
-import type { ChartSeries } from '../charts/chart-series.ts';
-import TimeChart from '../charts/TimeChart.vue';
-import { formatDay, formatHours } from '../format.ts';
+import MetricExplorer from '../charts/MetricExplorer.vue';
+import type { ExplorerMetric } from '../charts/metric-explorer.ts';
+import { formatCount, formatDay, formatHours } from '../format.ts';
+import { PageSection } from '../ui';
 
 const props = defineProps<{ days: AccountDetail['days'] }>();
 const labels = computed(() => props.days.map((day) => formatDay(day.day)));
-const messages = computed<ChartSeries[]>(() => [
-  { name: 'Сообщения', values: props.days.map((day) => day.messages), color: 'var(--vr-accent)' }
+const metrics = computed<ExplorerMetric[]>(() => [
+  {
+    id: 'messages',
+    label: 'Сообщения',
+    current: props.days.map((day) => day.messages),
+    mode: 'sum',
+    format: formatCount,
+    what: 'Сколько сообщений аккаунт написал за день.'
+  },
+  {
+    id: 'voice',
+    label: 'Время в войсе',
+    current: props.days.map((day) => day.voiceMinutes / 60),
+    mode: 'sum',
+    format: formatHours,
+    what: 'Сколько часов аккаунт провёл в голосовых звонках за день.'
+  },
+  {
+    id: 'active',
+    label: 'Активные дни',
+    current: props.days.map((day) => (day.active ? 1 : 0)),
+    mode: 'sum',
+    format: formatCount,
+    top: 1,
+    what: 'Дни, в которые аккаунт заходил: единица в день, когда заходил.'
+  }
 ]);
-const voice = computed<ChartSeries[]>(() => [
-  { name: 'В войсе', values: props.days.map((day) => day.voiceMinutes / 60), color: 'var(--vr-success)' }
-]);
-const active = computed(() => props.days.filter((day) => day.active).length);
 </script>
 
 <template>
-  <div class="admin-account-card__charts">
-    <TimeChart
-      title="Сообщения за 90 дней"
-      :labels="labels"
-      kind="bar"
-      :height="152"
-      :series="messages"
-      :note="`Активных дней: ${active} из ${days.length}.`"
-    />
-    <TimeChart
-      title="Войс за 90 дней"
-      :labels="labels"
-      kind="bar"
-      :height="152"
-      :series="voice"
-      :format="formatHours"
-    />
-  </div>
+  <PageSection title="Активность" :note="`За ${days.length} дней`">
+    <MetricExplorer :metrics="metrics" :labels="labels" :period="`${days.length} дней`" label="Активность аккаунта" />
+  </PageSection>
 </template>

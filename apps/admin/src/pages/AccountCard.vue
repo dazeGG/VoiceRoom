@@ -23,15 +23,13 @@ import {
   Avatar,
   Button,
   Callout,
-  Card,
-  EmptyState,
+  FactList,
+  FactRow,
   ListItem,
-  Panel,
+  PageSection,
   Pill,
   RoomAvatar,
   Skeleton,
-  Stat,
-  Stats,
   Switch,
   type Tone
 } from '../ui';
@@ -119,7 +117,7 @@ function deviceIcon(client: string) {
   <template v-else>
     <div class="admin-account-card__layout">
       <div class="admin-account-card__main">
-        <Card as="section" aria-label="Аккаунт">
+        <section class="admin-account-card__header" aria-label="Аккаунт">
           <div class="admin-account-card__identity">
             <Avatar
               :name="name"
@@ -132,12 +130,12 @@ function deviceIcon(client: string) {
             />
             <div class="admin-account-card__names">
               <div class="admin-account-card__name">
-                <h2>{{ name }} <AccountBadge :key="account.badge ?? 'none'" :user-id="account.id" /></h2>
-                <Pill v-if="account.online" tone="success">в сети</Pill>
-                <Pill v-if="account.admin" tone="accent">сотрудник</Pill>
-                <Pill v-if="account.badge === 'official'" tone="accent">официальный аккаунт</Pill>
-                <Pill v-if="account.status === 'blocked'" tone="danger">заблокирован</Pill>
-                <Pill v-if="account.status === 'deleting'" tone="danger">удаляется</Pill>
+                <AccountBadge :key="account.badge ?? 'none'" :user-id="account.id" />
+                <Pill v-if="account.online" tone="success" compact>в сети</Pill>
+                <Pill v-if="account.admin" compact>сотрудник</Pill>
+                <Pill v-if="account.badge === 'official'" tone="accent" compact>официальный аккаунт</Pill>
+                <Pill v-if="account.status === 'blocked'" tone="danger" compact>заблокирован</Pill>
+                <Pill v-if="account.status === 'deleting'" tone="danger" compact>удаляется</Pill>
               </div>
               <div class="admin-account-card__meta">
                 <span>@{{ account.login }}</span>
@@ -148,7 +146,6 @@ function deviceIcon(client: string) {
           </div>
           <Callout
             v-if="detail.deletion"
-            class="admin-account-card__notice"
             tone="warning"
             role="status"
             :title="`Удалится ${formatDateTime(detail.deletion.scheduledFor)} — ${detail.deletion.byAdmin ? 'по решению администратора' : 'по просьбе владельца'}.`"
@@ -177,34 +174,48 @@ function deviceIcon(client: string) {
               >
             </template>
           </Callout>
-        </Card>
+        </section>
         <Callout v-if="actionError && dialog !== 'sign-out'" :title="actionError" tone="danger" role="alert" />
-        <Stats label="Цифры">
-          <Stat label="Регистрация">{{ formatNumericDate(account.createdAt) }}</Stat>
-          <Stat label="Последний визит">{{ account.online ? 'сейчас' : formatAgo(account.lastSeenAt, now) }}</Stat>
-          <Stat
-            label="Активных дней за 90 дней"
-            :note="clients.length ? clients.join(', ') : 'нет данных о клиентах'"
-            >{{ formatCount(account.activeDays) }}</Stat
-          >
-          <Stat label="В войсе за 90 дней">{{ formatMinutes(account.voiceMinutes) }}</Stat>
-          <Stat label="Сообщений">{{ formatCount(account.messages) }}</Stat>
-          <Stat label="Комнаты" :note="`своих · участник в ${formatCount(detail.memberOf)}`">{{
-            formatCount(account.ownedRooms)
-          }}</Stat>
-          <Stat
-            label="Жалобы на аккаунт"
-            :tone="detail.reports.against > 0 ? 'danger' : 'neutral'"
-            :note="`${detail.reports.againstOpen ? `открытых: ${detail.reports.againstOpen}` : 'открытых нет'} · от аккаунта: ${formatCount(detail.reports.filed)}`"
-          >
-            {{ formatCount(detail.reports.against) }}
-          </Stat>
-        </Stats>
+
+        <PageSection title="Сводка">
+          <div class="admin-account-card__facts">
+            <FactList label="Об аккаунте">
+              <FactRow label="Регистрация" :value="formatNumericDate(account.createdAt)" />
+              <FactRow
+                label="Последний визит"
+                :value="account.online ? 'сейчас' : formatAgo(account.lastSeenAt, now)"
+              />
+              <FactRow
+                label="Активных дней за 90 дней"
+                :value="formatCount(account.activeDays)"
+                :note="clients.length ? clients.join(', ') : 'нет данных о клиентах'"
+              />
+              <FactRow label="В войсе за 90 дней" :value="formatMinutes(account.voiceMinutes)" />
+            </FactList>
+            <FactList label="Активность и жалобы">
+              <FactRow label="Сообщений" :value="formatCount(account.messages)" />
+              <FactRow
+                label="Комнаты"
+                :value="`${formatCount(account.ownedRooms)} своих`"
+                :note="`участник в ${formatCount(detail.memberOf)}`"
+              />
+              <FactRow
+                label="Жалобы на аккаунт"
+                :note="`${detail.reports.againstOpen ? `открытых: ${detail.reports.againstOpen}` : 'открытых нет'} · от аккаунта: ${formatCount(detail.reports.filed)}`"
+              >
+                <span v-if="detail.reports.against > 0" class="admin-account-card__alert">{{
+                  formatCount(detail.reports.against)
+                }}</span>
+                <template v-else>—</template>
+              </FactRow>
+            </FactList>
+          </div>
+        </PageSection>
 
         <AccountTimeCharts :days="detail.days" />
 
-        <Panel title="История действий администраторов">
-          <EmptyState v-if="!detail.actions.length" title="Пока ничего" compact />
+        <PageSection title="История действий администраторов">
+          <p v-if="!detail.actions.length" class="admin-account-card__quiet">Пока ничего.</p>
           <ol v-else class="admin-account-card__log">
             <li v-for="entry in detail.actions" :key="entry.id">
               <span
@@ -219,11 +230,11 @@ function deviceIcon(client: string) {
               </div>
             </li>
           </ol>
-        </Panel>
+        </PageSection>
       </div>
 
       <div class="admin-account-card__side">
-        <Panel title="Действия">
+        <PageSection title="Действия">
           <SettingRow
             v-if="canManage"
             label="Официальный аккаунт"
@@ -251,6 +262,7 @@ function deviceIcon(client: string) {
             </Button>
             <Button
               v-if="canManage && !detail.deletion"
+              class="admin-account-card__destructive"
               variant="danger-ghost"
               :disabled="busy"
               @click="dialog = 'delete'"
@@ -258,10 +270,10 @@ function deviceIcon(client: string) {
               <Trash2 aria-hidden="true" />Удалить аккаунт…
             </Button>
           </div>
-        </Panel>
+        </PageSection>
 
-        <Panel title="Устройства со входом">
-          <EmptyState v-if="!detail.devices.length" title="Ни одного открытого сеанса" compact />
+        <PageSection title="Устройства со входом">
+          <p v-if="!detail.devices.length" class="admin-account-card__quiet">Ни одного открытого сеанса.</p>
           <ul v-else class="admin-account-card__list">
             <li v-for="(device, index) in detail.devices" :key="index">
               <ListItem
@@ -275,10 +287,10 @@ function deviceIcon(client: string) {
               </ListItem>
             </li>
           </ul>
-        </Panel>
+        </PageSection>
 
-        <Panel title="Свои постоянные комнаты">
-          <EmptyState v-if="!detail.ownedRooms.length" title="Нет" compact />
+        <PageSection title="Свои постоянные комнаты">
+          <p v-if="!detail.ownedRooms.length" class="admin-account-card__quiet">Нет.</p>
           <ul v-else class="admin-account-card__list">
             <li v-for="room in detail.ownedRooms" :key="room.id">
               <ListItem
@@ -290,7 +302,7 @@ function deviceIcon(client: string) {
               </ListItem>
             </li>
           </ul>
-        </Panel>
+        </PageSection>
       </div>
     </div>
 

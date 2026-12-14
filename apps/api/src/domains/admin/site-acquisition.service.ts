@@ -8,6 +8,7 @@ import {
 import type { StaffCheck } from '../staff/staff-check.ts';
 import type { Database } from '../../platform/db/kysely.ts';
 import { calendarDay, moscowDay, moscowMidnight } from './metrics-calendar.policy.ts';
+import { acquisitionSeries } from './metrics-daily-series.policy.ts';
 import { reportDays } from './metrics-range.policy.ts';
 import {
   readAcquisition,
@@ -65,6 +66,7 @@ export function createSiteAcquisitionService(
         provisional: end === moscowDay(asOf.getTime()),
         pageviews: count('pageviews'),
         visits,
+        days: acquisitionSeries(rows, start, end),
         sources: SITE_ANALYTICS_SOURCES.map((source) => ({
           source,
           visits: rows.reduce((total, row) => total + (row.source === source ? Number(row.visits) : 0), 0)

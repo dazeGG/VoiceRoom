@@ -1,0 +1,291 @@
+// The blocks pages are made of: sections set apart by space and hairlines, one big number,
+// facts, rankings, meters and hairline tables, and the metric explorer (a list of metrics and one chart).
+
+.admin-page-section {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--space-12);
+
+  &__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-4) var(--space-16);
+  }
+
+  &__title {
+    margin: 0;
+    font: 600 1rem/1.3 var(--font-ui);
+  }
+
+  &__note {
+    margin: 0;
+    color: var(--vr-text-muted);
+    font-size: 0.8125rem;
+  }
+}
+
+.admin-big-number {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--space-4);
+
+  &__label {
+    color: var(--vr-text-2);
+    font-size: 0.875rem;
+  }
+
+  &__row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-4) var(--space-12);
+  }
+
+  &__value {
+    font: 600 3rem/1.05 var(--font-ui);
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__change {
+    color: var(--vr-text-2);
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__against {
+    color: var(--vr-text-muted);
+  }
+}
+
+.admin-facts {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  margin: 0;
+}
+
+.admin-fact {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-16);
+  border-bottom: calc(var(--space-2) / 2) solid var(--vr-line);
+  padding-block: var(--space-12);
+
+  &:last-child {
+    border-bottom: 0;
+  }
+
+  &__label {
+    min-width: 0;
+    color: var(--vr-text-2);
+  }
+
+  &__value {
+    margin: 0;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+  }
+
+  &__note {
+    display: block;
+    color: var(--vr-text-muted);
+    font-size: 0.8125rem;
+    font-weight: 400;
+  }
+}
+
+.admin-rank {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--space-8);
+
+  &__heading {
+    margin: 0;
+    color: var(--vr-text-muted);
+    font-size: 0.8125rem;
+    text-align: end;
+  }
+
+  &__list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  // The row's own background is its bar: as long as its count is against the largest.
+  &__row {
+    display: flex;
+    min-height: var(--size-36);
+    align-items: center;
+    gap: var(--space-12);
+    border-radius: var(--radius-10);
+    padding: var(--space-4) var(--space-12);
+    background: linear-gradient(to right, var(--vr-surface-3) var(--rank-bar, 0%), transparent var(--rank-bar, 0%));
+  }
+
+  &__label {
+    min-width: 0;
+    flex: 1;
+    overflow-wrap: anywhere;
+  }
+
+  &__count {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__share {
+    min-width: var(--size-44);
+    color: var(--vr-text-muted);
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+  }
+}
+
+.admin-meter {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--space-8);
+
+  &__head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-12);
+  }
+
+  &__value {
+    color: var(--vr-text-2);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+// A plain table: no box, hairlines between rows, numbers in a column of their own.
+.admin-data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+
+  th,
+  td {
+    border-bottom: calc(var(--space-2) / 2) solid var(--vr-line);
+    padding: var(--space-12) var(--space-8);
+    text-align: start;
+  }
+
+  thead th {
+    border-bottom-color: var(--vr-line-strong);
+    color: var(--vr-text-muted);
+    font-size: 0.8125rem;
+    font-weight: 400;
+  }
+
+  tbody th {
+    font-weight: 400;
+  }
+
+  tbody tr:last-child :is(th, td) {
+    border-bottom: 0;
+  }
+
+  & &__num {
+    text-align: end;
+  }
+}
+
+// The list sits beside the chart from 700px of the block's own width; narrower, it is a grid of tiles above it.
+.admin-explorer-box {
+  width: 100%;
+  container-type: inline-size;
+}
+
+.admin-explorer {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-24) var(--space-32);
+
+  @container (min-width: 700px) {
+    grid-template-columns: minmax(calc(var(--space-64) * 4), calc(var(--space-64) * 5)) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  &__picker {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-64) * 3), 1fr));
+    align-content: start;
+
+    @container (min-width: 700px) {
+      display: flex;
+    }
+  }
+
+  &__main {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: var(--space-16);
+  }
+
+  &__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: var(--space-8) var(--space-24);
+  }
+
+  &__legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-4) var(--space-16);
+    margin: 0;
+    color: var(--vr-text-2);
+    font-size: 0.75rem;
+  }
+
+  &__key {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-6);
+  }
+
+  &__swatch {
+    display: inline-block;
+    width: var(--space-16);
+    height: var(--space-2);
+    background: var(--vr-accent);
+
+    &--dashed {
+      height: 0;
+      border-top: var(--space-2) dashed var(--vr-text-3);
+      background: none;
+    }
+  }
+
+  &__empty {
+    display: grid;
+    min-height: calc(var(--space-64) * 2);
+    margin: 0;
+    place-items: center;
+    color: var(--vr-text-muted);
+  }
+
+  &__what {
+    margin: 0;
+    color: var(--vr-text-muted);
+    font-size: 0.8125rem;
+  }
+}

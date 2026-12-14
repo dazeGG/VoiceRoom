@@ -198,6 +198,18 @@ test(
     assert.equal(first.partial, true);
     assert.equal(first.pageviews, 2);
     assert.equal(first.visits, 2);
+    assert.ok(first.days);
+    const sum = (key: 'pageviews' | 'visits' | 'downloadClicks' | 'browserClicks') =>
+      first.days?.reduce((total, day) => total + (day[key] ?? 0), 0);
+    assert.equal(first.days[0]?.date, first.from);
+    assert.equal(first.days.at(-1)?.date, first.to);
+    assert.equal(first.days.length, moscowDay(Date.parse(first.to)) - moscowDay(Date.parse(first.from)) + 1);
+    assert.equal(sum('pageviews'), first.pageviews);
+    assert.equal(sum('visits'), first.visits);
+    assert.equal(sum('downloadClicks'), first.download.clicks);
+    assert.equal(sum('browserClicks'), first.openInBrowser.clicks);
+    assert.equal(first.days.at(-1)?.visits, 2);
+    assert.ok(first.days.slice(0, -1).every((day) => day.visits === null));
     assert.deepEqual(first.download, { clicks: 2, visits: 1, rate: 0.5 });
     assert.deepEqual(first.openInBrowser, { clicks: 1, visits: 1, rate: 0.5 });
     assert.deepEqual(
@@ -241,6 +253,7 @@ test(
     const mixed = await report();
     assert.ok(mixed.available);
     assert.equal(mixed.coveredDays, 2);
+    assert.equal(mixed.days?.filter((day) => day.visits !== null).length, 2);
     assert.equal(mixed.partial, true);
     await owner.query(
       `UPDATE session SET created_at = $1 WHERE session_id IN (SELECT session_id FROM website_event WHERE website_id = $2 AND tag = $3)`,

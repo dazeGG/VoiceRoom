@@ -659,7 +659,7 @@ Per-person data is kept for 90 days (`VOICE_HISTORY_KEEP_DAYS`). Once a day the 
 
 Logs of every container are capped: `json-file`, 3 files of 10 MB per service (`x-logging` in `docker-compose.yml`). The cap applies when the container is recreated. The first deploy that includes it changes the configuration of every service, and `docker compose up -d` recreates all of them, including `livekit`: calls in progress break for a minute, so roll that release out when there are few calls. Later deploys leave `livekit` alone again.
 
-The admin app shows them (`https://ADMIN_DOMAIN`, a link next to the logo for staff): the «Обзор» (Overview) and «Продукт» (Product) sections, for the administrator role and above. No separate dashboard and no outside access to the database are needed for this.
+The admin app shows them (`https://ADMIN_DOMAIN`, a link next to the logo for staff): the «Обзор» (Overview), «Привлечение» (Acquisition), «Аудитория» (Audience) and «Качество» (Quality) sections, for the administrator role and above. No separate dashboard and no outside access to the database are needed for this.
 
 ## Admin app
 

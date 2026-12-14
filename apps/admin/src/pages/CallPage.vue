@@ -18,7 +18,7 @@ import { useRefreshStatus } from '../frame.ts';
 import Notice from '../Notice.vue';
 import type { CallRef } from '../tabs.ts';
 import { useAdminResource } from '../use-admin-resource.ts';
-import { Button, Callout, EmptyState, IconButton, Panel, Pill, RoomAvatar, Stat, Stats } from '../ui';
+import { Button, Callout, IconButton, PageSection, Pill, RoomAvatar, Stat, Stats } from '../ui';
 import ServerRegion from '../ui/ServerRegion.vue';
 import CallAxis from './call/CallAxis.vue';
 import CallEvents from './call/CallEvents.vue';
@@ -190,7 +190,7 @@ function spanStyle(from: number, to: number, call: RoomCall) {
           ><ArrowLeft aria-hidden="true"
         /></IconButton>
       </div>
-      <EmptyState v-if="ended" :title="failure.message" compact />
+      <p v-if="ended" class="admin-rooms-empty">{{ failure.message }}</p>
       <Notice v-else :failure="failure" @retry="reload" />
     </template>
     <template v-else-if="data && currentCall && stats">
@@ -245,7 +245,7 @@ function spanStyle(from: number, to: number, call: RoomCall) {
         </div>
       </section>
 
-      <Stats label="Цифры звонка">
+      <Stats label="Цифры звонка" class="admin-stats--figures">
         <Stat label="Длительность" :note="`пик — ${formatPeople(stats.peak.people)} в ${formatClock(stats.peak.at)}`">
           {{ formatDuration(currentCall.endedAt - currentCall.startedAt) }}
         </Stat>
@@ -265,7 +265,7 @@ function spanStyle(from: number, to: number, call: RoomCall) {
               : 'нет данных'
           "
         >
-          {{ stats.shares ? formatCount(stats.shares.bad) + ' %' : '—' }}
+          {{ stats.shares ? formatCount(stats.shares.bad) + '%' : '—' }}
         </Stat>
         <Stat
           label="Средний RTT"
@@ -283,8 +283,8 @@ function spanStyle(from: number, to: number, call: RoomCall) {
         </Stat>
       </Stats>
 
-      <Panel title="Кто и когда был в звонке" flush>
-        <template #aside><NetworkLegend /></template>
+      <PageSection class="admin-call__section" title="Кто и когда был в звонке">
+        <template #note><NetworkLegend /></template>
         <div class="admin-rooms-scroll" role="region" aria-label="Таблица участников" tabindex="0">
           <CallPeople
             :call="currentCall"
@@ -303,12 +303,15 @@ function spanStyle(from: number, to: number, call: RoomCall) {
             `Одинаковый ключ адреса — один и тот же IP: ${sharing.map(personName).join(', ')}. Сам адрес не хранится.`
           }}
         </p>
-      </Panel>
+      </PageSection>
 
       <div v-if="person" class="admin-call__pair">
-        <Panel class="admin-call__wide" :title="'Связь по минутам: ' + personName(person)">
-          <template #aside><span class="admin-call__note">выберите участника в таблице выше</span></template>
-          <EmptyState v-if="!minutes.length" title="Клиент не присылал статистику" compact />
+        <PageSection
+          class="admin-call__section admin-call__wide"
+          :title="'Связь по минутам: ' + personName(person)"
+          note="выберите участника в таблице выше"
+        >
+          <p v-if="!minutes.length" class="admin-rooms-empty">Клиент не присылал статистику</p>
           <template v-else>
             <MinuteChart
               v-for="chart in charts"
@@ -332,7 +335,7 @@ function spanStyle(from: number, to: number, call: RoomCall) {
               <CallAxis :from="currentCall.startedAt" :to="currentCall.endedAt" />
             </div>
           </template>
-        </Panel>
+        </PageSection>
         <CallPersonPanel :person="person" :events="data.events ?? []" @open-account="emit('openAccount', $event)" />
       </div>
 

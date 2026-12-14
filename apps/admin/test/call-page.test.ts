@@ -157,7 +157,7 @@ test('a finished call shows its numbers, what each one looked like, what went on
   expect(screen.getAllByText('@artem')).toHaveLength(2);
   const numbers = screen.getByRole('list', { name: 'Цифры звонка' });
   // Two of three minutes were bad.
-  expect(within(numbers).getByText('67 %')).toBeTruthy();
+  expect(within(numbers).getByText('67%')).toBeTruthy();
   expect(within(numbers).getByText('2 из 3 минут участников')).toBeTruthy();
   expect(within(numbers).getByText('1 аккаунт · 1 гость')).toBeTruthy();
   expect(within(numbers).getByText('хуже всех — Костя, 200 мс')).toBeTruthy();
@@ -173,7 +173,7 @@ test('a finished call shows its numbers, what each one looked like, what went on
   expect(row.getAttribute('aria-pressed')).toBe('false');
   await userEvent.click(row);
   expect(row.getAttribute('aria-pressed')).toBe('true');
-  expect(screen.getByRole('heading', { level: 3, name: 'Связь по минутам: Костя' })).toBeTruthy();
+  expect(screen.getByRole('heading', { level: 2, name: 'Связь по минутам: Костя' })).toBeTruthy();
   expect(screen.getByText('Плохая сеть')).toBeTruthy();
 
   // One address under two people is pointed out, and the address itself never is.

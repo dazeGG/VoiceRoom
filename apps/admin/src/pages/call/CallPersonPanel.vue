@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import type { CallEvent } from '@voiceroom/shared/contracts/admin';
 import { CONCEALMENT_THRESHOLDS } from '@voiceroom/shared/network-quality';
 import { formatClock, formatCount, formatDuration, formatMs, formatPercent } from '../../format.ts';
-import { Avatar, Button, Panel } from '../../ui';
+import { Avatar, Button } from '../../ui';
 import type { CallPerson } from '../rooms/room-bits.ts';
 import { minutesOfPerson, personName } from './call-people.ts';
 import {
@@ -135,7 +135,7 @@ const facts = computed(() => {
 </script>
 
 <template>
-  <Panel class="admin-call-person" role="complementary" :aria-label="`Участник: ${name}`">
+  <aside class="admin-call-person" :aria-label="`Участник: ${name}`">
     <div class="admin-call-person__head">
       <Avatar
         :name="name"
@@ -168,5 +168,5 @@ const facts = computed(() => {
         <dd :class="fact.tone && 'admin-tone--' + fact.tone">{{ fact.value }}</dd>
       </div>
     </dl>
-  </Panel>
+  </aside>
 </template>

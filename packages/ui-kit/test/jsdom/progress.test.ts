@@ -19,3 +19,20 @@ test('indeterminate progress has a name without a current value', () => {
   render(Progress, { props: { label: 'Подключение к экрану' } });
   expect(screen.getByRole('progressbar', { name: 'Подключение к экрану' }).hasAttribute('aria-valuenow')).toBe(false);
 });
+
+test('a high level is marked as a warning', () => {
+  render(Progress, { props: { label: 'Диск', value: 78, warning: true } });
+  expect(screen.getByRole('progressbar', { name: 'Диск' }).classList.contains('ui-progress--warning')).toBe(true);
+});
+
+test('a failure takes precedence over a warning', () => {
+  render(Progress, { props: { label: 'Диск', value: 95, warning: true, error: true } });
+  const bar = screen.getByRole('progressbar', { name: 'Диск' });
+  expect(bar.classList.contains('ui-progress--error')).toBe(true);
+  expect(bar.classList.contains('ui-progress--warning')).toBe(false);
+});
+
+test('a neutral tone is marked on the bar', () => {
+  render(Progress, { props: { label: 'Память', value: 30, tone: 'neutral' } });
+  expect(screen.getByRole('progressbar', { name: 'Память' }).classList.contains('ui-progress--neutral')).toBe(true);
+});

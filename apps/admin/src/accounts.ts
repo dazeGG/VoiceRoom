@@ -10,20 +10,27 @@ import {
 import { STAFF_ROLE_LABELS } from '@voiceroom/shared/contracts/staff';
 import { formatDateTime } from './format.ts';
 
-const FILTER_LABELS: Record<AccountsFilter, string> = {
-  all: 'Все',
-  online: 'В сети',
-  new: 'Новые за неделю',
-  active: 'Активные за неделю',
-  gone: 'Пропавшие (2+ недели)',
-  blocked: 'Заблокированные',
-  deleting: 'Удаляются',
-  badged: 'С отметкой',
-  trouble: 'Связь хуже нормы'
+const FILTER_LABELS: Record<AccountsFilter, { label: string; short: string; hint?: string }> = {
+  all: { label: 'Все', short: 'Все' },
+  online: { label: 'В сети', short: 'В сети' },
+  new: { label: 'Новые за неделю', short: 'Новые', hint: 'Зарегистрировались за последнюю неделю' },
+  active: { label: 'Активные за неделю', short: 'Активные', hint: 'Заходили за последнюю неделю' },
+  gone: { label: 'Пропавшие (2+ недели)', short: 'Пропавшие', hint: 'Не заходили две недели и дольше' },
+  blocked: { label: 'Заблокированные', short: 'Заблокированные' },
+  deleting: { label: 'Удаляются', short: 'Удаляются' },
+  badged: { label: 'С отметкой', short: 'С отметкой' },
+  trouble: {
+    label: 'Плохая связь',
+    short: 'Плохая связь',
+    hint: 'Связь хуже нормы за 30 дней: от 5 % плохих минут'
+  }
 };
 
-/** The list's filters in the contract's order. */
-export const ACCOUNT_FILTERS = AccountsFilter.anyOf.map(({ const: value }) => ({ value, label: FILTER_LABELS[value] }));
+/** The list's filters in the contract's order: the full name, the short one for a segment and what it means. */
+export const ACCOUNT_FILTERS = AccountsFilter.anyOf.map(({ const: value }) => ({ value, ...FILTER_LABELS[value] }));
+
+/** The filters that sit in the row as segments; the others stay in a menu beside it. */
+export const PRIMARY_FILTERS: readonly AccountsFilter[] = ['all', 'online', 'active', 'trouble', 'blocked'];
 
 /** The list's columns that sort, and the order each starts in when picked. */
 export const SORT_COLUMNS: { sort: AccountsSort; label: string; first: 'asc' | 'desc' }[] = [

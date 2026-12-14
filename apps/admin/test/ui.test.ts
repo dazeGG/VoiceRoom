@@ -60,6 +60,7 @@ test('a folded section keeps its state and controls when opened again', async ()
     });
   const user = userEvent.setup();
   const view = render();
+  expect(screen.getByRole('heading', { level: 2, name: 'История' })).toBeTruthy();
   const heading = screen.getByRole('button', { name: 'История', expanded: true });
   await user.type(screen.getByRole('textbox', { name: 'Комната' }), 'Кухня');
   await user.click(heading);

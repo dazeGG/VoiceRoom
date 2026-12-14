@@ -1,0 +1,41 @@
+// The server page: the explorer's group switch, and one column per node whose facts stay on one line.
+
+.admin-system {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--space-32);
+
+  &__groups {
+    align-self: flex-start;
+  }
+
+  &__nodes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-64) * 5)), 1fr));
+    align-items: start;
+    gap: var(--space-32);
+  }
+}
+
+.admin-system-node {
+  &__meters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-64) * 2)), 1fr));
+    gap: var(--space-16) var(--space-24);
+  }
+
+  // A value is a figure with its units: it keeps to one line, and the label gives way.
+  .admin-fact {
+    flex-wrap: nowrap;
+  }
+
+  .admin-fact__label {
+    flex: 1 1 auto;
+  }
+
+  .admin-fact__value {
+    flex: none;
+    white-space: nowrap;
+  }
+}

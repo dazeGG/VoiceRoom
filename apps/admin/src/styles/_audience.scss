@@ -1,0 +1,98 @@
+@use 'pkg:@voiceroom/ui-kit/styles/mixins' as ui;
+
+// The audience pages: the explorer with a split of metrics above it, two sections side by side,
+// and the heat tables of retention.
+
+.admin-audience {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--space-32);
+
+  &__pair {
+    display: grid;
+    min-width: 0;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-64) * 6)), 1fr));
+    gap: var(--space-32) var(--space-48);
+  }
+
+  &__averages {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--space-24) var(--space-48);
+  }
+
+  &__explain {
+    max-inline-size: calc(var(--space-64) * 6);
+    margin-inline-start: auto;
+  }
+
+  &__sub {
+    display: block;
+    color: var(--vr-text-muted);
+    font-size: 0.75rem;
+    font-weight: 400;
+  }
+}
+
+.admin-heat {
+  // The block's class twice: the data table aligns its cells with a stronger selector.
+  & &__col {
+    min-inline-size: calc(var(--space-64) * 2);
+    text-align: center;
+  }
+
+  &__cell {
+    // Holds the visually hidden hint, which would otherwise widen the page past the table's scroll box.
+    position: relative;
+    display: inline-flex;
+    min-inline-size: calc(var(--space-64) * 1.5);
+    min-block-size: var(--size-36);
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-4);
+    border-radius: var(--radius-10);
+    padding-inline: var(--space-8);
+    // The accent mixed into the surface up to 42%: the text stays at 4.5:1 or better. In oklab, so the hue stays the accent's.
+    background: color-mix(in oklab, var(--vr-accent) var(--heat, 8%), var(--vr-surface-3));
+    color: var(--vr-text);
+    font-weight: 600;
+    white-space: nowrap;
+
+    &--empty {
+      background: none;
+      color: var(--vr-text-muted);
+      font-weight: 400;
+    }
+
+    &--count {
+      background: none;
+      color: var(--vr-text-2);
+      font-weight: 400;
+    }
+  }
+
+  // Said to screen readers instead of the bare dash of an empty cell.
+  &__hint {
+    @include ui.visually-hidden;
+  }
+
+  &__mark {
+    color: inherit;
+    font-size: 0.6875rem;
+    font-weight: 400;
+  }
+}
+
+.admin-audience__groups {
+  align-self: flex-start;
+  max-inline-size: 100%;
+}
+
+.admin-people {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--space-24);
+}

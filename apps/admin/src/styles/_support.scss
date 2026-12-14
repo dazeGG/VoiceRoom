@@ -8,14 +8,16 @@
   display: flex;
   min-block-size: 0;
   flex: 1;
-  gap: var(--space-20);
 
+  // Two panes of the one sheet, told apart by a hairline: the conversations, and the one open.
   &__list {
     display: flex;
     min-inline-size: 0;
     flex: 1 1 calc(var(--space-64) * 5);
     flex-direction: column;
     gap: var(--space-12);
+    border-inline-end: calc(var(--space-2) / 2) solid var(--vr-line);
+    padding-inline-end: var(--space-24);
   }
 
   &__threads {
@@ -36,6 +38,7 @@
   flex: 2 1 calc(var(--space-64) * 7);
   flex-direction: column;
   gap: var(--space-16);
+  padding-inline-start: var(--space-24);
 
   &__empty {
     margin: auto;
@@ -165,12 +168,30 @@
     &__list {
       max-block-size: min(25%, calc(var(--size-56) * 2 + var(--space-32)));
       flex: 0 1 auto;
+      border-inline-end: 0;
+      border-block-end: calc(var(--space-2) / 2) solid var(--vr-line);
+      padding-inline-end: 0;
+      padding-block-end: var(--space-12);
+    }
+  }
+
+  // With no conversation open there is nothing below the list: it takes the room, not a quarter of it.
+  .admin-support--idle {
+    .admin-support__list {
+      max-block-size: none;
+      flex: 1 1 auto;
+      border-block-end: 0;
+    }
+
+    .admin-support-chat {
+      display: none;
     }
   }
 
   .admin-support-chat {
     flex: 1;
     gap: var(--space-8);
+    padding-inline-start: 0;
 
     &__header {
       padding-block-end: var(--space-8);

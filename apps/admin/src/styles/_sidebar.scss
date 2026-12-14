@@ -4,7 +4,7 @@
   position: relative;
   z-index: 2;
   flex: 0 0 var(--admin-sidebar-layout);
-  background: var(--vr-surface);
+  background: var(--vr-bg);
 
   &--collapsed {
     --admin-sidebar-layout: var(--size-48);
@@ -20,7 +20,7 @@
     display: flex;
     height: 100%;
     flex-direction: column;
-    background: var(--vr-surface);
+    background: var(--vr-bg);
   }
 
   &__rail {
@@ -80,7 +80,7 @@
       position: absolute;
       inset: 0 auto 0 calc(var(--space-4) - var(--space-2) / 2);
       width: var(--space-2);
-      background: var(--vr-line);
+      background: transparent;
       content: '';
     }
 
@@ -121,6 +121,14 @@
     small {
       color: var(--vr-text-muted);
     }
+  }
+
+  &__search {
+    margin: var(--space-4) var(--space-8);
+  }
+
+  &__rail-search {
+    margin-block-end: var(--space-4);
   }
 
   &__nav {

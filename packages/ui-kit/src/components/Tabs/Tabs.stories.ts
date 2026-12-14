@@ -19,6 +19,7 @@ const meta = {
           '- Use a line (40) for sections of a page or a dialog.',
           '- Use segments (40 / 32) for compact panels.',
           '- Use the counter and the dot the same way as SegmentControl.',
+          '- Give a tab an `href` when each tab is a page of its own: it renders a link (a modified click opens it in a new tab) and a plain click selects it through the model, so the app changes the address.',
           '- On a tab that hides a form error, show a `--vr-danger` dot.'
         ].join('\n')
       }
@@ -51,3 +52,16 @@ type Story = StoryObj<typeof meta>;
 
 export const Line: Story = { args: { ...meta.args, variant: 'line' } };
 export const Segmented: Story = { args: { ...meta.args, variant: 'segmented', stretch: true } };
+
+export const Links: Story = {
+  args: {
+    ...meta.args,
+    label: 'Привлечение',
+    modelValue: 'site',
+    items: [
+      { value: 'site', label: 'Сайт', href: '/acquisition' },
+      { value: 'desktop', label: 'Desktop', href: '/acquisition/desktop' },
+      { value: 'funnel', label: 'Воронка', href: '/acquisition/funnel' }
+    ]
+  }
+};

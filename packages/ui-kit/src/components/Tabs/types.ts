@@ -5,6 +5,8 @@ export interface TabOption<T extends string = string> {
   dot?: boolean;
   error?: boolean;
   disabled?: boolean;
+  /** Renders the tab as a link to this address: it opens in a new tab on a modified click, and selects on a plain one. */
+  href?: string | undefined;
   /** ID overrides for panels owned by another component. */
   id?: string | undefined;
   panelId?: string | undefined;
