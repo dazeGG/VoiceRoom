@@ -116,9 +116,19 @@ test('the camera switch exports an explicit opt-out and removes the preview came
   expect(screen.getByRole('button', { name: 'Выбрать камеру' })).toBeTruthy();
   await fireEvent.click(screen.getByRole('switch', { name: 'Камера' }));
   expect(snippetConfig().camera).toBe(false);
+  expect(
+    screen.queryByRole('button', {
+      name: '\u041f\u043e\u043a\u0430\u0437\u0430\u0442\u044c \u044d\u043a\u0440\u0430\u043d'
+    })
+  ).toBeNull();
   expect(screen.queryByRole('button', { name: 'Выбрать камеру' })).toBeNull();
   await fireEvent.click(screen.getByRole('switch', { name: 'Камера' }));
   expect(snippetConfig().camera).toBeUndefined();
+  expect(
+    screen.getByRole('button', {
+      name: '\u041f\u043e\u043a\u0430\u0437\u0430\u0442\u044c \u044d\u043a\u0440\u0430\u043d'
+    })
+  ).toBeTruthy();
 });
 
 test('invalid embed settings explain the accepted range and prevent copying an invalid snippet', async () => {
