@@ -310,7 +310,7 @@ test.each([false, true])('presence respects negotiated screen capability %s', as
     const update = vi.spyOn(transport.realtime, 'updatePeer');
     await postState();
     const patch = update.mock.calls[0]?.[0].patch;
-    expect(patch).toBeDefined();
+    if (!patch) throw new Error('Missing presence patch');
     for (const key of ['screen', 'screenAudio', 'screenProfileId', 'screenStreamId', 'viewedScreenPeerId']) {
       expect(Object.hasOwn(patch, key)).toBe(screenShare);
     }
