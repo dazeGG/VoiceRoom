@@ -8,13 +8,13 @@ This matrix is an implementation inventory, not a passing isolation claim. G001 
 | Lobby/list/bookmark/membership | domains/membership/membership.routes.ts; domains/rooms/room-access.repository.ts | Exclude widget from all account projections and writes |
 | Room metadata/peers/state, join/reconnect/preview | realtime/ws-handler.ts; realtime/registry.ts; realtime/voice-join.ts | Scope assigned by upgrade wiring; check before session/account/presence and every preview subscription |
 | WS fanout/typing/chat/pins/reactions | realtime runtime command handlers; domains/messaging/room-chat.service.ts | No account subscriptions in widget; allowlist; room-wide disabled chat denies snapshots/events |
-| Admission/token/gate resume | domains/admission/admission.routes.ts; admission.service.ts; livekit-credential-provider.ts | Trusted scope and immutable room binding, microphone/camera only; leave/revoke unchanged |
+| Admission/token/gate resume | domains/admission/admission.routes.ts; admission.service.ts; livekit-credential-provider.ts | Trusted scope and immutable room binding, microphone, camera and screen only; leave/revoke unchanged |
 | Current and paginated chat history, message send/edit/delete | domains/messaging/room-chat.routes.ts; history.routes.ts; room-history.repository.ts; room-message.repository.ts | Main denies widget; widget requires chat capability and existing guest author session |
 | Pins/reactions/read state | domains/messaging/pins.routes.ts; reactions.routes.ts; room-chat.repository.ts | Main denies widget; unsupported widget commands denied |
 | Social invitations/rings/notifications | domains/social/friends.routes.ts; domains/rings/rings.routes.ts; domains/notifications | Never expose or attach widget rooms to account features |
 | Attachments/upload/content/status/retry/delete/variants | domains/media/media.routes.ts; attachment.policy.ts; attachment.repository.ts; attachment-revocation.service.ts | Reject widget target and message attachment binding, including existing IDs and roomId/code/roomCode aliases |
 | Rich link preview scheduling/projection | domains/messaging and link-preview services | Widget text links remain plain links; no enrichment jobs or attachment projections |
-| Screen reservation/state/source grants | realtime media handlers; domains/admission/livekit-credential-provider.ts | Widget rejects screen and screen audio commands; no screen sources in JWT; data publication remains denied |
+| Screen reservation/state/source grants | realtime media handlers; domains/admission/livekit-credential-provider.ts | Widget shares a screen like the main surface, under the same media budget; data publication remains denied |
 | Owner/admin/moderation/report | domains/rooms/peer-moderation.routes.ts; domains/moderation; domains/reports; domains/admin; domains/staff | Ordinary owner/account entry denied; explicit existing staff moderation/report authority retained |
 | Idle prune/purge/startup reconciliation | domains/rooms/room.repository.ts; app/room-store.ts | Temporary lifecycle includes widgets; active calls not pruned; activation floor persists after purge |
 
@@ -190,4 +190,4 @@ Current registration inventory; G002 must enforce and test boundaries before act
 
 ## Aliases and indirect references
 
-Targets include path/body/query roomId, code, roomCode; reaction type=room with conversationId; ringId resolving to a room; attachment id resolving through message/target; preview/avatar references. Guarding one roomId parameter does not cover indirect access. Widget room.peer.update must reject screen fields and room.media.request must reject screen source. Generic preview/typing/account subscriptions remain unavailable to widget.
+Targets include path/body/query roomId, code, roomCode; reaction type=room with conversationId; ringId resolving to a room; attachment id resolving through message/target; preview/avatar references. Guarding one roomId parameter does not cover indirect access. Widget screen state and media requests follow the same reservation rules as the main surface. Generic preview/typing/account subscriptions remain unavailable to widget.

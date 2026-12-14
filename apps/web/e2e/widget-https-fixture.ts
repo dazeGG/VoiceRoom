@@ -113,7 +113,7 @@ https://localhost:19443 {
   handle @embed {
     header {
       Content-Security-Policy "default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self'; connect-src 'self' wss://localhost:19443 https://localhost:19443 stun: turn: turns:; frame-ancestors https:"
-      Permissions-Policy "microphone=(self), camera=(self), display-capture=(), geolocation=(), payment=()"
+      Permissions-Policy "microphone=(self), camera=(self), display-capture=(self), geolocation=(), payment=()"
       Cache-Control "no-cache"
       X-Robots-Tag "noindex"
     }

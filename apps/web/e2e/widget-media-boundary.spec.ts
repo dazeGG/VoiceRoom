@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { build } from 'vite';
 import path from 'node:path';
 import { startWidgetHttpsFixture, waitForWidgetHttps, widgetDist, widgetOrigin } from './widget-https-fixture';
-test.describe('widget actual SFU source and data restrictions', () => {
+test.describe('widget actual SFU sources and data restrictions', () => {
   test.skip(process.env.PLAYWRIGHT_WIDGET_E2E !== '1', 'requires isolated widget API, gate and SFU');
   test.use({ ignoreHTTPSErrors: true, permissions: ['microphone', 'camera'] });
   let fixture: ReturnType<typeof startWidgetHttpsFixture> | undefined;
@@ -24,7 +24,7 @@ test.describe('widget actual SFU source and data restrictions', () => {
   });
   test.afterEach(() => fixture?.cleanupWidgetRooms());
   test.afterAll(() => fixture?.stop());
-  test('SFU rejects screen sources and drops data with an unmodified widget-issued token', async ({ page }) => {
+  test('SFU carries the screen and drops data with an unmodified widget-issued token', async ({ page }) => {
     test.setTimeout(90000);
     await page.goto(`${widgetOrigin}/embed/v1`);
     const result = await page.evaluate(async () => {
@@ -46,9 +46,7 @@ test.describe('widget actual SFU source and data restrictions', () => {
     if (typeof result !== 'object' || result === null || !('roomId' in result) || typeof result.roomId !== 'string')
       throw new Error('Missing probe result');
     expect(result).toMatchObject({
-      screenRejected: true,
-      screenAudioRejected: true,
-      forbiddenTracksReceived: 0,
+      screenTracksReceived: 2,
       dataReceived: 0
     });
   });

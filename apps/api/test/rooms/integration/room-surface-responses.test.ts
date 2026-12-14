@@ -52,7 +52,7 @@ test('main and widget serialize room status and issue surface-specific media gra
     const { roomId } = created.body;
     const statusPath = `${prefix}/rooms/${roomId}`;
     const expectedCapabilities = {
-      screenShare: !widget,
+      screenShare: true,
       camera: true,
       chat: widget ? 'none' : 'persistent',
       maxPeers: 7
@@ -123,9 +123,7 @@ test('main and widget serialize room status and issue surface-specific media gra
     assert.deepEqual(
       { canPublishSources, canPublishData },
       {
-        canPublishSources: widget
-          ? ['microphone', 'camera']
-          : ['microphone', 'camera', 'screen_share', 'screen_share_audio'],
+        canPublishSources: ['microphone', 'camera', 'screen_share', 'screen_share_audio'],
         canPublishData: false
       }
     );

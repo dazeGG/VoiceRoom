@@ -562,7 +562,7 @@ test('server-muted admission omits microphone publishing while preserving screen
   assert.equal(sources.includes('camera'), true, 'a server-muted peer can still turn the camera on');
 });
 
-test('widget media grant contains microphone/camera only and preserves server mute', async () => {
+test('widget media grant contains the screen and preserves server mute', async () => {
   const provider = createLiveKitCredentialProvider({
     apiKey: 'key',
     apiSecret: 'secret',
@@ -576,18 +576,21 @@ test('widget media grant contains microphone/camera only and preserves server mu
   for (const muted of [false, true]) {
     const result = await provider.issueAdmission({
       roomId: 'widget',
+      surface: 'widget',
       livekitRoom: 'voice-widget',
       peerId: 'guest',
       principal: { principalType: 'guest', principalId: 'guest' },
-      canPublishScreen: false,
+      canPublishScreen: true,
       canPublishMicrophone: !muted
     });
     assert.equal(result.status, 'issued');
     assert.ok(result.admission);
-    assert.deepEqual(
-      jwtPayload(result.admission.token).video.canPublishSources,
-      muted ? ['camera'] : ['microphone', 'camera']
-    );
+    assert.deepEqual(jwtPayload(result.admission.token).video.canPublishSources, [
+      ...(muted ? [] : ['microphone']),
+      'camera',
+      'screen_share',
+      'screen_share_audio'
+    ]);
   }
 });
 

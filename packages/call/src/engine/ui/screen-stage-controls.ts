@@ -204,11 +204,10 @@ function setScreenFullscreenState(fullscreen: boolean): void {
 export function bindScreenStageIdleUi(signal?: AbortSignal): void {
   const bound: AddEventListenerOptions = signal ? { signal } : {};
   if (screenUiHoverBound) return;
-  screenUiHoverBound = true;
-  signal?.addEventListener('abort', resetScreenStageIdleUi, { once: true });
-
   const stage = useScreenUiStore().getScreenStage();
   if (!stage) return;
+  screenUiHoverBound = true;
+  signal?.addEventListener('abort', resetScreenStageIdleUi, { once: true });
 
   const wakeScreenStageUi = () => {
     if (!screenStagePointerInside || !useScreenUiStore().stageVisible) return;

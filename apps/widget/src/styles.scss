@@ -2,6 +2,10 @@
 @use 'pkg:@voiceroom/ui-kit/styles/tokens';
 @use 'pkg:@voiceroom/ui-kit/styles/typography';
 @use 'pkg:@voiceroom/ui-kit/styles/widget/shell';
+@use 'pkg:@voiceroom/call/styles/screen-stage';
+@use 'pkg:@voiceroom/call/styles/screen-meta';
+@use 'pkg:@voiceroom/call/styles/screen-view-controls';
+@use 'pkg:@voiceroom/call/styles/stream-volume';
 
 :where(#widget) {
   @include meta.load-css('pkg:@voiceroom/ui-kit/styles/components/badge');

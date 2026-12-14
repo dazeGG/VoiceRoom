@@ -21,7 +21,7 @@ const CREDENTIALS = {
   token: 'jwt',
   ttlSeconds: 600,
   url: 'wss://gate.example.test',
-  capabilities: { screenShare: false, camera: true, chat: 'none' as const, maxPeers: 12 }
+  capabilities: { screenShare: true, camera: true, chat: 'none' as const, maxPeers: 12 }
 };
 
 function admissionApp(
