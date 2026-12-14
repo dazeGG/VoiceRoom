@@ -12,6 +12,7 @@ import { installCallPorts } from '@voiceroom/call/engine/ports';
 import { createParticipant } from '@voiceroom/call/engine/room/participants';
 import { refreshDevices, switchNoiseMode } from '@voiceroom/call/engine/ui/devices';
 import type * as deviceControls from '@voiceroom/call/engine/ui/devices';
+import { setLocalAppAudioSuppressed } from '@voiceroom/call/engine/services/media-playback-service';
 import { leaveScreenView } from '@voiceroom/call/engine/ui/screen-view';
 import { canCaptureScreen } from '../src/screen-capture';
 import WidgetShell from '../src/WidgetShell.vue';
@@ -299,4 +300,19 @@ test('a sharer without a picture gives the space back to the tiles and does not 
   const again = createParticipant({ id: 'alex-again', name: 'Алекс' });
   again.screen = true;
   await vi.waitFor(() => expect(state.viewedScreenPeerId).toBe('alex-again'));
+});
+
+test('screen share resets do not override the dock sound choice', async () => {
+  renderShell();
+  await fireEvent.click(
+    await screen.findByRole('button', {
+      name: '\u0412\u044b\u043a\u043b\u044e\u0447\u0438\u0442\u044c \u0437\u0432\u0443\u043a'
+    })
+  );
+  setLocalAppAudioSuppressed(false);
+  expect(state.localAppAudioSuppressed).toBe(true);
+  await fireEvent.click(
+    screen.getByRole('button', { name: '\u0412\u043a\u043b\u044e\u0447\u0438\u0442\u044c \u0437\u0432\u0443\u043a' })
+  );
+  expect(state.localAppAudioSuppressed).toBe(false);
 });

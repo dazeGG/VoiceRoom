@@ -49,6 +49,14 @@ const expandable = ref(false);
 const expanded = ref(false);
 type Device = 'input' | 'output' | 'camera';
 const panel = ref<Device | 'participant' | null>(null);
+const outputSuppressed = ref(false);
+watch(
+  () => state.localAppAudioSuppressed,
+  (suppressed) => {
+    if (!suppressed && outputSuppressed.value) setLocalAppAudioSuppressed(true);
+  },
+  { flush: 'sync' }
+);
 const panelLabels = {
   input: 'Настройки микрофона',
   output: 'Настройки динамика',
@@ -146,7 +154,10 @@ function togglePanel(next: Device) {
   if (panel.value) void run(refreshDevices);
 }
 async function toggleOutput() {
-  if (state.localAppAudioSuppressed || !outputBlocked.value) setLocalAppAudioSuppressed(!state.localAppAudioSuppressed);
+  if (state.localAppAudioSuppressed || !outputBlocked.value) {
+    outputSuppressed.value = !state.localAppAudioSuppressed;
+    setLocalAppAudioSuppressed(outputSuppressed.value);
+  }
   if (!state.localAppAudioSuppressed) await unlockAudio();
 }
 function toggleDevice(device: Device) {
