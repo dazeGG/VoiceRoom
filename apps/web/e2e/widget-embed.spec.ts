@@ -104,10 +104,14 @@ test.describe('guest widget across independent HTTPS parents', () => {
         return {
           bottomGap: bounds.bottom - dock.bottom,
           tileHeight: tiles.height,
-          available: bounds.height - dock.height
+          available: bounds.height - dock.height,
+          left: dock.left - bounds.left,
+          right: bounds.right - dock.right
         };
       });
       expect(Math.abs(geometry.bottomGap)).toBeLessThan(2);
+      expect(geometry.left).toBeGreaterThanOrEqual(-1);
+      expect(geometry.right).toBeGreaterThanOrEqual(-1);
       expect(geometry.tileHeight).toBeGreaterThan(geometry.available - 12);
       await layout.locator('.widget-call__header').evaluate((header: HTMLElement) => (header.style.display = ''));
       const firstFrame = required(frames[0]);
