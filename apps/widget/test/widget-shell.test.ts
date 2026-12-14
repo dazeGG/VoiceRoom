@@ -13,6 +13,7 @@ import { createParticipant } from '@voiceroom/call/engine/room/participants';
 import { refreshDevices, switchNoiseMode } from '@voiceroom/call/engine/ui/devices';
 import type * as deviceControls from '@voiceroom/call/engine/ui/devices';
 import { setLocalAppAudioSuppressed } from '@voiceroom/call/engine/services/media-playback-service';
+import { bindScreenStageIdleUi } from '@voiceroom/call/engine/ui/screen-stage-controls';
 import { leaveScreenView } from '@voiceroom/call/engine/ui/screen-view';
 import { canCaptureScreen } from '../src/screen-capture';
 import WidgetShell from '../src/WidgetShell.vue';
@@ -315,4 +316,15 @@ test('screen share resets do not override the dock sound choice', async () => {
     screen.getByRole('button', { name: '\u0412\u043a\u043b\u044e\u0447\u0438\u0442\u044c \u0437\u0432\u0443\u043a' })
   );
   expect(state.localAppAudioSuppressed).toBe(false);
+});
+
+test('screen stage binds idle interaction after mounting late', async () => {
+  bindScreenStageIdleUi();
+  const { view } = renderShell();
+  const stage = view.container.querySelector('#screenStage');
+  if (!stage) throw new Error('Missing screen stage');
+  useScreenUiStore().stageVisible = true;
+  await fireEvent.pointerEnter(stage);
+  expect(useScreenUiStore().uiActive).toBe(true);
+  view.unmount();
 });
