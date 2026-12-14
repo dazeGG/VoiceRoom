@@ -372,7 +372,7 @@ test('a screen that keeps only its sound keeps its volume button', async () => {
       getVideoTracks: () => [],
       getTracks: () => [track]
     })
-  ) as MediaStream;
+  );
   useScreenUiStore().bumpScreenUiRevision();
   const call = view.container.querySelector('.widget-call');
   await vi.waitFor(() => expect(call?.classList.contains('widget-call--screen')).toBe(true));
