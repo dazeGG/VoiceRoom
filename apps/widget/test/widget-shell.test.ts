@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { markRaw, reactive } from 'vue';
 import { defaultWidgetConfig, type WidgetConfig, type WidgetEntry } from '@voiceroom/shared/contracts/widget';
 import { state } from '@voiceroom/call/engine/core/room-runtime.store';
+import { useScreenUiStore } from '@voiceroom/call/engine/core/screen-ui.store';
 import { getParticipantAudioPreference, getParticipantAudioPreferenceKey } from '@voiceroom/call/engine/core/settings';
 import { createInitialRoomState } from '@voiceroom/call/engine/model/room-state';
 import { installCallPorts } from '@voiceroom/call/engine/ports';
@@ -280,4 +281,22 @@ test('the screen button appears only where the browser and the site allow sharin
   expect(entry.screenAllowed).toBe(true);
   renderShell();
   expect(await screen.findByRole('button', { name: 'Показать экран' })).toBeTruthy();
+});
+
+test('a sharer without a picture gives the space back to the tiles and does not hold up the next screen', async () => {
+  const { view } = renderShell();
+  await screen.findByRole('button', { name: 'Выйти' });
+  remoteSharer();
+  await vi.waitFor(() => expect(state.viewedScreenPeerId).toBe('alex'));
+  const call = view.container.querySelector('.widget-call');
+  expect(call?.classList.contains('widget-call--screen')).toBe(false);
+
+  useScreenUiStore().activeStream = markRaw(new MediaStream());
+  await vi.waitFor(() => expect(call?.classList.contains('widget-call--screen')).toBe(true));
+  useScreenUiStore().activeStream = null;
+  await vi.waitFor(() => expect(call?.classList.contains('widget-call--screen')).toBe(false));
+
+  const again = createParticipant({ id: 'alex-again', name: 'Алекс' });
+  again.screen = true;
+  await vi.waitFor(() => expect(state.viewedScreenPeerId).toBe('alex-again'));
 });

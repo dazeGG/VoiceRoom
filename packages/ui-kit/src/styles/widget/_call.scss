@@ -301,6 +301,8 @@
   inset: auto 0 var(--size-56);
   width: auto;
   max-height: calc(100% - var(--size-56));
+  scrollbar-width: thin;
+  scrollbar-color: var(--vr-line-strong) transparent;
   transform: none;
   padding: var(--space-8);
   overflow: auto;

@@ -75,12 +75,14 @@ const sharedScreens = computed(() =>
     ? [...state.peers.values()].filter((p) => !p.isLocal && p.screen).map((p) => p.id)
     : []
 );
+// A sharer who lost the connection keeps the seat for a while: without a picture the tiles come back.
+const screenViewing = computed(() => screenUi.stageVisible && Boolean(screenUi.activeStream));
 // The frame is small and has no list of streams, so a new screen opens by itself.
 watch(
   sharedScreens,
   (current, previous = []) => {
     const started = current.find((id) => !previous.includes(id));
-    if (started && !state.viewedScreenPeerId) void run(() => enterScreenView(started));
+    if (started && !screenViewing.value) void run(() => enterScreenView(started));
   },
   { immediate: true }
 );
@@ -221,7 +223,7 @@ function leave() {
         :screen-allowed="entry.screenAllowed && screenCapture"
         :screen-sharing="screenControls.ariaPressed"
         :screen-disabled="screenControls.disabled"
-        :screen-viewing="screenUi.stageVisible"
+        :screen-viewing="screenViewing"
         :expandable="expandable"
         :expanded="expanded"
         :floating="bootstrap.config.mode === 'floating'"
