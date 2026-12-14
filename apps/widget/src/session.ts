@@ -130,6 +130,9 @@ export function createWidgetSession({
     mediaPolicy: {
       get camera() {
         return cameraAllowed.value;
+      },
+      get screen() {
+        return controller.value?.capabilities.value?.screenShare === true;
       }
     },
     host: {

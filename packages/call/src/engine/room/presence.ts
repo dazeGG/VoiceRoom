@@ -40,11 +40,13 @@ export async function postState(): Promise<void> {
       deafened: state.outputMuted,
       muted: isMicrophoneShownMuted(),
       name: getDisplayName(),
-      screen,
-      screenAudio: hasLocalScreenAudio() || privateMediaSources.value.includes('screen_share_audio'),
-      screenProfileId: screen ? state.localScreenProfileId : '',
-      screenStreamId: state.localScreenStream?.id || '',
-      viewedScreenPeerId: state.self?.viewedScreenPeerId || ''
+      ...(getCallPorts().mediaPolicy.screen !== false && {
+        screen,
+        screenAudio: hasLocalScreenAudio() || privateMediaSources.value.includes('screen_share_audio'),
+        screenProfileId: screen ? state.localScreenProfileId : '',
+        screenStreamId: state.localScreenStream?.id || '',
+        viewedScreenPeerId: state.self?.viewedScreenPeerId || ''
+      })
     }
   });
 }

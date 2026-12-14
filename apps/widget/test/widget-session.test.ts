@@ -18,6 +18,7 @@ import {
   startRoomRecovery
 } from '@voiceroom/call/engine/recovery/room-recovery';
 import { joinRoom } from '@voiceroom/call/engine/room/room';
+import { postState } from '@voiceroom/call/engine/room/presence';
 import * as playback from '@voiceroom/call/engine/services/media-playback-service';
 import type { RoomCapabilities } from '@voiceroom/shared/contracts/rooms';
 import type { ServerFrame } from '@voiceroom/shared/contracts/realtime';
@@ -34,9 +35,9 @@ const roomPath = `/api/widget/rooms/${roomId}`;
 const tokenPath = '/api/widget/livekit-token';
 const capabilities: RoomCapabilities = { camera: true, screenShare: false, chat: 'none', maxPeers: 8 };
 const createdRoom = { ok: true, roomId, chat: false, maxRoomPeers: 8 };
-const status = (camera = true) =>
-  Response.json({ ...createdRoom, capabilities: { ...capabilities, camera }, peers: 0 });
-const admissionResponse = (camera: boolean) =>
+const status = (camera = true, screenShare = false) =>
+  Response.json({ ...createdRoom, capabilities: { ...capabilities, camera, screenShare }, peers: 0 });
+const admissionResponse = (camera: boolean, screenShare = false) =>
   Response.json({
     ok: true,
     gateCredentialId: 'gate-credential',
@@ -44,7 +45,7 @@ const admissionResponse = (camera: boolean) =>
     token: 'media-token',
     ttlSeconds: 60,
     url: 'wss://gate.test',
-    capabilities: { ...capabilities, camera }
+    capabilities: { ...capabilities, camera, screenShare }
   });
 const unmount = vi.fn(() => {
   state.joined = false;
@@ -278,6 +279,45 @@ test.each([
     expect(session.ports.mediaPolicy.camera).toBe(false);
   }
 );
+
+test.each([false, true])('presence respects negotiated screen capability %s', async (screenShare) => {
+  vi.stubGlobal('WebSocket', FakeSocket);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string) => {
+      if (path === roomPath) return status(true, screenShare);
+      if (path === tokenPath) return admissionResponse(true, screenShare);
+      throw new Error(`Unexpected request: ${path}`);
+    })
+  );
+  const pinia = getActivePinia();
+  if (!pinia) throw new Error('Missing Pinia');
+  const { session } = setup();
+  const uninstall = installCallPorts(session.ports, pinia);
+  const { transport, identity } = session.ports;
+  const membership = { ...identity.credentials(roomId), roomId, name: 'Ada' };
+  vi.mocked(joinRoom).mockImplementationOnce(async () => {
+    transport.realtime.join(membership);
+    const socket = sockets[0];
+    if (!socket) throw new Error('Missing widget socket');
+    socket.receive(buildServerEnvelope('ready', { guest: true }));
+    socket.attachRoster(membership);
+    await transport.requestLiveKitToken(membership);
+    state.joined = true;
+  });
+  try {
+    await session.join(roomId);
+    const update = vi.spyOn(transport.realtime, 'updatePeer');
+    await postState();
+    const patch = update.mock.calls[0]?.[0].patch;
+    expect(patch).toBeDefined();
+    for (const key of ['screen', 'screenAudio', 'screenProfileId', 'screenStreamId', 'viewedScreenPeerId']) {
+      expect(Object.hasOwn(patch, key)).toBe(screenShare);
+    }
+  } finally {
+    uninstall();
+  }
+});
 
 test('media waits for the active widget roster and obeys the narrower admission capability', async () => {
   const fetch = vi.fn(async (path: string) => {
