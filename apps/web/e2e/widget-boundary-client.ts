@@ -67,15 +67,14 @@ export async function runWidgetBoundaryProbe() {
     const publisher = await guest();
     const observer = await guest();
     let dataReceived = 0;
-    let forbiddenTracksReceived = 0;
+    let screenTracksReceived = 0;
     observer.on(RoomEvent.DataReceived, () => dataReceived++);
     observer.on(RoomEvent.TrackSubscribed, (track) => {
       if (track.source === Track.Source.ScreenShare || track.source === Track.Source.ScreenShareAudio)
-        forbiddenTracksReceived++;
+        screenTracksReceived++;
     });
     const permissions = publisher.localParticipant.permissions;
     if (!permissions) throw new Error('Missing SFU permissions');
-    permissions.canPublishSources = [];
     permissions.canPublishData = true;
     const audio = await navigator.mediaDevices.getUserMedia({ audio: true });
     streams.push(audio);
@@ -84,21 +83,11 @@ export async function runWidgetBoundaryProbe() {
     const audioTrack = audio.getAudioTracks()[0];
     const videoTrack = video.getVideoTracks()[0];
     if (!audioTrack || !videoTrack) throw new Error('Missing fixture media');
-    let screenRejected = false;
-    let screenAudioRejected = false;
-    try {
-      await publisher.localParticipant.publishTrack(videoTrack, { source: Track.Source.ScreenShare });
-    } catch {
-      screenRejected = true;
-    }
-    try {
-      await publisher.localParticipant.publishTrack(audioTrack, { source: Track.Source.ScreenShareAudio });
-    } catch {
-      screenAudioRejected = true;
-    }
+    await publisher.localParticipant.publishTrack(videoTrack, { source: Track.Source.ScreenShare });
+    await publisher.localParticipant.publishTrack(audioTrack, { source: Track.Source.ScreenShareAudio });
     await publisher.localParticipant.publishData(new TextEncoder().encode('forbidden-widget-data'), { reliable: true });
     await new Promise((resolve) => setTimeout(resolve, 1500));
-    return { roomId: created.roomId, screenRejected, screenAudioRejected, forbiddenTracksReceived, dataReceived };
+    return { roomId: created.roomId, screenTracksReceived, dataReceived };
   } catch (error) {
     return { roomId: created.roomId, error: error instanceof Error ? error.message : 'Widget boundary probe failed' };
   } finally {

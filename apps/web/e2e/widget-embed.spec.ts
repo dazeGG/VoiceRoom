@@ -91,8 +91,21 @@ test.describe('guest widget across independent HTTPS parents', () => {
         .toBe(true);
       for (const frame of frames) {
         await expect(frame.getByRole('button', { name: 'Текстовый чат', exact: true })).toHaveCount(0);
-        await expect(frame.getByRole('button', { name: /показать экран|демонстрация экрана/i })).toHaveCount(0);
+        await expect(frame.getByRole('button', { name: 'Показать экран', exact: true })).toBeVisible();
       }
+      // Site-key calls have no code header; exercise that same layout in the joined frame.
+      const layout = required(frames[0]).locator('.widget-call');
+      await layout.locator('.widget-call__header').evaluate((header: HTMLElement) => (header.style.display = 'none'));
+      const geometry = await layout.evaluate((call) => {
+        const tiles = call.querySelector('.widget-call__tiles')?.getBoundingClientRect();
+        const dock = call.querySelector('.room-dock--widget')?.getBoundingClientRect();
+        if (!tiles || !dock) throw new Error('Missing call layout');
+        const bounds = call.getBoundingClientRect();
+        return { bottomGap: bounds.bottom - dock.bottom, tileHeight: tiles.height, available: dock.top - bounds.top };
+      });
+      expect(Math.abs(geometry.bottomGap)).toBeLessThan(2);
+      expect(geometry.tileHeight).toBeGreaterThan(geometry.available - 12);
+      await layout.locator('.widget-call__header').evaluate((header: HTMLElement) => (header.style.display = ''));
       const firstFrame = required(frames[0]);
       await firstFrame.locator('.widget-shell').hover();
       await firstFrame.getByRole('button', { name: 'Развернуть виджет', exact: true }).click();
@@ -172,6 +185,7 @@ test.describe('guest widget across independent HTTPS parents', () => {
       await expectWidgetAudio(publisher);
       await expectWidgetAudio(cameraOff);
       await expect(cameraOff.getByRole('button', { name: /камер/ })).toHaveCount(0);
+      await expect(cameraOff.getByRole('button', { name: 'Показать экран', exact: true })).toHaveCount(0);
       await expect
         .poll(() => cameraOff.locator('body').evaluate(() => window.widgetProbe?.audioProcessors()))
         .toContain('rnnoise');
