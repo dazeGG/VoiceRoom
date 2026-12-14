@@ -101,6 +101,9 @@ test(
     assert.equal(aggregate.status, 200);
     assert.equal(aggregate.body.timezone, 'Europe/Moscow');
     assert.equal(aggregate.body.quality?.length, 30);
+    // A repeated request gets the same report, down to the moment it describes, not a newly built one.
+    const repeated = await request(socketPath, options('/api/admin/metrics'), MetricsReport);
+    assert.deepEqual(repeated.body, aggregate.body);
     const acquisition = await request(socketPath, options('/api/admin/metrics/acquisition'), AcquisitionReport);
     assert.deepEqual(acquisition.body, { ok: true, available: false });
     assert.equal((await request(socketPath, options('/api/admin/product'))).status, 200);
