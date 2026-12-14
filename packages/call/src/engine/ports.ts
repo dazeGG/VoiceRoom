@@ -105,7 +105,7 @@ export interface CallPorts {
   assets: VoiceAssetUrls;
   diagnostics: CallDiagnostics;
   /** Browser/embed policy, fixed for the lifetime of the installed host. */
-  mediaPolicy: Readonly<{ camera: boolean }>;
+  mediaPolicy: Readonly<{ camera: boolean; screen?: boolean }>;
   host: HostHooks;
   feedback: FeedbackPort;
   platform: PlatformPort;

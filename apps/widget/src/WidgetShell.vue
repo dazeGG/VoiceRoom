@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { Button, Callout, Field, IconButton, Select, Slider } from '@voiceroom/ui-kit/components';
-import { onMounted, onBeforeUnmount, ref, computed, useTemplateRef } from 'vue';
+import { onMounted, onBeforeUnmount, ref, computed, reactive, useTemplateRef, watch } from 'vue';
 import { X } from '@lucide/vue';
 import { WIDGET_SERVICE_URL, parseWidgetMessage, type WidgetBootstrap } from '@voiceroom/shared/contracts/widget';
 import { WidgetCallLayout, WidgetJoinControls } from '@voiceroom/ui/widget';
 import { state } from '@voiceroom/call/engine/core/room-runtime.store';
 import { isMicrophoneShownMuted } from '@voiceroom/call/engine/core/microphone-mute';
 import { NOISE_MODE_SELECT_OPTIONS, useRoomDeviceUiStore } from '@voiceroom/call/engine/core/room-device-ui.store';
+import { useScreenUiStore } from '@voiceroom/call/engine/core/screen-ui.store';
 import { useToastUiStore } from '@voiceroom/call/engine/core/toast-ui.store';
 import {
   getParticipantAudioPreference,
@@ -19,14 +20,18 @@ import {
   setLocalAppAudioSuppressed,
   unlockAudio
 } from '@voiceroom/call/engine/services/media-playback-service';
-import { toggleMicrophoneMuted } from '@voiceroom/call/engine/ui/controls';
+import { handleScreenButtonClick } from '@voiceroom/call/engine/services/screen-share-service';
+import { getScreenControlsView, toggleMicrophoneMuted } from '@voiceroom/call/engine/ui/controls';
 import {
   refreshDevices,
   switchMicrophone,
   switchNoiseMode,
   switchOutputDevice
 } from '@voiceroom/call/engine/ui/devices';
+import { enterScreenView, leaveScreenView } from '@voiceroom/call/engine/ui/screen-view';
+import { canCaptureScreen } from './screen-capture';
 import { useWidgetSession } from './session';
+import WidgetScreen from './WidgetScreen.vue';
 
 const props = defineProps<{ bootstrap: WidgetBootstrap }>();
 const session = useWidgetSession();
@@ -35,6 +40,8 @@ const site = props.bootstrap.entry;
 if (site?.name) entry.name = site.name;
 const devices = useRoomDeviceUiStore();
 const toast = useToastUiStore();
+const screenUi = useScreenUiStore();
+const screenCapture = canCaptureScreen();
 const notice = computed(() => toast.items.at(-1));
 const shell = useTemplateRef<HTMLElement>('shell');
 const code = ref('');
@@ -42,6 +49,14 @@ const expandable = ref(false);
 const expanded = ref(false);
 type Device = 'input' | 'output' | 'camera';
 const panel = ref<Device | 'participant' | null>(null);
+const outputSuppressed = ref(false);
+watch(
+  () => state.localAppAudioSuppressed,
+  (suppressed) => {
+    if (!suppressed && outputSuppressed.value) setLocalAppAudioSuppressed(true);
+  },
+  { flush: 'sync' }
+);
 const panelLabels = {
   input: 'Настройки микрофона',
   output: 'Настройки динамика',
@@ -57,10 +72,57 @@ const participants = computed(() =>
     muted: peer.isLocal ? isMicrophoneShownMuted() || peer.serverMuted : peer.muted || peer.serverMuted,
     speaking: peer.speaking,
     hat: peer.hat ?? null,
+    screen: entry.screenAllowed && !peer.isLocal && peer.screen && state.viewedScreenPeerId !== peer.id,
     cameraStream: entry.cameraAllowed && peer.camera ? peer.cameraStream : null
   }))
 );
 const selectedParticipant = computed(() => participants.value.find(({ id }) => id === participantId.value));
+const screenControls = computed(getScreenControlsView);
+// The share each person was showing when its screen was closed here. It does not open by itself again.
+const dismissedScreens = reactive(new Map<string, string>());
+function isDismissed({ id, screenStreamId }: { id: string; screenStreamId?: string }): boolean {
+  // While the connection comes back the share may have no id yet.
+  return dismissedScreens.has(id) && (!screenStreamId || dismissedScreens.get(id) === screenStreamId);
+}
+async function watchScreen(id: string) {
+  dismissedScreens.delete(id);
+  await enterScreenView(id);
+}
+async function closeScreen() {
+  const peer = state.peers.get(state.viewedScreenPeerId);
+  if (peer) dismissedScreens.set(peer.id, peer.screenStreamId);
+  await leaveScreenView({ keepPreview: false });
+}
+const sharedScreens = computed(() =>
+  entry.joined && entry.screenAllowed
+    ? [...state.peers.values()].filter((p) => !p.isLocal && p.screen && !isDismissed(p)).map((p) => p.id)
+    : []
+);
+// The engine plays the sound of a screen that lost its picture, so its controls stay reachable.
+const screenSoundOnly = computed(
+  () =>
+    screenUi.revision >= 0 &&
+    !screenUi.activeStream &&
+    Boolean(
+      state.peers
+        .get(state.viewedScreenPeerId)
+        ?.screenStream?.getAudioTracks()
+        .some((track) => track.readyState !== 'ended')
+    )
+);
+// A sharer who lost the connection keeps the seat for a while: without picture and sound the tiles come back.
+const screenViewing = computed(
+  () => screenUi.stageVisible && (Boolean(screenUi.activeStream) || screenSoundOnly.value)
+);
+// The frame is small and has no list of streams, so a new screen opens by itself.
+watch(
+  sharedScreens,
+  (current, previous = []) => {
+    const started = current.find((id) => !previous.includes(id));
+    if (started && !screenViewing.value) void run(() => enterScreenView(started));
+  },
+  { immediate: true }
+);
 const visiblePanel = computed(() => {
   if (panel.value === 'participant' && !selectedParticipant.value) return null;
   if (panel.value === 'camera' && !entry.cameraAllowed) return null;
@@ -121,7 +183,10 @@ function togglePanel(next: Device) {
   if (panel.value) void run(refreshDevices);
 }
 async function toggleOutput() {
-  if (state.localAppAudioSuppressed || !outputBlocked.value) setLocalAppAudioSuppressed(!state.localAppAudioSuppressed);
+  if (state.localAppAudioSuppressed || !outputBlocked.value) {
+    outputSuppressed.value = !state.localAppAudioSuppressed;
+    setLocalAppAudioSuppressed(outputSuppressed.value);
+  }
   if (!state.localAppAudioSuppressed) await unlockAudio();
 }
 function toggleDevice(device: Device) {
@@ -149,6 +214,7 @@ function join() {
 }
 function leave() {
   panel.value = null;
+  dismissedScreens.clear();
   session.leave();
 }
 </script>
@@ -195,6 +261,10 @@ function leave() {
         :output-muted="state.localAppAudioSuppressed || outputBlocked"
         :camera="Boolean(state.localCameraStream)"
         :camera-allowed="entry.cameraAllowed"
+        :screen-allowed="entry.screenAllowed && screenCapture"
+        :screen-sharing="screenControls.ariaPressed"
+        :screen-disabled="screenControls.disabled"
+        :screen-viewing="screenViewing"
         :expandable="expandable"
         :expanded="expanded"
         :floating="bootstrap.config.mode === 'floating'"
@@ -202,11 +272,17 @@ function leave() {
         @toggle-device="toggleDevice"
         @device="togglePanel"
         @participant="showParticipant"
+        @toggle-screen="run(handleScreenButtonClick)"
+        @watch-screen="(id) => run(() => watchScreen(id))"
+        @close-screen="run(closeScreen)"
         @leave="leave"
         @collapse="notify('requestCollapse')"
         @expand="(active) => notify('requestExpand', active)"
         @close-panel="panel = null"
       >
+        <template v-if="entry.screenAllowed" #screen>
+          <WidgetScreen :sound-only="screenSoundOnly" @close="run(closeScreen)" />
+        </template>
         <div class="widget-call__panel-head">
           <strong>{{ panelTitle }}</strong>
           <IconButton label="Закрыть" :tooltip-target="shell ?? undefined" @click="panel = null">

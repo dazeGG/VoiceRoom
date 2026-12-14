@@ -33,16 +33,54 @@
   --vr-scrim: color-mix(in srgb, var(--vr-bg) 86%, transparent);
   --vr-video-bg: var(--vr-bg);
   position: relative;
-  display: grid;
+  display: flex;
   min-height: 0;
   flex: 1;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  flex-direction: column;
   gap: var(--space-8);
+}
+
+// The header and the screen come and go; the tiles take what is left and the dock stays at the bottom.
+.widget-call__screen {
+  min-height: 0;
+  flex: 1 1 0;
+}
+
+.widget-call--screen {
+  .tile-grid.widget-call__tiles {
+    flex: 0 0 var(--space-64);
+  }
+
+  .screen-stage:not(.screen-stage--active, :has(:focus-visible)) :is(.screen-meta, .screen-view-controls) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+@media (max-height: 360px) {
+  .widget-call--screen .tile-grid.widget-call__tiles,
+  // The slider is taller than such a stage. The button still mutes.
+  .widget-call .stream-volume__popover {
+    display: none;
+  }
+}
+
+@container (width < 480px) {
+  .widget-call .screen-meta {
+    display: none;
+  }
+}
+
+.widget-call .widget-call__watch {
+  position: absolute;
+  z-index: 1;
+  inset: var(--space-4) var(--space-4) auto auto;
 }
 
 .widget-call__header {
   position: relative;
   display: flex;
+  flex: none;
   min-width: 0;
   align-items: center;
   gap: var(--space-8);
@@ -120,6 +158,8 @@
 }
 
 .tile-grid.widget-call__tiles {
+  height: auto;
+  flex: 1 1 0;
   gap: var(--space-8);
   margin: 0;
   list-style: none;
@@ -137,6 +177,7 @@
 }
 
 .widget-call__tiles > li {
+  position: relative;
   flex: 0 0 var(--tile-width, min(100%, calc(var(--size-48) * 10)));
   min-width: 0;
 }
@@ -187,6 +228,7 @@
 
 .widget-call .room-dock--widget {
   position: static;
+  flex: none;
   padding: 0;
   pointer-events: auto;
 
@@ -206,7 +248,7 @@
   }
 }
 
-@container (width < 328px) {
+@container (width < 378px) {
   .widget-call .room-dock--widget {
     .room-dock__shell {
       gap: var(--space-4);
@@ -249,12 +291,20 @@
   }
 }
 
+@container (width < 280px) {
+  .widget-call .room-dock--widget .room-dock__cluster ~ .room-dock__button--screen ~ .room-dock__connection-wrap {
+    display: none;
+  }
+}
+
 .widget-call .widget-call__panel {
   position: absolute;
   z-index: 1;
   inset: auto 0 var(--size-56);
   width: auto;
-  max-height: calc(100% - var(--size-40) * 2);
+  max-height: calc(100% - var(--size-56));
+  scrollbar-width: thin;
+  scrollbar-color: var(--vr-line-strong) transparent;
   transform: none;
   padding: var(--space-8);
   overflow: auto;

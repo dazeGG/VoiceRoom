@@ -104,6 +104,7 @@ export function createWidgetSession({
   }
 
   const cameraAllowed = computed(() => camera && controller.value?.capabilities.value?.camera === true);
+  const screenAllowed = computed(() => camera && controller.value?.capabilities.value?.screenShare === true);
   const preferences = reactive(new Map<string, string>());
   const platformClass = classifyPlatform({ userAgent: navigator.userAgent, maxTouchPoints: navigator.maxTouchPoints });
   const ports: CallPorts = {
@@ -129,6 +130,9 @@ export function createWidgetSession({
     mediaPolicy: {
       get camera() {
         return cameraAllowed.value;
+      },
+      get screen() {
+        return controller.value?.capabilities.value?.screenShare === true;
       }
     },
     host: {
@@ -167,6 +171,7 @@ export function createWidgetSession({
     joined,
     busy,
     cameraAllowed,
+    screenAllowed,
     voiceRecoveryFailed,
     roomId: computed(() => controller.value?.room.value?.roomId ?? ''),
     status: computed(() => {

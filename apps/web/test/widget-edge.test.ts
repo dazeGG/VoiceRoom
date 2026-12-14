@@ -22,7 +22,7 @@ test(
     assert.equal(embed.headers.get('x-frame-options'), null);
     assert.match(embed.headers.get('content-security-policy') ?? '', /frame-ancestors https:/);
     assert.doesNotMatch(embed.headers.get('content-security-policy') ?? '', /frame-ancestors 'none'/);
-    assert.match(embed.headers.get('permissions-policy') ?? '', /display-capture=\(\)/);
+    assert.match(embed.headers.get('permissions-policy') ?? '', /display-capture=\(self\)/);
     assert.equal(embed.headers.get('cache-control'), 'no-cache');
     assert.equal(embed.headers.get('access-control-allow-origin'), null);
     for (const path of ['/embed/v1/', '/embed/v1/index.html']) {

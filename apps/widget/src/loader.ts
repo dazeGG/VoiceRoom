@@ -34,7 +34,7 @@ export function mountWidget(container: HTMLElement, serviceOrigin: string): () =
   frame.allow =
     config.camera === false
       ? "microphone; camera 'none'; autoplay; clipboard-write"
-      : 'microphone; camera; autoplay; clipboard-write';
+      : 'microphone; camera; display-capture; fullscreen; autoplay; clipboard-write';
   frame.referrerPolicy = 'no-referrer';
   const fragment = new URLSearchParams({ config: encodeWidgetConfig(config), parentOrigin, nonce });
   if (entry) fragment.set('entry', JSON.stringify(entry));

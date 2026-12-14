@@ -111,20 +111,6 @@ test('real widget adapters ignore account cookies and isolate room lookup, WS, s
       ),
       path
     );
-  const beforeScreen = widget.frames.length;
-  sendWs(widget.ws, 'room.media.request', { ...join, kind: 'screen', profileId: 'high-60' });
-  assert.equal((await waitForWsType(widget.frames, 'error', () => true, 5000, beforeScreen)).error.code, 'forbidden');
-  const beforeScreenPatch = widget.frames.length;
-  sendWs(widget.ws, 'room.peer.update', {
-    roomId: join.roomId,
-    peerId: join.peerId,
-    sessionToken: join.sessionToken,
-    patch: { screen: true }
-  });
-  assert.equal(
-    (await waitForWsType(widget.frames, 'error', () => true, 5000, beforeScreenPatch)).error.code,
-    'forbidden'
-  );
   sendWs(widget.ws, 'room.media.request', { ...join, kind: 'camera' });
   assert.deepEqual((await waitForWsType(widget.frames, 'room.media.grant')).payload, {
     roomId: join.roomId,
@@ -193,22 +179,20 @@ test('main and widget apply the same room seat limit while reserving a disconnec
     await Promise.all([first.ready, second.ready]);
     await joinVoiceRoom(first, seated);
 
-    if (surface === 'main') {
-      sendWs(first.ws, 'room.media.request', { ...seated, kind: 'screen', profileId: 'high-60' });
-      assert.deepEqual((await waitForWsType(first.frames, 'room.media.grant')).payload, {
-        roomId: seated.roomId,
-        kind: 'screen',
-        granted: true,
-        profileId: 'high-60'
-      });
-      sendWs(first.ws, 'room.peer.update', { ...seated, patch: { screen: true } });
-      const update = await waitForWsType(
-        first.frames,
-        'room.peer.updated',
-        (frame) => frame.payload.peer.screen === true
-      );
-      assert.equal(update.payload.peer.id, seated.peerId);
-    }
+    sendWs(first.ws, 'room.media.request', { ...seated, kind: 'screen', profileId: 'high-60' });
+    assert.deepEqual((await waitForWsType(first.frames, 'room.media.grant')).payload, {
+      roomId: seated.roomId,
+      kind: 'screen',
+      granted: true,
+      profileId: 'high-60'
+    });
+    sendWs(first.ws, 'room.peer.update', { ...seated, patch: { screen: true } });
+    const update = await waitForWsType(
+      first.frames,
+      'room.peer.updated',
+      (frame) => frame.payload.peer.screen === true
+    );
+    assert.equal(update.payload.peer.id, seated.peerId);
 
     const closed = waitForClose(first.ws);
     first.ws.close();

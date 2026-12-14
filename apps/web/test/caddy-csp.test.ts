@@ -70,7 +70,7 @@ test('Caddy imports the generated policy and the image builds it', () => {
   assert.match(embed, /@widget_embed path \/embed\/v1 \/embed\/v1\/ \/embed\/v1\/index\.html/);
   assert.match(embed, /header\s*\{\s*defer\s*-X-Frame-Options/);
   assert.match(embed, /import \{\$WIDGET_POLICY:/);
-  assert.match(embed, /display-capture=\(\)/);
+  assert.match(embed, /display-capture=\(self\)/);
   assert.match(dockerfile, /emit-caddy-csp\.ts apps\/web\/dist\/index\.html > \/app\/csp\.caddy/);
   assert.match(dockerfile, /COPY --from=web-build \/app\/csp\.caddy \/etc\/caddy\/csp\.caddy/);
   assert.match(
