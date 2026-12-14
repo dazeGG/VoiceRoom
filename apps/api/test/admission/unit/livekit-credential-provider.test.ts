@@ -576,6 +576,7 @@ test('widget media grant contains microphone/camera only and preserves server mu
   for (const muted of [false, true]) {
     const result = await provider.issueAdmission({
       roomId: 'widget',
+      surface: 'widget',
       livekitRoom: 'voice-widget',
       peerId: 'guest',
       principal: { principalType: 'guest', principalId: 'guest' },

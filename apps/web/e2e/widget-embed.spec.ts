@@ -98,10 +98,14 @@ test.describe('guest widget across independent HTTPS parents', () => {
       await layout.locator('.widget-call__header').evaluate((header: HTMLElement) => (header.style.display = 'none'));
       const geometry = await layout.evaluate((call) => {
         const tiles = call.querySelector('.widget-call__tiles')?.getBoundingClientRect();
-        const dock = call.querySelector('.room-dock--widget')?.getBoundingClientRect();
+        const dock = call.querySelector('.room-dock--widget .room-dock__shell')?.getBoundingClientRect();
         if (!tiles || !dock) throw new Error('Missing call layout');
         const bounds = call.getBoundingClientRect();
-        return { bottomGap: bounds.bottom - dock.bottom, tileHeight: tiles.height, available: dock.top - bounds.top };
+        return {
+          bottomGap: bounds.bottom - dock.bottom,
+          tileHeight: tiles.height,
+          available: bounds.height - dock.height
+        };
       });
       expect(Math.abs(geometry.bottomGap)).toBeLessThan(2);
       expect(geometry.tileHeight).toBeGreaterThan(geometry.available - 12);
