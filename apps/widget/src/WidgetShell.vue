@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Button, Callout, Field, IconButton, Select, Slider } from '@voiceroom/ui-kit/components';
-import { onMounted, onBeforeUnmount, ref, computed, useTemplateRef, watch } from 'vue';
+import { onMounted, onBeforeUnmount, ref, computed, reactive, useTemplateRef, watch } from 'vue';
 import { X } from '@lucide/vue';
 import { WIDGET_SERVICE_URL, parseWidgetMessage, type WidgetBootstrap } from '@voiceroom/shared/contracts/widget';
 import { WidgetCallLayout, WidgetJoinControls } from '@voiceroom/ui/widget';
@@ -28,7 +28,7 @@ import {
   switchNoiseMode,
   switchOutputDevice
 } from '@voiceroom/call/engine/ui/devices';
-import { enterScreenView } from '@voiceroom/call/engine/ui/screen-view';
+import { enterScreenView, leaveScreenView } from '@voiceroom/call/engine/ui/screen-view';
 import { canCaptureScreen } from './screen-capture';
 import { useWidgetSession } from './session';
 import WidgetScreen from './WidgetScreen.vue';
@@ -78,13 +78,42 @@ const participants = computed(() =>
 );
 const selectedParticipant = computed(() => participants.value.find(({ id }) => id === participantId.value));
 const screenControls = computed(getScreenControlsView);
+// The share each person was showing when its screen was closed here. It does not open by itself again.
+const dismissedScreens = reactive(new Map<string, string>());
+function isDismissed({ id, screenStreamId }: { id: string; screenStreamId?: string }): boolean {
+  // While the connection comes back the share may have no id yet.
+  return dismissedScreens.has(id) && (!screenStreamId || dismissedScreens.get(id) === screenStreamId);
+}
+async function watchScreen(id: string) {
+  dismissedScreens.delete(id);
+  await enterScreenView(id);
+}
+async function closeScreen() {
+  const peer = state.peers.get(state.viewedScreenPeerId);
+  if (peer) dismissedScreens.set(peer.id, peer.screenStreamId);
+  await leaveScreenView({ keepPreview: false });
+}
 const sharedScreens = computed(() =>
   entry.joined && entry.screenAllowed
-    ? [...state.peers.values()].filter((p) => !p.isLocal && p.screen).map((p) => p.id)
+    ? [...state.peers.values()].filter((p) => !p.isLocal && p.screen && !isDismissed(p)).map((p) => p.id)
     : []
 );
-// A sharer who lost the connection keeps the seat for a while: without a picture the tiles come back.
-const screenViewing = computed(() => screenUi.stageVisible && Boolean(screenUi.activeStream));
+// The engine plays the sound of a screen that lost its picture, so its controls stay reachable.
+const screenSoundOnly = computed(
+  () =>
+    screenUi.revision >= 0 &&
+    !screenUi.activeStream &&
+    Boolean(
+      state.peers
+        .get(state.viewedScreenPeerId)
+        ?.screenStream?.getAudioTracks()
+        .some((track) => track.readyState !== 'ended')
+    )
+);
+// A sharer who lost the connection keeps the seat for a while: without picture and sound the tiles come back.
+const screenViewing = computed(
+  () => screenUi.stageVisible && (Boolean(screenUi.activeStream) || screenSoundOnly.value)
+);
 // The frame is small and has no list of streams, so a new screen opens by itself.
 watch(
   sharedScreens,
@@ -185,6 +214,7 @@ function join() {
 }
 function leave() {
   panel.value = null;
+  dismissedScreens.clear();
   session.leave();
 }
 </script>
@@ -243,13 +273,16 @@ function leave() {
         @device="togglePanel"
         @participant="showParticipant"
         @toggle-screen="run(handleScreenButtonClick)"
-        @watch-screen="(id) => run(() => enterScreenView(id))"
+        @watch-screen="(id) => run(() => watchScreen(id))"
+        @close-screen="run(closeScreen)"
         @leave="leave"
         @collapse="notify('requestCollapse')"
         @expand="(active) => notify('requestExpand', active)"
         @close-panel="panel = null"
       >
-        <template v-if="entry.screenAllowed" #screen><WidgetScreen /></template>
+        <template v-if="entry.screenAllowed" #screen>
+          <WidgetScreen :sound-only="screenSoundOnly" @close="run(closeScreen)" />
+        </template>
         <div class="widget-call__panel-head">
           <strong>{{ panelTitle }}</strong>
           <IconButton label="Закрыть" :tooltip-target="shell ?? undefined" @click="panel = null">

@@ -2,7 +2,7 @@ import { render, fireEvent, screen } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
-import { markRaw, reactive } from 'vue';
+import { markRaw, nextTick, reactive } from 'vue';
 import { defaultWidgetConfig, type WidgetConfig, type WidgetEntry } from '@voiceroom/shared/contracts/widget';
 import { state } from '@voiceroom/call/engine/core/room-runtime.store';
 import { useScreenUiStore } from '@voiceroom/call/engine/core/screen-ui.store';
@@ -307,14 +307,12 @@ test('screen share resets do not override the dock sound choice', async () => {
   renderShell();
   await fireEvent.click(
     await screen.findByRole('button', {
-      name: '\u0412\u044b\u043a\u043b\u044e\u0447\u0438\u0442\u044c \u0437\u0432\u0443\u043a'
+      name: 'Выключить звук'
     })
   );
   setLocalAppAudioSuppressed(false);
   expect(state.localAppAudioSuppressed).toBe(true);
-  await fireEvent.click(
-    screen.getByRole('button', { name: '\u0412\u043a\u043b\u044e\u0447\u0438\u0442\u044c \u0437\u0432\u0443\u043a' })
-  );
+  await fireEvent.click(screen.getByRole('button', { name: 'Включить звук' }));
   expect(state.localAppAudioSuppressed).toBe(false);
 });
 
@@ -327,4 +325,59 @@ test('screen stage binds idle interaction after mounting late', async () => {
   await fireEvent.pointerEnter(stage);
   expect(useScreenUiStore().uiActive).toBe(true);
   view.unmount();
+});
+
+test('a screen closed here stays closed through a reconnect, and the next share opens again', async () => {
+  const { view } = renderShell();
+  await screen.findByRole('button', { name: 'Выйти' });
+  const peer = state.peers.get(remoteSharer().id);
+  if (!peer) throw new Error('Missing sharer');
+  peer.screenStreamId = 'first';
+  await vi.waitFor(() => expect(state.viewedScreenPeerId).toBe('alex'));
+  useScreenUiStore().activeStream = markRaw(new MediaStream());
+  const stage = view.container.querySelector<HTMLElement>('#screenStage');
+  if (!stage) throw new Error('Missing screen stage');
+  await vi.waitFor(() => expect(stage.hidden).toBe(false));
+  stage.focus();
+  await fireEvent.keyDown(stage, { key: 'Escape' });
+  expect(state.viewedScreenPeerId).toBe('');
+  expect(state.screenSubscribedPeerIds.has('alex')).toBe(false);
+  await vi.waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Смотреть экран: Алекс' }))
+  );
+
+  peer.screen = false;
+  await nextTick();
+  peer.screen = true;
+  await nextTick();
+  expect(state.viewedScreenPeerId).toBe('');
+  peer.screenStreamId = 'second';
+  await vi.waitFor(() => expect(state.viewedScreenPeerId).toBe('alex'));
+
+  await fireEvent.click(stage);
+  expect(state.viewedScreenPeerId).toBe('');
+  expect(state.screenSubscribedPeerIds.has('alex')).toBe(false);
+});
+
+test('a screen that keeps only its sound keeps its volume button', async () => {
+  const { view } = renderShell();
+  await screen.findByRole('button', { name: 'Выйти' });
+  const peer = state.peers.get(remoteSharer().id);
+  if (!peer) throw new Error('Missing sharer');
+  await vi.waitFor(() => expect(state.viewedScreenPeerId).toBe('alex'));
+  const track = { readyState: 'live' };
+  peer.screenStream = markRaw(
+    Object.assign(new MediaStream(), {
+      getAudioTracks: () => [track],
+      getVideoTracks: () => [],
+      getTracks: () => [track]
+    })
+  ) as MediaStream;
+  useScreenUiStore().bumpScreenUiRevision();
+  const call = view.container.querySelector('.widget-call');
+  await vi.waitFor(() => expect(call?.classList.contains('widget-call--screen')).toBe(true));
+  expect(view.container.querySelector<HTMLElement>('#screenViewControls')?.hidden).toBe(false);
+  track.readyState = 'ended';
+  useScreenUiStore().bumpScreenUiRevision();
+  await vi.waitFor(() => expect(call?.classList.contains('widget-call--screen')).toBe(false));
 });

@@ -51,14 +51,16 @@
     flex: 0 0 var(--space-64);
   }
 
-  .screen-stage:not(.screen-stage--active) :is(.screen-meta, .screen-view-controls) {
+  .screen-stage:not(.screen-stage--active, :has(:focus-visible)) :is(.screen-meta, .screen-view-controls) {
     opacity: 0;
     pointer-events: none;
   }
 }
 
 @media (max-height: 360px) {
-  .widget-call--screen .tile-grid.widget-call__tiles {
+  .widget-call--screen .tile-grid.widget-call__tiles,
+  // The slider is taller than such a stage. The button still mutes.
+  .widget-call .stream-volume__popover {
     display: none;
   }
 }

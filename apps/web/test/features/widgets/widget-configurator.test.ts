@@ -118,7 +118,7 @@ test('the camera switch exports an explicit opt-out and removes the preview came
   expect(snippetConfig().camera).toBe(false);
   expect(
     screen.queryByRole('button', {
-      name: '\u041f\u043e\u043a\u0430\u0437\u0430\u0442\u044c \u044d\u043a\u0440\u0430\u043d'
+      name: 'Показать экран'
     })
   ).toBeNull();
   expect(screen.queryByRole('button', { name: 'Выбрать камеру' })).toBeNull();
@@ -126,7 +126,7 @@ test('the camera switch exports an explicit opt-out and removes the preview came
   expect(snippetConfig().camera).toBeUndefined();
   expect(
     screen.getByRole('button', {
-      name: '\u041f\u043e\u043a\u0430\u0437\u0430\u0442\u044c \u044d\u043a\u0440\u0430\u043d'
+      name: 'Показать экран'
     })
   ).toBeTruthy();
 });

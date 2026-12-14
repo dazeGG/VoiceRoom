@@ -111,6 +111,18 @@ const controls = computed(() =>
   ).filter((control) => control.device !== 'camera' || props.cameraAllowed)
 );
 
+const screenNode = useTemplateRef<HTMLElement>('screen');
+watch(
+  () => props.screenViewing,
+  async (viewing) => {
+    if (viewing || !screenNode.value?.contains(document.activeElement)) return;
+    // The focus was in the screen that goes away.
+    await nextTick();
+    const next = call.value?.querySelector<HTMLElement>('.widget-call__watch, .room-dock__button');
+    next?.focus({ preventScroll: true });
+  }
+);
+
 const panelNode = ref<HTMLElement | null>(null);
 const grid = ref<HTMLElement | null>(null);
 watch(
@@ -142,6 +154,7 @@ const emit = defineEmits<{
   expand: [expanded: boolean];
   toggleScreen: [];
   watchScreen: [id: string];
+  closeScreen: [];
 }>();
 
 const codeNode = ref<HTMLElement | null>(null);
@@ -178,6 +191,7 @@ async function copyRoomCode() {
 
 function escape(event: KeyboardEvent) {
   if (props.panel) emit('closePanel');
+  else if (props.screenViewing) emit('closeScreen');
   else if (props.expanded) emit('expand', false);
   else return;
   event.stopPropagation();
@@ -230,7 +244,9 @@ function openParticipantMenu(event: MouseEvent | KeyboardEvent, member: (typeof 
       </IconButton>
     </header>
 
-    <div v-if="$slots.screen" v-show="screenViewing" class="widget-call__screen"><slot name="screen" /></div>
+    <div v-if="$slots.screen" v-show="screenViewing" ref="screen" class="widget-call__screen">
+      <slot name="screen" />
+    </div>
 
     <ul ref="grid" class="tile-grid widget-call__tiles" aria-label="Участники звонка" tabindex="0">
       <li v-for="member in members" :key="member.id">
