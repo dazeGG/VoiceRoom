@@ -307,8 +307,12 @@ test('a sharer without a picture gives the space back to the tiles and does not 
 });
 
 test('muting the room sound also turns the microphone off', async () => {
-  const track = { enabled: true, readyState: 'live' };
-  state.localStream = { getAudioTracks: () => [track] } as unknown as MediaStream;
+  const track = { enabled: true, readyState: 'live' as const };
+  state.localStream = markRaw(
+    Object.assign(new MediaStream(), {
+      getAudioTracks: () => [track]
+    })
+  );
   renderShell();
   await fireEvent.click(await screen.findByRole('button', { name: 'Выключить звук' }));
   expect(state.outputMuted).toBe(true);
