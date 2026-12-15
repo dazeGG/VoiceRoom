@@ -11,13 +11,17 @@ import { RoomFailure } from '@voiceroom/shared/contracts/rooms';
 import { normalizeRoomId } from '@voiceroom/shared/validation';
 import type { ApiContext } from '../../app/context.ts';
 import { failure } from '../../platform/http/http-kit.ts';
+import type { RoomMediaRegion } from '@voiceroom/shared/contracts/rooms';
 import type { RoomRoutesDeps } from './rooms.routes.ts';
 import { roomAllowsSurface, roomCapabilities } from './room-surface.policy.ts';
 
 export function registerWidgetRoomRoutes(
   root: FastifyInstance,
   ctx: ApiContext,
-  deps: Pick<RoomRoutesDeps, 'rooms' | 'getRoom' | 'createLimiter' | 'pow' | 'ipKeyOf' | 'maxRoomPeers'>
+  deps: Pick<RoomRoutesDeps, 'rooms' | 'getRoom' | 'createLimiter' | 'pow' | 'ipKeyOf' | 'maxRoomPeers'> & {
+    regions: readonly RoomMediaRegion[];
+    probeRegion(region: RoomMediaRegion): Promise<void>;
+  }
 ): void {
   const app = root.withTypeProvider<TypeBoxTypeProvider>();
   app.post(
@@ -35,7 +39,7 @@ export function registerWidgetRoomRoutes(
         chat: false,
         maxRoomPeers: deps.maxRoomPeers
       });
-      const { roomKey } = request.body;
+      const { roomKey, mediaRegion: preference } = request.body;
       const widgetKeyHash = roomKey && createHash('sha256').update(roomKey).digest('hex');
       // Joining a room that is already open costs its guests neither quota nor proof.
       const existing = widgetKeyHash ? await deps.rooms.claimKeyedRoom(widgetKeyHash) : null;
@@ -49,12 +53,23 @@ export function registerWidgetRoomRoutes(
           .send(failure('Too many rooms created', { code: 'room_create_rate_limited' }));
       const proof = deps.pow.verify(ip, request.body.proof);
       if (!proof.ok) return reply.code(proof.status).send(failure(proof.error, { code: proof.code }));
+      // Probe only while opening a room, and only after the proof, so a join or a rejected request cannot reach LiveKit.
+      let region: RoomMediaRegion = 'spb';
+      if (preference && preference !== 'spb' && deps.regions.includes('moscow')) {
+        try {
+          await deps.probeRegion('moscow');
+          region = 'moscow';
+        } catch (err) {
+          request.log.warn({ err }, 'Moscow media region unavailable');
+        }
+      }
       const created = await deps.rooms.createRoom({
         creatorIp: deps.ipKeyOf(ip) ?? '',
         isStatic: false,
         ownerId: null,
         name: '',
         kind: 'widget',
+        mediaRegion: region,
         widgetChatEnabled: false,
         ...(widgetKeyHash ? { widgetKeyHash } : {})
       });

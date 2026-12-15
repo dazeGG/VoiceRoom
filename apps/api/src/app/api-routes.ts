@@ -133,6 +133,8 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
     });
     registerWidgetRoomRoutes(widget, ctx, {
       rooms: deps.domain.rooms,
+      regions: deps.roomMedia.regions,
+      probeRegion: (region) => deps.roomMedia.probeRegion(region),
       getRoom: deps.getRoom,
       createLimiter: deps.limits.roomCreate,
       pow: deps.limits.pow,

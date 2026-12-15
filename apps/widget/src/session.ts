@@ -4,7 +4,7 @@ import { state } from '@voiceroom/call/engine/core/room-runtime.store';
 import type { CallIdentity, CallPorts, IdentityPort } from '@voiceroom/call/engine/ports';
 import type { PeerSession } from '@voiceroom/call/engine/core/types';
 import { LiveKitAdmission } from '@voiceroom/shared/contracts/admission';
-import { WidgetRoomCreated, WidgetRoomInfo } from '@voiceroom/shared/contracts/widget';
+import { WidgetRoomCreated, WidgetRoomInfo, type WidgetMediaRegion } from '@voiceroom/shared/contracts/widget';
 import { classifyPlatform } from '@voiceroom/shared/platform-class';
 import { cleanGuestName } from '@voiceroom/shared/validation';
 import { createLogger } from '@voiceroom/ui/log';
@@ -53,9 +53,11 @@ function createFrameIdentity() {
 
 export function createWidgetSession({
   camera,
+  mediaRegion,
   setCallActive
 }: {
   camera: boolean;
+  mediaRegion?: WidgetMediaRegion;
   setCallActive: (active: boolean) => void;
 }) {
   const { identity, setDisplayName, joinIdentity } = createFrameIdentity();
@@ -192,7 +194,12 @@ export function createWidgetSession({
 
   async function openRoom(signal: AbortSignal, roomKey?: string): Promise<string> {
     const request = async (proof?: Awaited<ReturnType<typeof widgetProof>>) => {
-      const body = { chat: false, ...(roomKey ? { roomKey } : {}), ...(proof ? { proof } : {}) };
+      const body = {
+        chat: false,
+        ...(mediaRegion === undefined ? {} : { mediaRegion }),
+        ...(roomKey ? { roomKey } : {}),
+        ...(proof ? { proof } : {})
+      };
       return (await widgetRequest('/api/widget/rooms', WidgetRoomCreated, body, signal)).roomId;
     };
     if (roomKey) {

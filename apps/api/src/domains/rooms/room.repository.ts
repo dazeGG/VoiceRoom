@@ -145,7 +145,7 @@ type NewRoom = {
 };
 
 function storedMediaRegion(room: NewRoom): RoomMediaRegion {
-  return room.kind === 'main' && room.mediaRegion === 'moscow' ? 'moscow' : 'spb';
+  return (room.kind === 'main' || room.kind === 'widget') && room.mediaRegion === 'moscow' ? 'moscow' : 'spb';
 }
 
 function insertRoom(db: Database, room: NewRoom) {

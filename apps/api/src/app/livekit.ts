@@ -49,8 +49,7 @@ export function createLiveKit(
   }
 
   async function resolveTarget(roomId: string, admitted?: RoomMediaAssignment): Promise<LiveKitTarget> {
-    const assignment =
-      admitted ?? (secondary ? ((await lookupRoomMedia?.(roomId)) ?? defaultAssignment) : defaultAssignment);
+    const assignment = admitted ?? (await lookupRoomMedia?.(roomId)) ?? defaultAssignment;
     return {
       ...configForRegion(assignment.region),
       ...assignment,

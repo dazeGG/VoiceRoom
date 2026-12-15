@@ -767,3 +767,45 @@ test('without a second node a companion is checked against the primary room and 
     null
   );
 });
+
+test('widget admission signs the assigned media revision with the selected server key', async () => {
+  const provider = createLiveKitCredentialProvider({
+    apiKey: 'spb-key',
+    apiSecret: 'spb-secret',
+    gateUrl: 'wss://gate.example',
+    boundary: {
+      async issueCredential() {
+        return issued('widget-id', 'widget-pass');
+      }
+    },
+    async resolveTarget() {
+      return {
+        enabled: true,
+        apiKey: 'msk-key',
+        apiSecret: 'msk-secret',
+        gateUrl: 'wss://gate.example',
+        gateSecret: 'gate-secret',
+        adminUrl: 'http://msk:7880',
+        url: 'ws://msk:7880',
+        region: 'moscow',
+        revision: 3,
+        roomName: 'voice-widget~3'
+      };
+    }
+  });
+  const result = await provider.issueAdmission({
+    roomId: 'widget',
+    livekitRoom: 'voice-widget',
+    peerId: 'peer',
+    principal: { principalType: 'guest', principalId: 'guest' },
+    surface: 'widget'
+  });
+  assert.equal(result.status, 'issued');
+  assert.ok(result.admission);
+  assert.equal(result.admission.room, 'voice-widget~3');
+  assert.equal(
+    (await new TokenVerifier('msk-key', 'msk-secret').verify(result.admission.token)).video?.room,
+    'voice-widget~3'
+  );
+  await assert.rejects(new TokenVerifier('spb-key', 'spb-secret').verify(result.admission.token));
+});

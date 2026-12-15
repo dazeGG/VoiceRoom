@@ -1,4 +1,4 @@
-import { RoomCapabilities, RoomProof } from './rooms.ts';
+import { RoomCapabilities, RoomMediaRegion, RoomProof } from './rooms.ts';
 import { Type, type Static } from 'typebox';
 import { Value } from 'typebox/value';
 
@@ -14,6 +14,9 @@ export const WIDGET_SIZE_LIMITS = {
   width: { minimum: 280, maximum: 960 },
   height: { minimum: 320, maximum: 900 }
 } as const;
+
+export const WidgetMediaRegion = Type.Union([RoomMediaRegion, Type.Literal('auto')]);
+export type WidgetMediaRegion = Static<typeof WidgetMediaRegion>;
 
 export const WidgetConfig = Type.Object(
   {
@@ -36,7 +39,8 @@ export const WidgetConfig = Type.Object(
     offset: Type.Integer({ minimum: 0, maximum: 48 }),
     // Retained for previously copied snippets.
     chat: Type.Optional(Type.Boolean()),
-    camera: Type.Optional(Type.Boolean())
+    camera: Type.Optional(Type.Boolean()),
+    mediaRegion: Type.Optional(WidgetMediaRegion)
   },
   { additionalProperties: false }
 );
@@ -187,7 +191,12 @@ export const WidgetRoomInfo = Type.Object({
 });
 
 export const WidgetCreateRoomBody = Type.Object(
-  { chat: Type.Boolean(), proof: Type.Optional(RoomProof), roomKey: Type.Optional(WidgetRoomKey) },
+  {
+    chat: Type.Boolean(),
+    proof: Type.Optional(RoomProof),
+    roomKey: Type.Optional(WidgetRoomKey),
+    mediaRegion: Type.Optional(WidgetMediaRegion)
+  },
   { additionalProperties: false }
 );
 export const WidgetCodeParams = Type.Object({ code: Type.String() });
