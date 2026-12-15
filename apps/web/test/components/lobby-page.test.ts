@@ -172,7 +172,13 @@ test.each([new Date(2026, 11, 14, 23, 59), new Date(2027, 0, 15), new Date(2027,
   }
 );
 
-test('the sidebar clamps drag widths, cancels interrupted drags and restores its saved width after collapse', async () => {
+test('the sidebar clamps drag widths, cancels interrupted drags and restores its saved width after collapse', async ({
+  onTestFinished
+}) => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 10, 1, 12) });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   stubLobby();
   stubSplitterLayout();
   const user = userEvent.setup();
