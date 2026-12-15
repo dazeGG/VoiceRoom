@@ -205,6 +205,15 @@ function connectDefaultOutput(current: AudioBusGraph): void {
   removeSinkElement();
 }
 
+function speakerSelectionDenied(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'name' in error &&
+    (error.name === 'NotAllowedError' || error.name === 'SecurityError')
+  );
+}
+
 async function applyAudioBusOutput(sinkId: string): Promise<boolean> {
   const current = getAudioBusGraph();
 
@@ -214,7 +223,18 @@ async function applyAudioBusOutput(sinkId: string): Promise<boolean> {
     removeSinkElement();
     const selected = await transitionAudioOutput({
       disconnect: () => current.limiter.disconnect(),
-      select: () => contextWithSink.setSinkId(sinkId),
+      select: async () => {
+        try {
+          await contextWithSink.setSinkId(sinkId);
+        } catch (error) {
+          // speaker-selection defaults to the parent origin, so a cross-origin
+          // widget cannot retarget the context. The default device still plays
+          // once the limiter is connected; leaving it disconnected drops every
+          // interface sound while voices on their own elements stay audible.
+          if (sinkId === '' && speakerSelectionDenied(error)) return;
+          throw error;
+        }
+      },
       connect: () => current.limiter.connect(current.context.destination)
     });
     if (!selected) log.warn('audio context output device unavailable');

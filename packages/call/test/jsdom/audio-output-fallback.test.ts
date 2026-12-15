@@ -94,6 +94,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+test('a frame that cannot select a speaker still plays on the default output', async () => {
+  const { audible, bus, context } = await loadBus();
+  await vi.waitFor(() => assert.equal(audible(), true));
+
+  context.setSinkId = async (sinkId: string) => {
+    contextRequests.push(`denied:${sinkId}`);
+    throw Object.assign(new Error('denied'), { name: 'NotAllowedError' });
+  };
+  assert.equal(await bus.restoreSavedOutput(), true);
+  assert.equal(audible(), true);
+  assert.equal(bus.isOutputOnSystemFallback(), false);
+});
+
 test('a saved speaker missing at the start plays on the system device and stays saved', async () => {
   const { audible, bus, context, state, store } = await loadBus('gone');
 

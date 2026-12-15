@@ -14,7 +14,7 @@ const envOf = (tag: string) =>
 
 // A host with this stack and another VoiceRoom stack (prod and dev on one
 // server). Docker and Git are fakes that record what the rollout asks of them.
-function sharedHost(t: TestContext, inventoryFails = false, metadataFails = false) {
+function sharedHost(t: TestContext, inventoryFails = false, metadataFails = false, signaturesMatch = false) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-room-deploy-test-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const bin = path.join(root, 'bin');
@@ -43,6 +43,7 @@ function sharedHost(t: TestContext, inventoryFails = false, metadataFails = fals
     path.join(bin, 'docker'),
     `#!/bin/bash
 case "$1 $2" in
+  'run --rm') if [ "${signaturesMatch}" = true ] || [[ "$*" == *dev-new* ]]; then printf '%064d' 1; else printf '%064d' 2; fi ;;
   'compose exec')
     case "$*" in *psql*) echo legacy ;; *) echo 'database dump' ;; esac ;;
   'ps --all') ${inventoryFails ? 'exit 1' : `printf '%s\\n' ${JSON.stringify(stack)} ${JSON.stringify(other)} ${JSON.stringify(other)} ''`} ;;
@@ -101,7 +102,7 @@ exec /bin/grep "$@"
     );
   const removedImages = () => (fs.existsSync(removed) ? fs.readFileSync(removed, 'utf8').trim().split('\n') : []);
   const pruneCommands = () => fs.readFileSync(pruned, 'utf8').trim().split('\n');
-  return { run, removedImages, pruneCommands };
+  return { run, removedImages, pruneCommands, env: () => fs.readFileSync(path.join(stack, '.env'), 'utf8') };
 }
 
 test(
@@ -232,4 +233,13 @@ test('unreadable neighboring release metadata skips tagged-image cleanup', { ski
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stderr, /skipping tagged-image cleanup/);
   assert.deepEqual(host.removedImages(), []);
+});
+
+test('only identical gate signatures reuse the running image', { skip: !linuxBash }, (t) => {
+  for (const matches of [true, false]) {
+    const host = sharedHost(t, false, false, matches);
+    const result = host.run();
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(host.env().includes('VOICEROOM_GATE_IMAGE=' + (matches ? image('api', 'dev-previous') : '') + '\n'));
+  }
 });

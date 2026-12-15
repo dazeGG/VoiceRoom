@@ -164,7 +164,7 @@ function handleKeydown(event: KeyboardEvent): void {
       :avatar-src="avatar.src"
       :hat="hatView ?? participant.hat"
       :hat-hint="hatHint ?? undefined"
-      :hat-motion="participant.hatDrop ? 'putOn' : 'still'"
+      :hat-motion="participant.hatDrop ? 'putOn' : undefined"
       :local="participant.isLocal"
       :status-label="participant.statusLabel"
       :state="state"

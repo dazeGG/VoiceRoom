@@ -36,7 +36,6 @@ function choose(next: string | null): void {
 onBeforeUnmount(() => clearTimeout(droppingTimer));
 
 function motionOf(option: HatPickerOption): 'still' | 'putOn' | 'loop' {
-  if (props.compact) return 'still';
   if (droppingValue.value === option.value) return 'putOn';
   return option.loops && !option.locked ? 'loop' : 'still';
 }

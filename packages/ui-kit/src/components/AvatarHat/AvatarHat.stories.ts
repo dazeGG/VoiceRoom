@@ -18,7 +18,7 @@ const meta = {
           '',
           '- The brim lies on the top of the head and never covers the face. The hat rises 0.27 to 0.40 of the avatar size above it and is never clipped, so leave that room above the avatar.',
           '- Sizes and placement are in avatar diameters, so the hat fits every avatar size.',
-          '- `still` in calls and lists. `putOn` drops and bounces once, then stays still; choosing another hat plays it again. `loop` is the earned hats’ own effect: «Компания» confetti and sway, «Рожки с гирляндой» glowing bulbs without sway, «Новогодняя ночь» stars and sway.',
+          '- Omitted, an earned hat loops and a free hat stays still. `putOn` drops and bounces once. `loop` is «Компания» confetti and sway, «Рожки с гирляндой» glowing bulbs without sway, «Новогодняя ночь» stars and sway. `still` holds any of them.',
           '- Use `loop` on a profile card, in the picker and on hover only; never in a call.',
           '- `ghost` is the red hat faded and grey, never animated: the invitation on a guest’s own tile to try a hat on.',
           '- Reduced motion turns every motion off.'
