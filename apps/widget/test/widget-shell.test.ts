@@ -156,9 +156,12 @@ test('the in-call dock keeps per-participant controls available from their video
   expectSameTiles();
   const slider = screen.getByRole('slider', { name: 'Громкость' });
   slider.focus();
-  await userEvent.keyboard('{ArrowLeft>10/}');
-  expect(slider.getAttribute('aria-valuenow')).toBe('0.5');
+  await userEvent.keyboard('{ArrowRight}');
+  expect(slider.getAttribute('aria-valuenow')).toBe('1.05');
   const preference = getParticipantAudioPreferenceKey(peer.accountUserId, peer.id);
+  expect(getParticipantAudioPreference(preference).volume).toBe(1.05);
+  await userEvent.keyboard('{ArrowLeft>11/}');
+  expect(slider.getAttribute('aria-valuenow')).toBe('0.5');
   expect(getParticipantAudioPreference(preference).volume).toBe(0.5);
   await fireEvent.click(screen.getByRole('button', { name: 'Отключить локально' }));
   expect(getParticipantAudioPreference(preference).volume).toBe(0);
@@ -181,7 +184,7 @@ test('the dock opens a separate device menu from each group and toggles headphon
   expect(screen.getByRole('combobox', { name: 'Камера' })).toBeTruthy();
   expect(refreshDevices).toHaveBeenCalledTimes(3);
   await fireEvent.click(screen.getByRole('button', { name: 'Выключить звук' }));
-  expect(state.localAppAudioSuppressed).toBe(true);
+  expect(state.outputMuted).toBe(true);
   expect(screen.getByRole('button', { name: 'Включить звук' })).toBeTruthy();
 });
 
@@ -303,17 +306,22 @@ test('a sharer without a picture gives the space back to the tiles and does not 
   await vi.waitFor(() => expect(state.viewedScreenPeerId).toBe('alex-again'));
 });
 
-test('screen share resets do not override the dock sound choice', async () => {
+test('muting the room sound also turns the microphone off', async () => {
+  const track = { enabled: true, readyState: 'live' };
+  state.localStream = { getAudioTracks: () => [track] } as unknown as MediaStream;
   renderShell();
-  await fireEvent.click(
-    await screen.findByRole('button', {
-      name: 'Выключить звук'
-    })
-  );
+  await fireEvent.click(await screen.findByRole('button', { name: 'Выключить звук' }));
+  expect(state.outputMuted).toBe(true);
+  expect(state.muted).toBe(true);
+  expect(track.enabled).toBe(false);
+  expect(screen.getByRole('button', { name: 'Включить микрофон' })).toBeTruthy();
   setLocalAppAudioSuppressed(false);
-  expect(state.localAppAudioSuppressed).toBe(true);
+  expect(state.outputMuted).toBe(true);
+  expect(track.enabled).toBe(false);
   await fireEvent.click(screen.getByRole('button', { name: 'Включить звук' }));
-  expect(state.localAppAudioSuppressed).toBe(false);
+  expect(state.outputMuted).toBe(false);
+  expect(state.muted).toBe(false);
+  expect(track.enabled).toBe(true);
 });
 
 test('screen stage binds idle interaction after mounting late', async () => {

@@ -5,6 +5,7 @@ import { X } from '@lucide/vue';
 import { WIDGET_SERVICE_URL, parseWidgetMessage, type WidgetBootstrap } from '@voiceroom/shared/contracts/widget';
 import { WidgetCallLayout, WidgetJoinControls } from '@voiceroom/ui/widget';
 import { state } from '@voiceroom/call/engine/core/room-runtime.store';
+import { MAX_PARTICIPANT_VOLUME } from '@voiceroom/call/engine/core/config';
 import { isMicrophoneShownMuted } from '@voiceroom/call/engine/core/microphone-mute';
 import { NOISE_MODE_SELECT_OPTIONS, useRoomDeviceUiStore } from '@voiceroom/call/engine/core/room-device-ui.store';
 import { useScreenUiStore } from '@voiceroom/call/engine/core/screen-ui.store';
@@ -17,11 +18,10 @@ import {
 import { switchCamera, toggleCamera } from '@voiceroom/call/engine/services/camera-service';
 import {
   applyRemoteParticipantAudioPreferences,
-  setLocalAppAudioSuppressed,
   unlockAudio
 } from '@voiceroom/call/engine/services/media-playback-service';
 import { handleScreenButtonClick } from '@voiceroom/call/engine/services/screen-share-service';
-import { getScreenControlsView, toggleMicrophoneMuted } from '@voiceroom/call/engine/ui/controls';
+import { getScreenControlsView, toggleMicrophoneMuted, toggleOutputMute } from '@voiceroom/call/engine/ui/controls';
 import {
   refreshDevices,
   switchMicrophone,
@@ -49,14 +49,6 @@ const expandable = ref(false);
 const expanded = ref(false);
 type Device = 'input' | 'output' | 'camera';
 const panel = ref<Device | 'participant' | null>(null);
-const outputSuppressed = ref(false);
-watch(
-  () => state.localAppAudioSuppressed,
-  (suppressed) => {
-    if (!suppressed && outputSuppressed.value) setLocalAppAudioSuppressed(true);
-  },
-  { flush: 'sync' }
-);
 const panelLabels = {
   input: 'Настройки микрофона',
   output: 'Настройки динамика',
@@ -173,7 +165,7 @@ function updateVolume(value: number) {
   const peer = state.peers.get(participantId.value);
   if (!peer) return;
   const preference = storeParticipantAudioPreference(getParticipantAudioPreferenceKey(peer.accountUserId, peer.id), {
-    volume: Math.min(1, Math.max(0, value))
+    volume: Math.min(MAX_PARTICIPANT_VOLUME, Math.max(0, value))
   });
   participantVolume.value = preference.volume;
   applyRemoteParticipantAudioPreferences(peer);
@@ -183,11 +175,13 @@ function togglePanel(next: Device) {
   if (panel.value) void run(refreshDevices);
 }
 async function toggleOutput() {
-  if (state.localAppAudioSuppressed || !outputBlocked.value) {
-    outputSuppressed.value = !state.localAppAudioSuppressed;
-    setLocalAppAudioSuppressed(outputSuppressed.value);
+  if (!state.outputMuted && !state.localAppAudioSuppressed && outputBlocked.value) {
+    await unlockAudio();
+    return;
   }
-  if (!state.localAppAudioSuppressed) await unlockAudio();
+  // Deafening closes the microphone too: otherwise the room still hears you.
+  toggleOutputMute();
+  if (!state.outputMuted) await unlockAudio();
 }
 function toggleDevice(device: Device) {
   if (device === 'input') toggleMicrophoneMuted();
@@ -199,10 +193,9 @@ function showParticipant(id: string) {
   participantId.value = id;
   const peer = state.peers.get(id);
   if (peer) {
-    participantVolume.value = Math.min(
-      1,
-      getParticipantAudioPreference(getParticipantAudioPreferenceKey(peer.accountUserId, id)).volume
-    );
+    participantVolume.value = getParticipantAudioPreference(
+      getParticipantAudioPreferenceKey(peer.accountUserId, id)
+    ).volume;
   }
 }
 function enter(action: () => Promise<void>) {
@@ -258,7 +251,7 @@ function leave() {
         :voice-recovery-failed="entry.voiceRecoveryFailed"
         :quality="state.localConnectionQuality"
         :muted="isMicrophoneShownMuted() || state.self?.serverMuted === true"
-        :output-muted="state.localAppAudioSuppressed || outputBlocked"
+        :output-muted="state.outputMuted || state.localAppAudioSuppressed || outputBlocked"
         :camera="Boolean(state.localCameraStream)"
         :camera-allowed="entry.cameraAllowed"
         :screen-allowed="entry.screenAllowed && screenCapture"
@@ -347,7 +340,7 @@ function leave() {
           <Slider
             :model-value="participantVolume"
             :min="0"
-            :max="1"
+            :max="MAX_PARTICIPANT_VOLUME"
             :step="0.05"
             aria-label="Громкость"
             :aria-value-text="Math.round(participantVolume * 100) + '%'"
