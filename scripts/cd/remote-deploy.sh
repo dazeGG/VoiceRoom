@@ -13,6 +13,8 @@ set -Eeuo pipefail
 main() {
   local deploy_path=$1 commit=$2 api_image=$3 worker_image=$4 web_image=$5
   local component=${6:-all}
+  local gate_override_set=${VOICEROOM_GATE_IMAGE+x} gate_override=${VOICEROOM_GATE_IMAGE-}
+  unset VOICEROOM_GATE_IMAGE
   case "$component" in
     all|api|web) ;;
     *) echo 'invalid image deployment component' >&2; exit 1 ;;
@@ -167,20 +169,44 @@ main() {
   local boundary_manifest="$PWD/$backup_dir/widget-release-capabilities.json"
   local manifest_helper="$PWD/$backup_dir/widget-manifest-$stamp.py"
   git show "$commit:scripts/cd/widget-release-capabilities.py" > "$manifest_helper"
-  local previous_api previous_worker previous_web
+  local previous_api previous_gate previous_worker previous_web gate_image gate_pin
   previous_api=$(sed -n 's/^VOICEROOM_API_IMAGE=//p' "$env_backup")
+  previous_gate=$(sed -n 's/^VOICEROOM_GATE_IMAGE=//p' "$env_backup")
   previous_worker=$(sed -n 's/^VOICEROOM_WORKER_IMAGE=//p' "$env_backup")
   previous_web=$(sed -n 's/^VOICEROOM_WEB_IMAGE=//p' "$env_backup")
+  previous_gate=${previous_gate:-$previous_api}
   previous_worker=${previous_worker:-$previous_api}
+  if [ -n "$gate_override_set" ]; then
+    gate_pin=$gate_override
+  else
+    gate_pin=''
+  fi
+  gate_image=${gate_pin:-$api_image}
   report_phase fetch-and-prepare
 
   echo "== pulling images"
   if [ "$component" = web ]; then
     api_image=$previous_api
+    gate_image=$previous_gate
     worker_image=$previous_worker
   else
     docker pull --quiet "$api_image"
-    if [ "$worker_image" != "$api_image" ]; then
+    # Missing proof (including a legacy image) means a normal gate upgrade.
+    if [ -z "$gate_override_set" ] && [ -n "$previous_gate" ]; then
+      local old_signature new_signature
+      gate_signature() {
+        docker run --rm --network none --read-only --entrypoint cat "$1" /gate-signature < /dev/null
+      }
+      if old_signature=$(gate_signature "$previous_gate") && [[ "$old_signature" =~ ^[0-9a-f]{64}$ ]] &&
+         new_signature=$(gate_signature "$api_image") && [ "$old_signature" = "$new_signature" ]; then
+        gate_pin=$previous_gate
+        gate_image=$previous_gate
+      fi
+    fi
+    if [ "$gate_image" != "$api_image" ]; then
+      docker pull --quiet "$gate_image"
+    fi
+    if [ "$worker_image" != "$api_image" ] && [ "$worker_image" != "$gate_image" ]; then
       docker pull --quiet "$worker_image"
     fi
   fi
@@ -217,14 +243,27 @@ if not re.fullmatch(r"[1-9][0-9]*", available) or int(available) < int(required)
     fi
   fi
   python3 "$manifest_helper" "$boundary_manifest" \
-    "$api_image" "$worker_image" "$web_image" \
-    "$previous_api" "$previous_worker" "$previous_web" < /dev/null
+    "$api_image" "$gate_image" "$worker_image" "$web_image" \
+    "$previous_api" "$previous_gate" "$previous_worker" "$previous_web" < /dev/null
   boundary_preflight() {
     python3 "$boundary_helper" "$@" "$boundary_manifest" \
-      "$api_image" "$worker_image" "$web_image" \
-      "$previous_api" "$previous_worker" "$previous_web" < /dev/null
+      "$api_image" "$gate_image" "$worker_image" "$web_image" \
+      "$previous_api" "$previous_gate" "$previous_worker" "$previous_web" < /dev/null
   }
   boundary_preflight
+  # Native leases require a live API heartbeat. A changed gate also
+  # disconnects every signaling socket. Refuse before arming rollback.
+  if [ "$component" = api ] && [ -n "$previous_api" ]; then
+    local metric=voice_room_api_native_voice_slots
+    if [ "$gate_image" != "$previous_gate" ]; then metric=voice_room_api_presence_peers; fi
+    docker compose exec -T api node --input-type=module -e '
+      const res = await fetch("http://127.0.0.1:3000/api/metrics", {signal: AbortSignal.timeout(5000)});
+      const lines = (await res.text()).split(/\r?\n/).filter(line => line.startsWith(process.argv[1]+" "));
+      if (!res.ok || lines.length !== 1 || lines[0].trim() !== process.argv[1]+" 0") {
+        throw new Error("API rollout deferred until zero " + process.argv[1] + " can be confirmed");
+      }
+    ' "$metric" < /dev/null
+  fi
   report_phase compatibility-preflight
 
   if [ "$component" != api ]; then
@@ -317,6 +356,7 @@ if not re.fullmatch(r"[1-9][0-9]*", available) or int(available) < int(required)
 
   if [ "$component" != web ]; then
     set_env VOICEROOM_API_IMAGE "$api_image"
+    set_env VOICEROOM_GATE_IMAGE "$gate_pin"
     set_env VOICEROOM_WORKER_IMAGE "$worker_image"
   fi
   if [ "$component" != api ]; then
@@ -351,8 +391,8 @@ if not re.fullmatch(r"[1-9][0-9]*", available) or int(available) < int(required)
   # every other compose stack here is kept too: its .env and newest backup.
   kept_release_images() {
     local stack previous
-    printf '%s\n' "$api_image" "$worker_image" "$web_image"
-    grep -hE '^VOICEROOM_(API|WORKER|WEB)_IMAGE=' "$env_backup" | cut -d= -f2- || return 1
+    printf '%s\n' "$api_image" "$gate_image" "$worker_image" "$web_image"
+    grep -hE '^VOICEROOM_(API|GATE|WORKER|WEB)_IMAGE=' "$env_backup" | cut -d= -f2- || return 1
     docker ps --all --format '{{.Label "com.docker.compose.project.working_dir"}}' | sort -u \
       | while IFS= read -r stack; do
         [ -n "$stack" ] && [ -f "$stack/.env" ] || continue
@@ -361,7 +401,7 @@ if not re.fullmatch(r"[1-9][0-9]*", available) or int(available) < int(required)
           previous=$(find "$stack/deploy-backups/ci" -maxdepth 1 -type f -name 'env-*' -printf '%T@ %p\n' 2> /dev/null \
             | sort -rn | sed -n '1s/^[^ ]* //p') || exit 1
         fi
-        grep -hE '^VOICEROOM_(API|WORKER|WEB)_IMAGE=' "$stack/.env" ${previous:+"$previous"} 2> /dev/null \
+        grep -hE '^VOICEROOM_(API|GATE|WORKER|WEB)_IMAGE=' "$stack/.env" ${previous:+"$previous"} 2> /dev/null \
           | cut -d= -f2- || { [ "$?" -eq 1 ] || exit 1; }
       done
   }

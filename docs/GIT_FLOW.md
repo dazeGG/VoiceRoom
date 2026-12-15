@@ -156,3 +156,9 @@ curl -fsSL https://get.voiceroom.ru | sudo sh -s -- upgrade
 2. Keep the change limited to the urgent production correction and its regression coverage.
 3. Open the PR into `main`; after explicit approval and successful gates, merge and tag when applicable.
 4. Back-merge or cherry-pick the exact fix into `develop` immediately.
+
+### API updates during calls
+
+The managed API rollout reuses the running LiveKit gate image when the images have equal gate signatures. The first rollout from an unsigned image needs an idle window. When the gate changes, verify zero presence peers. With a matching gate, native voice slots still have to be idle because their short heartbeat belongs to the API. The deploy script checks these metrics before checkout. Explicitly setting `VOICEROOM_GATE_IMAGE` for one deployment overrides automatic selection. An empty override refreshes the gate with the API image.
+
+On graceful shutdown the API saves display clocks under the private media volume for up to two minutes. Main and widget clients have one minute after startup to rejoin through normal authorization with the same seat. History records separate attendance intervals. Crashes, changes to LiveKit, gate configuration or media assignment, private calls and Meet are outside this handoff.

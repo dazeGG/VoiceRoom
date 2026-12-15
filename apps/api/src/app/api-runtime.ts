@@ -3,6 +3,7 @@
 // each app a test builds starts from its own state and nothing is shared
 // through module scope.
 
+import { saveClocks, restoreClocks } from '../realtime/call-clocks.ts';
 import { createWidgetRuntimeOwner, type WidgetRuntimeOwner } from '../domains/rooms/widget-runtime-owner.repository.ts';
 import { roomAllowsAdmission, roomAllowsSurface } from '../domains/rooms/room-surface.policy.ts';
 import type http from 'node:http';
@@ -161,6 +162,7 @@ export function createApiRuntime({
     processLogger = logger || null;
   }
 
+  let handingOff = false;
   let widgetOwner: WidgetRuntimeOwner | null = null;
   const widgetCanAdmit = async () =>
     config.WIDGET_ENABLED && widgetOwner !== null && (await widgetOwner.capture()) !== null;
@@ -538,7 +540,7 @@ export function createApiRuntime({
     app.addHook('onClose', async () => {
       if (widgetSweep) clearInterval(widgetSweep);
       await widgetSweepRun;
-      await widgetOwner?.stop();
+      await widgetOwner?.stop(handingOff);
     });
 
     const renderMetrics = () =>
@@ -608,6 +610,12 @@ export function createApiRuntime({
     defaultMediaRegion: liveKit.defaultRegion,
     resolveCursorHmacKeys,
     startPruneTimer,
+    restoreCallClocks: () =>
+      restoreClocks(config.MEDIA_STORAGE_DIR, hub.presence, (id) => services.getRoomStore().getRoom(id)),
+    saveCallClocks: () => {
+      saveClocks(config.MEDIA_STORAGE_DIR, hub.presenceRooms.values());
+      handingOff = true;
+    },
     sockets: () => hub.registry.allConnections(),
     config
   };

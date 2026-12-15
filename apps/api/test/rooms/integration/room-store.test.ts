@@ -153,6 +153,8 @@ test('PostgreSQL room store can reconcile active temporary rooms after process r
   await store.markRoomActive(permanent.id, 1200);
 
   assert.equal((await store.getRoom(temp.id))?.emptySince, null);
+  assert.equal(await store.markActiveTemporaryRoomsEmpty(1800, [temp.id]), 0);
+  assert.equal((await store.getRoom(temp.id))?.emptySince, null);
   assert.equal(await store.markActiveTemporaryRoomsEmpty(2000), 1);
   assert.equal((await store.getRoom(temp.id))?.emptySince, 2000);
   assert.equal((await store.getRoom(permanent.id))?.emptySince, null);

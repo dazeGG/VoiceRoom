@@ -174,12 +174,25 @@ export function createWidgetRuntimeOwner({
     const current = await state();
     return Boolean(current?.enabled && current.generation === generation);
   }
-  async function stop(): Promise<void> {
+  async function stop(handoff = false): Promise<void> {
     if (stopping) return;
     stopping = true;
     await acquiring?.catch(() => undefined);
     const opened = client;
     try {
+      // A planned API restart has already closed the control sockets. Release
+      // ownership only while admission is still enabled. Recovery and gate
+      // shutdown always run the full quiescence path.
+      if (valid && opened && handoff && role === 'api') {
+        const released = await opened.query(
+          `UPDATE widget_runtime_owners SET owner_id=NULL,backend_pid=NULL,acknowledged_generation=NULL
+           WHERE role=$1 AND owner_id=$2 AND EXISTS (
+             SELECT 1 FROM widget_boundary_activation WHERE singleton AND widget_admission_enabled
+           )`,
+          [role, id]
+        );
+        if (released.rowCount === 1) return;
+      }
       if (valid && opened && (await quiesce()))
         await opened.query(
           'UPDATE widget_runtime_owners SET owner_id=NULL,backend_pid=NULL,acknowledged_generation=NULL WHERE role=$1 AND owner_id=$2',
