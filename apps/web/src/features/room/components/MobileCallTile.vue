@@ -158,7 +158,7 @@ function watchScreen(event: MouseEvent): void {
         :background="avatar.background"
         :foreground="avatar.foreground"
         :hat="guestTile ? tryOn.tileHat : participant.hat"
-        :hat-motion="participant.hatDrop ? 'putOn' : 'still'"
+        :hat-motion="participant.hatDrop ? 'putOn' : undefined"
       >
         <template #fallback>{{ avatar.initials }}</template>
       </Avatar>

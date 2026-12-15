@@ -39,7 +39,6 @@ defineSlots<{
       :action-label="hatHint?.actionLabel"
       :disabled="!hatHint"
       :focusable="false"
-      still
       @action="emit('hatAction')"
     >
       <Avatar

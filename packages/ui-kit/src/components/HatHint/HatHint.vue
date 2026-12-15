@@ -13,9 +13,9 @@ defineSlots<{ default(props: { motion: AvatarHatMotion }): unknown }>();
 
 const bare = computed(() => props.disabled || !props.hat || !props.label);
 const open = defineModel<boolean>('open', { default: false });
-// An earned hat plays its own effect while the hint is open, unless the surface keeps everything still.
+// An earned hat plays its effect on the avatar. `still` is the opt-out.
 const motion = computed<AvatarHatMotion>(() =>
-  open.value && !props.still && EARNED_HAT_IDS.some((id) => id === props.hat) ? 'loop' : 'still'
+  !props.still && EARNED_HAT_IDS.some((id) => id === props.hat) ? 'loop' : 'still'
 );
 
 function act(): void {
@@ -25,7 +25,7 @@ function act(): void {
 </script>
 
 <template>
-  <slot v-if="bare" motion="still" />
+  <slot v-if="bare" :motion="motion" />
   <HoverCard v-else v-model:open="open" preview :aria-label="label" :side="side" align="center">
     <template #trigger>
       <span

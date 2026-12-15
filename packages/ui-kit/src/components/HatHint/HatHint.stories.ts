@@ -14,7 +14,7 @@ const meta = {
           'An avatar that tells about its hat: the name, how it is earned and an optional link. Used on someone else’s avatar.',
           '',
           '- The card is a HoverCard preview: it opens after 400 ms of hover and on focus, and Escape closes it.',
-          '- The slot gets `motion`. An earned hat plays its loop while the card is open; set `still` where nothing may move (calls).',
+          '- The slot gets `motion`. An earned hat plays its loop; set `still` to hold it.',
           '- `actionLabel` adds the link under the text and `action` fires on press; leave it empty to show no link.',
           '- `focusable` (default) makes the avatar a keyboard stop. Turn it off where a parent already owns the focus.'
         ].join('\n')

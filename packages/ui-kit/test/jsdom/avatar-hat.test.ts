@@ -59,10 +59,17 @@ test('each hat is placed by the canvas constants, in avatar diameters', () => {
   }
 });
 
-test('the hat is still unless a motion is asked for', () => {
-  const still = render(Avatar, { props: { name: 'Анна', hat: 'party' } });
-  expect(layer(still.container)?.classList.contains('ui-avatar-hat--still')).toBe(true);
-  expect(still.container.querySelector('.ui-avatar-hat__img--sway')).toBeNull();
+test('an earned hat loops on its own and a free one stays still until a motion is asked for', () => {
+  const earned = render(Avatar, { props: { name: 'Анна', hat: 'party' } });
+  expect(layer(earned.container)?.classList.contains('ui-avatar-hat--loop')).toBe(true);
+  expect(earned.container.querySelector('.ui-avatar-hat__img--sway')).not.toBeNull();
+
+  const free = render(Avatar, { props: { name: 'Анна', hat: 'santa' } });
+  expect(layer(free.container)?.classList.contains('ui-avatar-hat--still')).toBe(true);
+
+  const held = render(Avatar, { props: { name: 'Анна', hat: 'party', hatMotion: 'still' } });
+  expect(layer(held.container)?.classList.contains('ui-avatar-hat--still')).toBe(true);
+  expect(held.container.querySelector('.ui-avatar-hat__img--sway')).toBeNull();
 
   const putOn = render(Avatar, { props: { name: 'Анна', hat: 'party', hatMotion: 'putOn' } });
   expect(layer(putOn.container)?.classList.contains('ui-avatar-hat--putOn')).toBe(true);
