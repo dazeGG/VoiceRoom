@@ -164,7 +164,11 @@ test('in the New Year season the home shows snow and the tree behind the list, a
   }
 });
 
-test('outside the season the home has no festive layer', async () => {
+test('outside the season the home has no festive layer', async ({ onTestFinished }) => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 10, 1, 12) });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const view = await renderHome([room('quiet', 'Тихая', 0)]);
   expect(view.container.querySelector('.ui-snowfall')).toBeNull();
 });

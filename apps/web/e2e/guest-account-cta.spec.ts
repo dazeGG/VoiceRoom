@@ -61,7 +61,10 @@ test('guest dock settings are separate and the account offer moves with the stag
     const offer = guest.getByRole('complementary', { name: 'Создать аккаунт' });
     await expect(offer).toBeVisible();
     await expect(guest.getByRole('button', { name: 'Как вам VoiceRoom?' })).toHaveCount(0);
-    const description = offer.getByText('С аккаунтом она останется в списке — вернётесь без ссылки');
+    // Both the permanent-room offer and the seasonal hat offer must fit on one line.
+    const description = offer.getByText(
+      /^(?:С аккаунтом она останется в списке — вернётесь без ссылки|С аккаунтом её увидят все в звонке)$/
+    );
     await expect(description).toBeVisible();
     expect(
       await description.evaluate((element) => {

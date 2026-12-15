@@ -110,9 +110,13 @@ class FakeSocket extends EventTarget {
   }
 }
 
-function setup(camera = true) {
+function setup(camera = true, mediaRegion?: 'moscow' | 'spb' | 'auto') {
   const setCallActive = vi.fn<(active: boolean) => void>();
-  const session = createWidgetSession({ camera, setCallActive });
+  const session = createWidgetSession({
+    camera,
+    ...(mediaRegion ? { mediaRegion } : {}),
+    setCallActive
+  });
   sessions.push(session);
   return { session, setCallActive };
 }
@@ -220,11 +224,11 @@ test('a room key joins an open room at once and solves the proof only to open a 
   });
   vi.stubGlobal('fetch', fetch);
   vi.stubGlobal('crypto', webcrypto);
-  const { session } = setup();
+  const { session } = setup(true, 'moscow');
 
   session.entry.name = 'Маша';
   await session.meet(roomKey);
-  expect(bodies).toEqual([{ chat: false, roomKey }]);
+  expect(bodies).toEqual([{ chat: false, roomKey, mediaRegion: 'moscow' }]);
   expect(mountGuestRoomClient).toHaveBeenLastCalledWith(roomId, 'Маша', expect.any(Number));
 
   session.leave();
@@ -232,8 +236,8 @@ test('a room key joins an open room at once and solves the proof only to open a 
   open = false;
   await session.meet(roomKey);
   expect(bodies.slice(1)).toEqual([
-    { chat: false, roomKey },
-    { chat: false, roomKey, proof: { challenge: proof.challenge, nonce: 0 } }
+    { chat: false, roomKey, mediaRegion: 'moscow' },
+    { chat: false, roomKey, mediaRegion: 'moscow', proof: { challenge: proof.challenge, nonce: 0 } }
   ]);
   expect(session.entry).toMatchObject({ roomId, joined: true });
 });

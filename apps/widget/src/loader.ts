@@ -4,6 +4,7 @@ import {
   decodeWidgetEmbedConfig,
   encodeWidgetConfig,
   parseWidgetEntry,
+  parseWidgetConfig,
   parseWidgetMessage,
   widgetOrigin,
   type WidgetEntry
@@ -22,7 +23,10 @@ function readEntry({ roomKey, guestName, autoJoin }: DOMStringMap): WidgetEntry 
 }
 
 export function mountWidget(container: HTMLElement, serviceOrigin: string): () => void {
-  const config = decodeWidgetEmbedConfig(container.dataset.config ?? '');
+  const base = decodeWidgetEmbedConfig(container.dataset.config ?? '');
+  // Older loaders reject extra config fields but safely ignore new data attributes.
+  const { mediaRegion } = container.dataset;
+  const config = mediaRegion === undefined ? base : parseWidgetConfig({ ...base, mediaRegion });
   const entry = readEntry(container.dataset);
   const origin = widgetOrigin(serviceOrigin);
   const parentOrigin = widgetOrigin(window.location.origin);

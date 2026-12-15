@@ -20,6 +20,7 @@ try {
     setActivePinia(pinia);
     const session = createWidgetSession({
       camera: bootstrap.config.camera !== false,
+      ...(bootstrap.config.mediaRegion ? { mediaRegion: bootstrap.config.mediaRegion } : {}),
       setCallActive(active) {
         parent.postMessage({ version: 1, nonce: bootstrap.nonce, type: 'callState', active }, bootstrap.parentOrigin);
       }

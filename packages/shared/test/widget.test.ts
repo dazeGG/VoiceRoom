@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { Value } from 'typebox/value';
 import {
+  WidgetCreateRoomBody,
   defaultWidgetConfig,
   decodeWidgetConfig,
   encodeWidgetConfig,
@@ -70,4 +72,15 @@ test('a site may name the room and the guest; a malformed room key is refused', 
   for (const invalid of [{ ...entry, roomKey: 'short' }, { ...entry, roomKey: `${entry.roomKey} ` }, { name: 'Маша' }])
     assert.throws(() => parseWidgetBootstrap(`#${fields(invalid)}`));
   assert.throws(() => parseWidgetBootstrap(`#${fields(entry)}&entry=%7B%7D`));
+});
+
+test('widget media region is optional and accepts only supported preferences', () => {
+  for (const mediaRegion of ['moscow', 'spb', 'auto']) {
+    const config = { ...defaultWidgetConfig, mediaRegion };
+    assert.deepEqual(parseWidgetConfig(config), config);
+    assert.ok(Value.Check(WidgetCreateRoomBody, { chat: false, roomKey: 'k'.repeat(32), mediaRegion }));
+  }
+  assert.ok(Value.Check(WidgetCreateRoomBody, { chat: false }));
+  assert.throws(() => parseWidgetConfig({ ...defaultWidgetConfig, mediaRegion: 'invalid' }));
+  assert.equal(Value.Check(WidgetCreateRoomBody, { chat: false, mediaRegion: 'invalid' }), false);
 });
