@@ -184,7 +184,7 @@ export function createWidgetRuntimeOwner({
       // ownership only while admission is still enabled. Recovery and gate
       // shutdown always run the full quiescence path.
       if (valid && opened && handoff && role === 'api') {
-        const released = await opened.query(
+        const released = await opened.query<Record<string, never>>(
           `UPDATE widget_runtime_owners SET owner_id=NULL,backend_pid=NULL,acknowledged_generation=NULL
            WHERE role=$1 AND owner_id=$2 AND EXISTS (
              SELECT 1 FROM widget_boundary_activation WHERE singleton AND widget_admission_enabled

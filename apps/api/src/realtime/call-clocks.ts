@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isRecord } from '@voiceroom/shared/guards';
+import { isArray, isRecord } from '@voiceroom/shared/guards';
 import type { PresenceRoom, RoomPresence } from './room-presence.ts';
 
 type Snapshot = {
@@ -29,7 +29,7 @@ function key(room: string, peer: string, account: string, token: string) {
 
 // Only display times cross the process boundary. Authorization, roster and
 // attendance are rebuilt by the regular join path, never from this file.
-export function saveClocks(dir: string, rooms: Iterable<PresenceRoom>, now = Date.now()) {
+export function saveClocks(dir: string, rooms: Iterable<PresenceRoom, unknown, unknown>, now = Date.now()) {
   const snapshots: Snapshot[] = [];
   for (const room of rooms) {
     if (
@@ -71,10 +71,10 @@ function isSnapshot(value: unknown): value is Snapshot {
     typeof value.region === 'string' &&
     typeof value.revision === 'number' &&
     typeof value.since === 'number' &&
-    Array.isArray(value.seats) &&
+    isArray(value.seats) &&
     value.seats.every(
       (seat: unknown) =>
-        Array.isArray(seat) && seat.length === 2 && typeof seat[0] === 'string' && typeof seat[1] === 'number'
+        isArray(seat) && seat.length === 2 && typeof seat[0] === 'string' && typeof seat[1] === 'number'
     )
   );
 }
@@ -86,7 +86,7 @@ export async function restoreClocks(
   now = Date.now()
 ) {
   const path = join(dir, '.call-clocks-v1');
-  let raw;
+  let raw: string;
   try {
     raw = readFileSync(path, 'utf8');
     unlinkSync(path);
@@ -95,7 +95,7 @@ export async function restoreClocks(
     throw error;
   }
   const data: unknown = JSON.parse(raw);
-  if (!isRecord(data) || typeof data.at !== 'number' || !Array.isArray(data.snapshots)) return [];
+  if (!isRecord(data) || typeof data.at !== 'number' || !isArray(data.snapshots)) return [];
   const { at, snapshots } = data;
   const ids: string[] = [];
   if (!Number.isSafeInteger(at) || at > now || now - at > 120_000) return ids;

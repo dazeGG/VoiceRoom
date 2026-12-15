@@ -1,4 +1,3 @@
-import { once } from 'node:events';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -17,11 +16,15 @@ test(
     const logs = { stdout: '', stderr: '' };
     const start = () => startServer(socketPath, databaseUrl, logs, { MEDIA_STORAGE_DIR: dir, AUTH_RATE_LIMIT: '0' });
     let child = start();
+    function stop(): Promise<number | null> {
+      return new Promise((resolve) => {
+        child.once('exit', resolve);
+        child.kill('SIGTERM');
+      });
+    }
     t.after(async () => {
       if (child.exitCode === null && child.signalCode === null) {
-        const stopped = once(child, 'exit');
-        child.kill('SIGTERM');
-        await stopped;
+        await stop();
       }
       await cleanup();
       fs.rmSync(dir, { recursive: true, force: true });
@@ -44,9 +47,7 @@ test(
       return { joined, since: payload.voiceActiveSince };
     }
     const before = await join();
-    const stopped = once(child, 'exit');
-    child.kill('SIGTERM');
-    assert.equal((await stopped)[0], 0, logs.stderr);
+    assert.equal(await stop(), 0, logs.stderr);
     child = start();
     await waitForHealthz(socketPath);
     assert.deepEqual(await join(), before);
