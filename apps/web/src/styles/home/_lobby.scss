@@ -99,6 +99,11 @@
   }
 }
 
+// The collapse control sits outside the header row, so it cannot share that row's alignment.
+.lobby-shell--festive .lobby-shell__sidebar-toggle {
+  inset-block-start: calc((var(--lobby-header-height) - var(--size-32)) / 2);
+}
+
 @media (hover: hover) {
   .lobby-shell--sidebar-collapsed:not(.lobby-shell--sidebar-peeking) .lobby-shell__sidebar-toggle:not(:focus-visible) {
     opacity: 0;
