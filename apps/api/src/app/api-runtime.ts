@@ -23,6 +23,7 @@ import { liveKitConnectSources, securityHeaders } from '../platform/http/securit
 import {
   readApiConfig,
   readLiveKitPublicProbes,
+  readLiveKitSecondaryConfig,
   readNativeVoicePolicy,
   readNativeRawVideoEnabled,
   resolveCursorHmacKeys as resolveCursorHmacKeysFor
@@ -89,7 +90,8 @@ export function createApiRuntime({
     () => getProcessLogger(),
     async (roomId) => {
       const room = await services.getRoomStore().getRoom(roomId);
-      return room && roomAllowsSurface(room, 'main')
+      return room &&
+        (roomAllowsSurface(room, 'widget') || (readLiveKitSecondaryConfig(env) && roomAllowsSurface(room, 'main')))
         ? { region: room.mediaRegion ?? 'spb', revision: room.mediaRevision ?? 0 }
         : null;
     }

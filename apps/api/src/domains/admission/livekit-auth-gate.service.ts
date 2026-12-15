@@ -178,14 +178,14 @@ function createLiveKitAuthGateService({
   }
 
   async function mediaForRoom(roomId: string, requireAssignment = false): Promise<GateMediaAssignment | undefined> {
-    if (!secondaryUpstream && !requireAssignment) return undefined;
+    if (!secondaryUpstream && !requireAssignment && !db) return undefined;
     const assignment = lookupRoomMedia
       ? await lookupRoomMedia(roomId)
       : await db
           ?.selectFrom('rooms')
           .select(['media_region as region', 'media_revision as revision'])
           .where('id', '=', roomId)
-          .where('kind', '=', 'main')
+          .where('kind', 'in', secondaryUpstream || requireAssignment ? ['main', 'widget'] : ['widget'])
           .where('deleted_at', 'is', null)
           .executeTakeFirst();
     if (!assignment) return undefined;
@@ -197,7 +197,11 @@ function createLiveKitAuthGateService({
   }
 
   function upstreamFor(media?: GateMediaAssignment): URL {
-    return media?.region === 'moscow' && secondaryUpstream ? secondaryUpstream : upstream;
+    if (media?.region === 'moscow') {
+      if (!secondaryUpstream) throw new Error('The secondary LiveKit upstream is unavailable');
+      return secondaryUpstream;
+    }
+    return upstream;
   }
   // Tests that hand in their own boundary pass an empty room store.
   const store = roomStore || (pool ? createGateCredentialRepository({ db: kyselyOn(pool) }) : null);
@@ -318,7 +322,7 @@ function createLiveKitAuthGateService({
       .selectFrom('rooms')
       .select(['id', 'media_region', 'media_revision'])
       .where('id', 'in', roomIds)
-      .where('kind', '=', 'main')
+      .where('kind', 'in', ['main', 'widget'])
       .where('deleted_at', 'is', null)
       .execute()
       .then((rows) => {
@@ -452,7 +456,7 @@ function createLiveKitAuthGateService({
         const generation = await owner?.capture();
         if (generation === null || generation === undefined)
           return { ok: false, code: 'widget_unavailable', strippedPath };
-        return { ok: true, claims: result.claims, strippedPath, widget: true, generation };
+        return { ok: true, claims: result.claims, strippedPath, widget: true, generation, ...(media && { media }) };
       }
     }
     if (result.claims.call) return { ok: false, code: 'room_not_found', strippedPath };
@@ -621,6 +625,8 @@ function createLiveKitAuthGateService({
                     !fresh.ok ||
                     !fresh.widget ||
                     fresh.generation !== decision.generation ||
+                    fresh.media?.region !== decision.media?.region ||
+                    fresh.media?.revision !== decision.media?.revision ||
                     !(await owner.allows(decision.generation)) ||
                     !owner.localEnabled() ||
                     token.cancelled

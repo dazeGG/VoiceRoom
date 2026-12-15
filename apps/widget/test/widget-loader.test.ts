@@ -42,6 +42,19 @@ function send(
 }
 
 describe('widget loader', () => {
+  it('accepts a region outside the legacy config and validates it before loading', () => {
+    const host = document.createElement('div');
+    host.dataset.config = encodeWidgetConfig(defaultWidgetConfig);
+    host.dataset.mediaRegion = 'moscow';
+    document.body.append(host);
+    disposals.push(mountWidget(host, 'https://voice.test'));
+    const frame = host.querySelector('iframe');
+    if (!frame) throw new Error('Widget frame missing');
+    expect(parseWidgetBootstrap(new URL(frame.src).hash).config.mediaRegion).toBe('moscow');
+    host.dataset.mediaRegion = 'unknown';
+    expect(() => mountWidget(host, 'https://voice.test')).toThrow('Invalid widget configuration');
+  });
+
   it('hands the room key and guest name of the host page to the frame, and refuses a malformed key', () => {
     const mount = (attributes: Record<string, string>) => {
       const host = document.createElement('div');
@@ -55,6 +68,23 @@ describe('widget loader', () => {
     expect(mount({ roomKey, guestName: '' })).toEqual({ roomKey });
     expect(mount({ guestName: 'Маша' })).toBeUndefined();
     expect(() => mount({ roomKey: 'short' })).toThrow('Invalid widget entry');
+  });
+
+  it('passes the media region from config to the iframe with a room entry', () => {
+    const host = document.createElement('div');
+    const roomKey = 'k'.repeat(32);
+    Object.assign(host.dataset, {
+      config: JSON.stringify({ ...defaultWidgetConfig, mediaRegion: 'moscow' }),
+      roomKey,
+      autoJoin: ''
+    });
+    document.body.append(host);
+    disposals.push(mountWidget(host, 'https://voice.test'));
+    const frame = host.querySelector('iframe');
+    if (!frame) throw new Error('Widget frame missing');
+    const bootstrap = parseWidgetBootstrap(new URL(frame.src).hash);
+    expect(bootstrap.config.mediaRegion).toBe('moscow');
+    expect(bootstrap.entry).toEqual({ roomKey, autoJoin: true });
   });
 
   it('keeps the floating launcher below its frame and leaves the surrounding host clickable', () => {

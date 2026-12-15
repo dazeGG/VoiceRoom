@@ -118,7 +118,7 @@ function createLiveKitCredentialProvider({
     ) {
       return { status: 'unavailable', admission: null };
     }
-    const target = surface === 'main' && !call ? await resolveTarget?.(roomId) : undefined;
+    const target = (surface === 'main' || surface === 'widget') && !call ? await resolveTarget?.(roomId) : undefined;
     if (
       (target && !target.enabled) ||
       (companionMedia &&
