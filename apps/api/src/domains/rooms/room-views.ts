@@ -39,6 +39,7 @@ export interface PresencePeer {
   gateGuestPrincipalId?: string | null;
   ip?: string | undefined;
   joinedAt?: number;
+  displayJoinedAt?: number;
   /** Granted media that has not shown up in presence yet; see realtime/media-budget.ts. */
   /** A server media grant consumed by an active publication on this seat. */
   grantedMedia?: Partial<Record<'camera' | 'screen', boolean>>;
@@ -102,7 +103,7 @@ export function publicPeer(peer: PresencePeer, roomId: string): PublicPeer {
   };
   if (peer.hat !== undefined) result.hat = exposedHat(peer.hat, Date.now());
   if (peer.deafened !== undefined) result.deafened = peer.deafened;
-  if (peer.joinedAt !== undefined) result.joinedAt = peer.joinedAt;
+  if (peer.joinedAt !== undefined) result.joinedAt = peer.displayJoinedAt ?? peer.joinedAt;
   if (peer.muted !== undefined) result.muted = peer.muted;
   if (peer.name !== undefined) result.name = peer.name;
   if (peer.screen !== undefined) result.screen = peer.screen;

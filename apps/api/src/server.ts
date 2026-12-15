@@ -36,7 +36,11 @@ async function bootstrap({
     prepare: async (databaseUrl) => {
       const runtime = createApiRuntime({ env });
       runtime.services.connect({ databaseUrl, logger });
-      await runStartupTasks(runtime.services, logger, runtime.defaultMediaRegion);
+      const preserve = await runtime.restoreCallClocks().catch((err: unknown) => {
+        logger.warn({ err }, 'could not restore call clocks');
+        return [];
+      });
+      await runStartupTasks(runtime.services, logger, runtime.defaultMediaRegion, preserve);
       return runtime;
     }
   });

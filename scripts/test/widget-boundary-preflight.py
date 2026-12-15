@@ -55,12 +55,15 @@ class CompatibilityTest(unittest.TestCase):
 
 
 class DeploymentOrderingTest(unittest.TestCase):
-    def run_deploy(self, initial, activate_during_rollout=False, compatible=False, recovery_fails=False, proof_mode='', multiple_owner='', fence_fails=False, legacy_site=False, component='all', rollout_fails=True, edge_required='', edge_available='', services_fail=False):
+    def run_deploy(self, initial, activate_during_rollout=False, compatible=False, recovery_fails=False, proof_mode='', multiple_owner='', fence_fails=False, legacy_site=False, component='all', rollout_fails=True, edge_required='', edge_available='', services_fail=False, old_gate='', gate_override=None, busy=False):
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)
             tools = root / 'bin'
             tools.mkdir()
             (root / '.env').write_text('VOICEROOM_API_IMAGE=old-api\nVOICEROOM_WORKER_IMAGE=old-worker\nVOICEROOM_WEB_IMAGE=old-web\n')
+            if old_gate:
+                with (root / '.env').open('a') as source:
+                    source.write('VOICEROOM_GATE_IMAGE=' + old_gate + '\n')
             (root / 'floor').write_text(initial)
             (root / 'checkout').write_text('previous\n')
             log = root / 'events'
@@ -107,6 +110,7 @@ case "$*" in
 "compose up"*)
   if [ "$ACTIVATE" = 1 ]; then echo t > "$FLOOR"; fi
   exit "$ROLLOUT_EXIT" ;;
+"compose exec -T api node --input-type=module"*) exit "$BUSY" ;;
 "compose exec -T api node"*)
   if [ "$RECOVERY_FAILS" = 1 ]; then exit 1; fi
   generation=1
@@ -133,6 +137,10 @@ esac
             env.update(COMPATIBLE='1' if compatible else '0', RECOVERY_FAILS='1' if recovery_fails else '0')
             env.update(PROOF_MODE=proof_mode, MULTIPLE_OWNER=multiple_owner, FENCE_FAILS='1' if fence_fails else '0')
             env.update(EDGE_REQUIRED=edge_required, EDGE_AVAILABLE=edge_available, SERVICES_FAIL='1' if services_fail else '0')
+            env['BUSY'] = '1' if busy else '0'
+            env.pop('VOICEROOM_GATE_IMAGE', None)
+            if gate_override is not None:
+                env['VOICEROOM_GATE_IMAGE'] = gate_override
             script = pathlib.Path(__file__).parents[1] / 'cd' / 'remote-deploy.sh'
             result = subprocess.run(['bash', str(script), str(root), 'candidate', 'new-api', 'new-worker', 'new-web', component],
                                     env=env, capture_output=True, text=True)
@@ -141,6 +149,28 @@ esac
                 self.assertEqual((current / 'index.html').read_text(), (legacy_dist / 'index.html').read_text())
                 self.assertEqual(current.readlink(), pathlib.Path('releases', env['PREVIOUS_COMMIT']))
             return result, log.read_text(), (root / '.env').read_text()
+
+    def test_busy_api_refuses_before_mutating_stack(self):
+        for gate, metric in [('old-api', 'native_voice_slots'), ('new-api', 'presence_peers')]:
+            result, events, environment = self.run_deploy('t', compatible=True, component='api', busy=True, gate_override=gate)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('voice_room_api_' + metric, events)
+            self.assertNotIn('docker compose up', events)
+            self.assertIn('VOICEROOM_API_IMAGE=old-api', environment)
+
+    def test_explicit_gate_is_pulled_persisted_and_restored_on_failure(self):
+        result, events, environment = self.run_deploy('t', compatible=True, old_gate='old-gate', gate_override='new-gate')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('docker pull --quiet new-gate', events)
+        self.assertIn('image inspect --format {{json .RepoDigests}} new-gate', events)
+        self.assertIn('image inspect --format {{json .RepoDigests}} old-gate', events)
+        self.assertIn('VOICEROOM_GATE_IMAGE=old-gate', environment)
+
+    def test_empty_override_clears_pin_and_falls_back_to_api(self):
+        result, events, environment = self.run_deploy('f', old_gate='old-gate', gate_override='', rollout_fails=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('VOICEROOM_GATE_IMAGE=\n', environment)
+        self.assertNotIn('docker pull --quiet old-gate', events)
 
     def test_api_rollout_replaces_the_backend_and_leaves_edge_image_and_service_untouched(self):
         result, events, environment = self.run_deploy('t', compatible=True, component='api', rollout_fails=False)
@@ -267,7 +297,7 @@ esac
 
 
 class ActivationTest(unittest.TestCase):
-    def activation(self, old_worker=False, database_failure=False, multiple_owner=''):
+    def activation(self, old_worker=False, database_failure=False, multiple_owner='', old_gate=False, unproven_gate=False):
         digest = 'registry/image@sha256:' + 'a' * 64
         queries = []
         def invoke(*arguments):
@@ -284,7 +314,7 @@ class ActivationTest(unittest.TestCase):
             if arguments[:4] == ('docker', 'compose', 'ps', '--quiet'):
                 if arguments[-1] == multiple_owner:
                     return 'a' * 64 + '\n' + 'b' * 64
-                return ('b' if arguments[-1] == 'media-processing' else 'a') * 64
+                return ('b' if arguments[-1] == 'media-processing' else 'c' if arguments[-1] == 'livekit-gate' else 'a') * 64
             if arguments[:6] == ('docker', 'compose', 'exec', '-T', 'api', 'node'):
                 return json.dumps({'ok': True, 'admissionDisabled': True, 'credentialsRevoked': True,
                     'widgetMediaEmpty': True, 'widgetOccupancyEmpty': True, 'widgetApiQuiescent': True,
@@ -292,18 +322,18 @@ class ActivationTest(unittest.TestCase):
                     'apiOwner': 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
                     'gateOwner': 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'})
             if arguments[:2] == ('docker', 'inspect'):
-                image = 'old-image' if old_worker and arguments[-1] == 'b' * 64 else 'new-image'
+                image = 'old-image' if (old_worker and arguments[-1] == 'b' * 64) or (old_gate and arguments[-1] == 'c' * 64) else 'new-image'
                 return json.dumps([{'State': {'Running': True}, 'Image': image}])
             if '{{.Id}}' in arguments:
                 return 'new-image'
             if '{{json .RepoDigests}}' in arguments:
-                return json.dumps([digest])
+                return json.dumps([] if unproven_gate and arguments[-1] == 'gate' else [digest])
             raise AssertionError(arguments)
         with tempfile.TemporaryDirectory() as directory:
             manifest = pathlib.Path(directory) / 'manifest.json'
             manifest.write_text(json.dumps({'releases': {digest: ['widget-boundary-v1']}}))
-            with patch.object(boundary, 'run', invoke), patch.object(sys, 'argv', ['helper', '--activate', str(manifest)] + ['image'] * 6):
-                if old_worker or database_failure or multiple_owner:
+            with patch.object(boundary, 'run', invoke), patch.object(sys, 'argv', ['helper', '--activate', str(manifest)] + ['api', 'gate', 'worker', 'web', 'old-api', 'old-gate', 'old-worker', 'old-web']):
+                if old_worker or old_gate or unproven_gate or database_failure or multiple_owner:
                     with self.assertRaises((ValueError, RuntimeError)):
                         boundary.main()
                 else:
@@ -318,6 +348,10 @@ class ActivationTest(unittest.TestCase):
 
     def test_old_worker_refuses_activation_before_floor_or_admission_change(self):
         self.assertFalse(any('UPDATE widget_boundary_activation' in query for query in self.activation(old_worker=True)))
+
+    def test_gate_must_be_proven_and_running_at_the_pinned_image(self):
+        self.assertFalse(any('UPDATE widget_boundary_activation' in query for query in self.activation(old_gate=True)))
+        self.assertFalse(any('UPDATE widget_boundary_activation' in query for query in self.activation(unproven_gate=True)))
 
     def test_database_failure_cannot_mean_first_disabled_rollout(self):
         self.assertEqual(self.activation(database_failure=True), [])

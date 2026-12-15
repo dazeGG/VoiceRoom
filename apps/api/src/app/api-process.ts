@@ -11,6 +11,7 @@ interface ApiProcess {
   config: { HOST: string; PORT: number; SOCKET_PATH: string };
   createServer(): ApiServer;
   startPruneTimer(server: ApiServer, logger: Logger): unknown;
+  saveCallClocks?(): void;
   sockets: GracefulShutdownOptions['sockets'];
   closeStores: GracefulShutdownOptions['closeStores'];
 }
@@ -50,7 +51,19 @@ export async function startApiProcess({
         close: (callback) => void server.app.close().then(callback, callback),
         closeAllConnections: () => server.closeAllConnections()
       },
-      { logger, exit, sockets: runtime.sockets, closeStores: runtime.closeStores }
+      {
+        logger,
+        exit,
+        sockets: () => {
+          try {
+            runtime.saveCallClocks?.();
+          } catch (err) {
+            logger.warn({ err }, 'could not save call clocks');
+          }
+          return runtime.sockets();
+        },
+        closeStores: runtime.closeStores
+      }
     );
     return server;
   } catch (error) {

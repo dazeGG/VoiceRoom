@@ -505,7 +505,7 @@ export function createRoomRepository({ db, roomIdleTtlMs = 15 * 60 * 1000 }: { d
     return result.numUpdatedRows > 0n;
   }
 
-  async function markActiveTemporaryRoomsEmpty(now: number = Date.now()) {
+  async function markActiveTemporaryRoomsEmpty(now: number = Date.now(), preserve: string[] = []) {
     const at = toDate(now);
     const result = await db
       .updateTable('rooms')
@@ -513,6 +513,7 @@ export function createRoomRepository({ db, roomIdleTtlMs = 15 * 60 * 1000 }: { d
       .where('deleted_at', 'is', null)
       .where('is_static', '=', false)
       .where('kind', '!=', 'call')
+      .$if(preserve.length > 0, (q) => q.where('id', 'not in', preserve))
       .where('empty_since', 'is', null)
       .executeTakeFirst();
     return Number(result.numUpdatedRows);

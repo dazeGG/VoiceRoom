@@ -13,6 +13,7 @@ import { LOG_EVENTS } from '../lib/log-events.ts';
 import type { RoomKind } from '../domains/rooms/room-surface.policy.ts';
 import { publicPeer, type PresencePeer } from '../domains/rooms/room-views.ts';
 import { buildServerEnvelope } from './envelope.ts';
+import type { PendingClocks } from './call-clocks.ts';
 import type { ConnectionRegistry } from './registry.ts';
 import { clearViewedScreenPeerReferences } from './room-runtime.ts';
 
@@ -36,6 +37,7 @@ export interface RosterPeer extends PresencePeer {
 }
 
 export interface PresenceRoom {
+  pendingClocks?: PendingClocks;
   kind?: RoomKind;
   isStatic?: boolean;
   widgetChatEnabled?: boolean;
@@ -242,6 +244,7 @@ export function createRoomPresence(deps: RoomPresenceDeps) {
     if (target.peers.size === 0) {
       // The call ended: reset the in-memory call clock (never persisted).
       target.voiceActiveSince = null;
+      delete target.pendingClocks;
       delete target.mediaSwitched;
       if (target.kind === 'call') return;
       void queueOccupancy(roomId).catch((error: unknown) => {
