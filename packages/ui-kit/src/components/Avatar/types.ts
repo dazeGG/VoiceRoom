@@ -22,6 +22,6 @@ export interface AvatarProps {
   brand?: boolean | undefined;
   /** A New Year hat on the head; it rises above the avatar and is never clipped. */
   hat?: AvatarHatKind | null | undefined;
-  /** How the hat moves; `still` unless the surface is a profile card, the picker or a join. */
+  /** How the hat moves. Omitted, an earned hat loops; a free hat stays still. `putOn` drops once, `still` holds it. */
   hatMotion?: AvatarHatMotion | undefined;
 }

@@ -10,7 +10,7 @@ export interface HatHintProps {
   rule?: string | undefined;
   /** The link under the text; no link when empty, e.g. «Выбрать свою шапку». */
   actionLabel?: string | undefined;
-  /** Keeps the hat still even when it is an earned one (calls stay still). */
+  /** Keeps an earned hat still. */
   still?: boolean | undefined;
   /** Makes the avatar a keyboard stop that opens the hint on focus. */
   focusable?: boolean | undefined;

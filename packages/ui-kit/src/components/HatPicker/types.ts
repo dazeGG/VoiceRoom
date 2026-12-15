@@ -22,7 +22,7 @@ export interface HatPickerProps {
   src?: string | null | undefined;
   /** Accessible name of the heart toggle on a card, e.g. «Любимая». */
   heartLabel?: string | undefined;
-  /** Small avatar-only cells in one row, for a popover: no heart, hint or progress; the name stays the accessible label and nothing moves. */
+  /** Small avatar-only cells in one row, for a popover: no heart, hint or progress. The name stays the accessible label. An earned hat still plays its effect. */
   compact?: boolean | undefined;
   /** Blocks every choice while a change is being saved. */
   disabled?: boolean | undefined;

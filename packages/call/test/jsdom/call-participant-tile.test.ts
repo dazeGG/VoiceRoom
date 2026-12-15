@@ -120,17 +120,17 @@ const hatProps = {
 };
 const hatLayer = (container: Element) => container.querySelector('.ui-avatar-hat');
 
-test('the hat drops only on the tile of someone who just joined, and stays still otherwise', async () => {
+test('the hat drops only on the tile of someone who just joined, and an earned hat loops otherwise', async () => {
   const view = render(ParticipantTile, {
     props: { ...hatProps, participant: { ...hatProps.participant, hatDrop: true } }
   });
   expect(hatLayer(view.container)?.classList.contains('ui-avatar-hat--putOn')).toBe(true);
 
-  const still = render(ParticipantTile, { props: hatProps });
-  expect(hatLayer(still.container)?.classList.contains('ui-avatar-hat--still')).toBe(true);
+  const resting = render(ParticipantTile, { props: hatProps });
+  expect(hatLayer(resting.container)?.classList.contains('ui-avatar-hat--loop')).toBe(true);
 });
 
-test('hovering someone else’s hat opens its card and the link reaches the app; the loop stays off in a call', async () => {
+test('hovering someone else’s hat opens its card and the link reaches the app while the hat keeps looping', async () => {
   stubOverlayDom();
   stubMatchMedia();
   const view = render(ParticipantTile, {
@@ -144,7 +144,7 @@ test('hovering someone else’s hat opens its card and the link reaches the app;
   await userEvent.hover(trigger);
   const card = await screen.findByRole('dialog', { name: 'Рожки с гирляндой' });
   expect(card.textContent).toContain('За 10 часов в голосе');
-  expect(hatLayer(view.container)?.classList.contains('ui-avatar-hat--loop')).toBe(false);
+  expect(hatLayer(view.container)?.classList.contains('ui-avatar-hat--loop')).toBe(true);
   await userEvent.click(screen.getByRole('button', { name: 'Выбрать свою шапку' }));
   expect(view.emitted('hatAction')).toEqual([[]]);
 });

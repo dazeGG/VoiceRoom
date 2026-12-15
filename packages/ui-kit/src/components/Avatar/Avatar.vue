@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { EARNED_HAT_IDS } from '@voiceroom/shared/contracts/hats';
 import { AvatarFallback, AvatarImage, AvatarRoot } from 'reka-ui';
 import { computed } from 'vue';
 
@@ -21,8 +22,14 @@ const props = withDefaults(defineProps<AvatarProps>(), {
   dnd: false,
   afk: false,
   brand: false,
-  hat: null,
-  hatMotion: 'still'
+  hat: null
+});
+
+// An earned hat plays its effect wherever it is shown. `still` and `putOn` stay explicit.
+const shownHatMotion = computed(() => {
+  if (props.hatMotion) return props.hatMotion;
+  if (props.hat && props.hat !== 'ghost' && EARNED_HAT_IDS.some((id) => id === props.hat)) return 'loop';
+  return 'still';
 });
 
 const presence = computed(() => (props.dnd ? 'dnd' : props.afk ? 'afk' : props.online ? 'online' : 'offline'));
@@ -59,7 +66,7 @@ defineSlots<{ fallback?(): unknown }>();
         avatarInitial(name)
       }}</slot></AvatarFallback
     >
-    <AvatarHat v-if="hat" :key="hat" :hat="hat" :motion="hatMotion" />
+    <AvatarHat v-if="hat" :key="hat" :hat="hat" :motion="shownHatMotion" />
     <span
       v-if="showDot"
       :class="[

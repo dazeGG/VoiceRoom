@@ -48,7 +48,7 @@ const midnightAhead = msUntilNewYear(new Date()) > 0;
           :color-key="user.avatarColorKey"
           :background="user.avatarAccent || undefined"
           :hat="hat"
-          :hat-motion="hat === 'santa' ? 'putOn' : 'still'"
+          :hat-motion="hat === 'santa' ? 'putOn' : undefined"
           :size="size"
         />
       </div>

@@ -38,6 +38,12 @@ test('seasonal home headers meet at the sidebar and the signed-out landing shows
   expect(side.y).toBeCloseTo(main.y, 0);
   expect((await boxOf(nav)).y).toBeGreaterThanOrEqual(side.y + side.height);
   expect((await boxOf(content)).y).toBeGreaterThanOrEqual(main.y + main.height);
+  const collapse = await boxOf(page.getByRole('button', { name: 'Свернуть боковую панель' }));
+  const brand = await boxOf(page.locator('#lobby-sidebar .sidebar__head'));
+  const createRoom = await boxOf(page.getByRole('button', { name: 'Создать комнату' }));
+  const collapseCenter = collapse.y + collapse.height / 2;
+  expect(collapseCenter).toBeCloseTo(brand.y + brand.height / 2, 0);
+  expect(collapseCenter).toBeCloseTo(createRoom.y + createRoom.height / 2, 0);
 
   await page.getByRole('button', { name: 'Открыть настройки', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Настройки', exact: true });
@@ -56,6 +62,9 @@ test('seasonal home headers meet at the sidebar and the signed-out landing shows
   expect(railGarland.y).toBeCloseTo(collapsedMain.y, 1);
   const friends = await boxOf(page.locator('.sidebar-rail').getByRole('button', { name: 'Друзья', exact: true }));
   expect(friends.y).toBeGreaterThanOrEqual(railGarland.y + railGarland.height);
+  const expand = await boxOf(page.getByRole('button', { name: 'Развернуть боковую панель' }));
+  const railBrand = await boxOf(page.locator('.sidebar-rail__brand'));
+  expect(expand.y + expand.height / 2).toBeCloseTo(railBrand.y + railBrand.height / 2, 0);
 });
 
 for (const mobile of [false, true]) {

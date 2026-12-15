@@ -31,10 +31,10 @@ function renderHint(props: Record<string, unknown> = {}, onAction?: () => void) 
 
 const hatLayer = () => document.querySelector('.ui-avatar-hat');
 
-test('focusing the avatar opens the hat name, the rule and the link, and the earned hat starts its loop', async () => {
+test('focusing the avatar opens the hat name, the rule and the link; an earned hat is already looping', async () => {
   const trigger = renderHint();
   expect(screen.queryByRole('dialog')).toBeNull();
-  expect(hatLayer()?.classList.contains('ui-avatar-hat--loop')).toBe(false);
+  expect(hatLayer()?.classList.contains('ui-avatar-hat--loop')).toBe(true);
 
   await userEvent.tab();
   expect(document.activeElement).toBe(trigger);
@@ -45,7 +45,7 @@ test('focusing the avatar opens the hat name, the rule and the link, and the ear
 
   await userEvent.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(hatLayer()?.classList.contains('ui-avatar-hat--loop')).toBe(false);
+  expect(hatLayer()?.classList.contains('ui-avatar-hat--loop')).toBe(true);
 });
 
 test('the link fires action and closes the card', async () => {
