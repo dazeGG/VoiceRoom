@@ -85,8 +85,8 @@ def main():
     if rollback or activate:
         arguments = arguments[1:]
     manifest_path, *images = arguments
-    if len(images) != 6:
-        raise ValueError('expected candidate and rollback API/worker/web images')
+    if len(images) != 8:
+        raise ValueError('expected candidate and rollback API/gate/worker/web images')
     # Missing schema is accepted only for a verified legacy, pre-activation DB.
     # PostgreSQL errors and malformed output never mean an empty database.
     sql = """DO $$ BEGIN
@@ -134,10 +134,10 @@ def main():
         query(fenced_activation_statement(proof))
     if activate:
         require_singleton_topology(run)
-        services = {'api': images[0], 'livekit-gate': images[0],
-                    'message-delivery': images[1], 'notification-delivery': images[1],
-                    'media-processing': images[1], 'media-maintenance': images[1],
-                    'media-reconciliation': images[1], 'caddy': images[2]}
+        services = {'api': images[0], 'livekit-gate': images[1],
+                    'message-delivery': images[2], 'notification-delivery': images[2],
+                    'media-processing': images[2], 'media-maintenance': images[2],
+                    'media-reconciliation': images[2], 'caddy': images[3]}
         for service, expected_image in services.items():
             container = run('docker', 'compose', 'ps', '--quiet', service)
             if not re.fullmatch(r'[a-f0-9]{12,64}', container):

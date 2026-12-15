@@ -14,10 +14,11 @@ import type { createServiceRegistry } from './service-registry.ts';
 export async function runStartupTasks(
   services: ReturnType<typeof createServiceRegistry>,
   logger: Pick<Logger, 'info' | 'warn'>,
-  defaultMediaRegion?: RoomMediaRegion
+  defaultMediaRegion?: RoomMediaRegion,
+  preserve: string[] = []
 ): Promise<void> {
   const roomStore = services.getRoomStore();
-  await roomStore.markActiveTemporaryRoomsEmpty();
+  await roomStore.markActiveTemporaryRoomsEmpty(undefined, preserve);
   await roomStore.pruneRooms();
   if (defaultMediaRegion) await roomStore.resetEmptyRoomMediaRegion(defaultMediaRegion);
   // Before the reconciliation, so the brand avatar's file counts as referenced.

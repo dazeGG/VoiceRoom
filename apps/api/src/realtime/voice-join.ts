@@ -3,6 +3,7 @@
 // capacity checks, reclaiming a reconnect lease, attaching the socket as the
 // peer's transport, and the snapshot and roster events that follow.
 
+import { resumeClock } from './call-clocks.ts';
 import crypto from 'node:crypto';
 import { resolveGuestAvatar } from '../domains/rooms/guest-avatar.policy.ts';
 import { roomAllowsSurface } from '../domains/rooms/room-surface.policy.ts';
@@ -426,7 +427,12 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
         !sessionUser && roomAllowsSurface(room, 'main')
           ? resolveGuestAvatar(payload.guestAvatar ?? null, payload.guestAvatarAccent, previous?.guestAvatar)
           : null;
+      const presence = presenceRooms.get(roomId);
+      const displayJoinedAt = previous
+        ? previous.displayJoinedAt
+        : resumeClock(presence, peerId, sessionUser?.id || '', sessionToken);
       const peer = {
+        ...(displayJoinedAt && { displayJoinedAt }),
         closed: false,
         replaced: false,
         deafened: previous?.deafened ?? false,
@@ -503,7 +509,6 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
       // In-memory call clock on the presence record (room here is the DB room
       // with attached peers): starts with the first live peer, cleared when the
       // room empties (closePeer). Deliberately never persisted to the database.
-      const presence = presenceRooms.get(roomId);
       if (presence && !presence.voiceActiveSince) presence.voiceActiveSince = Date.now();
 
       if (!reconnecting) {

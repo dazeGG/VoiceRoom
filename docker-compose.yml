@@ -437,7 +437,7 @@ services:
 
   livekit-gate:
     logging: *logging
-    image: ${VOICEROOM_API_IMAGE:?set immutable VOICEROOM_API_IMAGE digest}
+    image: ${VOICEROOM_GATE_IMAGE:-${VOICEROOM_API_IMAGE:?set immutable VOICEROOM_API_IMAGE digest}}
     restart: unless-stopped
     command: ["node", "apps/api/src/domains/admission/livekit-auth-gate.service.ts"]
     depends_on:

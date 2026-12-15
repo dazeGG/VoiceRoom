@@ -44,6 +44,15 @@ FROM scratch AS admin
 COPY --from=admin-build /app/apps/admin/dist /dist
 COPY config/caddy/admin-csp.caddy /dist/csp.caddy
 
+# Follow imports across domain boundaries, including shared contracts.
+FROM deps AS gate-graph
+COPY apps/api ./apps/api
+COPY packages/shared ./packages/shared
+RUN node node_modules/typescript/bin/tsc --listFilesOnly --target es2023 --module nodenext --types node --allowJs apps/api/src/domains/admission/livekit-auth-gate.service.ts > /graph \
+  && grep -E '^(/app/)?apps/api/src/' /graph | sort > /gate-files \
+  && grep -q 'livekit-auth-gate.service.ts$' /gate-files \
+  && xargs sha256sum < /gate-files > /gate-inputs
+
 FROM node:24.18.0-alpine3.23 AS api
 LABEL org.voiceroom.capabilities="widget-boundary-v1"
 
@@ -64,6 +73,11 @@ RUN npm ci --omit=dev --workspace @voiceroom/api --workspace @voiceroom/shared
 COPY apps/api ./apps/api
 COPY packages/shared ./packages/shared
 COPY config ./config
+COPY --from=gate-graph /gate-inputs /gate-inputs
+# Include runtime dependencies, not workspace release version bumps.
+RUN set -eo pipefail; { cat /gate-inputs; sha256sum /usr/local/bin/node /lib/apk/db/installed; \
+    find config packages/shared apps/api/src/migrations node_modules -type f ! -name .package-lock.json -print0 | sort -z | xargs -0 sha256sum; \
+  } | sha256sum | cut -d' ' -f1 > /gate-signature
 
 RUN mkdir -p /data/uploads /data/media /data/personal/owner \
   && chown node:node /data/uploads /data/media /data/personal/owner \

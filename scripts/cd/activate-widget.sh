@@ -4,6 +4,8 @@
 set -Eeuo pipefail
 main() {
   local deploy_path=$1 rollback_env=$2
+  # The release images below come from the deployment files, not the caller shell.
+  unset VOICEROOM_GATE_IMAGE
   command -v python3 >/dev/null || { echo 'Python 3 is required' >&2; exit 1; }
   cd "$deploy_path"
   local backup_dir="$PWD/deploy-backups/ci"
@@ -24,9 +26,9 @@ main() {
   local images=() key value api_image
   for source in .env "$rollback_env"; do
     api_image=$(sed -n 's/^VOICEROOM_API_IMAGE=//p' "$source")
-    for key in API WORKER WEB; do
+    for key in API GATE WORKER WEB; do
       value=$(sed -n "s/^VOICEROOM_${key}_IMAGE=//p" "$source")
-      if [ "$key" = WORKER ]; then value=${value:-$api_image}; fi
+      if [ "$key" = WORKER ] || [ "$key" = GATE ]; then value=${value:-$api_image}; fi
       test -n "$value"
       images+=("$value")
     done

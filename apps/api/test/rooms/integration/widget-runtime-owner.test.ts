@@ -327,3 +327,22 @@ test('operator recovery cannot accept stale empty occupancy and an earlier owner
   assert.equal(receipt.apiOwner, api.id);
   assert.equal(receipt.gateOwner, gate.id);
 });
+
+test('planned API handoff releases the owner without retiring active widget media only while enabled', async (t) => {
+  const f = await fixture(t);
+  await f.enable();
+  let drains = 0;
+  const drain = async () => {
+    drains++;
+    return true;
+  };
+  const api = f.owner('api', drain);
+  assert.equal(await api.start(), true);
+  await api.stop(true);
+  assert.equal(drains, 0);
+  const next = f.owner('api', drain);
+  assert.equal(await next.start(), true);
+  await f.pool.query('UPDATE widget_boundary_activation SET widget_admission_enabled=false WHERE singleton');
+  await next.stop(true);
+  assert.equal(drains, 1);
+});
