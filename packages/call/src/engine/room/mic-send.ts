@@ -12,6 +12,11 @@ import { getCallPorts } from '../ports';
 // cured this by hand. Each poll tells the server what it saw (room.voice.report),
 // so a stall can be read later: the capture's clock tells a capture that stopped
 // from one that ran and gave nothing.
+//
+// A capture whose own clock falls behind with its sound is not stopped but
+// starved: the computer cannot run the audio processing in time. A new media
+// connection does not make it faster and drops the speaker from the room every
+// time, so a starved capture is rebuilt once and then relieved, never replaced.
 
 import type { MicPoll } from '@voiceroom/shared/contracts/realtime';
 import { createLogger, reportClientLogs } from '../diagnostics';
@@ -30,6 +35,17 @@ export const MIC_RECOVERIES_PER_CALL = 6;
 /** A rebuild that hangs (a stuck device) must not hold the way up the ladder. */
 export const MIC_RECOVERY_TIMEOUT_MS = 10_000;
 const MIN_WINDOW_MS = 10_000;
+/** The capture's clock keeps at least this share of the sound it ran: the sound follows the clock. */
+const STARVED_DELIVERED_SHARE = 0.9;
+
+/** The capture's clock fell behind the wall clock as far as its sound did. */
+export function isStarvedCapture(poll: Pick<MicSendPoll, 'expectedMs' | 'deliveredMs' | 'contextMs'>): boolean {
+  return (
+    poll.contextMs > 0 &&
+    poll.contextMs <= poll.expectedMs * (1 - MIC_MISSING_STALLED_PCT / 100) &&
+    poll.deliveredMs >= poll.contextMs * STARVED_DELIVERED_SHARE
+  );
+}
 
 /** One reading of the ever-growing counters, in the units the browser gives them. */
 export interface MicReading {
@@ -96,6 +112,8 @@ export interface MicRecoveryActions {
   replace: () => Promise<boolean> | null;
   /** False while the system may be holding the microphone back on purpose. */
   canRecover: () => boolean;
+  /** Lightens the audio processing of a starved capture; null when there is nothing lighter to switch to. */
+  relieve?: () => Promise<boolean | null>;
 }
 
 /**
@@ -180,6 +198,7 @@ let recoveries = 0;
 let reported: Pick<MicPoll, 'expectedMs' | 'deliveredMs' | 'contextMs'> | null = null;
 let reopens = 0;
 let replacements = 0;
+let relieved = false;
 
 function clearWatch(): void {
   tracker.reset();
@@ -192,6 +211,7 @@ function clearWatch(): void {
   reported = null;
   reopens = 0;
   replacements = 0;
+  relieved = false;
 }
 
 /** A new call is judged from nothing. */
@@ -239,6 +259,18 @@ function recover(poll: MicSendPoll, reading: MicReading): void {
   healthyPolls = 0;
   if (recoveries >= MIC_RECOVERIES_PER_CALL) {
     log.warn('microphone stalled, no recoveries left', context);
+    return;
+  }
+  if (rebuiltCapture && isStarvedCapture(poll)) {
+    if (relieved || !actions.relieve) {
+      log.warn('microphone starved, a new media connection would not help', context);
+      return;
+    }
+    relieved = true;
+    recoveries += 1;
+    log.warn('microphone starved, lightening the audio processing', context);
+    void reportClientLogs('microphone stalled');
+    waitForRecovery(actions.relieve());
     return;
   }
   if (rebuiltCapture) {

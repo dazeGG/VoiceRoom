@@ -180,6 +180,40 @@ test('a capture that did not help is followed by a new media connection', async 
   expect(replace).toHaveBeenCalledOnce();
 });
 
+test('a capture starved by a busy computer is relieved, never dropped from the room by a new connection', async () => {
+  const relieve = vi.fn(async (): Promise<boolean | null> => true);
+  const reopen = vi.fn(async () => true);
+  const replace = vi.fn<() => Promise<boolean> | null>(async () => true);
+  startMicSendWatch({ reopen, replace, canRecover: () => true, relieve });
+  const next = capture();
+  noteMicSend(next(1));
+  // The production report: the capture's clock and its sound both run at 70% of the time.
+  await polls(5 * (MIC_RECOVERIES_PER_CALL + 2), () => next(0.7, 0.7));
+  expect(reopen).toHaveBeenCalledOnce();
+  expect(relieve).toHaveBeenCalledOnce();
+  expect(replace).not.toHaveBeenCalled();
+});
+
+test('a starved capture with nothing lighter to switch to stays in the room', async () => {
+  const relieve = vi.fn(async (): Promise<boolean | null> => null);
+  const reopen = vi.fn(async () => true);
+  const replace = vi.fn<() => Promise<boolean> | null>(async () => true);
+  startMicSendWatch({ reopen, replace, canRecover: () => true, relieve });
+  const next = capture();
+  noteMicSend(next(1));
+  await polls(5 * (MIC_RECOVERIES_PER_CALL + 2), () => next(0.7, 0.7));
+  expect(replace).not.toHaveBeenCalled();
+});
+
+test('a capture whose clock runs while its sound stops is still a stall the new connection can cure', async () => {
+  const { reopen, replace } = watch();
+  const next = capture();
+  noteMicSend(next(1));
+  await polls(10, () => next(0.5, 1));
+  expect(reopen).toHaveBeenCalledOnce();
+  expect(replace).toHaveBeenCalledOnce();
+});
+
 test('a stall after a healthy minute starts over from the capture', async () => {
   const { reopen, replace } = watch();
   const next = capture();
