@@ -6,6 +6,9 @@ on:
       component:
         required: true
         type: string
+      revision:
+        type: string
+        default: ''
       check-publication:
         type: boolean
         default: true
@@ -24,6 +27,8 @@ jobs:
         run: |
           case "$COMPONENT" in site|docs) ;; *) exit 1 ;; esac
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.revision }}
       - uses: actions/setup-node@v5
         with:
           node-version-file: ${{ inputs.component == 'docs' && 'apps/docs/.nvmrc' || '.nvmrc' }}
@@ -55,7 +60,7 @@ jobs:
           npm --prefix "apps/$COMPONENT" test | tee "$RUNNER_TEMP/static-tests.tap"
           grep -Eq '^# pass [1-9][0-9]*$' "$RUNNER_TEMP/static-tests.tap"
       - uses: actions/upload-artifact@v6
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'push'
         with:
           name: ${{ inputs.component }}-dist
           path: apps/${{ inputs.component }}/dist/

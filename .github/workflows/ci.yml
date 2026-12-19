@@ -1,6 +1,13 @@
 name: CI/CD
+run-name: >-
+  ${{ github.event_name == 'schedule' && (github.event.schedule == '47 0 * * *' && 'Nightly develop' || 'Nightly main') ||
+      github.event.pull_request.title || github.event.head_commit.message || 'Manual verification' }}
 
 on:
+  schedule:
+    - cron: '17 0 * * *'
+    - cron: '47 0 * * *'
+  workflow_dispatch:
   push:
     branches: [develop]
   pull_request:
@@ -10,7 +17,7 @@ permissions:
 
 # Cancel superseded runs on PRs; push runs always finish.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.schedule || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -22,6 +29,10 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
+      audit_sha: ${{ steps.route.outputs.audit_sha }}
+      versions: ${{ steps.route.outputs.versions }}
+      mode: ${{ steps.schedule.outputs.mode }}
+      check_mode: ${{ steps.schedule.outputs.check_mode }}
       verified: ${{ steps.reuse.outputs.verified }}
       base: ${{ steps.route.outputs.base }}
       selection: ${{ steps.route.outputs.selection }}
@@ -34,6 +45,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ github.event.schedule == '47 0 * * *' && 'develop' || (github.event_name == 'schedule' && 'main' || '') }}
           fetch-depth: 0
       - uses: actions/setup-node@v5
         with:
@@ -46,7 +58,13 @@ jobs:
         run: |
           node --test scripts/test/{changed-components,test-lanes,verification-policy}.test.mts
           bash scripts/test/reuse-app-checks.sh
-          node scripts/ci/changed-components.mts "$BASE_SHA" "$GITHUB_SHA" ${PR_HEAD:+"$PR_HEAD"} >> "$GITHUB_OUTPUT"
+          tested="$GITHUB_SHA"
+          if [[ "$GITHUB_EVENT_NAME" == schedule || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            tested=$(git rev-parse HEAD)
+            BASE_SHA=$(git rev-parse HEAD^1)
+            echo "audit_sha=$tested" >> "$GITHUB_OUTPUT"
+          fi
+          node scripts/ci/changed-components.mts "$BASE_SHA" "$tested" ${PR_HEAD:+"$PR_HEAD"} >> "$GITHUB_OUTPUT"
           # JSON escapes arbitrary Git filenames; never interpolate paths as shell code.
           cat "$GITHUB_OUTPUT" >> "$GITHUB_STEP_SUMMARY"
 
@@ -63,14 +81,24 @@ jobs:
             echo 'verified=false' >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Schedule verification (full on main or a push without proof)
+      - name: Compare affected checks with the full inventory
         id: schedule
+        shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_BRANCH: ${{ github.base_ref || github.ref_name }}
           SELECTION: ${{ steps.route.outputs.selection }}
           VERIFIED: ${{ steps.reuse.outputs.verified }}
-        run: node scripts/ci/verification-policy.mts schedule >> "$GITHUB_OUTPUT"
+          GH_TOKEN: ${{ github.token }}
+          CI_VERIFY_MODE: ${{ vars.CI_VERIFY_MODE }}
+        run: |
+          if [[ "$EVENT_NAME" == pull_request ]]; then
+            history=$(timeout 10s gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+              -f event=schedule -f status=completed -F per_page=20 \
+              --jq '{workflow_runs: [.workflow_runs[] | {display_title,event,status,conclusion,created_at}]}') || history=''
+            export NIGHTLY_HISTORY="$history"
+          fi
+          node scripts/ci/verification-policy.mts schedule | tee -a "$GITHUB_OUTPUT" >> "$GITHUB_STEP_SUMMARY"
 
   policy:
     name: Git Flow policy
@@ -79,6 +107,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.changes.outputs.audit_sha }}
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
@@ -113,7 +143,13 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           BASE_BRANCH: ${{ github.base_ref || github.ref_name }}
           NEEDS: ${{ toJSON(needs) }}
-        run: node scripts/ci/verification-policy.mts verify
+        run: node scripts/ci/verification-policy.mts verify | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - name: Report nightly regression
+        if: failure() && github.event_name == 'schedule'
+        run: |
+          echo "::error::${{ github.run_id }} failed full verification. Scoped PR checks are suspended for this branch."
+          echo 'Review the failed jobs and rerun full verification. PRs revert to full checks until a green nightly.' >> "$GITHUB_STEP_SUMMARY"
 
   # The lanes run in parallel; together they are `npm run check:app` plus the build.
   check-lane:
@@ -127,21 +163,22 @@ jobs:
         lane: [types, conventions, lint, build]
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.changes.outputs.audit_sha }}
+          fetch-depth: 0
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
-      - if: matrix.lane != 'build'
-        run: npm run check:app:${{ matrix.lane }}
-      - name: Build the app and verify its deployment artifacts
-        if: matrix.lane == 'build'
+      - run: npm ci --prefer-offline --no-audit
+      - name: Run checks for affected workspaces and consumers
         env:
+          CHECK_MODE: ${{ needs.changes.outputs.check_mode }}
+          BASE_SHA: ${{ needs.changes.outputs.base }}
+          CHECK_VERSION_DIRS: ${{ needs.changes.outputs.versions }}
+          LANE: ${{ matrix.lane }}
           LIVEKIT_DOMAIN: "lk$&x$'y.example.com"
-        run: |
-          npm run build:app
-          WEB_DEPLOY_CONTRACT=built npm --workspace @voiceroom/web run test -- \
-            test/deploy-contract.test.ts -t 'a production (web|widget) build keeps the deployment contract'
+        run: node scripts/ci/run-check-scope.mts "$LANE"
 
       - name: Verify maintained browser fixture inventory without launching browsers
         if: matrix.lane == 'build'
@@ -188,7 +225,7 @@ jobs:
             exit 1
           fi
 
-  # Both fixture jobs start after routing. Only integration provisions PostgreSQL.
+  # Only the integration shards provision PostgreSQL, each on its own runner.
   api-unit:
     name: API without PostgreSQL
     needs: changes
@@ -199,13 +236,15 @@ jobs:
     steps:
       - &api-checkout
         uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.changes.outputs.audit_sha }}
       - &api-node
         uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
       - &api-dependencies
-        run: npm ci
+        run: npm ci --prefer-offline --no-audit
       - &api-coverage
         name: Collect raw V8 coverage for assigned tests
         run: node scripts/coverage/run-g08.mts --fixture "$FIXTURE"
@@ -220,10 +259,14 @@ jobs:
           retention-days: 7
 
   api-integration:
-    name: API with PostgreSQL
+    name: API with PostgreSQL (${{ matrix.fixture }})
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.schedule).lanes, 'api-integration')
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        fixture: [integration-1, integration-2]
     services:
       postgres:
         image: postgres:16-alpine
@@ -235,11 +278,11 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd "pg_isready -U postgres"
-          --health-interval 10s
+          --health-interval 2s
           --health-timeout 5s
-          --health-retries 5
+          --health-retries 25
     env:
-      FIXTURE: integration
+      FIXTURE: ${{ matrix.fixture }}
       # Admin-capable URL: the API test harness creates and drops a temporary
       # database per integration test, so it needs CREATE DATABASE privileges.
       TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
@@ -294,7 +337,7 @@ jobs:
     if: ${{ !cancelled() && contains(fromJSON(needs.changes.outputs.schedule).lanes, 'test') }}
     runs-on: ubuntu-latest
     steps:
-      - name: Require both API fixture jobs
+      - name: Require the unit job and both integration shards
         env:
           UNIT_RESULT: ${{ needs.api-unit.result }}
           INTEGRATION_RESULT: ${{ needs.api-integration.result }}
@@ -305,6 +348,7 @@ jobs:
           fi
       - uses: actions/checkout@v5
         with:
+          ref: ${{ needs.changes.outputs.audit_sha }}
           fetch-depth: 0
       - uses: actions/setup-node@v5
         with:
@@ -318,14 +362,18 @@ jobs:
           path: coverage/g08-unit
       - uses: actions/download-artifact@v5
         with:
-          name: g08-raw-integration
-          path: coverage/g08-integration
+          name: g08-raw-integration-1
+          path: coverage/g08-integration-1
+      - uses: actions/download-artifact@v5
+        with:
+          name: g08-raw-integration-2
+          path: coverage/g08-integration-2
       - name: Validate assignments and collect merged G08 coverage
-        run: node scripts/coverage/run-g08.mts --merge
+        run: node scripts/coverage/run-g08.mts --merge-shards
       - name: Capture protected-base coverage policy and changed files
         shell: bash
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before || needs.changes.outputs.base }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
@@ -346,7 +394,7 @@ jobs:
         if: ${{ !cancelled() && hashFiles('coverage/release-250-summary.json') != '' }}
         uses: actions/upload-artifact@v5
         with:
-          name: g08-release-250-coverage-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}-head-${{ github.event.pull_request.head.sha || github.sha }}
+          name: g08-release-250-coverage-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}-head-${{ github.event.pull_request.head.sha || needs.changes.outputs.audit_sha || github.sha }}
           path: |
             coverage/release-250-summary.json
             coverage/release-250-patch.json
@@ -356,20 +404,22 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-  test-web:
-    name: Web tests
+  web-main:
+    name: Web workspace
     needs: changes
-    if: contains(fromJSON(needs.changes.outputs.schedule).lanes, 'test-web')
+    if: contains(fromJSON(needs.changes.outputs.schedule).workspaces, 'web')
     outputs:
       completed: ${{ steps.evidence.outputs.completed }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.changes.outputs.audit_sha }}
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
+      - run: npm ci --prefer-offline --no-audit
       - name: Test Web workspace
         if: contains(fromJSON(needs.changes.outputs.schedule).workspaces, 'web')
         env:
@@ -380,6 +430,26 @@ jobs:
           npm --workspace "@voiceroom/$WORKSPACE" test -- --reporter=default --reporter=json --outputFile.json="$report"
           node scripts/ci/completed-tests.mts workspace "$report"
           echo "$WORKSPACE" >> "$RUNNER_TEMP/completed-workspaces"
+      - name: Record workspaces with executed test files
+        id: evidence
+        run: echo "completed=$(jq -Rn -c '[inputs]' < "$RUNNER_TEMP/completed-workspaces")" >> "$GITHUB_OUTPUT"
+
+  web-packages:
+    name: UI kit and Call workspaces
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.schedule).workspaces, 'ui-kit') || contains(fromJSON(needs.changes.outputs.schedule).workspaces, 'call')
+    outputs:
+      completed: ${{ steps.evidence.outputs.completed }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.changes.outputs.audit_sha }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --prefer-offline --no-audit
       - name: Test @voiceroom/ui-kit workspace
         if: contains(fromJSON(needs.changes.outputs.schedule).workspaces, 'ui-kit')
         env:
@@ -390,6 +460,26 @@ jobs:
         env:
           WORKSPACE: call
         run: *test-workspace
+      - name: Record workspaces with executed test files
+        id: evidence
+        run: echo "completed=$(jq -Rn -c '[inputs]' < "$RUNNER_TEMP/completed-workspaces")" >> "$GITHUB_OUTPUT"
+
+  web-clients:
+    name: Client workspaces
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.schedule).workspaces, 'admin') || contains(fromJSON(needs.changes.outputs.schedule).workspaces, 'meet') || contains(fromJSON(needs.changes.outputs.schedule).workspaces, 'widget')
+    outputs:
+      completed: ${{ steps.evidence.outputs.completed }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.changes.outputs.audit_sha }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --prefer-offline --no-audit
       - name: Test Admin workspace
         if: contains(fromJSON(needs.changes.outputs.schedule).workspaces, 'admin')
         env:
@@ -409,6 +499,27 @@ jobs:
         id: evidence
         run: echo "completed=$(jq -Rn -c '[inputs]' < "$RUNNER_TEMP/completed-workspaces")" >> "$GITHUB_OUTPUT"
 
+  test-web:
+    name: Web tests
+    needs: [changes, web-main, web-packages, web-clients]
+    if: "!cancelled() && contains(fromJSON(needs.changes.outputs.schedule).lanes, 'test-web')"
+    runs-on: ubuntu-latest
+    outputs:
+      completed: ${{ steps.evidence.outputs.completed }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.changes.outputs.audit_sha }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+      - name: Require evidence for each selected workspace
+        id: evidence
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          SELECTION: ${{ needs.changes.outputs.schedule }}
+        run: node scripts/ci/verification-policy.mts workspaces >> "$GITHUB_OUTPUT"
+
   voice-join:
     name: Voice room join smoke
     needs: changes
@@ -421,6 +532,8 @@ jobs:
       FIXTURE: voice
     steps: &voice-stack-steps
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.changes.outputs.audit_sha }}
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
@@ -472,6 +585,14 @@ jobs:
           docker compose -f docker-compose.ci.yml ps
           docker compose -f docker-compose.ci.yml logs --no-color --tail=250
 
+      - name: Retain failed voice traces
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: voice-traces-${{ env.FIXTURE }}-${{ github.run_attempt }}
+          path: apps/web/test-results/**/trace.zip
+          retention-days: 3
+
   voice-features:
     name: Voice feature journeys
     needs: changes
@@ -495,11 +616,13 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.changes.outputs.audit_sha }}
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
+      - run: npm ci --prefer-offline --no-audit
       - run: npx playwright install --with-deps chromium webkit firefox
       - name: Exercise Web, Admin and Site across three browser engines
         id: evidence
@@ -519,11 +642,13 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.changes.outputs.audit_sha }}
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
+      - run: npm ci --prefer-offline --no-audit
       # The API test job already runs the LiveKit boundary test file.
       - run: G05_SELECTED_MECHANISM=external-auth-gate node scripts/lkv/run-strict-boundary-proof.mts --json --fail-on-blocked
 
@@ -544,11 +669,13 @@ jobs:
       CI_ROOM_CREATE_POW_DIFFICULTY: "4"
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.changes.outputs.audit_sha }}
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
+      - run: npm ci --prefer-offline --no-audit
       - run: npx playwright install --with-deps chromium
       - run: npm --workspace @voiceroom/widget run build
       - name: Start the isolated widget API and SFU
@@ -614,6 +741,8 @@ jobs:
       PERSONAL_ROOM_PRUNE_INTERVAL_MS: "250"
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.changes.outputs.audit_sha }}
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
@@ -651,6 +780,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ needs.changes.outputs.audit_sha }}
           fetch-depth: 0
           persist-credentials: false
       - run: sudo python3 -B -m unittest discover -s apps/get/test -v
@@ -659,20 +789,25 @@ jobs:
     name: Record verified application tree
     needs: [changes, policy]
     if: >-
-      !cancelled() && github.event_name == 'pull_request' && github.base_ref == 'develop' &&
+      !cancelled() && github.event_name == 'pull_request' && (github.base_ref == 'develop' || github.base_ref == 'main') &&
       github.event.pull_request.head.repo.full_name == github.repository && needs.policy.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.changes.outputs.audit_sha }}
       - name: Record the tested tree
         id: tree
         env:
           BASE_SHA: ${{ needs.changes.outputs.base }}
+          BASE_BRANCH: ${{ github.base_ref }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           SELECTION_DIGEST: ${{ needs.changes.outputs.digest }}
         run: |
           tree=$(git rev-parse 'HEAD^{tree}')
-          echo "name=verified-dev-pr-$PR_NUMBER-$BASE_SHA-$tree-$GITHUB_RUN_ATTEMPT-$SELECTION_DIGEST" >> "$GITHUB_OUTPUT"
+          prefix=verified-dev-pr
+          if [[ $BASE_BRANCH == main ]]; then prefix=verified-main-pr; fi
+          echo "name=$prefix-$PR_NUMBER-$BASE_SHA-$tree-$GITHUB_RUN_ATTEMPT-$SELECTION_DIGEST" >> "$GITHUB_OUTPUT"
           printf '%s\n' "$tree" > verified-tree.txt
       - uses: actions/upload-artifact@v6
         # A storage failure only disables check reuse on the subsequent push.
@@ -690,12 +825,17 @@ jobs:
       !cancelled() && github.event_name == 'push' && needs.policy.result == 'success' &&
       needs.changes.outputs.app == 'true'
     permissions:
+      actions: read
       contents: read
       packages: write
     uses: ./.github/workflows/images.yml
 
   # Client builds need only the sources, so they run beside the image builds.
   client-artifacts:
+    permissions:
+      actions: read
+      contents: read
+      packages: write
     needs: *app-checks
     if: *publish-app
     uses: ./.github/workflows/build-client.yml
@@ -726,6 +866,7 @@ jobs:
     with:
       component: ${{ matrix.component }}
       environment: dev
+      url: ${{ matrix.component == 'admin' && 'https://admin.dev.voiceroom.ru' || 'https://dev.voiceroom.ru/widget/v1/loader.js' }}
     secrets: inherit
 
   static-publication:
@@ -735,6 +876,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.changes.outputs.audit_sha }}
       - run: bash scripts/test/static-publication.sh
 
   site:
@@ -744,6 +887,7 @@ jobs:
     uses: ./.github/workflows/build-static.yml
     with:
       component: site
+      revision: ${{ needs.changes.outputs.audit_sha }}
       check-publication: false
 
   docs:
@@ -753,6 +897,7 @@ jobs:
     uses: ./.github/workflows/build-static.yml
     with:
       component: docs
+      revision: ${{ needs.changes.outputs.audit_sha }}
       check-publication: false
 
   deploy-site-dev:

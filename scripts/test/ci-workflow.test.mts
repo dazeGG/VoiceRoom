@@ -6,9 +6,12 @@ import { Type, type Static } from 'typebox';
 import { Value } from 'typebox/value';
 import { parse } from 'yaml';
 import { FULL_SELECTION } from '../ci/verification-policy.mts';
+import { CI_BUNDLES } from '../coverage/run-g08.mts';
 
 const JobSchema = Type.Object({
   name: Type.Optional(Type.String()),
+  with: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+  permissions: Type.Optional(Type.Record(Type.String(), Type.String())),
   needs: Type.Optional(Type.Union([Type.String(), Type.Array(Type.String())])),
   if: Type.Optional(Type.String()),
   env: Type.Optional(Type.Record(Type.String(), Type.String())),
@@ -29,7 +32,10 @@ type Job = Static<typeof JobSchema>;
 
 const root = path.resolve(import.meta.dirname, '../..');
 const workflow = Value.Parse(
-  Type.Object({ jobs: Type.Record(Type.String(), JobSchema) }),
+  Type.Object({
+    on: Type.Object({ schedule: Type.Array(Type.Object({ cron: Type.String() })), workflow_dispatch: Type.Null() }),
+    jobs: Type.Record(Type.String(), JobSchema)
+  }),
   parse(readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8'))
 );
 
@@ -64,11 +70,16 @@ test('the final policy can inspect every lane even after skips, failures and can
     assert.equal(job(id).name, name);
 });
 
-test('the verified marker follows policy on same-repository develop PRs, not every producer', () => {
+test('the verified marker follows policy on same-repository develop and main PRs', () => {
   assert.deepEqual(needs('record-app-checks').toSorted(), ['changes', 'policy']);
   survivesSkippedAncestors('record-app-checks');
   const condition = job('record-app-checks').if ?? '';
-  for (const input of ['github.base_ref', 'github.event.pull_request.head.repo.full_name', 'needs.policy.result'])
+  for (const input of [
+    "github.base_ref == 'develop'",
+    "github.base_ref == 'main'",
+    'github.event.pull_request.head.repo.full_name',
+    'needs.policy.result'
+  ])
     assert.ok(condition.includes(input), input);
 });
 
@@ -131,7 +142,7 @@ test('only the API integration lane provisions the production Umami image before
   assert.ok(!job('api-unit').steps?.some(({ name }) => name === steps[start]?.name));
 });
 
-test('only integration waits for PostgreSQL; both raw bundles reach the protected API check', () => {
+test('only integration waits for PostgreSQL; every raw bundle reaches the protected API check', () => {
   const aggregate = job('test');
   assert.equal(aggregate.name, 'API tests');
   assert.deepEqual(needs('test').toSorted(), [...producers, 'changes'].sort());
@@ -141,15 +152,22 @@ test('only integration waits for PostgreSQL; both raw bundles reach the protecte
   assert.ok(job('api-integration').services?.postgres);
   assert.ok(job('api-integration').env?.TEST_DATABASE_URL);
 
-  const uploads = producers.map((id) => {
+  const matrix = Value.Parse(
+    Type.Object({ fixture: Type.Array(Type.String()) }),
+    job('api-integration').strategy?.matrix
+  );
+  assert.deepEqual(matrix.fixture, CI_BUNDLES.slice(1));
+  const uploads = producers.flatMap((id) => {
     assert.deepEqual(needs(id), ['changes']);
     const fixture = job(id).env?.FIXTURE;
-    assert.equal(fixture, id.slice('api-'.length));
+    assert.equal(fixture, id === 'api-unit' ? 'unit' : '${{ matrix.fixture }}');
     const steps = job(id).steps?.filter((step) => step.uses?.startsWith('actions/upload-artifact@'));
     assert.equal(steps?.length, 1);
-    return String(steps[0]?.with?.name).replace('${{ env.FIXTURE }}', fixture);
+    return (id === 'api-unit' ? ['unit'] : matrix.fixture).map((bundle) =>
+      String(steps[0]?.with?.name).replace('${{ env.FIXTURE }}', bundle)
+    );
   });
-  assert.equal(new Set(uploads).size, 2);
+  assert.equal(new Set(uploads).size, CI_BUNDLES.length);
   const downloads = aggregate.steps?.filter((step) => step.uses?.startsWith('actions/download-artifact@'));
   assert.deepEqual(downloads?.map((step) => step.with?.name).sort(), uploads.sort());
 });
@@ -171,4 +189,28 @@ test('publication requires a successful push policy and independent component in
     ])
       assert.ok(guard.includes(input), id + ' must require ' + input);
   }
+});
+
+test('nightly and manual verification pin every producer and never publish or deploy', () => {
+  assert.deepEqual(
+    workflow.on.schedule.map((entry) => entry.cron),
+    ['17 0 * * *', '47 0 * * *']
+  );
+  for (const id of ['policy', ...FULL_SELECTION.lanes, 'web-main', 'web-clients', 'web-packages']) {
+    assert.ok(!Object.values(job(id).permissions ?? {}).includes('write'), id);
+    if (['site', 'docs'].includes(id)) assert.equal(job(id).with?.revision, '${{ needs.changes.outputs.audit_sha }}');
+    else if (id !== 'check') {
+      const checkout = job(id).steps?.find((step) => step.uses?.startsWith('actions/checkout@'));
+      assert.equal(checkout?.with?.ref, '${{ needs.changes.outputs.audit_sha }}', id);
+    }
+  }
+  for (const id of ['images', 'client-artifacts', 'deploy-dev', 'deploy-site-dev', 'deploy-docs-dev'])
+    assert.ok(job(id).if?.includes("github.event_name == 'push'"), id);
+  assert.deepEqual(needs('deploy-clients-dev'), ['deploy-dev']);
+});
+
+test('Web tests aggregate all independent workspace producers, including partial runs', () => {
+  survivesSkippedAncestors('test-web');
+  assert.deepEqual(needs('test-web').sort(), ['changes', 'web-clients', 'web-main', 'web-packages']);
+  for (const id of ['web-clients', 'web-main', 'web-packages']) assert.deepEqual(needs(id), ['changes']);
 });
