@@ -50,7 +50,7 @@ import { attachMeter, syncSpeakingThresholds } from '../media/meters';
 import { setParticipantSpeaking } from '../room/participants';
 import { recordMicDrop } from '../room/call-quality';
 import { cancelCaptureProgressObservation, observeCaptureProgress } from '../room/mic-send';
-import type { MicrophoneCapture } from '../core/types';
+import type { MicrophoneCapture, MicrophoneProcessingLatency } from '../core/types';
 import type { LocalTrackPublication, Room } from 'livekit-client';
 
 import { createLogger, errorContext } from '../diagnostics';
@@ -71,6 +71,7 @@ let currentAction = false;
 let actionVersion = 0;
 let pendingJoinCapture: MicrophoneCapture | null = null;
 let callGeneration = 0;
+let processingLatency: MicrophoneProcessingLatency = 'interactive';
 let automaticAttempts = 0;
 let processorFallbacks = 0;
 let processorFallbackActive = false;
@@ -88,6 +89,8 @@ export interface MicrophoneRecoveryEvent {
   outcome: 'applied' | 'failed' | 'stale' | 'timed_out';
   durationMs: number;
   actualMode: NoiseMode | null;
+  latency: MicrophoneProcessingLatency | null;
+  baseLatency: number | null;
   progress: 'capture_progress_restored' | 'unverified' | 'not_applied';
   evidence: 'encoder_feed' | 'none';
 }
@@ -108,6 +111,7 @@ export function setMicrophoneRecoveryObserver(observer: ((event: MicrophoneRecov
 
 export function startMicrophoneCall(): void {
   callGeneration += 1;
+  processingLatency = 'interactive';
   automaticAttempts = 0;
   processorFallbacks = 0;
   processorFallbackActive = false;
@@ -231,6 +235,15 @@ function emitAutomatic(admission: AutomaticAdmission, event: MicrophoneRecoveryE
   recoveryObserver?.(event);
 }
 
+function recoveryCaptureContext(): Pick<MicrophoneRecoveryEvent, 'actualMode' | 'latency' | 'baseLatency'> {
+  const capture = getLocalMicrophoneCapture();
+  return {
+    actualMode: capture.mode ?? null,
+    latency: capture.latency ?? null,
+    baseLatency: capture.processor?.[0]?.context.baseLatency ?? null
+  };
+}
+
 function finishAutomatic(
   admission: NonNullable<ReturnType<typeof admitAutomatic>>,
   outcome: MicrophoneActionOutcome
@@ -248,7 +261,7 @@ function finishAutomatic(
     action: admission.action,
     outcome,
     durationMs: Math.max(0, Math.round(performance.now() - admission.startedAt)),
-    actualMode: getLocalMicrophoneCapture().mode ?? null,
+    ...recoveryCaptureContext(),
     progress: outcome === 'applied' ? 'unverified' : 'not_applied',
     evidence: 'none'
   };
@@ -561,6 +574,7 @@ async function performMicrophoneSwitch(options: SwitchMicrophoneOptions): Promis
  */
 export function invalidateMicrophoneActions(): void {
   actionVersion += 1;
+  processingLatency = 'interactive';
   captureSlot = null;
   mutationSlot = null;
   pendingPublishRoom = null;
@@ -585,7 +599,7 @@ export function invalidateMicrophoneActions(): void {
       action: admission.action,
       outcome: 'stale',
       durationMs: Math.max(0, Math.round(performance.now() - admission.startedAt)),
-      actualMode: getLocalMicrophoneCapture().mode ?? null,
+      ...recoveryCaptureContext(),
       progress: 'not_applied',
       evidence: 'none'
     });
@@ -635,7 +649,8 @@ async function acquireCandidate(
   let abandoned = false;
   const work = openLocalMicrophone(
     () => !abandoned && isCurrent(),
-    mode ?? (processorFallbackActive ? 'browser' : undefined)
+    mode ?? (processorFallbackActive ? 'browser' : undefined),
+    processingLatency
   );
   const slot = work.then((capture) => {
     if (abandoned) stopMicrophoneCapture(capture);
@@ -1319,23 +1334,29 @@ export function watchLocalMicrophone(): void {
   if (track?.readyState === 'ended') onEnded();
 }
 
-/** The capture stopped running on its own (see microphone-service): open a fresh one. */
-export function reopenMicrophone(): Promise<boolean> {
+/** Rebuild the capture, with a larger buffer when its processing clock falls behind. */
+export function reopenMicrophone({ buffered = false }: { buffered?: boolean } = {}): Promise<boolean> {
   recordMicDrop();
-  return runAutomaticReopen('watchdog', {
-    failureMessage: t('Микрофон перестал работать: выберите его заново'),
-    lostMessage: t('Микрофон перестал работать: вы в комнате без микрофона'),
-    refreshDeviceList: false,
-    successMessage: t('Микрофон переподключен')
-  });
+  return runAutomaticReopen(
+    'watchdog',
+    {
+      failureMessage: t('Микрофон перестал работать: выберите его заново'),
+      lostMessage: t('Микрофон перестал работать: вы в комнате без микрофона'),
+      refreshDeviceList: false,
+      successMessage: t('Микрофон переподключен')
+    },
+    buffered
+  );
 }
 
 async function runAutomaticReopen(
   reason: MicrophoneRecoveryReason,
-  options: SwitchMicrophoneOptions
+  options: SwitchMicrophoneOptions,
+  buffered = false
 ): Promise<boolean> {
   const admission = admitAutomatic(reason, reason === 'processorerror' ? 'browser_fallback' : 'reopen');
   if (!admission) return false;
+  if (buffered) processingLatency = 'buffered';
   const outcome = await replaceMicrophoneCapture(options);
   finishAutomatic(admission, outcome);
   return outcome === 'applied';
@@ -1393,7 +1414,7 @@ export function requestAutomaticMicrophoneConnectionReplacement(
 }
 
 /**
- * Auto uses lighter browser suppression for the rest of a strained call.
+ * Auto uses lighter browser suppression for the rest of the call after relief.
  * The preference remains Auto, so the next call starts with RNNoise again.
  */
 export async function relieveNoiseSuppression(): Promise<boolean | null> {

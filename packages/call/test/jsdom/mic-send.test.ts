@@ -180,17 +180,33 @@ test('a capture that did not help is followed by a new media connection', async 
   expect(replace).toHaveBeenCalledOnce();
 });
 
-test('a capture starved by a busy computer is relieved, never dropped from the room by a new connection', async () => {
+test('a starved capture rebuilds with a larger buffer, then tries relief once', async () => {
   const relieve = vi.fn(async (): Promise<boolean | null> => true);
   const reopen = vi.fn(async () => true);
   const replace = vi.fn<() => Promise<boolean> | null>(async () => true);
   startMicSendWatch({ reopen, replace, canRecover: () => true, relieve });
   const next = capture();
   noteMicSend(next(1));
-  // The production report: the capture's clock and its sound both run at 70% of the time.
-  await polls(5 * (MIC_RECOVERIES_PER_CALL + 2), () => next(0.7, 0.7));
+  const starved = () => next(0.7, 0.7);
+  await polls(5, starved);
+  expect(reopen).toHaveBeenCalledExactlyOnceWith({ buffered: true });
+  expect(relieve).not.toHaveBeenCalled();
+  await polls(5, starved);
+  expect(relieve).toHaveBeenCalledOnce();
+  await polls(MIC_HEALTHY_POLLS, () => next(1));
+  await polls(15, starved);
   expect(reopen).toHaveBeenCalledOnce();
   expect(relieve).toHaveBeenCalledOnce();
+  expect(replace).not.toHaveBeenCalled();
+});
+
+test('an earlier ordinary rebuild does not skip the buffered rebuild when the clock falls behind', async () => {
+  const { reopen, replace } = watch();
+  const next = capture();
+  noteMicSend(next(1));
+  await polls(5, () => next(0));
+  await polls(10, () => next(0.7, 0.7));
+  expect(reopen.mock.calls).toEqual([[], [{ buffered: true }]]);
   expect(replace).not.toHaveBeenCalled();
 });
 

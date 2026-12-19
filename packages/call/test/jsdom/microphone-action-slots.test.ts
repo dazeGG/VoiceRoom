@@ -457,7 +457,7 @@ test('processorerror admits one temporary browser fallback without changing RNNo
   };
   captureWork.open.mockResolvedValueOnce(incidental);
   expect(await reopenMicrophone()).toBe(true);
-  expect(captureWork.open).toHaveBeenLastCalledWith(expect.any(Function), 'browser');
+  expect(captureWork.open).toHaveBeenLastCalledWith(expect.any(Function), 'browser', 'interactive');
   expect(state.noiseMode).toBe('rnnoise');
   invalidateMicrophoneActions();
 });
@@ -510,7 +510,7 @@ test('same-call reattachment retains effective browser fallback after losing the
   Object.assign(state, { localStream: null, localRawStream: null, localMicPublication: null, microphoneMissing: true });
   expect(await attachMicrophoneOutcome()).toBe('applied');
   expect(state.localStream).toBe(reattachedCapture.stream);
-  expect(captureWork.open).toHaveBeenLastCalledWith(expect.any(Function), 'browser');
+  expect(captureWork.open).toHaveBeenLastCalledWith(expect.any(Function), 'browser', 'interactive');
   expect(state.noiseMode).toBe('rnnoise');
 });
 
@@ -600,7 +600,7 @@ test('latched RNNoise failure retries once after an unrelated deferred acquisiti
   expect(await switching).toBe(false);
   await vi.waitFor(() => expect(state.localStream).toBe(browserCapture.stream));
   expect(captureWork.open).toHaveBeenCalledTimes(2);
-  expect(captureWork.open).toHaveBeenLastCalledWith(expect.any(Function), 'browser');
+  expect(captureWork.open).toHaveBeenLastCalledWith(expect.any(Function), 'browser', 'interactive');
 });
 
 test('initial committed failed RNNoise is reconsidered when join activates the call', async () => {

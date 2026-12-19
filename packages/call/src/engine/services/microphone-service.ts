@@ -25,7 +25,7 @@ import { isRecord } from '@voiceroom/shared/guards';
 import { isMicrophoneShownMuted } from '../core/microphone-mute';
 import { cancelCaptureProgressObservation } from '../room/mic-send';
 import { noteOwnedProcessingTransition } from '../room/capture-diagnostics';
-import type { MicProcessor, MicrophoneCapture } from '../core/types';
+import type { MicProcessor, MicrophoneCapture, MicrophoneProcessingLatency } from '../core/types';
 
 import { createLogger, errorContext } from '../diagnostics';
 import { writeStorage } from '../core/storage';
@@ -138,38 +138,41 @@ let rnnoiseFailedOnPage = false;
  */
 export async function openLocalMicrophone(
   isCurrent: () => boolean = () => true,
-  requestedMode: NoiseMode = getRequestedNoiseMode()
+  requestedMode: NoiseMode = getRequestedNoiseMode(),
+  latency: MicrophoneProcessingLatency = 'interactive'
 ): Promise<MicrophoneCapture> {
   // The saved choice stays RNNoise; once it failed on this page, the browser's
   // own suppression is used directly instead of failing and toasting again.
   const mode = requestedMode === 'rnnoise' && rnnoiseFailedOnPage ? 'browser' : requestedMode;
   const rawStream = await openMicrophone(mode, isCurrent);
 
-  if (mode !== 'rnnoise') return buildCapturePipeline(rawStream, mode, isCurrent);
+  if (mode !== 'rnnoise') return buildCapturePipeline(rawStream, mode, isCurrent, latency);
 
   try {
-    return await buildCapturePipeline(rawStream, 'rnnoise', isCurrent);
+    return await buildCapturePipeline(rawStream, 'rnnoise', isCurrent, latency);
   } catch (error) {
     if (!isCurrent()) throw error;
     log.warn('RNNoise unavailable', errorContext(error));
     stopStream(rawStream);
     rnnoiseFailedOnPage = true;
     showToast(t('RNNoise недоступен, включен браузерный шумодав'));
-    return buildCapturePipeline(await openMicrophone('browser', isCurrent), 'browser', isCurrent);
+    return buildCapturePipeline(await openMicrophone('browser', isCurrent), 'browser', isCurrent, latency);
   }
 }
 
 async function buildCapturePipeline(
   rawStream: MediaStream,
   mode: NoiseMode,
-  isCurrent: () => boolean
+  isCurrent: () => boolean,
+  latency: MicrophoneProcessingLatency
 ): Promise<MicrophoneCapture> {
-  const context = createProcessingAudioContext();
+  const context = createProcessingAudioContext(latency);
   let destination: MediaStreamAudioDestinationNode | null = null;
   const processors: MicProcessor[] = [];
   const capture: MicrophoneCapture = {
     barrier: true,
     mode,
+    latency,
     processor: processors,
     rawStream,
     stream: null
@@ -472,13 +475,14 @@ function getGateSmoothingCoefficient(milliseconds: number, sampleRate: number): 
   return 1 - Math.exp(-1 / (duration * sampleRate));
 }
 
-function createProcessingAudioContext(): AudioContext {
+function createProcessingAudioContext(latency: MicrophoneProcessingLatency): AudioContext {
+  const latencyHint = latency === 'buffered' ? 0.02 : 'interactive';
   try {
     // 48 kHz is Opus's native rate, so nothing resamples between this chain
-    // and the encoder; 'interactive' asks for the smallest render buffer.
-    return new AudioContext({ latencyHint: 'interactive', sampleRate: 48000 });
+    // and the encoder.
+    return new AudioContext({ latencyHint, sampleRate: 48000 });
   } catch {
-    return new AudioContext({ latencyHint: 'interactive' });
+    return new AudioContext({ latencyHint });
   }
 }
 

@@ -13,10 +13,8 @@ import { getCallPorts } from '../ports';
 // so a stall can be read later: the capture's clock tells a capture that stopped
 // from one that ran and gave nothing.
 //
-// A capture whose own clock falls behind with its sound is not stopped but
-// starved: the computer cannot run the audio processing in time. A new media
-// connection does not make it faster and drops the speaker from the room every
-// time, so a starved capture is rebuilt once and then relieved, never replaced.
+// A throttled timer-driven output sink can leave the capture's clock and sound
+// behind. Try a larger processing buffer, then lighter noise suppression.
 
 import type { MicPoll } from '@voiceroom/shared/contracts/realtime';
 import { createLogger, reportClientLogs } from '../diagnostics';
@@ -30,7 +28,7 @@ export const MIC_MISSING_STALLED_PCT = 20;
 export const MIC_POLL_MAX_GAP_MS = 6_000;
 /** Polls without a stall (about a minute) after which a new stall starts over from the capture. */
 export const MIC_HEALTHY_POLLS = 20;
-/** A computer that keeps stalling is not helped by being rebuilt forever: past this the call only reports it. */
+/** Maximum recovery attempts before the watch only reports stalls. */
 export const MIC_RECOVERIES_PER_CALL = 6;
 /** A rebuild that hangs (a stuck device) must not hold the way up the ladder. */
 export const MIC_RECOVERY_TIMEOUT_MS = 10_000;
@@ -107,12 +105,12 @@ export function createMicSendTracker() {
 
 export interface MicRecoveryActions {
   /** Builds a new capture under the published microphone. */
-  reopen: () => Promise<unknown>;
+  reopen: (options?: { buffered: boolean }) => Promise<unknown>;
   /** Replaces the media connection and answers whether it did; null when it cannot start now. */
   replace: () => Promise<boolean> | null;
   /** False while the system may be holding the microphone back on purpose. */
   canRecover: () => boolean;
-  /** Lightens the audio processing of a starved capture; null when there is nothing lighter to switch to. */
+  /** Tries lighter noise suppression if the buffered context still falls behind. */
   relieve?: () => Promise<boolean | null>;
 }
 
@@ -193,6 +191,7 @@ let recovering = false;
 let recoveryRun = 0;
 let lastDeliveredSeconds: number | null = null;
 let rebuiltCapture = false;
+let triedBufferedCapture = false;
 let healthyPolls = 0;
 let recoveries = 0;
 let reported: Pick<MicPoll, 'expectedMs' | 'deliveredMs' | 'contextMs'> | null = null;
@@ -206,6 +205,7 @@ function clearWatch(): void {
   recoveryRun += 1;
   lastDeliveredSeconds = null;
   rebuiltCapture = false;
+  triedBufferedCapture = false;
   healthyPolls = 0;
   recoveries = 0;
   reported = null;
@@ -261,9 +261,18 @@ function recover(poll: MicSendPoll, reading: MicReading): void {
     log.warn('microphone stalled, no recoveries left', context);
     return;
   }
-  if (rebuiltCapture && isStarvedCapture(poll)) {
+  if (isStarvedCapture(poll)) {
+    if (!triedBufferedCapture) {
+      triedBufferedCapture = true;
+      recoveries += 1;
+      reopens += 1;
+      log.warn('microphone starved, rebuilding the capture with a larger buffer', context);
+      void reportClientLogs('microphone stalled');
+      waitForRecovery(actions.reopen({ buffered: true }));
+      return;
+    }
     if (relieved || !actions.relieve) {
-      log.warn('microphone starved, a new media connection would not help', context);
+      log.warn('microphone still starved after the buffered rebuild', context);
       return;
     }
     relieved = true;
