@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Keep the reference run independent of fixture membership. CI collects the
-// two producers' raw ranges first, then applies the protected policy once.
+// producers' raw ranges first, then applies the protected policy once.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -11,7 +11,8 @@ import { requireTestDatabase } from '../../apps/api/test/require-test-database-u
 import { apiFiles, apiLanes, runTestFiles } from '../ci/api-tests.mts';
 
 const FIXTURES = ['unit', 'integration'] as const;
-type Fixture = (typeof FIXTURES)[number];
+export const CI_BUNDLES = ['unit', 'integration-1', 'integration-2'] as const;
+type Bundle = (typeof FIXTURES)[number] | (typeof CI_BUNDLES)[number];
 const GATE_TEST = 'scripts/test/coverage-gate.test.mts';
 const SUMMARY = 'coverage/release-250-summary.json';
 
@@ -28,8 +29,17 @@ function fullInventory(root: string) {
   return [GATE_TEST, ...sharedFiles(root), ...apiFiles(root)];
 }
 
-function laneInventory(fixture: Fixture, root: string) {
-  return [...(fixture === 'unit' ? sharedFiles(root) : [GATE_TEST]), ...apiLanes(root)[fixture]];
+export function laneInventory(bundle: Bundle, root: string) {
+  const lanes = apiLanes(root);
+  if (bundle === 'unit') return [...sharedFiles(root), ...lanes.unit];
+  if (bundle === 'integration') return [GATE_TEST, ...lanes.integration];
+  // File size approximates suite cost without a timing cache. Start the largest
+  // API suites on separate runners. Equal sizes keep the sorted path order.
+  const files = lanes.integration
+    .map((file) => ({ file, size: fs.statSync(path.join(root, file)).size }))
+    .sort((a, b) => b.size - a.size)
+    .map(({ file }) => file);
+  return [GATE_TEST, ...files].filter((_, index) => index % 2 === (bundle === 'integration-1' ? 0 : 1));
 }
 
 function run(args: string[]) {
@@ -61,18 +71,19 @@ function resetDirectory(dir: string) {
   fs.mkdirSync(dir, { recursive: true });
 }
 
-function bundleDir(root: string, fixture: Fixture) {
+function bundleDir(root: string, fixture: Bundle) {
   return path.join(root, 'coverage', `g08-${fixture}`);
 }
 
-async function produce(root: string, fixture: Fixture, instrument: boolean) {
+async function produce(root: string, bundle: Bundle, instrument: boolean) {
+  const fixture = bundle === 'unit' ? 'unit' : 'integration';
   if (fixture === 'integration') await requireTestDatabase();
-  const files = laneInventory(fixture, root);
+  const files = laneInventory(bundle, root);
   if (!instrument) {
     runTestFiles(files, fixture);
     return;
   }
-  const dir = bundleDir(root, fixture);
+  const dir = bundleDir(root, bundle);
   const raw = path.join(dir, 'raw');
   resetDirectory(dir);
   fs.mkdirSync(raw);
@@ -80,7 +91,7 @@ async function produce(root: string, fixture: Fixture, instrument: boolean) {
   fs.writeFileSync(
     path.join(dir, 'manifest.json'),
     JSON.stringify({
-      fixture,
+      fixture: bundle,
       tree: tree(),
       checkout: checkoutUrl(root),
       files,
@@ -116,11 +127,16 @@ function relocateRaw(src: string, dest: string, from: string, to: string) {
   fs.writeFileSync(dest, JSON.stringify(payload));
 }
 
-export function mergeG08Bundles(root: string, testedTree: string, expected: string[]) {
+export function mergeG08Bundles(
+  root: string,
+  testedTree: string,
+  expected: string[],
+  bundles: typeof FIXTURES | typeof CI_BUNDLES = FIXTURES
+) {
   const merged = path.join(root, 'coverage', 'g08-merged-raw');
   resetDirectory(merged);
   const assigned: string[] = [];
-  for (const fixture of FIXTURES) {
+  for (const fixture of bundles) {
     const dir = bundleDir(root, fixture);
     const manifest: unknown = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
     assert.ok(isRecord(manifest), `Missing ${fixture} manifest`);
@@ -183,17 +199,17 @@ async function main(args: string[]) {
       'coverage/release-250-changed.diff',
       ...trust.split(' ')
     ]);
-  } else if (args.length === 1 && args[0] === '--merge') {
-    collect(mergeG08Bundles(root, tree(), fullInventory(root)));
+  } else if (args.length === 1 && (args[0] === '--merge' || args[0] === '--merge-shards')) {
+    collect(mergeG08Bundles(root, tree(), fullInventory(root), args[0] === '--merge-shards' ? CI_BUNDLES : FIXTURES));
   } else if (
     args[0] === '--fixture' &&
-    (args[1] === 'unit' || args[1] === 'integration') &&
+    (args[1] === 'unit' || args[1] === 'integration' || args[1] === 'integration-1' || args[1] === 'integration-2') &&
     (args.length === 2 || (args.length === 3 && args[2] === '--without-coverage'))
   ) {
     await produce(root, args[1], args.length === 2);
   } else {
     throw new Error(
-      'Usage: run-g08.mts [--base <revision> | --fixture unit|integration [--without-coverage] | --merge]'
+      'Usage: run-g08.mts [--base <revision> | --fixture unit|integration|integration-1|integration-2 [--without-coverage] | --merge | --merge-shards]'
     );
   }
 }

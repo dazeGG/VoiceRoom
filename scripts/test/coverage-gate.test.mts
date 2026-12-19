@@ -18,7 +18,7 @@ import {
   type CoverageSummary,
   type CoverageThresholds
 } from '../coverage/check-release-250-coverage.mts';
-import { mergeG08Bundles } from '../coverage/run-g08.mts';
+import { CI_BUNDLES, laneInventory, mergeG08Bundles } from '../coverage/run-g08.mts';
 import { createTestDatabase } from '../../apps/api/test/db-harness.ts';
 import { runMigrations } from '../../apps/api/src/lib/migrate.ts';
 import { createRoomStore } from '../../apps/api/src/app/room-store.ts';
@@ -884,6 +884,41 @@ function writeBundle(root: string, fixture: string, files: string[], url: string
   save();
   return { manifest, save, dir };
 }
+
+test('G08 integration shards cover the full local fixture exactly once, including the gate itself', () => {
+  const root = process.cwd();
+  const first = laneInventory('integration-1', root);
+  const second = laneInventory('integration-2', root);
+  assert.ok(first.length && second.length && Math.abs(first.length - second.length) <= 1);
+  assert.deepEqual([...first, ...second].sort(), laneInventory('integration', root).sort());
+  assert.ok(first.includes('scripts/test/coverage-gate.test.mts'));
+});
+
+test('G08 starts the two largest API suites on separate integration runners', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'g08-order-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = 'apps/api/test/example/integration';
+  fs.mkdirSync(path.join(root, dir), { recursive: true });
+  for (const [name, size] of Object.entries({ a: 10, b: 200, c: 10, d: 300 })) {
+    fs.writeFileSync(path.join(root, dir, name + '.test.ts'), ' '.repeat(size));
+  }
+  assert.deepEqual(laneInventory('integration-1', root).slice(1), [dir + '/b.test.ts', dir + '/c.test.ts']);
+  assert.deepEqual(laneInventory('integration-2', root), [dir + '/d.test.ts', dir + '/a.test.ts']);
+});
+
+test('G08 CI requires both integration shards and keeps all three colliding profiles', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'g08-shards-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const merge = () => mergeG08Bundles(root, 'tested-tree', ['u', 'i', 'j'], CI_BUNDLES);
+  writeBundle(root, 'unit', ['u'], 'node:internal', []);
+  writeBundle(root, 'integration-1', ['i'], 'node:internal', []);
+  assert.throws(merge, /ENOENT/);
+  const second = writeBundle(root, 'integration-2', ['i'], 'node:internal', []);
+  assert.throws(merge, /assignment/);
+  second.manifest.files = ['j'];
+  second.save();
+  assert.equal(fs.readdirSync(merge()).length, 3);
+});
 
 test('G08 collector unions colliding raw filenames and complementary ranges from different checkout roots', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'g08-v8-union-'));
