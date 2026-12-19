@@ -148,33 +148,37 @@ node scripts/ci/api-tests.mts compare-fixtures db.json no-db.json
 
 ### CI verification and reuse
 
-On a PR into `develop`, CI compares the base tree with the tested merge tree. An
-Admin leaf keeps repository checks and the Admin workspace test step; an API edit
-runs both API fixtures, the coverage verdict and G05. CI follows the measured
-non-API sources' imports in both Git trees; a neighbouring chat component alone
-does not trigger API coverage. A frontend unit test file selects its workspace,
-not a browser fixture. Non-test helpers can still be browser inputs. Shared configuration,
-unknown paths and unresolved inputs select the full inventory. The changes job
-reports the reason, selected workspaces and browser groups. Reproduce a decision
-locally with `node scripts/ci/changed-components.mts <base-sha> <tested-sha>`.
+Run focused tests locally with `npm run test:changed -- packages/call/test/jsdom/mic-send.test.ts`.
+Without paths the command tries changed tests and same-workspace files with the
+same basename. It reports unmatched inputs and exits unsuccessfully for incomplete
+selection. Keep the full suite for changes across boundaries.
 
-On a full run, **Voice room join smoke** runs the original 10 specs (including
-`room-voice`), while **Voice feature journeys** runs the other eight in parallel
-on a separate runner. Each job starts its own CI Compose stack with a real SFU
-and disposable PostgreSQL. On develop PRs, the second job runs only when paths
-select context menus, reactions, room lifecycle, localization, desktop
-boundaries or microphone stalls. Shared inputs can select both jobs. Widget and Meet
-keep their isolated stacks. Changes to the kit, styles, focus surfaces or the audit
-fixture also select **Cross-browser UI audit**: Chromium, WebKit and Firefox on
-one runner. Run it locally with
+On PRs into `develop` and `main`, CI compares both trees of the tested merge.
+A fresh, successful nightly for that branch enables scoped checks. With missing,
+failed or stale evidence, or `CI_VERIFY_MODE=shadow` in Actions variables, the
+full suite runs and the summary compares it with the proposed selection.
+Shared contracts, migrations, tooling, dependency edits and ambiguous changes
+keep full checks. Paired version bumps still verify the versioned components.
+Inspect a selection with `node scripts/ci/changed-components.mts <base-sha> <tested-sha>`.
+
+Frontend tests use independent Web, UI kit/Call and Admin/Meet/Widget runners.
+The required **Web tests** job verifies positive evidence from every selected suite.
+API changes run unit tests, two isolated PostgreSQL shards, the complete G08
+coverage verdict and G05. Measured non-API inputs retain coverage too.
+
+On a full run, **Voice room join smoke** owns eleven specs and **Voice feature
+journeys** owns nine, on separate stacks with real SFUs. Widget and Meet keep
+their own stacks. The UI audit covers Chromium, WebKit and Firefox. Run it with
 `npm -w @voiceroom/web run e2e -- --config playwright.ui-audit.config.ts --workers=1`.
+Set `UI_AUDIT_CAPTURE=1` for additional typography diagnostics.
 
-The final **Git Flow policy** checks actual job results and completed test groups.
-PRs into `main` and unverified pushes to `develop` require a fixed full suite.
-A matching same-repository PR marker binds the parent, tested tree, successful
-attempt and versioned selection digest; a hit still runs applicable installer,
-Site and Docs checks. Publication requires a successful push policy **and** a
-changed component. A full verification does not request a full deployment.
+**Git Flow policy** validates job results and completed groups. Pushes to
+`develop` require full checks without a matching same-repository PR proof.
+A direct back-merge can reuse a release PR only for identical base and tested
+trees. The proof binds the successful attempt and versioned selection. Applicable
+installer, Site and Docs checks run again. Only pushes to `develop` can deploy
+from this workflow. See [the audit and rollout notes](docs/testing/ci-latency-audit.md)
+and [delivery maintenance](scripts/cd/delivery-maintenance.md).
 
 For review only, run `node scripts/ci/replay-test-routing.mts --repo dazeGG/VoiceRoom --base develop --last-merged 20`.
 Its timing estimates are not hosted measurements. Compare the first real UI-only
