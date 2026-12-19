@@ -12,6 +12,9 @@ import { getCallPorts } from '../ports';
 // cured this by hand. Each poll tells the server what it saw (room.voice.report),
 // so a stall can be read later: the capture's clock tells a capture that stopped
 // from one that ran and gave nothing.
+//
+// A throttled timer-driven output sink can leave the capture's clock and sound
+// behind. Try a larger processing buffer, then lighter noise suppression.
 
 import type { MicPoll } from '@voiceroom/shared/contracts/realtime';
 import { createLogger, reportClientLogs } from '../diagnostics';
@@ -25,11 +28,22 @@ export const MIC_MISSING_STALLED_PCT = 20;
 export const MIC_POLL_MAX_GAP_MS = 6_000;
 /** Polls without a stall (about a minute) after which a new stall starts over from the capture. */
 export const MIC_HEALTHY_POLLS = 20;
-/** A computer that keeps stalling is not helped by being rebuilt forever: past this the call only reports it. */
+/** Maximum recovery attempts before the watch only reports stalls. */
 export const MIC_RECOVERIES_PER_CALL = 6;
 /** A rebuild that hangs (a stuck device) must not hold the way up the ladder. */
 export const MIC_RECOVERY_TIMEOUT_MS = 10_000;
 const MIN_WINDOW_MS = 10_000;
+/** The capture's clock keeps at least this share of the sound it ran: the sound follows the clock. */
+const STARVED_DELIVERED_SHARE = 0.9;
+
+/** The capture's clock fell behind the wall clock as far as its sound did. */
+export function isStarvedCapture(poll: Pick<MicSendPoll, 'expectedMs' | 'deliveredMs' | 'contextMs'>): boolean {
+  return (
+    poll.contextMs > 0 &&
+    poll.contextMs <= poll.expectedMs * (1 - MIC_MISSING_STALLED_PCT / 100) &&
+    poll.deliveredMs >= poll.contextMs * STARVED_DELIVERED_SHARE
+  );
+}
 
 /** One reading of the ever-growing counters, in the units the browser gives them. */
 export interface MicReading {
@@ -91,11 +105,13 @@ export function createMicSendTracker() {
 
 export interface MicRecoveryActions {
   /** Builds a new capture under the published microphone. */
-  reopen: () => Promise<unknown>;
+  reopen: (options?: { buffered: boolean }) => Promise<unknown>;
   /** Replaces the media connection and answers whether it did; null when it cannot start now. */
   replace: () => Promise<boolean> | null;
   /** False while the system may be holding the microphone back on purpose. */
   canRecover: () => boolean;
+  /** Tries lighter noise suppression if the buffered context still falls behind. */
+  relieve?: () => Promise<boolean | null>;
 }
 
 /**
@@ -175,11 +191,13 @@ let recovering = false;
 let recoveryRun = 0;
 let lastDeliveredSeconds: number | null = null;
 let rebuiltCapture = false;
+let triedBufferedCapture = false;
 let healthyPolls = 0;
 let recoveries = 0;
 let reported: Pick<MicPoll, 'expectedMs' | 'deliveredMs' | 'contextMs'> | null = null;
 let reopens = 0;
 let replacements = 0;
+let relieved = false;
 
 function clearWatch(): void {
   tracker.reset();
@@ -187,11 +205,13 @@ function clearWatch(): void {
   recoveryRun += 1;
   lastDeliveredSeconds = null;
   rebuiltCapture = false;
+  triedBufferedCapture = false;
   healthyPolls = 0;
   recoveries = 0;
   reported = null;
   reopens = 0;
   replacements = 0;
+  relieved = false;
 }
 
 /** A new call is judged from nothing. */
@@ -239,6 +259,27 @@ function recover(poll: MicSendPoll, reading: MicReading): void {
   healthyPolls = 0;
   if (recoveries >= MIC_RECOVERIES_PER_CALL) {
     log.warn('microphone stalled, no recoveries left', context);
+    return;
+  }
+  if (isStarvedCapture(poll)) {
+    if (!triedBufferedCapture) {
+      triedBufferedCapture = true;
+      recoveries += 1;
+      reopens += 1;
+      log.warn('microphone starved, rebuilding the capture with a larger buffer', context);
+      void reportClientLogs('microphone stalled');
+      waitForRecovery(actions.reopen({ buffered: true }));
+      return;
+    }
+    if (relieved || !actions.relieve) {
+      log.warn('microphone still starved after the buffered rebuild', context);
+      return;
+    }
+    relieved = true;
+    recoveries += 1;
+    log.warn('microphone starved, lightening the audio processing', context);
+    void reportClientLogs('microphone stalled');
+    waitForRecovery(actions.relieve());
     return;
   }
   if (rebuiltCapture) {

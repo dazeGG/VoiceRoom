@@ -180,6 +180,56 @@ test('a capture that did not help is followed by a new media connection', async 
   expect(replace).toHaveBeenCalledOnce();
 });
 
+test('a starved capture rebuilds with a larger buffer, then tries relief once', async () => {
+  const relieve = vi.fn(async (): Promise<boolean | null> => true);
+  const reopen = vi.fn(async () => true);
+  const replace = vi.fn<() => Promise<boolean> | null>(async () => true);
+  startMicSendWatch({ reopen, replace, canRecover: () => true, relieve });
+  const next = capture();
+  noteMicSend(next(1));
+  const starved = () => next(0.7, 0.7);
+  await polls(5, starved);
+  expect(reopen).toHaveBeenCalledExactlyOnceWith({ buffered: true });
+  expect(relieve).not.toHaveBeenCalled();
+  await polls(5, starved);
+  expect(relieve).toHaveBeenCalledOnce();
+  await polls(MIC_HEALTHY_POLLS, () => next(1));
+  await polls(15, starved);
+  expect(reopen).toHaveBeenCalledOnce();
+  expect(relieve).toHaveBeenCalledOnce();
+  expect(replace).not.toHaveBeenCalled();
+});
+
+test('an earlier ordinary rebuild does not skip the buffered rebuild when the clock falls behind', async () => {
+  const { reopen, replace } = watch();
+  const next = capture();
+  noteMicSend(next(1));
+  await polls(5, () => next(0));
+  await polls(10, () => next(0.7, 0.7));
+  expect(reopen.mock.calls).toEqual([[], [{ buffered: true }]]);
+  expect(replace).not.toHaveBeenCalled();
+});
+
+test('a starved capture with nothing lighter to switch to stays in the room', async () => {
+  const relieve = vi.fn(async (): Promise<boolean | null> => null);
+  const reopen = vi.fn(async () => true);
+  const replace = vi.fn<() => Promise<boolean> | null>(async () => true);
+  startMicSendWatch({ reopen, replace, canRecover: () => true, relieve });
+  const next = capture();
+  noteMicSend(next(1));
+  await polls(5 * (MIC_RECOVERIES_PER_CALL + 2), () => next(0.7, 0.7));
+  expect(replace).not.toHaveBeenCalled();
+});
+
+test('a capture whose clock runs while its sound stops is still a stall the new connection can cure', async () => {
+  const { reopen, replace } = watch();
+  const next = capture();
+  noteMicSend(next(1));
+  await polls(10, () => next(0.5, 1));
+  expect(reopen).toHaveBeenCalledOnce();
+  expect(replace).toHaveBeenCalledOnce();
+});
+
 test('a stall after a healthy minute starts over from the capture', async () => {
   const { reopen, replace } = watch();
   const next = capture();
