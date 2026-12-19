@@ -741,7 +741,7 @@ test('Auto uses browser suppression after relief without changing the saved or d
   open.mockResolvedValueOnce(fakeCapture('mic-a').capture);
 
   expect(await devices.relieveNoiseSuppression()).toBe(true);
-  expect(open).toHaveBeenCalledWith(expect.any(Function), 'browser');
+  expect(open).toHaveBeenCalledWith(expect.any(Function), 'browser', 'interactive');
   expect(microphone.getMicrophoneCaptureDiagnostics()).toMatchObject({
     desiredMode: 'browser',
     actualMode: 'browser'

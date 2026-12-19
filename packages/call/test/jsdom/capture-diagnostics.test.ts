@@ -72,6 +72,8 @@ test('diagnostic producer uses exact scalar allowlists accepted by the real inta
     outcome: 'applied',
     durationMs: 800,
     actualMode: 'rnnoise',
+    latency: 'buffered',
+    baseLatency: 0.021,
     progress: 'capture_progress_restored',
     evidence: 'encoder_feed'
   });
@@ -122,6 +124,8 @@ test('diagnostic producer uses exact scalar allowlists accepted by the real inta
     'outcome',
     'durationMs',
     'actualMode',
+    'latency',
+    'baseLatency',
     'progress',
     'evidence',
     'expectedMs',
@@ -170,6 +174,10 @@ test('diagnostic producer uses exact scalar allowlists accepted by the real inta
   );
   expect(intake.dropped).toBe(0);
   expect(intake.events).toHaveLength(records.length);
+  expect(intake.events.find((event) => event.msg === 'capture_recovery')?.ctx).toMatchObject({
+    latency: 'buffered',
+    baseLatency: 0.021
+  });
   expect(intake.events.every((event) => Object.keys(event.ctx ?? {}).length <= 18)).toBe(true);
   expect(report).toHaveBeenCalledTimes(records.length);
 });

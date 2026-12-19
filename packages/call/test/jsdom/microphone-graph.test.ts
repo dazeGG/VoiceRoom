@@ -3,22 +3,35 @@
 // above 100%, since its look-ahead would otherwise delay every word.
 
 import { createPinia, setActivePinia } from 'pinia';
+import { markRaw } from 'vue';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { state } from '@voiceroom/call/engine/core/room-runtime.store';
 import { createInitialRoomState } from '@voiceroom/call/engine/model/room-state';
 import {
   openLocalMicrophone,
+  getLocalMicrophoneCapture,
   setLocalMicrophoneCapture,
   setMicrophoneCaptureEnabled,
   setMicrophoneVolume,
   stopMicrophoneCapture
 } from '@voiceroom/call/engine/services/microphone-service';
 import type { MicrophoneCapture } from '@voiceroom/call/engine/core/types';
+import {
+  acquireMicrophoneForJoin,
+  invalidateMicrophoneActions,
+  reopenMicrophone,
+  setMicrophoneRecoveryObserver,
+  startMicrophoneCall,
+  switchNoiseMode
+} from '@voiceroom/call/engine/ui/devices';
 import { defined } from '../../../../apps/web/test/helpers/assert.ts';
 import { installWebCallPortsForTest } from '../../../../apps/web/test/helpers/call-ports';
 
 const fallback = vi.hoisted(() => vi.fn());
-vi.mock('@voiceroom/call/engine/ui/devices', () => ({ fallbackRnnoiseAfterProcessorError: fallback }));
+vi.mock('@voiceroom/call/engine/ui/devices', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  fallbackRnnoiseAfterProcessorError: fallback
+}));
 
 vi.mock('/rnnoise/rnnoise.mjs', () => ({
   RNNoiseNode: class {
@@ -48,6 +61,7 @@ vi.mock('/rnnoise/rnnoise.mjs', () => ({
 type FakeNode = { name: string; connect(target: FakeNode): void; disconnect(): void };
 let dispatchErrorOnResume = false;
 let supportsCancelAndHold = true;
+let rejectExplicitSampleRate = false;
 
 class FakeParam {
   value = 1;
@@ -80,6 +94,7 @@ class FakeContext {
   rnnoise?: { dispatchError(): void };
   gainParam = new FakeParam();
   currentTime = 0;
+  baseLatency = 0.021;
   audioWorklet = { addModule: async () => {} };
   node(name: string, extra: Record<string, unknown> = {}): FakeNode {
     const edges = this.edges;
@@ -101,9 +116,9 @@ class FakeContext {
     return this.node('source');
   }
   createMediaStreamDestination() {
-    const track = { enabled: true, contentHint: '', stop() {} };
+    const track = { enabled: true, readyState: 'live', contentHint: '', stop() {} };
     return this.node('destination', {
-      stream: { getAudioTracks: () => [track], getTracks: () => [track] }
+      stream: markRaw({ getAudioTracks: () => [track], getTracks: () => [track] })
     });
   }
   createGain() {
@@ -138,7 +153,8 @@ beforeEach(async () => {
   vi.stubGlobal(
     'AudioContext',
     class extends FakeContext {
-      constructor() {
+      constructor(readonly options: AudioContextOptions) {
+        if (rejectExplicitSampleRate && options.sampleRate) throw new DOMException('Unsupported', 'NotSupportedError');
         super();
         contexts.push(this);
       }
@@ -164,8 +180,8 @@ beforeEach(async () => {
   vi.stubGlobal('navigator', {
     mediaDevices: {
       getUserMedia: async () => {
-        const track = { enabled: true, stop() {} };
-        return { getAudioTracks: () => [track], getTracks: () => [track] };
+        const track = Object.assign(new EventTarget(), { enabled: true, readyState: 'live', stop() {} });
+        return markRaw({ getAudioTracks: () => [track], getTracks: () => [track] });
       }
     }
   });
@@ -173,9 +189,44 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  invalidateMicrophoneActions();
+  setMicrophoneRecoveryObserver(null);
   dispatchErrorOnResume = false;
   supportsCancelAndHold = true;
+  rejectExplicitSampleRate = false;
   vi.unstubAllGlobals();
+});
+
+test('a buffered reopen keeps the larger latency across capture changes until the call ends', async () => {
+  const initial = await openLocalMicrophone(() => true, 'off');
+  expect(latest()).toHaveProperty('options', { latencyHint: 'interactive', sampleRate: 48000 });
+  const replaceTrack = vi.fn(async () => {});
+  Object.assign(state, {
+    joined: true,
+    livekitRoom: {},
+    localMicPublication: markRaw({ track: { replaceTrack } })
+  });
+  startMicrophoneCall();
+  setLocalMicrophoneCapture(initial);
+  const recovery = vi.fn();
+  setMicrophoneRecoveryObserver(recovery);
+
+  expect(await reopenMicrophone({ buffered: true })).toBe(true);
+  expect(latest()).toHaveProperty('options', { latencyHint: 0.02, sampleRate: 48000 });
+  expect(replaceTrack).toHaveBeenCalledOnce();
+
+  rejectExplicitSampleRate = true;
+  await switchNoiseMode('off');
+  expect(latest()).toHaveProperty('options', { latencyHint: 0.02 });
+  expect(replaceTrack).toHaveBeenCalledTimes(2);
+  expect(recovery).toHaveBeenCalledWith(expect.objectContaining({ latency: 'buffered', baseLatency: 0.021 }));
+
+  invalidateMicrophoneActions();
+  stopMicrophoneCapture(getLocalMicrophoneCapture());
+  Object.assign(state, createInitialRoomState());
+  rejectExplicitSampleRate = false;
+  expect(await acquireMicrophoneForJoin(() => true)).not.toBeNull();
+  expect(latest()).toHaveProperty('options', { latencyHint: 'interactive', sampleRate: 48000 });
 });
 
 test('RNNoise comes before the gate, the silence floor last before the gain, and the gain feeds the destination directly', async () => {

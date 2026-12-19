@@ -627,7 +627,13 @@ async function performJoinRoom(
       reopen: reopenMicrophone,
       replace: () =>
         requestAutomaticMicrophoneConnectionReplacement(requestLiveKitReplacement, abandonOptionalLiveKitReplacement),
-      canRecover: () => canRecoverMic() && canAdmitAutomaticMicrophoneAction()
+      canRecover: () => canRecoverMic() && canAdmitAutomaticMicrophoneAction(),
+      relieve: async () => {
+        const recordNoise = createProcessingReliefRecorder();
+        const switched = await relieveNoiseSuppression();
+        if (switched !== null) recordNoise({ kind: 'noise', outcome: switched ? 'applied' : 'failed' });
+        return switched;
+      }
     });
     startCpuPressureWatch({
       onState: (pressure, sampledAt) => {

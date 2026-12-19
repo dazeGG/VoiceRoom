@@ -4,6 +4,7 @@ import type { ProcessingRelief } from '@voiceroom/shared/contracts/rooms';
 /** Bounded, call-scoped diagnostic producer. The existing logger owns FIFO delivery. */
 import { createLogger, reportClientLogs, type LogContext } from '../diagnostics';
 import { state as roomState } from '../core/room-runtime.store';
+import type { MicrophoneProcessingLatency } from '../core/types';
 
 const log = createLogger('room:capture');
 const NONTERMINAL_CALL_MAX = 114;
@@ -41,6 +42,8 @@ export interface CaptureRecoveryEvent {
   outcome: 'applied' | 'failed' | 'stale' | 'timed_out';
   durationMs: number;
   actualMode: Mode;
+  latency?: MicrophoneProcessingLatency | null;
+  baseLatency?: number | null;
   progress: 'capture_progress_restored' | 'unverified' | 'not_applied';
   evidence: 'encoder_feed' | 'none';
 }
@@ -267,6 +270,8 @@ export function noteCaptureRecovery(event: CaptureRecoveryEvent): void {
         outcome: event.outcome,
         durationMs: bounded(event.durationMs),
         actualMode: mode(event.actualMode),
+        latency: event.latency ?? null,
+        baseLatency: typeof event.baseLatency === 'number' ? bounded(event.baseLatency) : null,
         progress: event.progress,
         evidence: event.evidence,
         expectedMs: bounded(latest?.expectedMs ?? 0),

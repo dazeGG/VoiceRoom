@@ -45,6 +45,8 @@ export type MicProcessor =
       setHardZero: () => void;
     });
 
+export type MicrophoneProcessingLatency = 'interactive' | 'buffered';
+
 export interface MicrophoneCapture {
   /** Candidate capture cannot carry signal until its publication is confirmed. */
   barrier?: boolean;
@@ -52,6 +54,7 @@ export interface MicrophoneCapture {
   processorFailed?: boolean;
   removeRawEndedListener?: () => void;
   mode?: NoiseMode;
+  latency?: MicrophoneProcessingLatency;
   processor: MicProcessor[] | null;
   rawStream: MediaStream | null;
   stream: MediaStream | null;
