@@ -91,10 +91,21 @@ sh "$staging/archive-assets.sh" "$staging/dist/$chunks" "$root/archive/$chunks" 
 release_id=$commit
 if [ "$mode" = --seed-legacy ]; then release_id="legacy-$commit"; fi
 release="$root/releases/$release_id"
+admin_entry_hash=
+if [ "$component" = admin ] && [ -z "$mode" ]; then
+  admin_entry_hash=$(sha256sum < "$staging/dist/$entry")
+fi
 if [ ! -e "$release" ]; then
   mv -T "$staging/dist" "$release"
 fi
 test -s "$release/$entry"
+if [ -n "$admin_entry_hash" ]; then
+  edge_entry_hash=$(docker exec "$edge" sha256sum "/srv/static/admin/releases/$release_id/$entry" < /dev/null)
+  if [ "${admin_entry_hash%% *}" != "${edge_entry_hash%% *}" ]; then
+    echo 'Admin bundle entry on the edge differs from the published artifact' >&2
+    exit 1
+  fi
+fi
 previous=$(readlink "$root/current" || true)
 ln -s "releases/$release_id" "$staging/current"
 mv -Tf "$staging/current" "$root/current"

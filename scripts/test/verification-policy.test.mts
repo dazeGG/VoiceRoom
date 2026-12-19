@@ -3,8 +3,11 @@ import test from 'node:test';
 import {
   FULL_SELECTION,
   fixtureSpecs,
+  nightlyHealthy,
+  workspaceEvidence,
   schedule,
   selectionDigest,
+  shadowReport,
   verify,
   voiceFixture,
   type Selection
@@ -12,14 +15,19 @@ import {
 
 const admin: Selection = { lanes: ['check-lane', 'check', 'test-web'], workspaces: ['admin'], groups: [] };
 const empty: Selection = { lanes: [], workspaces: [], groups: [] };
-const pr = { event: 'pull_request', branch: 'develop', verified: false };
+const pr = { mode: 'scoped', event: 'pull_request', branch: 'develop', verified: false };
 const push = { event: 'push', branch: 'develop', verified: false };
 
 function evidence(selected: Selection, executed: Selection, verified = false) {
   const jobs: Record<string, { result: string; outputs?: Record<string, string> }> = {};
   jobs.changes = {
     result: 'success',
-    outputs: { selection: JSON.stringify(selected), verified: String(verified), digest: selectionDigest(selected) }
+    outputs: {
+      mode: 'scoped',
+      selection: JSON.stringify(selected),
+      verified: String(verified),
+      digest: selectionDigest(selected)
+    }
   };
   for (const lane of FULL_SELECTION.lanes) {
     jobs[lane] = { result: executed.lanes.includes(lane) ? 'success' : 'skipped' };
@@ -149,9 +157,9 @@ test('current browser command expands only the selected spec groups on their own
   ]);
   const smoke = fixtureSpecs('voice', FULL_SELECTION.groups);
   const features = fixtureSpecs('voice-features', FULL_SELECTION.groups);
-  assert.equal(smoke.length, 10);
+  assert.equal(smoke.length, 11);
   assert.equal(features.length, 9);
-  assert.equal(new Set([...smoke, ...features]).size, 19);
+  assert.equal(new Set([...smoke, ...features]).size, 20);
   const mixed = ['voice-reactions', 'voice-core', 'voice-new-year-decor'];
   assert.deepEqual(fixtureSpecs('voice', mixed), ['e2e/room-voice.spec.ts']);
   assert.deepEqual(fixtureSpecs('voice-features', mixed), ['e2e/new-year-decor.spec.ts', 'e2e/reactions.spec.ts']);
@@ -168,4 +176,71 @@ test('current browser command expands only the selected spec groups on their own
     'ui-audit-e2e/security-hardening-cache.spec.ts'
   ]);
   assert.throws(() => fixtureSpecs('voice', ['widget']), /No selected specs/);
+});
+
+test('nightly health is branch-specific, fresh and fails closed on red or unavailable evidence', () => {
+  const now = Date.parse('2026-02-11T04:00:00Z');
+  const green = {
+    event: 'schedule',
+    display_title: 'Nightly main',
+    status: 'completed',
+    conclusion: 'success',
+    created_at: '2026-02-11T00:17:00Z'
+  };
+  const history = { workflow_runs: [green] };
+  assert.ok(nightlyHealthy(history, 'main', now));
+  assert.ok(!nightlyHealthy(history, 'develop', now));
+  assert.ok(!nightlyHealthy(history, 'main', now + 36 * 3600000));
+  assert.ok(!nightlyHealthy({}, 'main', now));
+  assert.ok(!nightlyHealthy({ workflow_runs: [{ ...green, conclusion: 'failure' }, green] }, 'main', now));
+  assert.ok(!nightlyHealthy({ workflow_runs: [{ ...green, event: 'workflow_dispatch' }] }, 'main', now));
+});
+
+test('release PRs can narrow only after shadow mode, audits always demand full evidence', () => {
+  const main = { ...pr, branch: 'main' };
+  assert.deepEqual(schedule(main, admin), { ...admin, lanes: [...admin.lanes].sort() });
+  assert.ok(verify(pr.event, 'main', evidence(admin, admin)).includes('test-web: success'));
+  for (const event of ['pull_request', 'schedule', 'workflow_dispatch']) {
+    const jobs = evidence(admin, admin);
+    if (jobs.changes?.outputs) jobs.changes.outputs.mode = 'shadow';
+    assert.deepEqual(schedule({ ...main, event, mode: 'shadow' }, admin), FULL_SELECTION);
+    assert.throws(() => verify(event, 'main', jobs), /expected success/);
+    const full = evidence(admin, FULL_SELECTION);
+    if (full.changes?.outputs) full.changes.outputs.mode = 'shadow';
+    assert.equal(verify(event, 'main', full).length, FULL_SELECTION.lanes.length);
+  }
+});
+
+test('workspace batches report only their own executed suites and account for every selected workspace', () => {
+  const success = (...names: string[]) => ({ result: 'success', outputs: { completed: JSON.stringify(names) } });
+  const skipped = { result: 'skipped' };
+  const jobs = { 'web-main': skipped, 'web-packages': skipped, 'web-clients': success('admin') };
+  assert.deepEqual(workspaceEvidence(jobs, admin), ['admin']);
+  assert.deepEqual(
+    workspaceEvidence(
+      {
+        'web-main': success('web'),
+        'web-packages': success('ui-kit', 'call'),
+        'web-clients': success('meet', 'widget', 'admin')
+      },
+      FULL_SELECTION
+    ),
+    FULL_SELECTION.workspaces
+  );
+  for (const bad of [skipped, success(), success('admin', 'admin'), success('call'), { result: 'failure' }])
+    assert.throws(() => workspaceEvidence({ ...jobs, 'web-clients': bad }, admin));
+  assert.throws(() => workspaceEvidence({ ...jobs, 'web-main': success('web') }, admin));
+});
+
+test('shadow comparison calls out failed omitted lanes and partially covered fixtures', () => {
+  const jobs = evidence(admin, FULL_SELECTION);
+  assert.ok(jobs.changes?.outputs);
+  jobs.changes.outputs.mode = 'shadow';
+  jobs['voice-join'] = { result: 'failure' };
+  jobs['test-web'] = { result: 'failure' };
+  const warnings = shadowReport(jobs).filter((line) => line.startsWith('::warning::'));
+  assert.equal(warnings.length, 2);
+  assert.ok(warnings.some((line) => line.includes('voice-join (excluded job)')));
+  assert.ok(warnings.some((line) => line.includes('test-web (excluded cases') && line.includes('widget')));
+  assert.throws(() => verify(pr.event, pr.branch, jobs));
 });

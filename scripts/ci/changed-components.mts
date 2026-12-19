@@ -6,6 +6,9 @@ import { g08Closure, UnresolvedG08Input } from './g08-closure.mts';
 import { measuredInputs, workspace, workspaceDirs } from './routing-inputs.mts';
 import { allTests, selectTests } from './test-lanes.mts';
 import { FULL_SELECTION, selectionDigest } from './verification-policy.mts';
+import { manifestVersionOnly, pairedDocsVersion, pairedVersionMetadata } from './version-metadata.mts';
+
+export { manifestVersionOnly };
 
 const SITE = 'apps/site';
 const SHARED = 'packages/shared';
@@ -30,21 +33,6 @@ function versionedPackage(source: string) {
   const value: unknown = JSON.parse(source);
   if (!isRecord(value) || typeof value.version !== 'string') return null;
   return value;
-}
-
-export function manifestVersionOnly(before: string, after: string): boolean {
-  try {
-    const previous = versionedPackage(before);
-    const current = versionedPackage(after);
-    return (
-      !!previous &&
-      !!current &&
-      !isDeepStrictEqual(previous, current) &&
-      isDeepStrictEqual(previous, { ...current, version: previous.version })
-    );
-  } catch {
-    return false;
-  }
 }
 
 export function lockVersionComponent(before: string, after: string): Workspace | undefined {
@@ -168,6 +156,8 @@ function readTree(ref: string, cwd: string, blobs: Map<string, string>) {
   const workspaces = dirs.map((dir) => workspace(dir, json(dir + '/package.json')));
   return {
     workspaces,
+    read,
+    json,
     inputs: () => ({
       workspaces,
       measured: g08Closure(measuredInputs(json('config/coverage/release-250-thresholds.json')), files, workspaces, read)
@@ -202,12 +192,51 @@ export function routeTrees(base: string, tested: string, cwd = process.cwd()) {
   const intent = paths
     ? { ...changedComponents(paths, versions), installer: paths.some((path) => path.startsWith('apps/get/')) }
     : { app: initialPush, site: initialPush, docs: initialPush, installer: initialPush };
+  let versionDirs: string[] = [];
   let route = allTests('missing base tree or unavailable diff');
   let target: ReturnType<typeof readTree> | undefined;
   try {
     const blobs = new Map<string, string>(); // Most measured source/manifest blobs are identical in both trees.
     target = readTree(tested, cwd, blobs);
-    if (paths) route = selectTests(paths, [readTree(base, cwd, blobs).inputs(), target.inputs()], intent);
+    if (paths) {
+      const previous = readTree(base, cwd, blobs);
+      const current = target;
+      const lock = 'package-lock.json';
+      const dirs = paths
+        .filter((path) => /^apps\/(admin|api|meet|web|widget|site)\/package\.json$/.test(path))
+        .map((path) => path.slice(0, -'/package.json'.length));
+      if (
+        dirs.length &&
+        paths.includes(lock) &&
+        pairedVersionMetadata(dirs, [previous.json(lock), current.json(lock)], (dir) => [
+          previous.read(dir + '/package.json'),
+          current.read(dir + '/package.json')
+        ])
+      ) {
+        versionDirs = dirs;
+      }
+      const metadata = new Set(versionDirs.map((dir) => dir + '/package.json'));
+      if (versionDirs.length) metadata.add(lock);
+      const docsManifest = 'apps/docs/package.json';
+      const docsLock = 'apps/docs/package-lock.json';
+      if (
+        paths.includes(docsManifest) &&
+        paths.includes(docsLock) &&
+        pairedDocsVersion(
+          [previous.read(docsManifest), current.read(docsManifest)],
+          [previous.json(docsLock), current.json(docsLock)]
+        )
+      ) {
+        metadata.add(docsManifest);
+        metadata.add(docsLock);
+      }
+      route = selectTests(
+        paths.filter((path) => !metadata.has(path)),
+        [previous.inputs(), current.inputs()],
+        intent,
+        versionDirs
+      );
+    }
   } catch (error) {
     route = allTests(
       error instanceof UnresolvedG08Input ? error.message : 'unresolved workspace or G08 policy in base/tested trees'
@@ -226,7 +255,7 @@ export function routeTrees(base: string, tested: string, cwd = process.cwd()) {
       );
     if (!runnable) throw new Error('ALL cannot execute unassigned test workspace: ' + w.dir);
   }
-  return { ...intent, ...route, digest: selectionDigest(route.selection) };
+  return { ...intent, ...route, versions: versionDirs, digest: selectionDigest(route.selection) };
 }
 
 /** For a PR the evidence belongs to the synthetic merge commit, not a stale event base. */

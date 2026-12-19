@@ -1,0 +1,22 @@
+name: Prepare production delivery builds
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  actions: read
+  contents: read
+  packages: write
+
+jobs:
+  images:
+    uses: ./.github/workflows/images.yml
+    with:
+      prepare: true
+
+  clients:
+    uses: ./.github/workflows/images.yml
+    with:
+      component: clients
+      prepare: true

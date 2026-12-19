@@ -85,6 +85,7 @@ test('unfiltered Web and audit discovery must match their complete independent i
     'guest-account-cta',
     'mobile-room',
     'friend-call',
+    'friend-call-expiry',
     'microphone-recovery',
     'rnnoise-assets'
   ];

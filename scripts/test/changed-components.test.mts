@@ -1,3 +1,4 @@
+import { pairedDocsVersion } from '../ci/version-metadata.mts';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, renameSync, rmSync } from 'node:fs';
@@ -196,4 +197,17 @@ test("this repository's own tree routes: every workspace with tests has a step i
   const route = routeTrees(head, head, root);
   assert.deepEqual(route.selection.workspaces, []);
   assert.ok(FULL_SELECTION.workspaces.includes('call') && FULL_SELECTION.workspaces.includes('ui-kit'));
+});
+
+test('standalone Docs versions must agree in the manifest and both lockfile locations', () => {
+  const manifest = (version: string) => JSON.stringify({ name: '@voiceroom/docs', version });
+  const lock = (version: string, root = version) => ({
+    version,
+    lockfileVersion: 3,
+    packages: { '': { version: root } }
+  });
+  const manifests: [string, string] = [manifest('1.0.0'), manifest('1.0.1')];
+  assert.ok(pairedDocsVersion(manifests, [lock('1.0.0'), lock('1.0.1')]));
+  for (const invalid of [lock('1.0.1', '1.0.0'), lock('1.0.0', '1.0.1'), { ...lock('1.0.1'), extra: true }])
+    assert.ok(!pairedDocsVersion(manifests, [lock('1.0.0'), invalid]));
 });

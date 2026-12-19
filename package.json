@@ -47,7 +47,8 @@
     "test:site": "npm --workspace @voiceroom/site run test && node scripts/test/web-text-contrast.test.mts --site",
     "e2e": "npm --workspace @voiceroom/web run e2e",
     "coverage:g08": "node scripts/coverage/run-g08.mts",
-    "test:api": "node scripts/ci/api-tests.mts"
+    "test:api": "node scripts/ci/api-tests.mts",
+    "test:changed": "node scripts/ci/test-changed.mts"
   },
   "packageManager": "npm@11.16.0",
   "engines": {

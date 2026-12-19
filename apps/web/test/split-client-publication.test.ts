@@ -24,6 +24,7 @@ cat >/tmp/bin/docker <<'DOCKER'
 case "$*" in
   'compose ps --quiet caddy') echo edge ;;
   'exec edge test -f /etc/caddy/empty-client-csp.caddy') test -z "$LEGACY_EDGE" ;;
+  'exec edge sha256sum /srv/static/admin/releases/'*) sha256sum ".$(printf '%s' "$4" | cut -c5-)" ;;
   'cp edge:'*) cp -a "/tmp/legacy$(printf '%s' "$2" | cut -d: -f2-)" "$3" ;;
   'exec edge voiceroom-prepare-web reload')
     if grep -qs broken static/widget/current/embed/v1/index.html; then exit 1; fi ;;
@@ -80,6 +81,11 @@ test "$(cat static/widget/current/embed/v1/index.html)" = 'widget v2'
 test -f static/widget/archive/_app/immutable/widget/old.js
 test -f static/widget/archive/_app/immutable/widget/new.js
 test "$(readlink static/admin/current)" = "$admin_selection"
+test "$(cat static/admin/current/index.html)" = 'admin v1'
+publish admin "$version2"
+test "$(readlink static/admin/current)" = "releases/$version2"
+printf 'different archive for the same commit' >/tmp/admin/index.html
+if publish admin "$version2"; then exit 1; fi
 test "$(cat static/admin/current/index.html)" = 'admin v1'
 printf 'broken' >/tmp/widget/embed/v1/index.html
 if publish widget "$version3"; then exit 1; fi

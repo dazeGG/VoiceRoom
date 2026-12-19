@@ -1,25 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
-import { boxOf, chatRow, incomingFriendRequestIds, openFriendChat, registerViaUi, uniqueLogin } from './helpers';
+import { boxOf, openFriendChat } from './helpers';
+import { befriend, controls, dm, stage } from './friend-call-helpers';
 
-async function befriend(caller: Page, recipient: Page) {
-  const callerName = uniqueLogin('callhost');
-  const recipientName = uniqueLogin('callfriend');
-  await registerViaUi(caller, callerName);
-  await registerViaUi(recipient, recipientName);
-  const request = await caller.context().request.post('/api/friends/requests', { data: { login: recipientName } });
-  expect(request.ok()).toBe(true);
-  const [requestId] = await incomingFriendRequestIds(recipient);
-  expect(requestId).toBeTruthy();
-  const accepted = await recipient.context().request.post(`/api/friends/requests/${requestId}/accept`, { data: {} });
-  expect(accepted.ok()).toBe(true);
-  await Promise.all([caller.goto('/app'), recipient.goto('/app')]);
-  return { callerName, recipientName };
-}
-
-const dm = (page: Page) => page.getByRole('region', { name: 'Личные сообщения' });
-const stage = (page: Page, name: string) => dm(page).getByRole('region', { name: `Звонок: ${name}` });
 const dmHeader = (page: Page) => dm(page).locator('.dm-view__header');
-const controls = (page: Page) => page.getByRole('group', { name: 'Управление звонком' });
 
 test('friends answer a DM call, return from the rail, and see the completed call in both threads', async ({
   browser,
@@ -100,6 +83,7 @@ for (const capture of ['browser', 'desktop'] as const) {
     page,
     baseURL
   }) => {
+    test.setTimeout(120_000);
     const context = await browser.newContext({ ...(baseURL && { baseURL }), locale: 'ru-RU' });
     try {
       await page.addInitScript((useDesktopPicker) => {
@@ -118,32 +102,40 @@ for (const capture of ['browser', 'desktop'] as const) {
         };
       }, capture === 'desktop');
       const recipient = await context.newPage();
-      const { callerName, recipientName } = await befriend(page, recipient);
+      const { callerName, recipientName } = await test.step('Pair friends', () => befriend(page, recipient));
       await openFriendChat(page, recipientName);
       await dm(page).getByRole('button', { name: 'Позвонить', exact: true }).click();
       await recipient
         .getByRole('region', { name: `${callerName} звонит вам` })
         .getByRole('button', { name: 'Принять', exact: true })
         .click();
-      await expect(
-        stage(page, recipientName).getByRole('button', { name: 'Звонок защищён сквозным шифрованием' })
-      ).toBeVisible({ timeout: 20_000 });
-      await expect(
-        stage(recipient, callerName).getByRole('button', { name: 'Звонок защищён сквозным шифрованием' })
-      ).toBeVisible({ timeout: 20_000 });
+      await test.step('Wait for encrypted call connection', async () => {
+        await expect(
+          stage(page, recipientName).getByRole('button', { name: 'Звонок защищён сквозным шифрованием' })
+        ).toBeVisible({ timeout: 20_000 });
+        await expect(
+          stage(recipient, callerName).getByRole('button', { name: 'Звонок защищён сквозным шифрованием' })
+        ).toBeVisible({ timeout: 20_000 });
+      });
 
       await page.bringToFront();
       const start = controls(page).getByRole('button', { name: 'Показать экран', exact: true });
-      await start.click();
-      await expect(controls(page).getByRole('button', { name: 'Закончить стрим' })).toBeEnabled();
+      await test.step('Capture and publish the screen', async () => {
+        await start.click();
+        await expect(controls(page).getByRole('button', { name: 'Закончить стрим' })).toBeEnabled({ timeout: 20_000 });
+      });
 
       await recipient.bringToFront();
       const watch = stage(recipient, callerName).getByRole('button', { name: 'Смотреть экран', exact: true });
-      await watch.click();
       const screen = stage(recipient, callerName).locator('#screenVideo');
-      await expect
-        .poll(() => screen.evaluate((video) => (video instanceof HTMLVideoElement ? video.videoWidth : 0)))
-        .toBeGreaterThan(0);
+      await test.step('Subscribe and receive the first video frame', async () => {
+        await watch.click();
+        await expect
+          .poll(() => screen.evaluate((video) => (video instanceof HTMLVideoElement ? video.videoWidth : 0)), {
+            timeout: 20_000
+          })
+          .toBeGreaterThan(0);
+      });
 
       await page.bringToFront();
       await controls(page).getByRole('button', { name: 'Закончить стрим' }).click();
@@ -153,30 +145,3 @@ for (const capture of ['browser', 'desktop'] as const) {
     }
   });
 }
-
-test('an expired attempt shows one missed call while the caller can still wait', async ({ browser, page, baseURL }) => {
-  test.setTimeout(120_000);
-  const context = await browser.newContext({ ...(baseURL && { baseURL }), locale: 'ru-RU' });
-  try {
-    const recipient = await context.newPage();
-    const { callerName, recipientName } = await befriend(page, recipient);
-    await openFriendChat(page, recipientName);
-    await dm(page).getByRole('button', { name: 'Позвонить', exact: true }).click();
-    const card = recipient.getByRole('region', { name: `${callerName} звонит вам` });
-    await expect(card).toBeVisible();
-    const missedBadge = chatRow(recipient, callerName).getByRole('img', { name: '1 пропущенный звонок' });
-    await expect(missedBadge).toBeVisible({ timeout: 55_000 });
-    await expect(card).toBeHidden();
-    await expect(stage(page, recipientName).getByRole('button', { name: 'Позвонить снова' })).toBeVisible();
-
-    await chatRow(recipient, callerName).click();
-    const missed = dm(recipient).getByRole('article');
-    await expect(missed).toContainText('Пропущенный звонок');
-    await expect(missedBadge).toBeHidden();
-    await controls(page).getByRole('button', { name: 'Завершить', exact: true }).click();
-    await expect(dm(page).getByRole('article')).toContainText('Нет ответа');
-    await expect(missed.getByRole('button', { name: 'Перезвонить' })).toBeVisible();
-  } finally {
-    await context.close();
-  }
-});

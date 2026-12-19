@@ -10,6 +10,7 @@ on:
         required: true
         type: string
       url:
+        required: true
         type: string
 
 permissions:
@@ -60,3 +61,20 @@ jobs:
             -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
             "$SSH_USER@$SSH_HOST" "$remote" | tee "$RUNNER_TEMP/client-rollout.log"
           grep -Fx "published $COMPONENT $GITHUB_SHA" "$RUNNER_TEMP/client-rollout.log"
+      - name: Verify the publicly served client bundle
+        env:
+          COMPONENT: ${{ inputs.component }}
+          PUBLIC_URL: ${{ inputs.url }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$COMPONENT" in
+            admin) bash scripts/cd/probe-public-release.sh "$PUBLIC_URL" admin ;;
+            widget)
+              bash scripts/cd/probe-public-release.sh "$PUBLIC_URL" file client-dist/widget/v1/loader.js
+              origin=${PUBLIC_URL%/widget/v1/loader.js}
+              [[ "$origin" != "$PUBLIC_URL" ]]
+              bash scripts/cd/probe-public-release.sh "$origin/embed/v1/" file client-dist/embed/v1/index.html
+              ;;
+            *) exit 2 ;;
+          esac

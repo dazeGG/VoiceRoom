@@ -1391,6 +1391,10 @@ test('a leased seat reconnects, stops counting mutual time during the gap, then 
 
   aWs.ws.terminate();
   const peer = await api.socket(b.cookie);
+  await until(
+    async () => (await details(api, b, id)).seats?.find((seat) => seat.userId === a.id)?.status === 'reconnecting',
+    'the remaining seat enters reconnecting before the fake clock advances'
+  );
   const soloGap = await details(api, b, id);
   assert.equal(soloGap.aloneDeadline, alone.aloneDeadline);
   lab.advance(10);

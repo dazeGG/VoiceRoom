@@ -8,11 +8,12 @@ export interface Selection {
 }
 
 // Bump when changing the meaning of a lane, graph edge, group, or proof.
-export const SELECTOR_VERSION = 'pr5-3';
+export const SELECTOR_VERSION = 'pr5-5';
 const voiceSmokeSpecs = {
   'voice-core': ['room-voice'],
   'voice-chat': ['chat-typing', 'manual-chat-polish', 'chat-drafts', 'chat-image-paste'],
   'voice-guest': ['guest-account-cta', 'mobile-room'],
+  'voice-expiry': ['friend-call-expiry'],
   'voice-call': ['friend-call', 'microphone-recovery', 'rnnoise-assets']
 };
 const voiceFeatureSpecs = {
@@ -102,22 +103,66 @@ export function selectionDigest(value: Selection): string {
     .digest('hex');
 }
 
+export const WORKSPACE_BATCHES = {
+  'web-main': ['web'],
+  'web-packages': ['ui-kit', 'call'],
+  'web-clients': ['admin', 'meet', 'widget']
+};
+
+export function workspaceEvidence(needs: unknown, selection: unknown) {
+  if (!isRecord(needs)) throw new Error('Missing workspace jobs');
+  const required = canonicalSelection(selection).workspaces;
+  const completed: string[] = [];
+  for (const [id, batch] of Object.entries(WORKSPACE_BATCHES)) {
+    const expected = required.filter((name) => batch.includes(name));
+    const job = needs[id];
+    if (!isRecord(job) || job.result !== (expected.length ? 'success' : 'skipped'))
+      throw new Error('Unexpected workspace job result: ' + id);
+    if (expected.length) {
+      const actual = isRecord(job.outputs) ? parsed(job.outputs.completed) : undefined;
+      completed.push(...members(actual, expected, id));
+    }
+  }
+  if (!required.length || members(completed, required, 'workspaces').length !== required.length)
+    throw new Error('Missing workspace test evidence');
+  return completed.sort();
+}
+
+// The scheduled run title identifies the checked-out branch. GitHub reports the
+// default branch as head_branch for both cron triggers. Ignore manual runs.
+export function nightlyHealthy(history: unknown, branch: string, now = Date.now()) {
+  if (!isRecord(history) || !isArray(history.workflow_runs)) return false;
+  const run = history.workflow_runs.find(
+    (item) =>
+      isRecord(item) &&
+      item.event === 'schedule' &&
+      item.display_title === 'Nightly ' + branch &&
+      item.status === 'completed'
+  );
+  if (!isRecord(run) || run.conclusion !== 'success' || typeof run.created_at !== 'string') return false;
+  const age = now - Date.parse(run.created_at);
+  return age >= 0 && age < 36 * 3600_000;
+}
+
 interface Context {
   event: string;
   branch: string;
   verified: boolean;
+  mode?: string;
 }
 
-function fullRequired({ event, branch, verified }: Context): boolean {
+function fullRequired({ event, branch, verified, mode }: Context): boolean {
+  if (event === 'schedule' || event === 'workflow_dispatch') return true;
   if (event === 'push' && branch === 'develop') return !verified;
-  if (event === 'pull_request' && (branch === 'main' || branch === 'develop')) return branch === 'main';
+  if (event === 'pull_request' && (branch === 'main' || branch === 'develop')) return mode !== 'scoped';
   throw new Error('Unsupported verification event: ' + event + ':' + branch);
 }
 
 export function schedule(context: Context, affected: unknown): Selection {
   if (fullRequired(context)) return canonicalSelection(FULL_SELECTION);
   const selected = canonicalSelection(affected);
-  if (context.event === 'pull_request') return selected;
+  if (context.event === 'pull_request')
+    return context.branch === 'main' && !selected.lanes.length ? canonicalSelection(FULL_SELECTION) : selected;
   return { lanes: selected.lanes.filter((lane) => alwaysFresh.includes(lane)), workspaces: [], groups: [] };
 }
 
@@ -149,6 +194,31 @@ function parsed(value: unknown): unknown {
   }
 }
 
+// During rollout, surface failures that a narrower plan could hide. A failure
+// in a partially selected fixture still requires inspection of the report.
+export function shadowReport(needs: unknown) {
+  if (
+    !isRecord(needs) ||
+    !isRecord(needs.changes) ||
+    !isRecord(needs.changes.outputs) ||
+    needs.changes.outputs.mode !== 'shadow' ||
+    needs.changes.result !== 'success'
+  )
+    return [];
+  const candidate = canonicalSelection(parsed(needs.changes.outputs.selection));
+  return FULL_SELECTION.lanes.flatMap((lane) => {
+    const job = needs[lane];
+    const included = candidate.lanes.includes(lane);
+    const omitted = completedFor(lane, FULL_SELECTION).filter((item) => !completedFor(lane, candidate).includes(item));
+    if (included && !omitted.length) return [];
+    const detail = included ? 'excluded cases ' + omitted.join(', ') : 'excluded job';
+    const result = isRecord(job) && typeof job.result === 'string' ? job.result : 'missing';
+    return [
+      (result === 'success' ? '' : '::warning::Review possible missed failure. ') + lane + ' (' + detail + ') ' + result
+    ];
+  });
+}
+
 // Read the actual needs results, not the schedule emitted by the routing job.
 export function verify(event: string, branch: string, needs: unknown): string[] {
   if (
@@ -158,14 +228,12 @@ export function verify(event: string, branch: string, needs: unknown): string[] 
     !isRecord(needs.changes.outputs)
   )
     throw new Error('Missing successful routing evidence');
-  const { verified, selection, digest } = needs.changes.outputs;
-  const context = { event, branch, verified: verified === 'true' };
+  const { verified, selection, digest, mode } = needs.changes.outputs;
+  const context = { event, branch, verified: verified === 'true', mode: typeof mode === 'string' ? mode : '' };
   const affected = parsed(selection);
   const expected = schedule(context, affected);
-  const full = fullRequired(context);
-  const selected = full ? expected : canonicalSelection(affected);
-  if (!full && selectionDigest(selected) !== digest)
-    throw new Error('Selection digest does not match routing evidence');
+  const selected = canonicalSelection(affected);
+  if (selectionDigest(selected) !== digest) throw new Error('Selection digest does not match routing evidence');
   return FULL_SELECTION.lanes.map((lane) => {
     const fresh = expected.lanes.includes(lane);
     const wanted = fresh ? 'success' : 'skipped';
@@ -207,14 +275,29 @@ export function fixtureSpecs(fixture: BrowserFixture, input: unknown): string[] 
 if (import.meta.main) {
   const { EVENT_NAME: event = '', BASE_BRANCH: branch = '', SELECTION, VERIFIED, NEEDS, GROUPS_JSON } = process.env;
   switch (process.argv[2]) {
+    case 'workspaces':
+      console.log('completed=' + JSON.stringify(workspaceEvidence(parsed(NEEDS), parsed(SELECTION))));
+      break;
     case 'schedule': {
-      const execution = schedule({ event, branch, verified: VERIFIED === 'true' }, parsed(SELECTION));
+      const mode =
+        event === 'pull_request' &&
+        process.env.CI_VERIFY_MODE !== 'shadow' &&
+        nightlyHealthy(parsed(process.env.NIGHTLY_HISTORY), branch)
+          ? 'scoped'
+          : 'shadow';
+      const execution = schedule({ event, branch, mode, verified: VERIFIED === 'true' }, parsed(SELECTION));
+      const scoped = mode === 'scoped' && selectionDigest(execution) !== selectionDigest(FULL_SELECTION);
+      console.log('mode=' + mode);
+      console.log('check_mode=' + (scoped ? 'scoped' : 'full'));
       console.log('schedule=' + JSON.stringify(execution));
       break;
     }
-    case 'verify':
-      console.log(verify(event, branch, parsed(NEEDS)).join('\n'));
+    case 'verify': {
+      const evidence = parsed(NEEDS);
+      if (event === 'pull_request') for (const line of shadowReport(evidence)) console.log(line);
+      console.log(verify(event, branch, evidence).join('\n'));
       break;
+    }
     case 'voice-specs':
       console.log(fixtureSpecs('voice', parsed(GROUPS_JSON)).join(' '));
       break;

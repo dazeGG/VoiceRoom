@@ -53,7 +53,16 @@ const AREAS: ReadonlyArray<{ folder: string; project: string; ignore?: readonly 
 ];
 
 type Area = (typeof AREAS)[number];
-const scope = process.argv.includes('--site') ? 'site' : process.argv.includes('--app') ? 'app' : 'all';
+const args = process.argv.slice(2);
+const workspaces = args.map((arg) => arg.match(/^--workspace=((?:apps|packages)\/[\w-]+|scripts)$/)?.[1]);
+if (
+  args.length &&
+  !(args.length === 1 && (args[0] === '--app' || args[0] === '--site')) &&
+  !workspaces.every((dir) => dir && AREAS.some((area) => area.folder === dir || area.folder.startsWith(dir + '/')))
+) {
+  throw new Error('Expected --app, --site or a known --workspace=<path>');
+}
+const scope = args.includes('--site') ? 'site' : args.includes('--app') ? 'app' : workspaces.length ? 'scoped' : 'all';
 const isSite = (area: Area) => area.folder === 'apps/site';
 
 function run(command: string, args: string[], cwd: string): Promise<{ code: number | null; output: string }> {
@@ -99,7 +108,11 @@ async function optOuts(): Promise<{ ok: boolean; report: string }> {
   };
 }
 
-const queue = AREAS.filter((area) => scope === 'all' || isSite(area) === (scope === 'site'));
+const queue = AREAS.filter((area) =>
+  scope === 'scoped'
+    ? workspaces.some((dir) => dir && (area.folder === dir || area.folder.startsWith(dir + '/')))
+    : scope === 'all' || isSite(area) === (scope === 'site')
+);
 const results: Array<{ ok: boolean; report: string }> = [await optOuts()];
 await Promise.all(
   Array.from({ length: PARALLEL }, async () => {
