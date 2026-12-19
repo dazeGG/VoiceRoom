@@ -142,6 +142,7 @@ test('story final slide keeps reverse focus inside', async ({ page }) => {
   expect(await page.locator('.stories__card').evaluate((el) => el.contains(document.activeElement))).toBe(true);
 });
 test('capture default typography', async ({ page }, info) => {
+  test.skip(process.env.UI_AUDIT_CAPTURE !== '1', 'Set UI_AUDIT_CAPTURE=1 to collect diagnostic screenshots');
   for (const [name, port] of [
     ['admin', 15181],
     ['web', 15180],

@@ -34,6 +34,7 @@ test('a red Web workspace on an older attempt is a miss despite green latest and
       site: false,
       docs: false,
       installer: false,
+      versions: [],
       digest: ''
     })
   };
@@ -68,12 +69,21 @@ test('unmapped red jobs are unresolved, and a skipped job is not an observation'
   assert.equal(r.skipped, 1);
 });
 
+test('historical and sharded PostgreSQL failures all require the integration lane', () => {
+  const jobs = ['', ' (integration-1)', ' (integration-2)'].map((suffix) =>
+    job('API with PostgreSQL' + suffix, 'failure', 1)
+  );
+  assert.deepEqual(auditAttempt(jobs, FULL_SELECTION).unknown, []);
+  assert.deepEqual(auditAttempt(jobs, FULL_SELECTION).misses, []);
+  assert.equal(auditAttempt(jobs, { lanes: ['api-unit'], groups: [], workspaces: [] }).misses.length, jobs.length);
+});
+
 test('unattributed Voice failures require all groups on the failed job, not on both parallel stacks', () => {
   const smoke = job('Voice room join smoke', 'failure', 1, ['Join voice']);
   const features = job('Voice feature journeys', 'failure', 1);
   const smokeOnly = {
     lanes: ['voice-join'],
-    groups: ['voice-core', 'voice-chat', 'voice-guest', 'voice-call'],
+    groups: ['voice-core', 'voice-chat', 'voice-guest', 'voice-call', 'voice-expiry'],
     workspaces: []
   };
   assert.deepEqual(auditAttempt([smoke], smokeOnly).misses, []);

@@ -39,6 +39,13 @@ const lifecycle = ['voice-room-delete', 'voice-room-edit', 'voice-room-realtime'
 const webInputs = (...inputs: string[]) => inputs.map((input) => 'apps/web/src/' + input);
 const browserOwners = [
   {
+    groups: ['voice-expiry'],
+    inputs: [
+      'apps/api/src/domains/notifications/',
+      ...webInputs('features/home/components/lobby/dm/', 'features/home/components/lobby/DmView')
+    ]
+  },
+  {
     groups: [],
     inputs: [
       ...['admin', 'staff', 'reports', 'feedback'].map((domain) => 'apps/api/src/domains/' + domain + '/'),
@@ -164,11 +171,38 @@ function auditFixture(path: string) {
 function auditInput(path: string) {
   return [
     /^packages\/ui-kit\//,
+    /^(?:apps\/(?:web|admin|api)|packages\/ui)\/src\/.*(?:session|storage|cache|account|auth|viewer)/i,
     /^(?:apps\/(?:admin|web|site)|packages\/(?:call|ui))\/.*(?:\.(?:s?css)$|focus)/i,
     /^apps\/admin\/src\/(?:shell\/|ui\/|pages\/Account(?:Block|Delete)Dialog|TimeRangePicker|time-range|staff\.store)/,
     /^apps\/web\/src\/(?:shared\/(?:i18n\/|chat\/(?:TypingIndicator|StructuredMessageContent))|features\/(?:auth\/session|home\/components\/(?:WhatsNew|settings\/Appearance))|entities\/room\/(?:room-membership|components\/RoomMemberList))/,
     /^apps\/site\/src\/(?:components\/|layouts\/|pages\/index\.astro|site\.ts)/
   ].some((input) => input.test(path));
+}
+
+// Keep all journeys on unclassified inputs. These leaves have narrower runtime owners.
+function journeys(path: string) {
+  if (
+    /^packages\/call\/src\/engine\/(?:services\/microphone-|core\/(?:microphone-|types\.ts$)|ui\/devices\.ts$|room\/(?:capture-diagnostics|mic-send)\.ts$)/.test(
+      path
+    )
+  )
+    return ['voice-core', 'voice-call', 'voice-mic-stall'];
+  if (
+    /^(?:apps\/api\/src\/domains\/(?:admin|staff|reports|feedback)\/|apps\/web\/src\/(?:features\/call-feedback\/|api\/(?:staff|reports|feedback)\.ts$))/.test(
+      path
+    )
+  )
+    return ['voice-core'];
+  if (path === 'packages/call/src/engine/room/room.ts')
+    return ['voice-core', ...smokeJourneys, ...lifecycle, 'voice-reactions', 'voice-mic-stall'];
+  const features = featureGroups(path);
+  if (!features.includes('voice-mic-stall') && !features.includes('voice-expiry')) {
+    if (features.includes('voice-reactions') && !path.includes('/RoomChat'))
+      return ['voice-core', 'voice-chat', ...features];
+    if (features.length && features.every((group) => ['voice-new-year-decor', 'voice-localization'].includes(group)))
+      return ['voice-core', 'voice-guest', ...features];
+  }
+  return ['voice-core', ...smokeJourneys, ...features];
 }
 
 function voiceGroups(path: string) {
@@ -181,7 +215,7 @@ function voiceGroups(path: string) {
       return [...new Set(['voice-core', group])];
     }
   }
-  return ['voice-core', ...smokeJourneys, ...featureGroups(path)];
+  return journeys(path);
 }
 function broadInput(path: string) {
   return (
@@ -189,6 +223,7 @@ function broadInput(path: string) {
       path
     ) ||
     /(?:^|\/)(?:migrations|__fixtures__|fixtures)\//.test(path) ||
+    /^apps\/api\/src\/(?:(?:lib|scripts)\/migrate\.ts|platform\/db\/schema\.ts)$/.test(path) ||
     /^(?:scripts|\.github|config|deploy|deployment)\//.test(path) ||
     /(?:^|\/)docker-compose[^/]*\.ya?ml$/.test(path)
   );
@@ -203,7 +238,7 @@ function observesG08(path: string, trees: TreeInputs[]) {
   );
 }
 
-export function selectTests(paths: string[], trees: TreeInputs[], intent: ComponentIntent) {
+export function selectTests(paths: string[], trees: TreeInputs[], intent: ComponentIntent, versions: string[] = []) {
   const lanes = new Set<string>();
   const groups = new Set<string>();
   const workspaces = new Set<string>();
@@ -213,6 +248,19 @@ export function selectTests(paths: string[], trees: TreeInputs[], intent: Compon
   if (intent.app) ['check-lane', 'check'].forEach((id) => lanes.add(id));
   for (const name of ['site', 'docs', 'installer'] as const) if (intent[name]) lanes.add(name);
   if (trees.length !== 2) return allTests('missing base or tested workspace inventory');
+  for (const dir of versions) {
+    if (!trees.every((tree) => tree.workspaces.some((w) => w.dir === dir && w.name === '@voiceroom/' + dir.slice(5))))
+      return allTests('unknown version owner: ' + dir);
+    reasons.add(dir + ' version');
+    if (dir === 'apps/site') lanes.add('site');
+    else if (dir === 'apps/api') apiLanes.forEach((id) => lanes.add(id));
+    else {
+      workspaces.add(dir.slice(5));
+      if (dir === 'apps/web') groups.add('voice-core');
+      if (dir === 'apps/widget') groups.add('widget');
+      if (dir === 'apps/meet') groups.add('personal');
+    }
+  }
   for (const path of paths) {
     if (auditFixture(path)) {
       groups.add('ui-audit');
@@ -255,7 +303,7 @@ export function selectTests(paths: string[], trees: TreeInputs[], intent: Compon
     switch (owner.dir) {
       case 'apps/api':
         apiLanes.forEach((id) => lanes.add(id));
-        for (const g of ['voice-core', ...smokeJourneys, ...featureGroups(path), 'widget', 'personal']) groups.add(g);
+        for (const g of [...journeys(path), 'widget', 'personal']) groups.add(g);
         // Keep the previous Web edge and its moved call diagnostics consumer.
         if (path.startsWith('apps/api/src/lib/')) owners.add('@voiceroom/web');
         if (
@@ -267,7 +315,7 @@ export function selectTests(paths: string[], trees: TreeInputs[], intent: Compon
       case 'packages/ui-kit':
       case 'packages/ui':
       case 'packages/call':
-        for (const g of ['voice-core', ...smokeJourneys, ...featureGroups(path), 'widget', 'personal']) groups.add(g);
+        for (const g of [...journeys(path), 'widget', 'personal']) groups.add(g);
         break;
       case 'apps/web':
         if (!/^apps\/web\/(?:src|test|e2e|public)\//.test(path)) return allTests('unknown Web input: ' + path);
