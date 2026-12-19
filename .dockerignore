@@ -7,6 +7,9 @@
 .idea
 .vscode
 node_modules
+**/node_modules
+**/test-results
+**/playwright-report
 apps/api/uploads/
 .pnpm-store
 npm-debug.log
@@ -19,5 +22,7 @@ caddy_data
 caddy_config
 docker-compose.override.yml
 dist
+**/dist
+apps/web/public/emoji
 apps/docs
 /static

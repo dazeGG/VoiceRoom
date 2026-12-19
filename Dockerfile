@@ -1,4 +1,8 @@
-FROM node:24.18.0-alpine3.23 AS deps
+ARG NODE_IMAGE=node:24.18.0-alpine3.23
+ARG CADDY_BUILD_IMAGE=caddy:2.11.4-builder-alpine
+ARG CADDY_RUNTIME_IMAGE=caddy:2.11.4-alpine
+
+FROM ${NODE_IMAGE} AS workspace-manifests
 
 WORKDIR /app
 
@@ -13,8 +17,19 @@ COPY packages/shared/package.json ./packages/shared/package.json
 COPY packages/ui/package.json ./packages/ui/package.json
 COPY packages/ui-kit/package.json ./packages/ui-kit/package.json
 COPY packages/call/package.json ./packages/call/package.json
+
+FROM workspace-manifests AS dependency-manifests
+COPY scripts/build/normalize-docker-manifests.mts /normalize-docker-manifests.mts
+RUN node /normalize-docker-manifests.mts
+
+FROM ${NODE_IMAGE} AS deps
+WORKDIR /app
+COPY --from=dependency-manifests /app/ ./
 RUN npm ci --workspace @voiceroom/api --workspace @voiceroom/web --workspace @voiceroom/admin --workspace @voiceroom/widget \
   --workspace @voiceroom/shared --workspace @voiceroom/ui --workspace @voiceroom/ui-kit --workspace @voiceroom/call --include-workspace-root
+
+# Build and runtime consumers see original workspace release metadata.
+COPY --from=workspace-manifests /app/ ./
 
 FROM deps AS web-build
 
@@ -31,6 +46,12 @@ COPY scripts/build ./scripts/build
 COPY apps/web/scripts/emit-caddy-csp.ts ./emit-caddy-csp.mts
 RUN npm --workspace @voiceroom/widget run build \
   && node emit-caddy-csp.mts apps/widget/dist/embed/v1/index.html "" https: > apps/widget/dist/csp.caddy
+
+# Build both frontends alongside the API before the isolated voice stack starts.
+FROM web-build AS ci-web
+COPY --from=widget-build /app/apps/widget/dist/ /app/apps/web/dist/
+WORKDIR /app/apps/web
+CMD ["npm", "run", "preview", "--", "--host", "0.0.0.0", "--port", "5180"]
 
 FROM scratch AS widget
 COPY --from=widget-build /app/apps/widget/dist /dist
@@ -53,23 +74,16 @@ RUN node node_modules/typescript/bin/tsc --listFilesOnly --target es2023 --modul
   && grep -q 'livekit-auth-gate.service.ts$' /gate-files \
   && xargs sha256sum < /gate-files > /gate-inputs
 
-FROM node:24.18.0-alpine3.23 AS api
+FROM ${NODE_IMAGE} AS api
 LABEL org.voiceroom.capabilities="widget-boundary-v1"
 
 ENV NODE_ENV=production
 WORKDIR /app
 
-COPY package.json package-lock.json ./
-COPY apps/api/package.json ./apps/api/package.json
-COPY apps/web/package.json ./apps/web/package.json
-COPY apps/admin/package.json ./apps/admin/package.json
-COPY apps/site/package.json ./apps/site/package.json
-COPY packages/shared/package.json ./packages/shared/package.json
-COPY packages/ui/package.json ./packages/ui/package.json
-COPY packages/ui-kit/package.json ./packages/ui-kit/package.json
-COPY packages/call/package.json ./packages/call/package.json
+COPY --from=dependency-manifests /app/ ./
 RUN npm ci --omit=dev --workspace @voiceroom/api --workspace @voiceroom/shared
 
+COPY --from=workspace-manifests /app/ ./
 COPY apps/api ./apps/api
 COPY packages/shared ./packages/shared
 COPY config ./config
@@ -95,11 +109,11 @@ CMD ["node", "apps/api/src/workers/main.ts"]
 # Caddy with the layer4 app, so TURN/TLS can share :443 with the web origin
 # (config/caddy/turn.options). Versions are pinned together: caddy-l4 v0.1.2
 # requires Caddy 2.11.4.
-FROM caddy:2.11.4-builder-alpine AS caddy-build
+FROM ${CADDY_BUILD_IMAGE} AS caddy-build
 
 RUN xcaddy build v2.11.4 --with github.com/mholt/caddy-l4@v0.1.2
 
-FROM caddy:2.11.4-alpine AS caddy-runtime
+FROM ${CADDY_RUNTIME_IMAGE} AS caddy-runtime
 COPY --from=caddy-build /usr/bin/caddy /usr/bin/caddy
 COPY config/caddy/turn.options config/caddy/turn.site /etc/caddy/turn-available/
 COPY --chmod=0755 config/caddy/entrypoint.sh /usr/local/bin/voiceroom-caddy
@@ -122,7 +136,7 @@ HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --start-interval=1s -
   CMD wget -q -O /dev/null http://127.0.0.1:2019/config/ || exit 1
 CMD ["voiceroom-caddy", "voiceroom-prepare-web"]
 
-FROM node:24.18.0-alpine3.23 AS meet-build
+FROM ${NODE_IMAGE} AS meet-build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/meet/package.json ./apps/meet/package.json
