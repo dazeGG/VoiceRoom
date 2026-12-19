@@ -1,46 +1,148 @@
-name: Publish images
+name: Publish delivery builds
 
-# Called from ci.yml for develop and from component releases for api/web tags. The
-# cache scope is the same everywhere: a tag can restore Docker layers from the
-# default branch but not from an earlier tag.
 on:
   workflow_call:
     inputs:
       component:
         type: string
         default: all
+      prepare:
+        type: boolean
+        default: false
 
 permissions:
+  actions: read
   contents: read
   packages: write
 
 jobs:
   images:
-    name: Publish ${{ matrix.target }} image
+    name: Publish ${{ matrix.target }} build
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        target: ${{ inputs.component == 'all' && fromJSON('["api","web"]') || fromJSON(format('["{0}"]', inputs.component)) }}
+        target: ${{ inputs.component == 'all' && fromJSON('["api","web"]') || inputs.component == 'clients' && fromJSON('["admin","widget"]') || fromJSON(format('["{0}"]', inputs.component)) }}
     env:
-      # Keep build summaries without storing per-build record artifacts.
       DOCKER_BUILD_RECORD_UPLOAD: false
+      TARGET: ${{ matrix.target }}
     steps:
+      - name: Require a trusted publication event
+        env:
+          REF_PROTECTED: ${{ github.ref_protected }}
+          PREPARE: ${{ inputs.prepare }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_EVENT_NAME" == push ]]
+          if [[ "$PREPARE" == true ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main && "$REF_PROTECTED" == true ]]
+          else
+            [[ "$GITHUB_REF" == refs/heads/develop || "$GITHUB_REF" == "refs/tags/$TARGET/v"* ]]
+          fi
       - uses: actions/checkout@v5
-      - uses: docker/setup-buildx-action@v4
-        id: buildx
+        with:
+          persist-credentials: false
       - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Publish ${{ matrix.target }} image
+      - name: Look for a trusted build
+        id: lookup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          inputs=$(bash scripts/cd/delivery-inputs.sh "$TARGET")
+          printf '%s\n' "$inputs" >> "$GITHUB_OUTPUT"
+          key=$(sed -n 's/^key=//p' <<< "$inputs")
+          repo="ghcr.io/dazegg/voiceroom-$TARGET"
+          case "$GITHUB_REF" in
+            refs/heads/develop)
+              branch=develop workflow=ci.yml expected_sha=
+              marker="delivery-dev-$TARGET-$key"
+              ;;
+            *)
+              branch=main workflow=prepare-production.yml expected_sha="$GITHUB_SHA"
+              marker="delivery-main-$TARGET-$GITHUB_SHA-$key"
+              ;;
+          esac
+          printf 'reference=%s:build-%s-%s\nmarker=%s\n' "$repo" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$marker" >> "$GITHUB_OUTPUT"
+          digest=$(bash scripts/cd/find-delivery-build.sh "$marker" "$branch" "$workflow" "$expected_sha" "$repo")
+          if [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+            echo "Reusing verified $repo@$digest"
+          fi
+      - uses: docker/setup-buildx-action@v4
+        if: steps.lookup.outputs.digest == ''
+      - name: Build and publish
+        id: build
+        if: steps.lookup.outputs.digest == ''
         uses: docker/build-push-action@v7
         with:
-          builder: ${{ steps.buildx.outputs.name }}
           context: .
           target: ${{ matrix.target }}
+          platforms: linux/amd64
+          build-args: ${{ steps.lookup.outputs.build-args }}
           push: true
-          tags: ghcr.io/dazegg/voiceroom-${{ matrix.target }}:${{ github.sha }}
+          tags: ${{ steps.lookup.outputs.reference }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
-          cache-from: type=gha,scope=${{ matrix.target }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.target }}
+          cache-from: ${{ github.ref_name == 'develop' && format('type=gha,scope=delivery-dev-{0}', matrix.target) || github.event.repository.default_branch == 'main' && format('type=gha,scope=delivery-main-{0}', matrix.target) || '' }}
+          cache-to: ${{ github.ref_type == 'branch' && format('type=gha,mode=max,ignore-error=true,scope=delivery-{0}-{1}', github.ref_name == 'develop' && 'dev' || 'main', matrix.target) || '' }}
+      - name: Record the delivery build digest
+        if: steps.lookup.outputs.digest == '' && github.ref_type == 'branch'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          printf '%s\n' "$DIGEST" > "$RUNNER_TEMP/digest"
+      - uses: actions/upload-artifact@v6
+        if: steps.lookup.outputs.digest == '' && github.ref_type == 'branch'
+        with:
+          name: ${{ steps.lookup.outputs.marker }}
+          path: ${{ runner.temp }}/digest
+          if-no-files-found: error
+          overwrite: true
+      - name: Promote the selected image by digest
+        if: '!inputs.prepare && (matrix.target == ''api'' || matrix.target == ''web'')'
+        env:
+          DIGEST: ${{ steps.lookup.outputs.digest || steps.build.outputs.digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="ghcr.io/dazegg/voiceroom-$TARGET"
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          docker buildx imagetools create --prefer-index=false --tag "$repo:$GITHUB_SHA" "$repo@$DIGEST"
+          printf '%s\n' "$DIGEST" > "$RUNNER_TEMP/$TARGET.digest"
+      - uses: actions/upload-artifact@v6
+        if: '!inputs.prepare && (matrix.target == ''api'' || matrix.target == ''web'')'
+        with:
+          name: ${{ matrix.target }}-image-digest
+          path: ${{ runner.temp }}/${{ matrix.target }}.digest
+          if-no-files-found: error
+          overwrite: true
+      - name: Extract the selected client bundle by digest
+        if: '!inputs.prepare && (matrix.target == ''admin'' || matrix.target == ''widget'')'
+        env:
+          DIGEST: ${{ steps.lookup.outputs.digest || steps.build.outputs.digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          ref="ghcr.io/dazegg/voiceroom-$TARGET@$DIGEST"
+          docker pull --quiet "$ref"
+          container=$(docker create "$ref" /unused)
+          trap 'docker rm "$container" > /dev/null' EXIT
+          mkdir -p client-artifact
+          docker cp "$container:/dist/." client-artifact/
+      - uses: actions/upload-artifact@v6
+        if: '!inputs.prepare && (matrix.target == ''admin'' || matrix.target == ''widget'')'
+        with:
+          name: ${{ matrix.target }}-dist
+          path: client-artifact/
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true

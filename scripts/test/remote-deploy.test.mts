@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const deployScript = path.resolve(import.meta.dirname, '../cd/remote-deploy.sh');
+const maintenanceScript = path.resolve(import.meta.dirname, '../cd/maintain-deploy-host.sh');
 const linuxBash = process.platform === 'linux' && spawnSync('bash', ['-c', 'true']).status === 0;
 const image = (target: string, tag: string) => `ghcr.io/dazegg/voiceroom-${target}:${tag}`;
 const envOf = (tag: string) =>
@@ -20,10 +21,13 @@ function sharedHost(t: TestContext, inventoryFails = false, metadataFails = fals
   const bin = path.join(root, 'bin');
   const stack = path.join(root, 'dev');
   const other = path.join(root, 'prod');
+  const home = path.join(root, 'home');
   const removed = path.join(root, 'removed');
   const pruned = path.join(root, 'pruned');
+  const imageChanges = path.join(root, 'image-changes');
   fs.mkdirSync(bin);
   fs.mkdirSync(stack);
+  fs.mkdirSync(home);
   fs.writeFileSync(path.join(stack, '.env'), `POSTGRES_PASSWORD=x\n${envOf('dev-previous')}`);
 
   // The other stack runs `prod-current`; its newest backup holds the release
@@ -45,12 +49,23 @@ function sharedHost(t: TestContext, inventoryFails = false, metadataFails = fals
 case "$1 $2" in
   'run --rm') if [ "${signaturesMatch}" = true ] || [[ "$*" == *dev-new* ]]; then printf '%064d' 1; else printf '%064d' 2; fi ;;
   'compose exec')
-    case "$*" in *psql*) echo legacy ;; *) echo 'database dump' ;; esac ;;
+    case "$*" in
+      *version.json*) echo '{"version":"123456789"}' ;;
+      *psql*) echo legacy ;;
+      *) echo 'database dump' ;;
+    esac ;;
+  'info --format') echo / ;;
   'ps --all') ${inventoryFails ? 'exit 1' : `printf '%s\\n' ${JSON.stringify(stack)} ${JSON.stringify(other)} ${JSON.stringify(other)} ''`} ;;
   'image ls') printf '%s\\n' ${images.map((name) => JSON.stringify(name)).join(' ')} 'postgres:16-alpine' ;;
-  'image inspect') echo '[{"Config":{"Labels":{}},"RepoDigests":[]}]' ;;
+  'image inspect')
+    if [ "$3" = --format ] && [ "$4" = '{{.Id}}' ]; then
+      printf 'sha256:%064d\\n' 0
+    else
+      echo '[{"Config":{"Labels":{}},"RepoDigests":[]}]'
+    fi ;;
+  'pull --quiet'|'tag '*) printf '%s\\n' "$*" >> ${JSON.stringify(imageChanges)} ;;
   'image rm') shift 2; printf '%s\\n' "$@" >> ${JSON.stringify(removed)} ;;
-  'image prune') printf '%s\\n' "$*" >> ${JSON.stringify(pruned)} ;;
+  'image prune'|'builder prune') printf '%s\\n' "$*" >> ${JSON.stringify(pruned)} ;;
 esac
 exit 0
 `,
@@ -94,15 +109,46 @@ exec /bin/grep "$@"
     );
   }
 
-  const run = () =>
+  const env = { ...process.env, HOME: home, PATH: [bin, process.env.PATH ?? ''].join(path.delimiter) };
+  const run = (...digests: string[]) =>
     spawnSync(
       '/bin/bash',
-      [deployScript, stack, 'new-commit', image('api', 'dev-new'), image('worker', 'dev-new'), image('web', 'dev-new')],
-      { env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}` }, encoding: 'utf8' }
+      [
+        deployScript,
+        stack,
+        'new-commit',
+        image('api', 'dev-new'),
+        image('worker', 'dev-new'),
+        image('web', 'dev-new'),
+        'all',
+        ...digests
+      ],
+      { env, encoding: 'utf8' }
+    );
+  const maintain = () => spawnSync('/bin/bash', [maintenanceScript], { env, encoding: 'utf8' });
+  const maintainDuringDeployment = () =>
+    spawnSync(
+      '/bin/bash',
+      [
+        '-c',
+        'mkdir -p "$HOME/.cache/voiceroom" && flock "$HOME/.cache/voiceroom/deploy.lock" /bin/bash "$1"',
+        '--',
+        maintenanceScript
+      ],
+      { env, encoding: 'utf8' }
     );
   const removedImages = () => (fs.existsSync(removed) ? fs.readFileSync(removed, 'utf8').trim().split('\n') : []);
-  const pruneCommands = () => fs.readFileSync(pruned, 'utf8').trim().split('\n');
-  return { run, removedImages, pruneCommands, env: () => fs.readFileSync(path.join(stack, '.env'), 'utf8') };
+  const pruneCommands = () => (fs.existsSync(pruned) ? fs.readFileSync(pruned, 'utf8').trim().split('\n') : []);
+  const imageCommands = () => fs.readFileSync(imageChanges, 'utf8').trim().split('\n');
+  return {
+    run,
+    maintain,
+    maintainDuringDeployment,
+    removedImages,
+    pruneCommands,
+    imageCommands,
+    env: () => fs.readFileSync(path.join(stack, '.env'), 'utf8')
+  };
 }
 
 test(
@@ -202,34 +248,43 @@ test(
   }
 );
 
-test(
-  "a rollout keeps another stack's current and previous release images on a shared host",
-  { skip: !linuxBash },
-  (t) => {
-    const host = sharedHost(t);
-    const result = host.run();
-    assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /^deployed new-commit$/m);
-    assert.deepEqual(host.pruneCommands(), ['image prune -f --filter until=72h']);
-    assert.deepEqual(
-      host.removedImages().sort(),
-      ['dev-older', 'prod-older'].flatMap((tag) => ['api', 'worker', 'web'].map((target) => image(target, tag))).sort()
-    );
-  }
-);
+test("scheduled maintenance preserves both stacks' current and previous release images", { skip: !linuxBash }, (t) => {
+  const host = sharedHost(t);
+  const result = host.run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^deployed new-commit$/m);
+  assert.deepEqual(host.pruneCommands(), []);
+  assert.deepEqual(host.removedImages(), []);
+  const maintenance = host.maintain();
+  assert.equal(maintenance.status, 0, maintenance.stderr);
+  assert.deepEqual(host.pruneCommands(), ['image prune -f --filter until=72h', 'builder prune -af --filter until=72h']);
+  assert.deepEqual(
+    host.removedImages().sort(),
+    ['dev-older', 'prod-older'].flatMap((tag) => ['api', 'worker', 'web'].map((target) => image(target, tag))).sort()
+  );
+});
 
 test('a failed host inventory skips tagged-image cleanup', { skip: !linuxBash }, (t) => {
   const host = sharedHost(t, true);
-  const result = host.run();
+  const result = host.maintain();
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stderr, /skipping tagged-image cleanup/);
   assert.deepEqual(host.removedImages(), []);
-  assert.deepEqual(host.pruneCommands(), ['image prune -f --filter until=72h']);
+  assert.deepEqual(host.pruneCommands(), ['image prune -f --filter until=72h', 'builder prune -af --filter until=72h']);
+});
+
+test('maintenance skips while the shared deployment lock is held', { skip: !linuxBash }, (t) => {
+  const host = sharedHost(t);
+  const result = host.maintainDuringDeployment();
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Skipping Docker maintenance/);
+  assert.deepEqual(host.removedImages(), []);
+  assert.deepEqual(host.pruneCommands(), []);
 });
 
 test('unreadable neighboring release metadata skips tagged-image cleanup', { skip: !linuxBash }, (t) => {
   const host = sharedHost(t, false, true);
-  const result = host.run();
+  const result = host.maintain();
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stderr, /skipping tagged-image cleanup/);
   assert.deepEqual(host.removedImages(), []);
@@ -242,4 +297,22 @@ test('only identical gate signatures reuse the running image', { skip: !linuxBas
     assert.equal(result.status, 0, result.stderr);
     assert.ok(host.env().includes('VOICEROOM_GATE_IMAGE=' + (matches ? image('api', 'dev-previous') : '') + '\n'));
   }
+});
+
+test('a rollout pulls verified manifests by digest and preserves local rollback tags', { skip: !linuxBash }, (t) => {
+  const host = sharedHost(t);
+  const apiDigest = 'sha256:' + 'a'.repeat(64);
+  const webDigest = 'sha256:' + 'b'.repeat(64);
+  const imageId = 'sha256:' + '0'.repeat(64);
+  const result = host.run(apiDigest, webDigest);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^deployed Web version 123456789$/m);
+  assert.deepEqual(host.imageCommands(), [
+    'pull --quiet ghcr.io/dazegg/voiceroom-api@' + apiDigest,
+    'tag ' + imageId + ' ' + image('api', 'dev-new'),
+    'pull --quiet ' + image('worker', 'dev-new'),
+    'pull --quiet ghcr.io/dazegg/voiceroom-web@' + webDigest,
+    'tag ' + imageId + ' ' + image('web', 'dev-new')
+  ]);
+  assert.equal(host.env().includes('VOICEROOM_WEB_IMAGE=' + image('web', 'dev-new')), true);
 });

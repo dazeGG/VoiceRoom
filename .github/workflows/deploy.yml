@@ -37,6 +37,11 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: '*-image-digest'
+          merge-multiple: true
+          path: ${{ runner.temp }}/image-digests
 
       - name: Trust the deploy host
         env:
@@ -70,8 +75,17 @@ jobs:
           install -m 600 /dev/null "$key"
           printf '%s\n' "$SSH_KEY" > "$key"
           api_image="$IMAGE_PREFIX-api:$GITHUB_SHA"
+          api_digest='' web_digest=''
+          if [[ "$COMPONENT" != web ]]; then
+            api_digest=$(cat "$RUNNER_TEMP/image-digests/api.digest")
+            [[ "$api_digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          fi
+          if [[ "$COMPONENT" != api ]]; then
+            web_digest=$(cat "$RUNNER_TEMP/image-digests/web.digest")
+            [[ "$web_digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          fi
           args="$(printf '%q ' "$DEPLOY_PATH" "$GITHUB_SHA" \
-            "$api_image" "$api_image" "$IMAGE_PREFIX-web:$GITHUB_SHA" "$COMPONENT")"
+            "$api_image" "$api_image" "$IMAGE_PREFIX-web:$GITHUB_SHA" "$COMPONENT" "$api_digest" "$web_digest")"
           ssh -i "$key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
             "$SSH_USER@$SSH_HOST" "env REQUIRE_PERSISTENT_LOGS=$REQUIRE_PERSISTENT_LOGS bash -s -- $args" < scripts/cd/remote-deploy.sh | tee "$RUNNER_TEMP/rollout.log"
           # A rollout that stops early can still exit 0; only the final marker counts.
@@ -82,16 +96,21 @@ jobs:
 
       - name: Check the public release endpoint
         env:
-          PUBLIC_URL: ${{ inputs.component == 'all' && format('{0}/api/healthz', inputs.url) || inputs.url }}
+          COMPONENT: ${{ inputs.component }}
+          PUBLIC_URL: ${{ inputs.url }}
         shell: bash
         run: |
           set -euo pipefail
-          for _ in {1..12}; do
-            if curl -fsSL --max-time 10 -o /dev/null -- "$PUBLIC_URL"; then
-              echo
-              exit 0
-            fi
-            sleep 5
-          done
-          echo "::error::$PUBLIC_URL did not answer after the rollout"
-          exit 1
+          if [[ "$COMPONENT" == all ]]; then
+            bash scripts/cd/probe-public-release.sh "${PUBLIC_URL%/}/api/healthz" health
+          elif [[ "$COMPONENT" == api ]]; then
+            bash scripts/cd/probe-public-release.sh "$PUBLIC_URL" health
+          elif [[ "$COMPONENT" == web ]]; then
+            bash scripts/cd/probe-public-release.sh "$PUBLIC_URL" http
+          fi
+          if [[ "$COMPONENT" != api ]]; then
+            version=$(sed -n 's/^deployed Web version //p' "$RUNNER_TEMP/rollout.log")
+            [[ "$version" =~ ^[0-9]+$ ]]
+            origin=$(sed -E 's#^(https://[^/]+).*$#\1#' <<< "$PUBLIC_URL")
+            bash scripts/cd/probe-public-release.sh "$origin/_app/version.json" version "$version"
+          fi
