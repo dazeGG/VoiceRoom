@@ -173,6 +173,8 @@ erasure or in scheduled cleanup after materialization covers the cutoff.
 
 ## Daily voice quality
 
+See the [voice quality and diagnostics plan](VOICE_QUALITY_PLAN.md) for proposed changes to staff summaries, measurement and incident investigation.
+
 Each Moscow date has all-stay totals and separate rows for each observed
 client, media region and room category combination. Desktop app, browser
 and mobile are separate client kinds. Mobile apps and mobile browsers share
