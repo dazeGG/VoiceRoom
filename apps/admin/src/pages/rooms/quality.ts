@@ -32,3 +32,15 @@ export function qualityLong(quality: VoiceQuality): string {
 }
 
 export const qualityAlarming = (quality: VoiceQuality) => qualityShares(quality).bad >= BAD_SHARE_ALARM_PCT;
+
+/** Legacy participant-minute classifications are signals, not a diagnosis. */
+export function callSummary(call: Pick<RoomCall, 'stays'>): string {
+  const minutes = call.stays.flatMap((stay) => stay.minutes ?? []).filter((minute) => minute.level !== null);
+  if (!minutes.length) return 'Недостаточно данных о связи';
+  const flagged = minutes.reduce((sum, minute) => sum + minute.polls.unstable + minute.polls.bad, 0);
+  const total = minutes.reduce((sum, minute) => sum + minute.polls.good + minute.polls.unstable + minute.polls.bad, 0);
+  if (!total) return 'Недостаточно данных о связи';
+  return flagged
+    ? `Сигналы для проверки: ${flagged} из ${total} наблюдений; охват неизвестен`
+    : `Сигналов не обнаружено: ${total} наблюдений; охват неизвестен`;
+}

@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue';
+import { Disclosure } from '@voiceroom/ui-kit/components';
 import { ArrowUpRight, ChevronDown, ChevronRight } from '@lucide/vue';
 import type { RoomCall } from '@voiceroom/shared/contracts/admin';
 import { formatClock, formatCount, formatDayHeading, formatDuration, formatPeople, plural } from '../../format.ts';
 import { getAvatarPresentation } from '@voiceroom/ui/avatar-presentation';
-import { AvatarStack, Button, IconButton } from '../../ui';
+import { AvatarStack, Button, IconButton, Pill } from '../../ui';
+import { useCan } from '../../staff.store.ts';
 import ServerRegion from '../../ui/ServerRegion.vue';
 import type { OriginPick } from './call-filters.ts';
 import CallPeople from './CallPeople.vue';
-import QualityCell from './QualityCell.vue';
-import { qualityOfCall } from './quality.ts';
+import { callSummary } from './quality.ts';
 import RoomTitle from './RoomTitle.vue';
 import { matchedPeople, peopleOf } from './room-bits.ts';
 import { startOfDay } from './days.ts';
@@ -29,6 +30,7 @@ const emit = defineEmits<{
   openAccount: [accountId: string];
 }>();
 const uid = useId();
+const canFeedback = useCan('stats.view');
 
 function rowOf(call: RoomCall) {
   const people = peopleOf(call);
@@ -143,7 +145,12 @@ const days = computed(() => {
               <div v-if="showRegion" role="group" :aria-labelledby="uid + '-' + day + '-server'">
                 <ServerRegion :region="call.mediaRegion" />
               </div>
-              <QualityCell :quality="qualityOfCall(call)" />
+              <span
+                >{{ callSummary(call) }}
+                <Pill v-if="canFeedback && call.badFeedback" tone="danger" compact
+                  >Плохие отзывы: {{ call.badFeedback }}</Pill
+                ></span
+              >
               <IconButton
                 :label="`Подробно о звонке ${when}`"
                 :size="28"
@@ -153,7 +160,10 @@ const days = computed(() => {
               /></IconButton>
             </div>
             <div v-if="open.has(call.id)" :id="uid + '-' + call.id" class="admin-call-list__detail">
-              <CallPeople :call="call" :pick="pick" @open-account="emit('openAccount', $event)" />
+              <CallPeople :call="call" :pick="pick" neutral @open-account="emit('openAccount', $event)" />
+              <Disclosure title="Технические подробности">
+                <CallPeople :call="call" :pick="pick" @open-account="emit('openAccount', $event)" />
+              </Disclosure>
             </div>
           </li>
         </ul>
