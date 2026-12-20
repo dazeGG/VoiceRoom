@@ -147,7 +147,12 @@ export const NativeVoiceTelemetry = Type.Object({
 export type NativeVoiceTelemetry = Static<typeof NativeVoiceTelemetry>;
 
 /** Native receive counts cover all selected microphones without per-speaker attribution. */
-export const NativeHeardPoll = Type.Pick(HeardPoll, ['concealedSamples', 'gaps']);
+export const NativeHeardPoll = Type.Object({
+  concealedSamples: HeardPoll.properties.concealedSamples,
+  gaps: HeardPoll.properties.gaps,
+  /** Total audio samples across the measured native receive streams, including concealment. Omitted when unknown. */
+  playedSamples: Type.Optional(PollCount)
+});
 export type NativeHeardPoll = Static<typeof NativeHeardPoll>;
 
 /** How the media reaches the server: UDP, TCP, or through a TURN relay. */

@@ -4,7 +4,7 @@ import { isLiveKitOnlyIdentity } from '@voiceroom/shared/validation';
 import { mediaOwnerIdentity, mediaPeerId } from '../core/media-owners';
 import { skipReceiveCompanion, syncNativeOwner } from './native-voice-owner';
 import { state } from '../core/room-runtime.store';
-import { nativeReceiveRoute } from '../core/native-receive-route';
+import { nativeReceiveRoute, setNativeReceiveRouteActive } from '../core/native-receive-route';
 import {
   getParticipantAudioPreference,
   getParticipantAudioPreferenceKey,
@@ -63,6 +63,7 @@ interface ReceiveSession {
   updating: boolean;
   dirty: boolean;
   stats?: NativeVoiceStats;
+  qualityStats?: NativeVoiceStats;
   deltas: VoiceDeltas;
   outputMissing?: boolean;
   outputLossTimer?: Timer;
@@ -469,6 +470,10 @@ async function reconcile(current: ReceiveSession): Promise<void> {
         delete current.stats;
         current.progressed = false;
       }
+      if (tracksChanged && current.phase === 'active') {
+        delete current.qualityStats;
+        current.deltas = emptyVoiceDeltas();
+      }
       current.applied = settings;
     }
   } catch {
@@ -576,7 +581,13 @@ function onEvent(current: ReceiveSession, event: NativeVoiceEvent): void {
       break;
     case 'stats': {
       const before = current.stats;
-      if (current.phase === 'active' && before) accumulateVoiceDeltas(current.deltas, event, before);
+      if (current.phase === 'active' && current.connected) {
+        const baseline = current.qualityStats;
+        if (!baseline || event.at > baseline.at) {
+          if (baseline) accumulateVoiceDeltas(current.deltas, event, baseline);
+          current.qualityStats = event;
+        }
+      }
       if (!current.connected && current.phase !== 'active') break;
       current.stats = event;
       const received = (event.totalSamplesReceived ?? 0) > (before?.totalSamplesReceived ?? 0);
@@ -592,6 +603,10 @@ function onEvent(current: ReceiveSession, event: NativeVoiceEvent): void {
     }
     case 'transport': {
       current.connected = event.state === 'connected';
+      if (!current.connected) {
+        delete current.qualityStats;
+        current.deltas = emptyVoiceDeltas();
+      }
       if (current.phase !== 'active') {
         delete current.stats;
         current.progressed = false;
@@ -660,7 +675,7 @@ function resetStatsTimer(current: ReceiveSession): void {
 }
 
 function suspendBrowserVoice(): void {
-  nativeReceiveRoute.active = true;
+  setNativeReceiveRouteActive(true);
   for (const peer of state.peers.values()) {
     if (peer.isLocal || peer.id === state.peerId) continue;
     removeAudioElements(peer);
@@ -719,7 +734,7 @@ function stopReceive(current: ReceiveSession, reason?: NativeVoiceFallbackReason
     if (restoring !== current) return;
     restoring = undefined;
     if (current.phase === 'active') {
-      nativeReceiveRoute.active = false;
+      setNativeReceiveRouteActive(false);
       for (const peer of state.peers.values()) setParticipantSpeaking(peer, false);
       syncLiveKitVoiceSubscriptions();
     }
@@ -769,7 +784,7 @@ export function resetNativeVoiceReceive(): void {
   mediaReplacementPending = false;
   telemetry = undefined;
   restoring = undefined;
-  nativeReceiveRoute.active = false;
+  setNativeReceiveRouteActive(false);
   setBrowserVoiceHandoffMuted(false);
   const current = session;
   if (!current) return;

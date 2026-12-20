@@ -1080,7 +1080,7 @@ test.each(['on', 'default'] as const)('switching from off to %s waits for the ne
   expect(send.mock.lastCall?.[1]).toMatchObject({ nativeVoicePreference: 'off' });
 });
 
-test('voice poll counts a native reset followed by growth beyond the prior poll and preserves browser screen audio', async () => {
+test('native polls measure coverage after handoff and resets, and preserve browser screen audio', async () => {
   const call = await loadReceive();
   const stats = await import('@voiceroom/call/engine/room/stats');
   const report = vi.spyOn(call.ports.transport.realtime, 'reportPoll').mockImplementation(() => {});
@@ -1089,6 +1089,10 @@ test('voice poll counts a native reset followed by growth beyond the prior poll 
   await flush();
   expect(report.mock.lastCall?.[0].receiveEngine).toBe('browser');
   await call.activate();
+  call.stats(48_000, { silentConcealedSamples: 0 });
+  await vi.advanceTimersByTimeAsync(1_900);
+  expect(report.mock.lastCall?.[0]).toMatchObject({ receiveEngine: 'native', heard: [] });
+  expect(report.mock.lastCall?.[0].nativeHeard).toBeUndefined();
   call.stats(96_000, {
     jitterBufferDelaySeconds: 960,
     concealedSamples: 300,
@@ -1100,11 +1104,12 @@ test('voice poll counts a native reset followed by growth beyond the prior poll 
     receiveEngine: 'native',
     nativeVoice: { started: true, handedOff: true },
     jitterBufferMs: 20,
-    nativeHeard: { concealedSamples: 200, gaps: 3 },
+    nativeHeard: { playedSamples: 48_000, concealedSamples: 200, gaps: 3 },
     heard: []
   });
-  call.stats(0);
+  call.stats(0, { silentConcealedSamples: 0 });
   call.stats(144_000, {
+    at: Date.now() + 1,
     jitterBufferDelaySeconds: 4_320,
     concealedSamples: 1_680,
     silentConcealedSamples: 240,
@@ -1114,8 +1119,24 @@ test('voice poll counts a native reset followed by growth beyond the prior poll 
   expect(report.mock.lastCall?.[0]).toMatchObject({
     receiveEngine: 'native',
     jitterBufferMs: 30,
-    nativeHeard: { concealedSamples: 1_440, gaps: 8 }
+    nativeHeard: { playedSamples: 144_000, concealedSamples: 1_440, gaps: 8 }
   });
+  call.stats(192_000, {
+    jitterBufferDelaySeconds: 5_760,
+    concealedSamples: 1_680,
+    silentConcealedSamples: 240,
+    concealmentEvents: 8
+  });
+  call.stats(96_000, { at: Date.now() - 3_000, concealedSamples: 300, silentConcealedSamples: 100 });
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(report.mock.lastCall?.[0]).toMatchObject({
+    receiveEngine: 'native',
+    nativeHeard: { playedSamples: 48_000, concealedSamples: 0, gaps: 0 }
+  });
+  call.stats(240_000, { jitterBufferDelaySeconds: 7_200, concealedSamples: 2_000, concealmentEvents: 9 });
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(report.mock.lastCall?.[0].receiveEngine).toBe('native');
+  expect(report.mock.lastCall?.[0].nativeHeard).toBeUndefined();
   call.emit({ kind: 'fault', code: 'device_lost' });
   await vi.advanceTimersByTimeAsync(3000);
   expect(report.mock.lastCall?.[0]).toMatchObject({ receiveEngine: 'browser', jitterBufferMs: null });
