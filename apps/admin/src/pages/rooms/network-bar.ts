@@ -7,7 +7,6 @@
 import type { VoiceMinute, VoiceMinuteHeard } from '@voiceroom/shared/contracts/admin';
 import { VOICE_CAUSES, type NetworkLevel, type NetworkPoint, type VoiceCause } from '@voiceroom/shared/contracts/rooms';
 import { formatClock, formatCount, formatMs, formatPercent } from '../../format.ts';
-import { POLL_SECONDS, troubleSeconds } from '../call/verdict.ts';
 
 export const NETWORK_LABELS: Record<NetworkLevel, string> = {
   good: 'голос в порядке',
@@ -91,15 +90,15 @@ export const stayStretches = (span: { from: number; to: number }, voice: StayVoi
 
 const TRANSPORT_LABELS: Record<string, string> = { relay: 'через ретранслятор', tcp: 'через TCP' };
 
-/** How long a minute's trouble lasted and what it was most: a minute can be good and still have had some. */
+/** Count warning polls, including those inside a good minute. */
 function troubleOf({ causes, polls }: VoiceMinute): string | null {
-  const seconds = troubleSeconds(polls);
-  if (seconds === 0) return null;
+  const flagged = polls.unstable + polls.bad;
+  if (flagged === 0) return null;
   const cause = causes
     ? VOICE_CAUSES.reduce((most, one) => (causes[one] > causes[most] ? one : most), VOICE_CAUSES[0])
     : null;
-  const all = (polls.good + polls.unstable + polls.bad) * POLL_SECONDS;
-  return `сбои ${formatCount(seconds)} с из ${formatCount(all)} с${cause ? `: ${CAUSE_LABELS[cause]}` : ''}`;
+  const all = polls.good + polls.unstable + polls.bad;
+  return `отмечено наблюдений ${formatCount(flagged)} из ${formatCount(all)}${cause ? `: ${CAUSE_LABELS[cause]}` : ''}`;
 }
 
 /** One side of a minute: over everyone's speech, and the worst 15 seconds of any one speaker where it stands out. */

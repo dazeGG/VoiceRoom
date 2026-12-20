@@ -17,6 +17,7 @@ const props = defineProps<{
   sharedKeys?: ReadonlySet<string>;
   wide?: boolean;
   pick?: OriginPick | undefined;
+  neutral?: boolean;
 }>();
 const emit = defineEmits<{ openAccount: [accountId: string]; select: [personKey: string] }>();
 const people = computed(() =>
@@ -45,12 +46,12 @@ const share = (at: number) =>
       <span v-if="$slots.axis" role="columnheader"><slot name="axis" /></span>
       <span v-else class="admin-call-people__span" role="columnheader">
         <span class="admin-rooms-mono">{{ formatClock(call.startedAt) }}</span>
-        <NetworkLegend />
+        <NetworkLegend v-if="!neutral" />
         <span class="admin-rooms-mono">{{ formatClock(call.endedAt) }}</span>
       </span>
       <span role="columnheader" class="admin-rooms-end">Сколько</span>
-      <span role="columnheader">Откуда</span>
-      <span role="columnheader">Метки</span>
+      <span v-if="!neutral" role="columnheader">Откуда</span>
+      <span v-if="!neutral" role="columnheader">Метки</span>
     </div>
     <div
       v-for="person in people"
@@ -103,8 +104,16 @@ const share = (at: number) =>
         class="admin-call-bar"
         :aria-label="person.spans.map((span) => `${formatClock(span.from)}–${formatClock(span.to)}`).join(', ')"
       >
+        <template v-if="neutral"
+          ><span
+            v-for="span in person.spans"
+            :key="span.from"
+            class="admin-call-people__presence"
+            :style="{ left: share(span.from) + '%', width: Math.max(1, share(span.to) - share(span.from)) + '%' }"
+        /></template>
         <NetworkSpan
           v-for="span in person.spans"
+          v-else
           :key="span.from"
           :from="span.from"
           :to="span.to"
@@ -115,10 +124,10 @@ const share = (at: number) =>
       <span role="cell" class="admin-call-people__total admin-rooms-end admin-rooms-mono">{{
         formatDuration(person.total)
       }}</span>
-      <span role="cell" class="admin-call-people__origin">
+      <span v-if="!neutral" role="cell" class="admin-call-people__origin">
         <Origin :seat="person.seat" part="line" />
       </span>
-      <span role="cell">
+      <span v-if="!neutral" role="cell">
         <Origin
           :seat="person.seat"
           part="codes"
