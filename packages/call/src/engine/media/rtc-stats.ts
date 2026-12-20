@@ -5,7 +5,6 @@
 import { isRecord } from '@voiceroom/shared/guards';
 
 export const counterGrowth = (now: number, before: number) => (now >= before ? now - before : now);
-export const speechConcealment = (concealed = 0, silent = 0) => Math.max(0, concealed - silent);
 
 export interface RtcStat {
   readonly id: string;
@@ -15,6 +14,7 @@ export interface RtcStat {
   readonly kind: string | undefined;
   readonly mediaType: string | undefined;
   readonly codecId: string | undefined;
+  readonly ssrc: number | undefined;
   readonly packetsLost: number | undefined;
   readonly packetsReceived: number | undefined;
   readonly packetsSent: number | undefined;
@@ -164,6 +164,7 @@ function toRtcStat(value: unknown): RtcStat | null {
     packetsLost: number('packetsLost'),
     packetsReceived: number('packetsReceived'),
     packetsSent: number('packetsSent'),
+    ssrc: counter('ssrc'),
     totalSamplesDuration: nonnegative('totalSamplesDuration'),
     synthesizedSamplesDuration: nonnegative('synthesizedSamplesDuration'),
     synthesizedSamplesEvents: counter('synthesizedSamplesEvents'),

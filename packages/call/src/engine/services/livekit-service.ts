@@ -26,6 +26,7 @@ import { microphoneRedMismatch, setCallPeerTakesRed } from './livekit/local-publ
 import { useStartUiStore } from '../core/start-ui.store';
 import { state } from '../core/room-runtime.store';
 import { setVoiceConnectionStatus } from '../ui/status';
+import { resetPeerLatencyBaselines } from '../room/stats';
 import { showToast } from '../ui/toast';
 import { queueAudioUnlock, syncRemoteAudioPlayback } from './media-playback-service';
 import { loadLiveKitClient } from '../media/livekit-runtime';
@@ -380,6 +381,7 @@ async function bindLiveKitRoomEvents(room: Room, isCurrent: () => boolean): Prom
   });
   room.on(RoomEvent.Reconnecting, () => {
     if (!current()) return;
+    resetPeerLatencyBaselines();
     reconcileGeneration.invalidate();
     notifyLiveKitReconnecting();
     if (state.joined) recordReconnect();
@@ -387,6 +389,7 @@ async function bindLiveKitRoomEvents(room: Room, isCurrent: () => boolean): Prom
   });
   room.on(RoomEvent.Reconnected, () => {
     if (!current()) return;
+    resetPeerLatencyBaselines();
     void republishCallRoomE2ee(room);
     const generation = reconcileGeneration.capture();
     if (state.joined || state.connecting) setVoiceConnectionStatus('connected');
@@ -400,6 +403,7 @@ async function bindLiveKitRoomEvents(room: Room, isCurrent: () => boolean): Prom
   });
   room.on(RoomEvent.Disconnected, () => {
     if (!current()) return;
+    resetPeerLatencyBaselines();
     reconcileGeneration.invalidate();
     if (state.joined) {
       recordReconnect();

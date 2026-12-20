@@ -1,5 +1,6 @@
 import type { NativeVoiceStats } from '../desktop-capabilities';
-import { counterGrowth, speechConcealment } from './rtc-stats';
+import { advanceReceivePath } from '../core/native-receive-route';
+import { monotonicDelta, recoveryDelta } from './voice-interval';
 
 export interface VoiceDeltas {
   playedSamples: number;
@@ -14,21 +15,23 @@ export function emptyVoiceDeltas(): VoiceDeltas {
 }
 
 export function accumulateVoiceDeltas(deltas: VoiceDeltas, now: NativeVoiceStats, before: NativeVoiceStats): void {
-  const emitted = counterGrowth(now.jitterBufferEmittedCount, before.jitterBufferEmittedCount);
-  deltas.bufferSamples += emitted;
-  deltas.bufferSeconds +=
-    now.jitterBufferEmittedCount < before.jitterBufferEmittedCount
-      ? now.jitterBufferDelaySeconds
-      : counterGrowth(now.jitterBufferDelaySeconds, before.jitterBufferDelaySeconds);
-  deltas.playedSamples +=
-    !now.totalSamplesReceived || before.totalSamplesReceived === undefined
+  const emitted = monotonicDelta(now.jitterBufferEmittedCount, before.jitterBufferEmittedCount);
+  if (emitted === undefined) return;
+  const delay = monotonicDelta(now.jitterBufferDelaySeconds, before.jitterBufferDelaySeconds);
+  if (delay !== undefined && emitted > 0) {
+    deltas.bufferSamples += emitted;
+    deltas.bufferSeconds += delay;
+  }
+  // Older helpers only expose emitted samples. Keep one denominator for both endpoints.
+  const played =
+    now.totalSamplesReceived === undefined && before.totalSamplesReceived === undefined
       ? emitted
-      : counterGrowth(now.totalSamplesReceived, before.totalSamplesReceived);
-  deltas.concealedSamples += counterGrowth(
-    speechConcealment(now.concealedSamples, now.silentConcealedSamples),
-    speechConcealment(before.concealedSamples, before.silentConcealedSamples)
-  );
-  deltas.gaps += counterGrowth(now.concealmentEvents, before.concealmentEvents);
+      : monotonicDelta(now.totalSamplesReceived, before.totalSamplesReceived);
+  const recovery = recoveryDelta(now, before, played, 'native');
+  if (!played || !recovery) return;
+  deltas.playedSamples += played;
+  deltas.concealedSamples += recovery.concealedSamples;
+  deltas.gaps += recovery.gaps;
 }
 
 // An exclusive owner has no browser RTCPeerConnection. Only report samples
@@ -36,16 +39,21 @@ export function accumulateVoiceDeltas(deltas: VoiceDeltas, now: NativeVoiceStats
 let active: { id: string; previous?: NativeVoiceStats; deltas?: VoiceDeltas } | undefined;
 
 export function beginOwnerPlayout(id: string): void {
-  if (id) active = { id };
+  if (!id) return;
+  advanceReceivePath();
+  active = { id };
 }
 
 export function endOwnerPlayout(id: string): void {
-  if (active?.id === id) active = undefined;
+  if (active?.id !== id) return;
+  advanceReceivePath();
+  active = undefined;
 }
 
 export function observeOwnerPlayout(id: string, sample: NativeVoiceStats): void {
   if (!active || active.id !== id) return;
   if (active.previous) {
+    if (sample.at <= active.previous.at) return;
     active.deltas ??= emptyVoiceDeltas();
     accumulateVoiceDeltas(active.deltas, sample, active.previous);
   }
