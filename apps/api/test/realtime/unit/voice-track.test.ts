@@ -91,6 +91,23 @@ const told = (changes: { peer: Peer; verdict: unknown }[]) =>
 
 const T = Date.UTC(2026, 9, 31, 12, 0, 10);
 
+test('shadow comparisons are private to the listener and never change the live verdict', () => {
+  const peers = room('a', 'b');
+  const listener = peer(peers, 'a');
+  const speaker = peer(peers, 'b');
+  noteVoiceReport(peers, listener, poll([heard('b')]), T);
+  const changes = noteVoiceReport(peers, listener, poll([heard('b', 10)]), T + 3000);
+  assert.deepEqual(told(changes), { a: { level: 'unstable', cause: 'hears_badly' } });
+  const evidence = listener.voice?.minutes[0]?.shadow;
+  assert.equal(evidence?.candidate, 1);
+  assert.equal(evidence?.both, 1);
+  assert.equal(speaker.voice?.minutes[0]?.shadow, undefined);
+  listener.voice = rejoinedVoice(listener.voice);
+  noteVoiceReport(peers, listener, poll([heard('b', 10)]), T + 6000);
+  assert.equal(evidence?.unknown, 2);
+  assert.equal(evidence?.candidate, 1);
+});
+
 test('desktop memory sums, counts and peaks are independent per minute and per process type', () => {
   const peers = room('self');
   const self = peer(peers, 'self');

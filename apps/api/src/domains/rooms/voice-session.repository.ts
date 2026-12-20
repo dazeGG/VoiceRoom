@@ -23,6 +23,7 @@ import type {
   VoiceTransport
 } from '@voiceroom/shared/contracts/realtime';
 import type { HeardCounts } from '@voiceroom/shared/voice-quality';
+import type { ShadowMinute } from '@voiceroom/shared/voice-shadow';
 import { kyselyOn, type Database } from '../../platform/db/kysely.ts';
 import { classifyHistoryRoom } from './room-classification.policy.ts';
 
@@ -57,6 +58,7 @@ export type VoiceMinuteSample = {
   memory?: MinuteMemory | undefined;
   windowPolls?: Record<AppWindowState, number> | undefined;
   playout?: PlayoutPoll | undefined;
+  shadow?: ShadowMinute | undefined;
 };
 
 /** The most of a minute's windows of one speaker: each number is the highest it saw, not always of the same window. */
@@ -314,6 +316,7 @@ function sampleRow(stayId: string, minute: VoiceMinuteSample) {
   return {
     stay_id: stayId,
     at: new Date(minute.at),
+    shadow: minute.shadow ?? null,
     polls_good: int(minute.polls.good),
     polls_unstable: int(minute.polls.unstable),
     polls_bad: int(minute.polls.bad),

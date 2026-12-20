@@ -1215,6 +1215,7 @@ export interface VoiceSessionSamples {
   receive_engine: string | null;
   rtt_ms_sum: Generated<number>;
   rtt_polls: Generated<number>;
+  shadow: Json | null;
   stay_id: string;
   transport: string | null;
   uplink_lost: Generated<number>;
