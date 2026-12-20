@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import VoiceDiagnostics from './call/VoiceDiagnostics.vue';
 import { computed, ref } from 'vue';
 import { Disclosure } from '@voiceroom/ui-kit/components';
 import { useCan } from '../staff.store.ts';
@@ -222,6 +223,7 @@ function spanStyle(from: number, to: number, call: RoomCall) {
 
       <CallFeedback v-if="canFeedback && data.feedback" :entries="data.feedback" />
       <p>{{ callSummary(currentCall) }}</p>
+      <VoiceDiagnostics v-if="call.kind === 'finished'" :key="call.callId" kind="callId" :id="call.callId" />
 
       <Disclosure title="Технические подробности">
         <Stats label="Цифры звонка" class="admin-stats--figures">
