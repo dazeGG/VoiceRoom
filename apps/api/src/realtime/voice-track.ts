@@ -33,6 +33,7 @@ import type {
   WorstWindow
 } from '../domains/rooms/voice-session.repository.ts';
 import { recordNativeVoice } from '../lib/metrics.ts';
+import { createVoiceShadow, newShadowMinute } from '@voiceroom/shared/voice-shadow';
 
 type VoicePoll = ClientCommands['room.voice.report'];
 type Uplink = VoiceMinuteSample['uplink'];
@@ -81,6 +82,7 @@ export interface PeerVoice {
   nativeVoice?: NativeVoiceTelemetry;
   /** When its microphone last went on or off. */
   micChangedAt?: number | undefined;
+  shadow?: ReturnType<typeof createVoiceShadow> | undefined;
 }
 
 /** What the runtime needs of a room and its peers. */
@@ -424,6 +426,17 @@ export function noteVoiceReport<Peer extends VoicePeer>(
   }
 
   const changes = judgeRoom(peers, at);
+  if (minute) {
+    const observe = (voice.shadow ??= createVoiceShadow());
+    observe((minute.shadow ??= newShadowMinute()), {
+      at,
+      legacy: voice.verdict,
+      heard: polled.values(),
+      ...(poll.receiveEngine === 'native' ? { native: poll.nativeHeard ?? null } : {}),
+      captureInterrupted: !!(poll.mic?.reopens || poll.mic?.replacements),
+      outputInterrupted: (poll.playout?.synthesizedSeconds ?? 0) > 0
+    });
+  }
   if (minute && voice.verdict) {
     minute.polls[voice.verdict.level] += 1;
     if (voice.verdict.cause) {
@@ -469,7 +482,7 @@ export function refreshVoice<Peer extends VoicePeer>(peers: ReadonlyMap<string, 
 
 /** A rejoining peer keeps its minutes; its new socket is told the verdict afresh. */
 export function rejoinedVoice(voice: PeerVoice | undefined): PeerVoice | undefined {
-  return voice && { ...voice, rttPolls: [], told: undefined };
+  return voice && { ...voice, rttPolls: [], told: undefined, shadow: undefined };
 }
 
 /** The verdict on a peer's voice now; null while nothing was heard from or by it. */
