@@ -28,7 +28,7 @@ export type ShadowMinute = {
 export type ShadowReading = {
   at: number;
   legacy: VoiceVerdict | null;
-  heard: Iterable<HeardCounts>;
+  heard: readonly HeardCounts[];
   native?: { concealedSamples: number; playedSamples?: number | undefined } | null;
   captureInterrupted: boolean;
   outputInterrupted: boolean;

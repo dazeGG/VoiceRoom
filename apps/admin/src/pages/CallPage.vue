@@ -223,7 +223,7 @@ function spanStyle(from: number, to: number, call: RoomCall) {
 
       <CallFeedback v-if="canFeedback && data.feedback" :entries="data.feedback" />
       <p>{{ callSummary(currentCall) }}</p>
-      <VoiceDiagnostics v-if="call.kind === 'finished'" :key="call.callId" kind="callId" :id="call.callId" />
+      <VoiceDiagnostics v-if="call.kind === 'finished'" :id="call.callId" :key="call.callId" kind="callId" />
 
       <Disclosure title="Технические подробности">
         <Stats label="Цифры звонка" class="admin-stats--figures">

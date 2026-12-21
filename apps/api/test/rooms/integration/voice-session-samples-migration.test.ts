@@ -229,7 +229,10 @@ test(
       INSERT INTO voice_session_samples (stay_id, at, heard_packets) SELECT id, now(), 17 FROM stay
     `);
     await runMigrations({ databaseUrl, logger: SILENT });
-    const read = () => pool.query('SELECT diagnostics, heard_packets FROM voice_session_samples');
+    const read = () =>
+      pool.query<{ diagnostics: unknown; heard_packets: number }>(
+        'SELECT diagnostics, heard_packets FROM voice_session_samples'
+      );
     assert.deepEqual((await read()).rows, [{ diagnostics: null, heard_packets: 17 }]);
     await pool.query(`UPDATE voice_session_samples SET diagnostics = '{"version":1,"byEngine":{}}'`);
     await rollBackThrough(databaseUrl, '20261221080000_add_voice_sample_diagnostics');
