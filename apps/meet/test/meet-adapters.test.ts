@@ -142,7 +142,8 @@ class TestSocket extends EventTarget {
     const frame: unknown = JSON.parse(raw);
     const parsed = validateClientCommand(frame);
     if (!parsed.ok) throw new Error('Invalid outgoing frame');
-    this.sent.push(parsed.envelope);
+    // The voice diagnostics hello is covered by the transport tests; these cases track room traffic.
+    if (parsed.envelope.type !== 'hello') this.sent.push(parsed.envelope);
   }
 
   receive(frame: ServerFrame): void {
