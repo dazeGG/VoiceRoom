@@ -8,17 +8,27 @@ import { kyselyOn, type Database } from '../../platform/db/kysely.ts';
 import { epochMillis } from '../../platform/epoch-millis.ts';
 import {
   ADMIN_CALL_FEEDBACK_LIMIT,
+  CALL_FEEDBACK_CONTEXT_KEEP_DAYS,
+  CALL_FEEDBACK_CONTEXT_TTL_MS,
   CALL_FEEDBACK_PLATFORMS,
   CALL_FEEDBACK_RATINGS,
   CALL_FEEDBACK_TAGS,
+  CallFeedbackContext,
   CallFeedbackQuality,
   type AdminCallFeedbackEntry,
   type AdminCallFeedbackPage,
   type CallFeedbackCall,
+  type CallFeedbackContextBody,
   type CallFeedbackPlatform,
   type CallFeedbackRating,
   type CallFeedbackTag
 } from '@voiceroom/shared/contracts/feedback';
+import { VOICE_HISTORY_KEEP_DAYS } from '@voiceroom/shared/contracts/admin';
+
+const DAY_MS = 86_400_000;
+// Client and server finish at slightly different times, including the trip over
+// the socket. Refuse ambiguous stays when two ends fall inside this tolerance.
+const FINISH_TOLERANCE_MS = 10_000;
 
 export type NewCallFeedback = {
   userId: string | null;
@@ -54,10 +64,10 @@ export function createCallFeedbackRepository({ pool }: { pool: pg.Pool }) {
   const db = kyselyOn(pool);
   const privateRooms = db.selectFrom('rooms').select('id').where('kind', '=', 'call');
 
-  async function insert(input: NewCallFeedback): Promise<boolean> {
+  async function insert(input: NewCallFeedback): Promise<string | null> {
     const room = await db.selectFrom('rooms').select('kind').where('id', '=', input.call.roomId).executeTakeFirst();
-    if (room?.kind === 'call') return false;
-    await db
+    if (room?.kind === 'call') return null;
+    const saved = await db
       .insertInto('call_feedback')
       .values({
         user_id: input.userId,
@@ -71,8 +81,99 @@ export function createCallFeedbackRepository({ pool }: { pool: pg.Pool }) {
         platform: input.call.platform,
         quality: input.call.quality ? JSON.stringify(input.call.quality) : null
       })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    return saved.id;
+  }
+
+  async function attachContext(
+    userId: string | null,
+    ipKey: string,
+    body: CallFeedbackContextBody,
+    now: number
+  ): Promise<boolean> {
+    const endedAt = now - body.endedAgoMs;
+    const earliest = new Date(endedAt - FINISH_TOLERANCE_MS);
+    const latest = new Date(Math.min(now, endedAt + FINISH_TOLERANCE_MS));
+    let candidates = db
+      .selectFrom('call_feedback as f')
+      .innerJoin('voice_sessions as s', 's.room_id', 'f.room_id')
+      .select(['s.id', 's.joined_at'])
+      .where('f.id', '=', body.feedbackId)
+      .where('f.rating', '=', 'bad')
+      .where('f.duration_s', '>=', 60)
+      .where('f.peers', '>', 0)
+      .where('f.created_at', '>', new Date(now - CALL_FEEDBACK_CONTEXT_TTL_MS))
+      .where('f.created_at', '>=', earliest)
+      .where('s.client_id', '=', body.clientId)
+      .where('s.room_kind', '=', 'main')
+      .where('s.metrics_admitted_at', 'is not', null)
+      .where('s.joined_at', '>', new Date(now - VOICE_HISTORY_KEEP_DAYS * DAY_MS))
+      .where('s.left_at', '>=', earliest)
+      .where('s.left_at', '<=', latest)
+      .whereRef('s.left_at', '<=', 'f.created_at');
+    if (userId) {
+      candidates = candidates.where('f.user_id', '=', userId).where('s.user_id', '=', userId);
+    } else {
+      candidates = candidates
+        .where('f.user_id', 'is', null)
+        .where('s.user_id', 'is', null)
+        .where('f.guest_id', '=', body.clientId)
+        .whereRef('s.guest_id', '=', 'f.guest_id')
+        .where('s.ip_key', '=', ipKey);
+    }
+    const [stay, ambiguous] = await candidates.limit(2).execute();
+    if (!stay || ambiguous) return false;
+    const expiresAt = new Date(
+      Math.min(
+        now + CALL_FEEDBACK_CONTEXT_KEEP_DAYS * DAY_MS,
+        stay.joined_at.getTime() + VOICE_HISTORY_KEEP_DAYS * DAY_MS
+      )
+    );
+    const saved = await db
+      .insertInto('call_feedback_context')
+      .values({
+        feedback_id: body.feedbackId,
+        stay_id: stay.id,
+        expires_at: expiresAt,
+        context: JSON.stringify(body.context)
+      })
+      .onConflict((conflict) => conflict.doNothing())
+      .returning('stay_id')
+      .executeTakeFirst();
+    if (saved) return true;
+    // A replay of this reference for the same stay succeeds without changing it.
+    return Boolean(
+      await db
+        .selectFrom('call_feedback_context')
+        .select('stay_id')
+        .where('feedback_id', '=', body.feedbackId)
+        .where('stay_id', '=', stay.id)
+        .where('expires_at', '>', new Date(now))
+        .executeTakeFirst()
+    );
+  }
+
+  /** Evidence for an already authorized diagnostic report, keyed by stay id. */
+  async function listContextForStays(stayIds: readonly string[], now = Date.now()) {
+    if (stayIds.length === 0) return [];
+    const rows = await db
+      .selectFrom('call_feedback_context as c')
+      .innerJoin('voice_sessions as s', 's.id', 'c.stay_id')
+      .select(['c.feedback_id', 'c.stay_id', 'c.context'])
+      .where('c.stay_id', 'in', stayIds)
+      .where('c.expires_at', '>', new Date(now))
+      .where('s.room_id', 'is not', null)
       .execute();
-    return true;
+    return rows.flatMap((row) =>
+      Value.Check(CallFeedbackContext, row.context)
+        ? [{ feedbackId: row.feedback_id, stayId: row.stay_id, context: row.context }]
+        : []
+    );
+  }
+
+  async function pruneContext(now: Date): Promise<void> {
+    await db.deleteFrom('call_feedback_context').where('expires_at', '<=', now).execute();
   }
 
   /** The ratings and tags of every answer since `since`. */
@@ -136,7 +237,16 @@ export function createCallFeedbackRepository({ pool }: { pool: pg.Pool }) {
     return Number(result.numUpdatedRows);
   }
 
-  return Object.freeze({ insert, summarize, listRecent, listForRoomSpan, forgetAuthorsBefore });
+  return Object.freeze({
+    insert,
+    attachContext,
+    listContextForStays,
+    pruneContext,
+    summarize,
+    listRecent,
+    listForRoomSpan,
+    forgetAuthorsBefore
+  });
 
   function answers() {
     return db

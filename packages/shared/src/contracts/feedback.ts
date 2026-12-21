@@ -113,6 +113,57 @@ export const CallFeedbackBody = Type.Object({
 });
 export type CallFeedbackBody = Static<typeof CallFeedbackBody>;
 
+export const CALL_FEEDBACK_CONTEXT_WINDOW_MS = 60_000;
+export const CALL_FEEDBACK_CONTEXT_MAX_POLLS = 20;
+export const CALL_FEEDBACK_CONTEXT_MAX_BYTES = 8192;
+export const CALL_FEEDBACK_CONTEXT_TTL_MS = 5 * 60_000;
+export const CALL_FEEDBACK_CONTEXT_KEEP_DAYS = 7;
+
+const FeedbackId = Type.String({ pattern: '^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$' });
+const ContextMs = Type.Integer({ minimum: 0, maximum: 600_000 });
+const ContextCount = Type.Integer({ minimum: 0, maximum: 2_147_483_647 });
+const ContextUplink = Type.Object({ packets: ContextCount, lost: ContextCount }, { additionalProperties: false });
+const ContextMic = Type.Object({ expectedMs: ContextMs, deliveredMs: ContextMs }, { additionalProperties: false });
+
+/** Anonymous aggregates of one existing stats poll, relative to the local call end. */
+export const CallFeedbackContextPoll = Type.Object(
+  {
+    beforeEndMs: Type.Integer({ minimum: 0, maximum: CALL_FEEDBACK_CONTEXT_WINDOW_MS }),
+    receiveEngine: Type.Enum(['browser', 'native']),
+    rttMs: Nullable(ContextMs),
+    jitterBufferMs: Nullable(ContextMs),
+    uplink: Nullable(ContextUplink),
+    mic: Nullable(ContextMic)
+  },
+  { additionalProperties: false }
+);
+export type CallFeedbackContextPoll = Static<typeof CallFeedbackContextPoll>;
+
+export const CallFeedbackContext = Type.Object(
+  {
+    version: Type.Literal(1),
+    overflow: Type.Boolean(),
+    polls: Type.Array(CallFeedbackContextPoll, { minItems: 1, maxItems: CALL_FEEDBACK_CONTEXT_MAX_POLLS })
+  },
+  { additionalProperties: false }
+);
+export type CallFeedbackContext = Static<typeof CallFeedbackContext>;
+
+/** An older API still returns Done. Only negative feedback includes a reference. */
+export const CallFeedbackReceipt = Ok({ feedbackId: Type.Optional(FeedbackId) });
+export const CallFeedbackContextBody = Type.Object(
+  {
+    feedbackId: FeedbackId,
+    /** Installation id already captured by voice history, used only to match the stay. */
+    clientId: FeedbackId,
+    /** Monotonic time since leaving, used with server receipt time to match the stay. */
+    endedAgoMs: Type.Integer({ minimum: 0, maximum: CALL_FEEDBACK_CONTEXT_TTL_MS }),
+    context: CallFeedbackContext
+  },
+  { additionalProperties: false }
+);
+export type CallFeedbackContextBody = Static<typeof CallFeedbackContextBody>;
+
 /** The spans the admin panel offers, in days; a query string carries text. */
 export const ADMIN_CALL_FEEDBACK_PERIODS = ['7', '30', '90', '365'] as const;
 export const ADMIN_CALL_FEEDBACK_DEFAULT_DAYS = 30;

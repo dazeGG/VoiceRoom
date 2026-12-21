@@ -1,5 +1,5 @@
 import { getActivePinia, type Pinia } from 'pinia';
-import type { CallFeedbackCall } from '@voiceroom/shared/contracts/feedback';
+import type { CallFeedbackCall, CallFeedbackContextPoll } from '@voiceroom/shared/contracts/feedback';
 import type { HatId } from '@voiceroom/shared/contracts/hats';
 import type { AppWindowState } from '@voiceroom/shared/contracts/realtime';
 import type { PlatformClass } from '@voiceroom/shared/platform-class';
@@ -60,6 +60,7 @@ export interface HostHooks {
 }
 
 export interface FeedbackPort {
+  recordPoll?(poll: Omit<CallFeedbackContextPoll, 'beforeEndMs'>): void;
   drop(): void;
   finished(call: CallFeedbackCall | null): void;
   offer(): void;

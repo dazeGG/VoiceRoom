@@ -207,7 +207,7 @@ function postVoicePoll(inbound: InboundCounts, outbound: OutboundCounts, load: P
     inbound.nativeDiagnostics
   );
   const nativeHeard = inbound.nativeHeard;
-  const { platform, transport } = getCallPorts();
+  const { platform, transport, feedback } = getCallPorts();
   transport.realtime.reportPoll({
     roomId: state.roomId,
     peerId: state.peerId,
@@ -229,6 +229,13 @@ function postVoicePoll(inbound: InboundCounts, outbound: OutboundCounts, load: P
     ...(inbound.playout ? { playout: inbound.playout } : {}),
     ...(mic ? { mic } : {}),
     ...(joinTiming ? { joinTiming } : {})
+  });
+  feedback.recordPoll?.({
+    receiveEngine: inbound.receiveEngine,
+    rttMs: rttUnchanged || reportedRttMs === null ? null : report(Math.round(reportedRttMs)),
+    jitterBufferMs: report(inbound.jitterBufferMs),
+    uplink: outbound.outboundPackets > 0 ? { packets: outbound.outboundPackets, lost: outbound.outboundLost } : null,
+    mic: mic && mic.expectedMs > 0 ? { expectedMs: mic.expectedMs, deliveredMs: mic.deliveredMs } : null
   });
 }
 

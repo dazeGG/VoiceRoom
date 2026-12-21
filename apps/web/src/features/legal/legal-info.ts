@@ -7,6 +7,7 @@
 import { t } from '@/shared/i18n';
 import { ACCOUNT_DELETION_GRACE_MS } from '@voiceroom/shared/account-security';
 import { VOICE_HISTORY_KEEP_DAYS } from '@voiceroom/shared/contracts/admin';
+import { CALL_FEEDBACK_CONTEXT_KEEP_DAYS } from '@voiceroom/shared/contracts/feedback';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -25,6 +26,7 @@ export const LEGAL = Object.freeze({
   deletionGraceDays: Math.round(ACCOUNT_DELETION_GRACE_MS / DAY_MS),
   deletedRoomMessagesDays: 30,
   voiceHistoryDays: VOICE_HISTORY_KEEP_DAYS,
+  callFeedbackContextDays: CALL_FEEDBACK_CONTEXT_KEEP_DAYS,
   /** Production journal: 14-day retention plus hourly file rotation and expiry. */
   logDays: 15,
   backupDays: 30,

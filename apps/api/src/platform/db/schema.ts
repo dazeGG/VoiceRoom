@@ -75,6 +75,13 @@ export interface CallFeedback {
   user_id: string | null;
 }
 
+export interface CallFeedbackContext {
+  context: Json;
+  expires_at: Timestamp;
+  feedback_id: string;
+  stay_id: string;
+}
+
 export interface ContactAllowList {
   allowed_id: string;
   created_at: Generated<Timestamp>;
@@ -1245,6 +1252,7 @@ export interface DB {
   account_recovery_codes: AccountRecoveryCodes;
   admin_actions: AdminActions;
   call_feedback: CallFeedback;
+  call_feedback_context: CallFeedbackContext;
   contact_allow_list: ContactAllowList;
   content_reports: ContentReports;
   device_tokens: DeviceTokens;
