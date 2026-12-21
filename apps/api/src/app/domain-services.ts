@@ -14,6 +14,7 @@ import { createAccountService } from '../domains/account/account.service.ts';
 import { createAdminService } from '../domains/admin/admin.service.ts';
 import { createAdminAccountsService } from '../domains/admin/admin-accounts.service.ts';
 import { callSince, createAdminRoomsService, isAdminPresenceRoom } from '../domains/admin/admin-rooms.service.ts';
+import { createVoiceDiagnosticsService } from '../domains/admin/voice-diagnostics.service.ts';
 import { createAdminWidgetsService } from '../domains/admin/admin-widgets.service.ts';
 import { createReportGate } from '../domains/admin/metrics-report-gate.service.ts';
 import { createMetricsReportService } from '../domains/admin/metrics-report.service.ts';
@@ -396,6 +397,17 @@ export function createDomainServices(deps: DomainServiceDeps) {
 
   const metricsDatabase = () => kyselyOn(required(services.getPool()));
   const metricsReport = createMetricsReportService({ staff, database: metricsDatabase, gate: createReportGate() });
+  const voiceDiagnostics = createVoiceDiagnosticsService({
+    staff,
+    database: metricsDatabase,
+    gate: createReportGate({ keepMs: 0 }),
+    liveSince: (roomId) => {
+      const room = hub.presenceRooms.get(roomId);
+      return room?.peers.size ? callSince(room) : null;
+    },
+    audit: (entry) =>
+      deps.logger().info({ evt: LOG_EVENTS.VOICE_DIAGNOSTICS_READ, ...entry }, 'staff voice diagnostics requested')
+  });
   const siteAcquisition = createSiteAcquisitionService(staff, services.getSiteAcquisitionDatabase, metricsDatabase);
   const siteCollection = createSiteCollection(config.SITE_ANALYTICS);
   async function recordSiteCollectionStatus(enabled: boolean) {
@@ -485,6 +497,7 @@ export function createDomainServices(deps: DomainServiceDeps) {
     callFeedback,
     admin,
     metricsReport,
+    voiceDiagnostics,
     desktopMetrics: createMetricsDesktopService({
       staff,
       database: () => {
