@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import VoiceDiagnostics from './call/VoiceDiagnostics.vue';
 import { ThumbsDown, ThumbsUp } from '@lucide/vue';
 import { computed, ref } from 'vue';
 import {
@@ -171,6 +172,7 @@ const goodShare = computed(() => (summary.value && total.value ? (summary.value.
                       <Pill v-for="tag in entry.tags" :key="tag" compact>{{ CALL_FEEDBACK_TAG_LABELS[tag] }}</Pill>
                     </span>
                     <span v-if="entry.comment" class="admin-feedback__comment">{{ entry.comment }}</span>
+                    <VoiceDiagnostics kind="feedbackId" :id="entry.id" />
                   </span>
                 </td>
               </tr>
