@@ -87,6 +87,9 @@ test('only the author of negative feedback can attach numeric polls to a uniquel
   assert.equal((await upload(body, bob)).status, 404);
   assert.equal((await upload(body)).status, 404);
   assert.equal((await upload({ ...body, clientId: GUEST }, alice)).status, 404);
+  await db.updateTable('call_feedback').set({ duration_s: 200 }).where('id', '=', feedbackId).execute();
+  assert.equal((await upload(body, alice)).status, 404);
+  await db.updateTable('call_feedback').set({ duration_s: 90 }).where('id', '=', feedbackId).execute();
   const ambiguous = await addStay(CLIENT, user.id, call.roomId);
   assert.equal((await upload(body, alice)).status, 404);
   await db.deleteFrom('voice_sessions').where('id', '=', ambiguous).execute();

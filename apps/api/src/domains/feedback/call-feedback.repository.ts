@@ -30,6 +30,11 @@ const DAY_MS = 86_400_000;
 // the socket. Refuse ambiguous stays when two ends fall inside this tolerance.
 const FINISH_TOLERANCE_MS = 10_000;
 
+/** Reject a time match when the reported duration contradicts the retained stay. */
+export function consistentFeedbackDuration(joined: Date, left: Date, durationS: number): boolean {
+  return Math.abs(left.getTime() - joined.getTime() - durationS * 1000) <= FINISH_TOLERANCE_MS;
+}
+
 export type NewCallFeedback = {
   userId: string | null;
   /** A guest's lasting browser id; null for an account or a guest that sent none. */
@@ -98,7 +103,7 @@ export function createCallFeedbackRepository({ pool }: { pool: pg.Pool }) {
     let candidates = db
       .selectFrom('call_feedback as f')
       .innerJoin('voice_sessions as s', 's.room_id', 'f.room_id')
-      .select(['s.id', 's.joined_at'])
+      .select(['s.id', 's.joined_at', 's.left_at', 'f.duration_s'])
       .where('f.id', '=', body.feedbackId)
       .where('f.rating', '=', 'bad')
       .where('f.duration_s', '>=', 60)
@@ -123,7 +128,7 @@ export function createCallFeedbackRepository({ pool }: { pool: pg.Pool }) {
         .where('s.ip_key', '=', ipKey);
     }
     const [stay, ambiguous] = await candidates.limit(2).execute();
-    if (!stay || ambiguous) return false;
+    if (!stay || ambiguous || !consistentFeedbackDuration(stay.joined_at, stay.left_at, stay.duration_s)) return false;
     const expiresAt = new Date(
       Math.min(
         now + CALL_FEEDBACK_CONTEXT_KEEP_DAYS * DAY_MS,
@@ -154,22 +159,8 @@ export function createCallFeedbackRepository({ pool }: { pool: pg.Pool }) {
     );
   }
 
-  /** Evidence for an already authorized diagnostic report, keyed by stay id. */
-  async function listContextForStays(stayIds: readonly string[], now = Date.now()) {
-    if (stayIds.length === 0) return [];
-    const rows = await db
-      .selectFrom('call_feedback_context as c')
-      .innerJoin('voice_sessions as s', 's.id', 'c.stay_id')
-      .select(['c.feedback_id', 'c.stay_id', 'c.context'])
-      .where('c.stay_id', 'in', stayIds)
-      .where('c.expires_at', '>', new Date(now))
-      .where('s.room_id', 'is not', null)
-      .execute();
-    return rows.flatMap((row) =>
-      Value.Check(CallFeedbackContext, row.context)
-        ? [{ feedbackId: row.feedback_id, stayId: row.stay_id, context: row.context }]
-        : []
-    );
+  function listContextForStays(stayIds: readonly string[], now = Date.now()) {
+    return readFeedbackContext(db, stayIds, now);
   }
 
   async function pruneContext(now: Date): Promise<void> {
@@ -309,3 +300,21 @@ export function createCallFeedbackRepository({ pool }: { pool: pg.Pool }) {
 }
 
 export type CallFeedbackRepository = ReturnType<typeof createCallFeedbackRepository>;
+
+/** Evidence for an already authorized diagnostic report, keyed by stay id. */
+export async function readFeedbackContext(db: Database, stayIds: readonly string[], now: number) {
+  if (stayIds.length === 0) return [];
+  const rows = await db
+    .selectFrom('call_feedback_context as c')
+    .innerJoin('voice_sessions as s', 's.id', 'c.stay_id')
+    .select(['c.feedback_id', 'c.stay_id', 'c.context'])
+    .where('c.stay_id', 'in', stayIds)
+    .where('c.expires_at', '>', new Date(now))
+    .where('s.room_id', 'is not', null)
+    .execute();
+  return rows.flatMap((row) =>
+    Value.Check(CallFeedbackContext, row.context)
+      ? [{ feedbackId: row.feedback_id, stayId: row.stay_id, context: row.context }]
+      : []
+  );
+}

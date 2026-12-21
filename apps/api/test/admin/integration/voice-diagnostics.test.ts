@@ -1,3 +1,4 @@
+import { newShadowMinute } from '@voiceroom/shared/voice-shadow';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -69,7 +70,7 @@ test('staff voice diagnostics bounds evidence, checks permissions and refuses un
     const id = randomUUID();
     await db.query(
       `insert into call_feedback (id, room_id, created_at, guest_id, rating, tags, comment, duration_s, peers, platform)
-       values ($1,$2,$3,$4,'bad','{poor_sound,PRIVATE_TAG}','PRIVATE_COMMENT',120,2,'browser')`,
+       values ($1,$2,$3,$4,'bad','{poor_sound,PRIVATE_TAG}','PRIVATE_COMMENT',180,2,'browser')`,
       [id, roomId, from(at), guestId]
     );
     return id;
@@ -88,6 +89,29 @@ test('staff voice diagnostics bounds evidence, checks permissions and refuses un
      values ($1,$2,10,140)`,
     [otherStay, from(120_000)]
   );
+  const attachment = {
+    version: 1,
+    overflow: false,
+    polls: [{ beforeEndMs: 1000, receiveEngine: 'browser', rttMs: 45, jitterBufferMs: null, uplink: null, mic: null }]
+  };
+  await db.query(
+    "insert into call_feedback_context (feedback_id,stay_id,expires_at,context) values ($1,$2,now()+interval '1 day',$3)",
+    [feedbackId, callId, attachment]
+  );
+  const measurements = {
+    version: 1,
+    byEngine: { native: { elapsedMs: 3000, continuity: { continuous: 1, baseline: 0, gap: 0, 'engine-switch': 0 } } }
+  };
+  await db.query('update voice_session_samples set shadow=$2, diagnostics=$3 where stay_id=$1', [
+    callId,
+    newShadowMinute(),
+    measurements
+  ]);
+  await db.query('update voice_session_samples set shadow=$2, diagnostics=$3 where stay_id=$1', [
+    otherStay,
+    { ...newShadowMinute(), name: 'PRIVATE_1' },
+    { ...measurements, ip: 'PRIVATE_2' }
+  ]);
   await db.query(`insert into voice_call_events (stay_id, at, kind) values ($1,$2,'cpu_critical')`, [
     callId,
     from(60_000)
@@ -134,6 +158,11 @@ test('staff voice diagnostics bounds evidence, checks permissions and refuses un
     evidence: ['F1', 'M1', 'E1']
   });
   assert.equal(report.sections.feedback[0]?.participant, 'P1');
+  assert.deepEqual(report.sections.feedback[0]?.context, attachment);
+  assert.deepEqual(report.sections.samples[0]?.shadow, newShadowMinute());
+  assert.deepEqual(report.sections.samples[0]?.measurements, measurements);
+  assert.equal(report.sections.samples[1]?.shadow, undefined);
+  assert.equal(report.sections.samples[1]?.measurements, undefined);
   assert.deepEqual(report.sections.feedback[0]?.tags, ['poor_sound']);
   assert.deepEqual(report.sections.releases.desktopBuilds, ['1.2.3']);
   assert.deepEqual(report.sections.comparison.otherRooms, {
@@ -164,6 +193,9 @@ test('staff voice diagnostics bounds evidence, checks permissions and refuses un
   assert.ok(Value.Check(VoiceDiagnosticsReport, byFeedback.body));
   assert.equal(byFeedback.body.sections.feedback[0]?.selected, true);
 
+  await stay('duration-mismatch', 0, 60_000, guest);
+  const mismatch = await answer('duration-mismatch', 70_000, guest);
+  assert.equal((await ask(`feedbackId=${mismatch}`, (await login('durationreviewer', 'admin')).staff)).status, 404);
   const fakeRoomAnswer = await answer('comparison-room-1', 170_000, guest);
   assert.equal((await ask(`feedbackId=${fakeRoomAnswer}`)).status, 404);
   await stay(room, 270_000, 360_000, guest);
