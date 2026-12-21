@@ -25,6 +25,7 @@ import { cleanName } from './validation.ts';
 import { isRecord } from './guards.ts';
 import { firstMismatch } from './contracts/http.ts';
 import { NativeVoiceStage } from './contracts/admission.ts';
+import { validVoiceDiagnosticsPoll } from './contracts/voice-measurements.ts';
 
 export const MAX_VISIBLE_ROOM_PEERS = 5 as const;
 export const SUMMARY_COALESCE_MS = 75 as const;
@@ -208,6 +209,17 @@ export function validateClientCommand(
   const command = { ...(id ? { id } : {}), type, payload };
   if (!Value.Check(schema, command)) {
     return { ok: false, code: refusalCode(payloadSchema, payload) };
+  }
+  if (
+    command.type === 'room.voice.report' &&
+    ((command.payload.diagnostics &&
+      (!command.payload.receiveEngine ||
+        !validVoiceDiagnosticsPoll(command.payload.diagnostics, command.payload.receiveEngine))) ||
+      (command.payload.nativeHeard?.playedSamples !== undefined &&
+        (command.payload.receiveEngine !== 'native' ||
+          command.payload.nativeHeard.concealedSamples > command.payload.nativeHeard.playedSamples)))
+  ) {
+    return { ok: false, code: 'invalid_payload' };
   }
   return { ok: true, envelope: command };
 }

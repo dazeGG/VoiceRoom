@@ -354,7 +354,12 @@ test('real room polls report playout only from the armed lease and drop it at ha
   await f.owner.requireBrowserMedia();
   f.event({ ...sample, at: 4 });
   await vi.advanceTimersByTimeAsync(PEER_LATENCY_INTERVAL_MS);
-  expect(f.reportPoll).toHaveBeenLastCalledWith(expect.objectContaining({ receiveEngine: 'browser' }));
+  expect(f.reportPoll).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      receiveEngine: 'browser',
+      diagnostics: { version: 1, elapsedMs: null, continuity: 'engine-switch' }
+    })
+  );
 });
 
 test.each(['missing', 'decoder', 'speaking'] as const)(

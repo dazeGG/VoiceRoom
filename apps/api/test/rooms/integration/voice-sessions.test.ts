@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type http from 'node:http';
 import { Pool } from 'pg';
+import { VOICE_DIAGNOSTICS_HELLO_ID } from '@voiceroom/shared/contracts/voice-measurements';
 
 import { createApiRuntime } from '../../../src/app/api-runtime.ts';
 import { runMigrations } from '../../../src/lib/migrate.ts';
@@ -14,7 +15,7 @@ import { createTestDatabase } from '../../db-harness.ts';
 import { defined } from '../../helpers/assert-defined.ts';
 import { listeningPort } from '../../helpers/listening-port.ts';
 import { rollBackThrough } from '../../migration-steps.ts';
-import { joinVoiceRoom, openWs, sendWs } from '../../ws-harness.ts';
+import { countWsType, joinVoiceRoom, openWs, sendWs, waitForWsType } from '../../ws-harness.ts';
 import { kyselyOn } from '../../../src/platform/db/kysely.ts';
 import { recordConversionIntake } from '../../../src/domains/admin/metrics-conversion.repository.ts';
 import { readConversion } from '../../../src/domains/admin/metrics-conversion-history.repository.ts';
@@ -202,6 +203,16 @@ test('a stay in voice is recorded when the peer leaves and when the API stops', 
   const ada = openWs(port, { cookie: `vr_session=${encodeURIComponent(token)}` });
   const guest = openWs(port);
   await Promise.all([ada.ready, guest.ready]);
+  sendWs(ada.ws, 'hello', {});
+  sendWs(ada.ws, 'ping', { at: 1 });
+  await waitForWsType(ada.frames, 'pong');
+  assert.equal(countWsType(ada.frames, 'voice.diagnostics.ready'), 0);
+  guest.ws.send(JSON.stringify({ type: 'hello', payload: {}, id: VOICE_DIAGNOSTICS_HELLO_ID }));
+  assert.deepEqual(await waitForWsType(guest.frames, 'voice.diagnostics.ready'), {
+    type: 'voice.diagnostics.ready',
+    payload: { version: 1 },
+    id: VOICE_DIAGNOSTICS_HELLO_ID
+  });
   const adaSeat = { roomId, peerId: 'ada-peer', sessionToken: 'a'.repeat(32) };
   const guestSeat = { roomId, peerId: 'guest-peer', sessionToken: 'g'.repeat(32) };
   const beforeJoin = Date.now();
@@ -229,6 +240,22 @@ test('a stay in voice is recorded when the peer leaves and when the API stops', 
     transport: null,
     heard: [],
     relief: [polled],
+    receiveEngine: 'browser',
+    diagnostics: {
+      version: 1,
+      continuity: 'continuous',
+      elapsedMs: 3001,
+      microphone: {
+        measured: 1,
+        discontinuous: 0,
+        values: {
+          receivedSamples: 144_000,
+          discardedPackets: 0,
+          targetDelaySampleSeconds: 100,
+          targetDelayEmittedSamples: 1000
+        }
+      }
+    },
     memory: { totalMb: 1234.5, byType: { GPU: 256 } }
   });
   // Use a raw frame so this test reaches the API even before the client contract is extended.
@@ -257,6 +284,32 @@ test('a stay in voice is recorded when the peer leaves and when the API stops', 
       memory_total_mb_max: 1234.5,
       memory_polls: 1,
       memory_by_type: { GPU: { mbSum: 256, mbMax: 256, polls: 1 } }
+    }
+  ]);
+  const { rows: diagnostics } = await db.query<Pick<VoiceSessionSamples, 'diagnostics'>>(
+    'SELECT diagnostics FROM voice_session_samples'
+  );
+  assert.deepEqual(diagnostics, [
+    {
+      diagnostics: {
+        version: 1,
+        byEngine: {
+          browser: {
+            elapsedMs: 3001,
+            continuity: { continuous: 1, baseline: 0, gap: 0, 'engine-switch': 0 },
+            microphone: {
+              measured: 1,
+              discontinuous: 0,
+              signals: {
+                receivedSamples: { sum: 144_000, polls: 1 },
+                discardedPackets: { sum: 0, polls: 1 },
+                targetDelaySampleSeconds: { sum: 100, polls: 1 },
+                targetDelayEmittedSamples: { sum: 1000, polls: 1 }
+              }
+            }
+          }
+        }
+      }
     }
   ]);
 

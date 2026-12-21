@@ -34,6 +34,7 @@ import {
   VoiceCause
 } from './rooms.ts';
 import { PublicUser, UserId } from './users.ts';
+import { VoiceDiagnosticsPoll } from './voice-measurements.ts';
 
 /** The room or direct conversation a message belongs to. */
 export const ConversationRef = Type.Object({
@@ -255,6 +256,7 @@ export const VoicePoll = Type.Object({
   receiveEngine: Type.Optional(VoiceReceiveEngine),
   nativeHeard: Type.Optional(NativeHeardPoll),
   nativeVoice: Type.Optional(NativeVoiceTelemetry),
+  diagnostics: Type.Optional(VoiceDiagnosticsPoll),
   mic: Type.Optional(MicPoll),
   cpu: Type.Optional(CpuPoll),
   memory: Type.Optional(DesktopMemory),
@@ -266,6 +268,15 @@ export const VoicePoll = Type.Object({
   joinTiming: Type.Optional(JoinTiming)
 });
 export type VoicePoll = Static<typeof VoicePoll>;
+
+/** Strip the optional extension until the current socket confirms support. */
+export function voicePollForSocket(poll: VoicePoll, supported: boolean): VoicePoll {
+  if (supported) return poll;
+  const { diagnostics: _diagnostics, nativeHeard, ...legacy } = poll;
+  return nativeHeard
+    ? { ...legacy, nativeHeard: { concealedSamples: nativeHeard.concealedSamples, gaps: nativeHeard.gaps } }
+    : legacy;
+}
 
 /** A video source the server's media budget counts. */
 export const MediaKind = Type.Union([Type.Literal('screen'), Type.Literal('camera')]);
@@ -487,6 +498,7 @@ export type PinAction = Static<typeof PinAction>;
 const RoomRef = { roomId: Type.String() };
 
 export const ServerEventFrames = {
+  'voice.diagnostics.ready': Frame('voice.diagnostics.ready', Type.Object({ version: Type.Literal(1) })),
   ready: Frame(
     'ready',
     Type.Object({

@@ -2,12 +2,14 @@ import type { CallRealtimeEvent, CallTransport, CallTransportFailure, LiveKitCre
 import { loadLiveKitClient } from '../livekit-runtime';
 import { isErrorCode, RETRYABLE_JOIN_CODES } from '@voiceroom/shared/contracts/errors';
 import {
+  voicePollForSocket,
   type ClientCommand,
   type ClientCommands,
   type MediaGrant,
   type ServerFrame,
   type VoiceTarget
 } from '@voiceroom/shared/contracts/realtime';
+import { VOICE_DIAGNOSTICS_HELLO_ID } from '@voiceroom/shared/contracts/voice-measurements';
 import type { RoomCapabilities } from '@voiceroom/shared/contracts/rooms';
 import { parseServerFrame } from '@voiceroom/shared/realtime';
 import { shallowRef } from 'vue';
@@ -94,6 +96,7 @@ export function createGuestTransport(
   let session: JoinSession | null = null;
   let admissionLifetime = new AbortController();
   let connected = false;
+  let voiceDiagnosticsSupported = false;
   let connectionEpoch = 0;
   let reconnectAttempts = 0;
   let sequence = 0;
@@ -152,6 +155,7 @@ export function createGuestTransport(
   function closeSocket(): void {
     const previous = socket;
     socket = null;
+    voiceDiagnosticsSupported = false;
     clearTimeout(readyTimer);
     clearInterval(heartbeatTimer);
     clearResync();
@@ -196,6 +200,7 @@ export function createGuestTransport(
     if (connected) return;
     clearTimeout(readyTimer);
     connected = true;
+    send({ type: 'hello', id: VOICE_DIAGNOSTICS_HELLO_ID, payload: {} });
     connectionEpoch += 1;
     unansweredPingAt = null;
     heartbeatTimer = setInterval(() => {
@@ -211,6 +216,10 @@ export function createGuestTransport(
   }
 
   function receive(frame: ServerFrame): void {
+    if (frame.type === 'voice.diagnostics.ready' && frame.id === VOICE_DIAGNOSTICS_HELLO_ID) {
+      voiceDiagnosticsSupported = true;
+      return;
+    }
     if (frame.type === 'ready' && frame.payload.guest) {
       onReady();
       return;
@@ -339,7 +348,7 @@ export function createGuestTransport(
     },
     reportPoll(payload) {
       if (session && rosterAttached.value && isSamePeer(session.input, payload))
-        send({ type: 'room.voice.report', payload });
+        send({ type: 'room.voice.report', payload: voicePollForSocket(payload, voiceDiagnosticsSupported) });
     },
     requestMediaGrant(input) {
       if (!session || !rosterAttached.value || !isSamePeer(session.input, input) || !connected)

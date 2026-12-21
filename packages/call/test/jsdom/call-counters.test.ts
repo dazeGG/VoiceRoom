@@ -195,7 +195,13 @@ test("each poll tells the server what this tab heard of every speaker's micropho
   const audio = (id: string) => ({
     getRTCStatsReport: async () =>
       report([
-        { id, type: 'inbound-rtp', kind: 'audio', ...defined(readings[Math.min(pollNo, readings.length - 1)], 'r') }
+        {
+          id,
+          type: 'inbound-rtp',
+          kind: 'audio',
+          timestamp: pollNo * 3000,
+          ...defined(readings[Math.min(pollNo, readings.length - 1)], 'r')
+        }
       ])
   });
   const mic = {
@@ -234,6 +240,17 @@ test("each poll tells the server what this tab heard of every speaker's micropho
   await vi.advanceTimersByTimeAsync(3_000);
   stats.stopPeerLatencyStats();
 
+  const observed = {
+    measured: 1,
+    discontinuous: 0,
+    values: {
+      concealedSamples: 9600,
+      silentConcealedSamples: 0,
+      concealmentEvents: 4,
+      actualDelaySampleSeconds: 14_400,
+      actualDelayEmittedSamples: 144_000
+    }
+  };
   expect(polls.at(-1)).toEqual({
     roomId: 'kitchen',
     peerId: 'peer-self-1',
@@ -246,6 +263,7 @@ test("each poll tells the server what this tab heard of every speaker's micropho
     transport: null,
     windowState: 'visible',
     relief: [],
+    diagnostics: { version: 1, elapsedMs: 3000, continuity: 'continuous', microphone: observed, screen: observed },
     heard: [{ peerId: 'peer-anna-1', packets: 150, lost: 10, concealedSamples: 9_600, gaps: 4 }]
   });
 });

@@ -1,6 +1,11 @@
 import type { NativeVoiceStats } from '../desktop-capabilities';
 import { advanceReceivePath } from '../core/native-receive-route';
 import { monotonicDelta, recoveryDelta } from './voice-interval';
+import {
+  MAX_VOICE_DIAGNOSTIC_INTERVAL_MS,
+  type VoiceDiagnosticAudio
+} from '@voiceroom/shared/contracts/voice-measurements';
+import { addDiagnosticInterval, diagnosticDelta, emptyDiagnosticAudio } from './voice-diagnostics';
 
 export interface VoiceDeltas {
   playedSamples: number;
@@ -8,6 +13,7 @@ export interface VoiceDeltas {
   gaps: number;
   bufferSeconds: number;
   bufferSamples: number;
+  diagnostics?: VoiceDiagnosticAudio;
 }
 
 export function emptyVoiceDeltas(): VoiceDeltas {
@@ -15,6 +21,19 @@ export function emptyVoiceDeltas(): VoiceDeltas {
 }
 
 export function accumulateVoiceDeltas(deltas: VoiceDeltas, now: NativeVoiceStats, before: NativeVoiceStats): void {
+  const intervalMs = now.at - before.at;
+  const diagnostics = (deltas.diagnostics ??= emptyDiagnosticAudio());
+  const packetsReset =
+    now.packetsReceived !== undefined &&
+    before.packetsReceived !== undefined &&
+    now.packetsReceived < before.packetsReceived;
+  addDiagnosticInterval(
+    diagnostics,
+    intervalMs > 0 && intervalMs <= MAX_VOICE_DIAGNOSTIC_INTERVAL_MS && !packetsReset
+      ? diagnosticDelta(diagnosticCounters(now), diagnosticCounters(before))
+      : undefined
+  );
+  if (packetsReset || intervalMs <= 0 || intervalMs > MAX_VOICE_DIAGNOSTIC_INTERVAL_MS) return;
   const emitted = monotonicDelta(now.jitterBufferEmittedCount, before.jitterBufferEmittedCount);
   if (emitted === undefined) return;
   const delay = monotonicDelta(now.jitterBufferDelaySeconds, before.jitterBufferDelaySeconds);
@@ -32,6 +51,18 @@ export function accumulateVoiceDeltas(deltas: VoiceDeltas, now: NativeVoiceStats
   deltas.playedSamples += played;
   deltas.concealedSamples += recovery.concealedSamples;
   deltas.gaps += recovery.gaps;
+}
+
+function diagnosticCounters(stats: NativeVoiceStats) {
+  return {
+    receivedSamples:
+      stats.totalSamplesReceived === 0 && stats.jitterBufferEmittedCount > 0 ? undefined : stats.totalSamplesReceived,
+    concealedSamples: stats.concealedSamples,
+    silentConcealedSamples: stats.silentConcealedSamples,
+    concealmentEvents: stats.concealmentEvents,
+    actualDelaySampleSeconds: stats.jitterBufferDelaySeconds,
+    actualDelayEmittedSamples: stats.jitterBufferEmittedCount
+  };
 }
 
 // An exclusive owner has no browser RTCPeerConnection. Only report samples

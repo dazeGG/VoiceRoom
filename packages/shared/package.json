@@ -57,6 +57,7 @@
     "./contracts/admission": "./src/contracts/admission.ts",
     "./contracts/errors": "./src/contracts/errors.ts",
     "./contracts/realtime": "./src/contracts/realtime.ts",
+    "./contracts/voice-measurements": "./src/contracts/voice-measurements.ts",
     "./contracts/reports": "./src/contracts/reports.ts",
     "./contracts/feedback": "./src/contracts/feedback.ts",
     "./contracts/admin": "./src/contracts/admin.ts",

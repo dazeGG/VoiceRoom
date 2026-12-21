@@ -34,6 +34,7 @@ import type {
 } from '../domains/rooms/voice-session.repository.ts';
 import { recordNativeVoice } from '../lib/metrics.ts';
 import { createVoiceShadow, newShadowMinute } from '@voiceroom/shared/voice-shadow';
+import { collectVoiceMinuteDiagnostics } from './voice-diagnostics.ts';
 
 type VoicePoll = ClientCommands['room.voice.report'];
 type Uplink = VoiceMinuteSample['uplink'];
@@ -330,6 +331,7 @@ export function noteVoiceReport<Peer extends VoicePeer>(
     | 'heard'
     | 'receiveEngine'
     | 'nativeHeard'
+    | 'diagnostics'
     | 'mic'
     | 'cpu'
     | 'memory'
@@ -386,6 +388,8 @@ export function noteVoiceReport<Peer extends VoicePeer>(
   keepLast(voice.jitterBufferPolls);
   voice.reportedAt = at;
   if (minute) {
+    const diagnostics = collectVoiceMinuteDiagnostics(minute.diagnostics, poll);
+    if (diagnostics) minute.diagnostics = diagnostics;
     if (poll.rttMs !== null) {
       minute.rttMsSum += poll.rttMs;
       minute.rttPolls += 1;
@@ -427,11 +431,19 @@ export function noteVoiceReport<Peer extends VoicePeer>(
 
   const changes = judgeRoom(peers, at);
   if (minute) {
+    const mic = poll.diagnostics?.microphone;
+    const source = poll.receiveEngine === 'native' ? poll.diagnostics?.native : mic;
     const observe = (voice.shadow ??= createVoiceShadow());
     observe((minute.shadow ??= newShadowMinute()), {
       at,
       legacy: voice.verdict,
       heard: polled.values(),
+      discontinuous:
+        !!poll.diagnostics &&
+        (poll.diagnostics.continuity !== 'continuous' || !source?.measured || source.discontinuous > 0),
+      concealmentAvailable:
+        mic?.values.concealedSamples !== undefined &&
+        (mic.values.concealedSamples === 0 || mic.values.silentConcealedSamples !== undefined),
       ...(poll.receiveEngine === 'native' ? { native: poll.nativeHeard ?? null } : {}),
       captureInterrupted: !!(poll.mic?.reopens || poll.mic?.replacements),
       outputInterrupted: (poll.playout?.synthesizedSeconds ?? 0) > 0
