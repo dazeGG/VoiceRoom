@@ -39,6 +39,7 @@ import { registerReportRoutes } from '../domains/reports/reports.routes.ts';
 import { registerMetricsConversionRoutes } from '../domains/admin/metrics-conversion.routes.ts';
 import { registerMetricsDesktopRoutes } from '../domains/admin/metrics-desktop.routes.ts';
 import { registerMetricsReportRoutes } from '../domains/admin/metrics-report.routes.ts';
+import { registerVoiceDiagnosticsRoutes } from '../domains/admin/voice-diagnostics.routes.ts';
 import { registerSiteCollectionRoutes } from '../domains/admin/site-collection.routes.ts';
 import { recordRoomCreator } from '../domains/admin/metrics-conversion.repository.ts';
 import { kyselyOn } from '../platform/db/kysely.ts';
@@ -96,6 +97,7 @@ export interface ApiRouteDeps {
     callFeedback: Parameters<typeof registerCallFeedbackRoutes>[2]['feedback'];
     admin: Parameters<typeof registerAdminRoutes>[2]['admin'];
     metricsReport: Parameters<typeof registerMetricsReportRoutes>[2]['metrics'];
+    voiceDiagnostics: Parameters<typeof registerVoiceDiagnosticsRoutes>[2]['diagnostics'];
     desktopMetrics: Parameters<typeof registerMetricsReportRoutes>[2]['desktop'];
     siteAcquisition: Parameters<typeof registerMetricsReportRoutes>[2]['acquisition'];
     siteCollection: Parameters<typeof registerSiteCollectionRoutes>[2]['collect'];
@@ -274,6 +276,11 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
     adminOrigin: deps.config.ADMIN_ORIGIN,
     secureCookies: deps.config.SESSION_COOKIE_SECURE,
     openReports: async () => (await deps.services.getReportRepository()?.countOpen()) ?? 0
+  });
+  registerVoiceDiagnosticsRoutes(app, ctx, {
+    diagnostics: deps.domain.voiceDiagnostics,
+    limiter: deps.limits.voiceDiagnostics,
+    staffUserId
   });
   registerReportRoutes(app, ctx, { reports: deps.domain.reports, limiter: deps.limits.reports, staffUserId });
   registerCallFeedbackRoutes(app, ctx, {

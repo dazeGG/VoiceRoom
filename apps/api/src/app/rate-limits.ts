@@ -32,7 +32,8 @@ export function createRateLimits(config: ApiConfig) {
     clientVitals: limiter(config.CLIENT_VITALS_RATE_LIMIT, config.CLIENT_VITALS_RATE_WINDOW_MS),
     siteAnalytics: limiter(120, 60_000),
     reports: limiter(config.REPORT_RATE_LIMIT, config.REPORT_RATE_WINDOW_MS),
-    callFeedback: limiter(config.CALL_FEEDBACK_RATE_LIMIT, config.CALL_FEEDBACK_RATE_WINDOW_MS)
+    callFeedback: limiter(config.CALL_FEEDBACK_RATE_LIMIT, config.CALL_FEEDBACK_RATE_WINDOW_MS),
+    voiceDiagnostics: limiter(12, 60_000)
   };
 }
 
