@@ -70,6 +70,7 @@ function acknowledgePreview(event: RealtimeEvent): void {
 const ROOM_OF: { [Type in ServerEventType]: ((payload: ServerEvents[Type]) => string | undefined) | null } = {
   ready: null,
   pong: null,
+  'voice.diagnostics.ready': null,
   'friend.presence': null,
   'friend.request': null,
   'friend.accepted': null,
@@ -625,5 +626,5 @@ export type { RoomSnapshot };
 
 /** One stats poll of our voice; the server answers only when its verdict changes (room.voice.quality). */
 export function reportVoicePoll(payload: ClientCommands['room.voice.report']): void {
-  getAppRealtime().send('room.voice.report', payload);
+  getAppRealtime().reportVoicePoll(payload);
 }

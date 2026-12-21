@@ -3,29 +3,14 @@ import { computed } from 'vue';
 import { ThumbsDown, ThumbsUp } from '@lucide/vue';
 import type { AdminCallFeedbackEntry } from '@voiceroom/shared/contracts/feedback';
 import { CALL_FEEDBACK_TAG_LABELS } from '@voiceroom/shared/feedback-labels';
-import { formatClock, formatCount, formatMinutes, formatPercent, plural } from '../../format.ts';
+import { formatClock, formatCount, plural } from '../../format.ts';
 import { PageSection, Pill } from '../../ui';
 
 const props = defineProps<{ entries: readonly AdminCallFeedbackEntry[] }>();
 const bad = computed(() => props.entries.filter((entry) => entry.rating === 'bad').length);
-function feedbackLine(entry: AdminCallFeedbackEntry): string {
-  const quality = entry.quality;
-  const parts = [formatMinutes(entry.durationS / 60), `собеседников ${formatCount(entry.peers)}`];
-  if (quality) {
-    const loss = Math.max(quality.inboundLossAvgPct ?? 0, quality.outboundLossAvgPct ?? 0);
-    parts.push(`потери ${formatPercent(loss)}`);
-    if (quality.appCpuAvgPct !== undefined && quality.appCpuAvgPct !== null) {
-      parts.push(
-        `процессор: VoiceRoom ${formatPercent(quality.appCpuAvgPct)}${
-          quality.systemCpuAvgPct === undefined || quality.systemCpuAvgPct === null
-            ? ''
-            : ` · всё ${formatPercent(quality.systemCpuAvgPct)}`
-        }`
-      );
-    }
-  }
-  return parts.join(' · ');
-}
+const ordered = computed(() =>
+  [...props.entries].sort((a, b) => Number(a.rating === 'good') - Number(b.rating === 'good'))
+);
 </script>
 
 <template>
@@ -34,7 +19,7 @@ function feedbackLine(entry: AdminCallFeedbackEntry): string {
       <Pill tone="danger" compact>{{ formatCount(bad) }} {{ plural(bad, ['плохой', 'плохих', 'плохих']) }}</Pill>
     </template>
     <p v-if="!entries.length" class="admin-rooms-empty">Отзывов нет</p>
-    <article v-for="entry in entries" :key="entry.id" class="admin-call-answer">
+    <article v-for="entry in ordered" :key="entry.id" class="admin-call-answer">
       <div class="admin-call-answer__head">
         <span
           class="admin-call-answer__rating"
@@ -50,7 +35,6 @@ function feedbackLine(entry: AdminCallFeedbackEntry): string {
         <Pill v-for="tag in entry.tags" :key="tag" compact>{{ CALL_FEEDBACK_TAG_LABELS[tag] }}</Pill>
       </div>
       <p v-if="entry.comment" class="admin-call-answer__comment">«{{ entry.comment }}»</p>
-      <p class="admin-call__note">{{ feedbackLine(entry) }}</p>
     </article>
   </PageSection>
 </template>

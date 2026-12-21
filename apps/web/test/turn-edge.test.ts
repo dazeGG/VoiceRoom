@@ -32,7 +32,8 @@ test('TURN/TLS shares :443 through Caddy layer4 and stays off unless enabled', (
 
 test('the web image carries caddy-l4 and the TURN snippets', () => {
   const dockerfile = read('Dockerfile');
-  assert.match(dockerfile, /FROM caddy:2\.11\.4-builder-alpine AS caddy-build/);
+  assert.match(dockerfile, /^ARG CADDY_BUILD_IMAGE=caddy:2\.11\.4-builder-alpine$/m);
+  assert.match(dockerfile, /^FROM \$\{CADDY_BUILD_IMAGE\} AS caddy-build$/m);
   assert.match(dockerfile, /xcaddy build v2\.11\.4 --with github\.com\/mholt\/caddy-l4@v0\.1\.2/);
   assert.match(dockerfile, /COPY --from=caddy-build \/usr\/bin\/caddy \/usr\/bin\/caddy/);
   assert.match(

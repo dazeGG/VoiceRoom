@@ -26,6 +26,7 @@ import { createInterface } from 'node:readline/promises';
 import { chromium, type Browser, type Page } from '@playwright/test';
 import { isRecord } from '@voiceroom/shared/guards';
 import { concealedSpeechPct, gapsPerSpeechMin, streamLevel } from '@voiceroom/shared/voice-quality';
+import { shuffled, summarize } from './trials.mts';
 
 const roomId = process.argv[2];
 if (!roomId) throw new Error('usage: node scripts/voice-bench/loss-bench.mts <roomId>');
@@ -48,7 +49,7 @@ interface Step {
 const randomLoss = (pct: number): Step => ({ label: `случайные потери ${pct}%`, netem: `loss ${pct}%` });
 const bursts = (pct: number): Step => ({ label: `потери пачками ~${pct}%`, netem: burst(pct) });
 const longBursts = (pct: number): Step => ({ label: `длинные пачки по ~200 мс, ~${pct}%`, netem: burst(pct, 10) });
-/** Always first: what the room sounds like before anything is done to the line. */
+/** Clean controls are mixed with the impaired trials. */
 const CLEAN_STEP: Step = { label: 'чистая линия', netem: null };
 // SET=harsh looks for where speech stops getting through; random 20 % repeats a step of the default set.
 const LINE_STEPS: Step[] =
@@ -249,10 +250,17 @@ async function main(): Promise<void> {
   const silence = join(tmpdir(), 'voice-bench-silence.wav');
   silentWav(silence);
 
-  const steps = [CLEAN_STEP, ...(process.env.ORDER === 'fixed' ? LINE_STEPS : shuffle(LINE_STEPS))];
+  const allSteps = [CLEAN_STEP, CLEAN_STEP, ...LINE_STEPS];
+  const steps = process.env.ORDER === 'fixed' ? allSteps : shuffled(allSteps);
   const prompt = createInterface({ input: process.stdin, output: process.stdout });
   const browsers: Browser[] = [];
-  const rows: object[] = [];
+  const rows: {
+    step: string;
+    rating: string | null;
+    intelligibility: string | null;
+    interruptions: string | null;
+    [key: string]: unknown;
+  }[] = [];
   const cleanup = () => {
     stopNetem();
     void Promise.all(browsers.map((browser) => browser.close()));
@@ -284,8 +292,24 @@ async function main(): Promise<void> {
       const answer = process.stdin.isTTY
         ? (await prompt.question('  Как было? 1 чисто, 2 помехи, 3 почти не слышно, Enter — пропустить: ')).trim()
         : '';
+      const intelligibility = process.stdin.isTTY
+        ? (await prompt.question('  Разборчивость: 1 хорошо, 2 частично, 3 плохо, Enter — пропустить: ')).trim()
+        : '';
+      const interruptions = process.stdin.isTTY
+        ? (await prompt.question('  Прерывания: 1 нет, 2 иногда, 3 часто, Enter — пропустить: ')).trim()
+        : '';
+      const label = (value: string) => (['1', '2', '3'].includes(value) ? value : null);
       if (!before || !after) {
-        console.log(`  ${step.label}: слушатель не получил звук\n`);
+        rows.push({
+          step: step.label,
+          netem: step.netem,
+          rating: RATINGS[answer] ?? null,
+          intelligibility: label(intelligibility),
+          interruptions: label(interruptions),
+          measurement: null
+        });
+        writeFileSync(results, JSON.stringify(rows, null, 2));
+        console.log('  Нет измерения звука.\n');
         continue;
       }
       const measured = delta(after, before);
@@ -301,6 +325,8 @@ async function main(): Promise<void> {
         step: step.label,
         netem: step.netem,
         rating: RATINGS[answer] ?? null,
+        intelligibility: label(intelligibility),
+        interruptions: label(interruptions),
         codec: measured.codec,
         lossPct: measured.packets > 0 ? Math.round((measured.lost / measured.packets) * 1000) / 10 : null,
         concealedPct,
@@ -311,25 +337,16 @@ async function main(): Promise<void> {
         level: streamLevel({ latest: heard, window: heard })
       };
       rows.push(row);
-      console.log(
-        `  ${row.step}: оценка «${row.rating ?? '—'}», потери ${row.lossPct}%, сокрыто ${row.concealedPct}%,` +
-          ` ${row.gapsPerSpeechMin} дыр/мин речи, буфер ${row.jitterBufferMs} мс, модель: ${row.level} (${row.codec})\n`
-      );
+      console.log('  Оценка записана.\n');
       writeFileSync(results, JSON.stringify(rows, null, 2));
     }
     console.table(rows);
+    console.log('Summary:', summarize(rows));
     console.log(`Результаты: ${results}`);
   } finally {
     prompt.close();
     cleanup();
   }
-}
-
-function shuffle<T>(items: readonly T[]): T[] {
-  return items
-    .map((item) => ({ item, key: Math.random() }))
-    .sort((a, b) => a.key - b.key)
-    .map(({ item }) => item);
 }
 
 await main();

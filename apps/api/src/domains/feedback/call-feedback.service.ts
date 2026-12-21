@@ -10,6 +10,7 @@ import {
   type AdminCallFeedbackPage,
   type AdminCallFeedbackQuery,
   type CallFeedbackBody,
+  type CallFeedbackContextBody,
   type CallFeedbackRating,
   type CallFeedbackTag
 } from '@voiceroom/shared/contracts/feedback';
@@ -21,7 +22,7 @@ import type { StayAsk } from '../admin/admin-rooms.repository.ts';
 import type { CallFeedbackRepository } from './call-feedback.repository.ts';
 
 export interface CallFeedbackServiceDeps {
-  repository: () => Pick<CallFeedbackRepository, 'insert' | 'summarize' | 'listRecent'>;
+  repository: () => Pick<CallFeedbackRepository, 'insert' | 'attachContext' | 'summarize' | 'listRecent'>;
   staff: StaffCheck;
   /** Each answer's stay, in the order asked (admin-rooms.repository lastStays). */
   stays(asks: readonly StayAsk[]): Promise<(RoomStay | null)[]>;
@@ -49,7 +50,7 @@ function cleanText(value: string, maxChars: number, keepLines: boolean): string 
 export function createCallFeedbackService(deps: CallFeedbackServiceDeps) {
   const now = deps.now ?? Date.now;
 
-  async function submit(userId: string | null, body: CallFeedbackBody): Promise<void> {
+  async function submit(userId: string | null, body: CallFeedbackBody): Promise<string | undefined> {
     const { guestId, ...call } = body.call;
     const saved = await deps.repository().insert({
       userId,
@@ -60,6 +61,11 @@ export function createCallFeedbackService(deps: CallFeedbackServiceDeps) {
       call: { ...call, roomId: cleanText(call.roomId, 64, false) }
     });
     if (!saved) throw new DomainError('room_not_found', 404, 'Room not found');
+    return body.rating === 'bad' ? saved : undefined;
+  }
+
+  async function attachContext(userId: string | null, ipKey: string, body: CallFeedbackContextBody): Promise<boolean> {
+    return (userId !== null || ipKey !== '') && deps.repository().attachContext(userId, ipKey, body, now());
   }
 
   /** Null when the actor may not see the numbers. */
@@ -99,7 +105,7 @@ export function createCallFeedbackService(deps: CallFeedbackServiceDeps) {
     return { days, summary, entries };
   }
 
-  return Object.freeze({ submit, list });
+  return Object.freeze({ submit, attachContext, list });
 }
 
 export type CallFeedbackService = ReturnType<typeof createCallFeedbackService>;

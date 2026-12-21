@@ -93,6 +93,8 @@ test('lock, migration, shared, manifest, fixture, deployment, CI and unknown cha
   for (const path of [
     'package-lock.json',
     'apps/api/src/db/migrations/foo.ts',
+    'apps/api/src/lib/migrate.ts',
+    'apps/api/src/platform/db/schema.ts',
     'packages/shared/src/contracts.ts',
     'apps/admin/package.json',
     'apps/meet/tsconfig.json',
@@ -408,7 +410,48 @@ test('G08 follows transitive import, re-export and dynamic import edges, not nei
   // input of a pooled source must reach both API producers through the policy.
   put('apps/admin/src/pooled/metric.ts', "export { score } from '../score.ts';");
   put('apps/admin/src/score.ts', 'export const score = 1;');
+  const adminManifest = (version: string) =>
+    JSON.stringify({ name: '@voiceroom/admin', version, scripts: { test: 'test' } });
+  const lockEntries = Object.fromEntries(
+    [
+      '',
+      'apps/api',
+      'apps/meet',
+      'apps/web',
+      'apps/widget',
+      'packages/shared',
+      'packages/call',
+      'packages/ui',
+      'packages/ui-kit'
+    ].map((dir) => [dir, { version: '1.0.0' }])
+  );
+  const lock = (version: string, extra = {}) =>
+    JSON.stringify({
+      version: '1.0.0',
+      lockfileVersion: 3,
+      packages: { ...lockEntries, 'apps/admin': { version }, ...extra }
+    });
+  put('apps/admin/package.json', adminManifest('1.0.0'));
+  put('package-lock.json', lock('1.0.0'));
   const base = git('write-tree');
+  put('apps/admin/package.json', adminManifest('1.0.1'));
+  const release = () => routeTrees(base, git('write-tree'), cwd);
+  assert.deepEqual(release().selection, FULL_SELECTION);
+  put('package-lock.json', lock('1.0.1'));
+  assert.deepEqual(release().versions, ['apps/admin']);
+  assert.deepEqual(release().selection, {
+    lanes: ['check', 'check-lane', 'test-web'],
+    workspaces: ['admin'],
+    groups: []
+  });
+  put('apps/api/src/change.ts', 'export const count = 1;');
+  assert.ok(release().selection.lanes.includes('api-unit'));
+  assert.ok(release().selection.workspaces.includes('admin'));
+  for (const invalid of [lock('1.0.2'), lock('1.0.1', { 'node_modules/other': { version: '1.0.0' } })]) {
+    put('package-lock.json', invalid);
+    assert.deepEqual(release().selection, FULL_SELECTION);
+  }
+
   const edit = (file: string, content: string) => {
     git('read-tree', base);
     put(file, content);
@@ -453,4 +496,30 @@ test('G08 follows transitive import, re-export and dynamic import edges, not nei
     assert.deepEqual(fallback.selection, FULL_SELECTION);
     assert.match(fallback.reason, /not-found/);
   }
+});
+
+test('expiry and microphone failures retain their owning cases without forcing unrelated journeys', () => {
+  for (const path of [
+    'apps/api/src/domains/rings/service.ts',
+    'apps/api/src/domains/notifications/service.ts',
+    'apps/web/src/features/friend-call/state.ts',
+    'apps/web/e2e/friend-call-expiry.spec.ts'
+  ])
+    assert.ok(route([path]).selection.groups.includes('voice-expiry'), path);
+  for (const path of [
+    'packages/call/src/engine/room/mic-send.ts',
+    'packages/call/src/engine/services/microphone-service.ts'
+  ]) {
+    const { groups } = route([path]).selection;
+    for (const group of ['voice-call', 'voice-core', 'voice-mic-stall', 'personal', 'widget'])
+      assert.ok(groups.includes(group), group);
+    for (const group of ['voice-expiry', 'voice-chat', 'voice-new-year-decor'])
+      assert.ok(!groups.includes(group), group);
+  }
+  for (const path of [
+    'apps/web/src/entities/account/model.ts',
+    'apps/web/src/shared/storage.ts',
+    'apps/admin/src/session.ts'
+  ])
+    assert.ok(route([path]).selection.lanes.includes('ui-audit'), path);
 });

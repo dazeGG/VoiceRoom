@@ -21,7 +21,7 @@ import CallPage from '../src/pages/CallPage.vue';
 import StaticRooms from '../src/pages/rooms/StaticRooms.vue';
 import { FIRST_STATIC_VIEW } from '../src/pages/rooms/static-rooms.ts';
 import QualityBar from '../src/pages/rooms/QualityBar.vue';
-import { qualityShort } from '../src/pages/rooms/quality.ts';
+import { callSummary, qualityShort } from '../src/pages/rooms/quality.ts';
 import { locationFromPath, pathOf } from '../src/tabs.ts';
 import Section from '../src/ui/Section.vue';
 import { stubApi } from './helpers/api.ts';
@@ -153,17 +153,19 @@ test('a finished call shows its numbers, what each one looked like, what went on
   expect(screen.getByText('сервер менялся')).toBeTruthy();
 
   expect(await screen.findByRole('heading', { level: 2, name: 'Рейд' })).toBeTruthy();
-  expect(screen.getByText('связь хуже нормы')).toBeTruthy();
+  expect(screen.getByText(/Сигналы для проверки: .* наблюдений; охват неизвестен/)).toBeTruthy();
+  expect(screen.queryByRole('list', { name: 'Цифры звонка' })).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Технические подробности' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Диагностика участника' }));
   expect(screen.getAllByText('@artem')).toHaveLength(2);
   const numbers = screen.getByRole('list', { name: 'Цифры звонка' });
   // Two of three minutes were bad.
   expect(within(numbers).getByText('67%')).toBeTruthy();
   expect(within(numbers).getByText('2 из 3 минут участников')).toBeTruthy();
-  expect(within(numbers).getByText('1 аккаунт · 1 гость')).toBeTruthy();
   expect(within(numbers).getByText('хуже всех — Костя, 200 мс')).toBeTruthy();
 
   // The first person is shown first: their bad minute falls on the overload with a normal network.
-  expect(screen.getByText('Похоже, перегружен процессор')).toBeTruthy();
+  expect(screen.getByText('Наблюдения связи')).toBeTruthy();
   const person = screen.getByRole('complementary', { name: 'Участник: Артём' });
   expect(within(person).getByText('Нативный звук 1 мин · браузер 1 мин')).toBeTruthy();
   expect(screen.getByRole('img', { name: /^Задержка \(RTT\): в среднем 40 мс, пик 40 мс/ })).toBeTruthy();
@@ -174,7 +176,7 @@ test('a finished call shows its numbers, what each one looked like, what went on
   await userEvent.click(row);
   expect(row.getAttribute('aria-pressed')).toBe('true');
   expect(screen.getByRole('heading', { level: 2, name: 'Связь по минутам: Костя' })).toBeTruthy();
-  expect(screen.getByText('Плохая сеть')).toBeTruthy();
+  expect(screen.getByText('Наблюдения связи')).toBeTruthy();
 
   // One address under two people is pointed out, and the address itself never is.
   expect(screen.getByText(/Одинаковый ключ адреса — один и тот же IP: Артём, Костя/)).toBeTruthy();
@@ -199,7 +201,7 @@ test('a finished call shows its numbers, what each one looked like, what went on
 });
 
 test('someone who may not read the answers is not offered them', async () => {
-  stubApi({ 'GET /api/admin/rooms/calls/call-1': { body: { ok: true, call: detail.call, events } } });
+  stubApi({ 'GET /api/admin/rooms/calls/call-1': { body: { ...detail, events } } });
   renderAsStaff(CallPage, { props: { call: { kind: 'finished', callId: 'call-1' }, ...handlers() } }, 'moderator');
   await screen.findByRole('heading', { level: 2, name: 'Рейд' });
   expect(screen.queryByRole('region', { name: 'Отзывы после звонка' })).toBeNull();
@@ -295,72 +297,21 @@ test('a call has its own address under the rooms section', () => {
   expect(pathOf({ tab: 'calls', accountId: null, call: { kind: 'live', roomId: 'raid' } })).toBe('/calls/live/raid');
 });
 
-test('a voice is read from its minutes, and blames only what the numbers show', () => {
-  const bad = { level: 'bad' as const, polls: { good: 0, unstable: 0, bad: 20 } };
+test('call summaries preserve flagged observations and do not infer coverage', () => {
+  const brief = roomCall([stay('s', { minutes: [minute(0, { polls: { good: 15, unstable: 5, bad: 0 } })] })]);
+  expect(callSummary(brief)).toBe('Сигналы для проверки: 5 из 20 наблюдений; охват неизвестен');
+  expect(callSummary(roomCall([]))).toBe('Недостаточно данных о связи');
+  expect(callSummary(roomCall([stay('s', { minutes: [minute(0)] })]))).toContain('охват неизвестен');
+});
+
+test('flagged polls are observations rather than a duration or diagnosis', () => {
   expect(verdictOf([]).title).toBe('Нет данных о связи');
   expect(verdictOf([minute(0, { level: null })]).title).toBe('Нет данных о связи');
-  expect(verdictOf([minute(0), minute(1)]).title).toBe('Голос в порядке');
-  expect(verdictOf([minute(0, { ...bad, cpuPressure: 'critical' })]).title).toBe('Похоже, перегружен процессор');
-  expect(verdictOf([minute(0, { ...bad, rttMs: 300 })]).title).toBe('Плохая сеть');
-  expect(verdictOf([minute(0, { ...bad, uplinkLossPct: 9, cpuPressure: 'critical' })]).title).toBe(
-    'Плохая сеть и загруженный процессор'
-  );
-  expect(verdictOf([minute(0, { ...bad, transport: 'relay' })]).title).toBe('Связь шла через ретранслятор');
-  expect(verdictOf([minute(0, bad)]).title).toBe('Были плохие минуты');
-});
-
-test('a network is called bad by the same line the room is judged by', () => {
-  const unstable = { level: 'unstable' as const, polls: { good: 10, unstable: 10, bad: 0 } };
-  // 150 ms is a fine ping for a call: the voice trouble of this minute is not the network's.
-  expect(verdictOf([minute(0, { ...unstable, rttMs: 150 })]).title).toBe('Были нестабильные минуты');
-  expect(verdictOf([minute(0, { ...unstable, rttMs: 300 })]).title).toBe('Плохая сеть');
-});
-
-test('a long delay is named as the cause, from the polls that gave it or from its numbers', () => {
-  const unstable = { level: 'unstable' as const, polls: { good: 0, unstable: 20, bad: 0 } };
-  const buffered = verdictOf([minute(0, { ...unstable, rttMs: 100, jitterBufferMs: 300 })]);
-  expect(buffered.title).toBe('Большая задержка голоса');
-  expect(buffered.text).toContain('пинг 100 мс, буфер 300 мс');
-  const told = minute(0, { ...unstable, causes: { heard_badly: 2, hears_badly: 0, delay: 18 } });
-  expect(verdictOf([told]).title).toBe('Большая задержка голоса');
-  // Gaps by far outweigh it, and the numbers do not reach the line either.
-  const gaps = minute(0, { ...unstable, causes: { heard_badly: 0, hears_badly: 18, delay: 2 } });
-  expect(verdictOf([gaps]).title).toBe('Были нестабильные минуты');
-  expect(verdictOf([gaps]).text).toContain('В самом звуке были разрывы');
+  const result = verdictOf([minute(0, { polls: { good: 15, unstable: 5, bad: 0 } })]);
+  expect(result.text).toContain('5 из 20');
+  expect(result.text).not.toContain('15 с');
+  expect(result.tone).toBe('neutral');
   expect(delayOf({ rttMs: 100, jitterBufferMs: 300 })).toBe(440);
-  expect(delayOf({ rttMs: null, jitterBufferMs: 300 })).toBeNull();
-});
-
-test('the causes the server gave outrank a delay worked out from one side of it', () => {
-  // A ping and a buffer that add up past the line, and yet no poll blamed the delay.
-  const minuteOfGaps = minute(0, {
-    level: 'unstable',
-    polls: { good: 13, unstable: 7, bad: 0 },
-    causes: { heard_badly: 0, hears_badly: 7, delay: 0 },
-    rttMs: 290,
-    jitterBufferMs: 80
-  });
-  expect(delayOf(minuteOfGaps)).toBe(410);
-  expect(verdictOf([minuteOfGaps]).title).toBe('Были нестабильные минуты');
-});
-
-test('a minute one trouble passed through stays good, and the verdict still says it happened', () => {
-  const clean = verdictOf([minute(0), minute(1)]);
-  expect(clean.title).toBe('Голос в порядке');
-  expect(clean.text).toBe('Связь была ровной весь звонок.');
-  const passing = verdictOf([minute(0, { polls: { good: 15, unstable: 5, bad: 0 } }), minute(1), minute(2), minute(3)]);
-  expect(passing.title).toBe('Голос в порядке');
-  expect(passing.tone).toBe('success');
-  expect(passing.text).toContain('всего 15 с');
-});
-
-test('short troubles that keep coming are not called fine, though no minute was coloured', () => {
-  // 300 ms lost every ten seconds: 18 seconds of each minute, under the third that colours one.
-  const each = { polls: { good: 14, unstable: 6, bad: 0 } };
-  const verdict = verdictOf([minute(0, each), minute(1, each), minute(2, each)]);
-  expect(verdict.title).toBe('Были повторяющиеся сбои');
-  expect(verdict.tone).toBe('warning');
-  expect(verdict.text).toContain('54 с из 180 с');
 });
 
 test("a minute's worst is never less than its own number, for speakers too brief to fill a window", () => {

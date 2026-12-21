@@ -1,6 +1,8 @@
 // App-level WebSocket at /api/ws: account events, room summaries, preview/detail, voice.
 
 import { isErrorCode, type ErrorCode } from '@voiceroom/shared/contracts/errors';
+import { voicePollForSocket } from '@voiceroom/shared/contracts/realtime';
+import { VOICE_DIAGNOSTICS_HELLO_ID } from '@voiceroom/shared/contracts/voice-measurements';
 import type {
   ClientCommands,
   ClientCommandType,
@@ -75,6 +77,7 @@ function parseRealtimeEvent(frame: unknown): RealtimeEvent | null {
 class AppRealtimeConnection {
   private socket: WebSocket | null = null;
   private readyUserId: string | undefined;
+  private voiceDiagnosticsSupported = false;
   private handlers = new Set<(event: RealtimeEvent) => void>();
   private refCount = 0;
   private closedByClient = false;
@@ -122,6 +125,10 @@ class AppRealtimeConnection {
     // The first command may open the socket; after a drop the backoff timer reconnects.
     if (this.reconnectTimer === null) this.ensureConnected();
   };
+
+  reportVoicePoll(payload: ClientCommands['room.voice.report']): void {
+    this.send('room.voice.report', voicePollForSocket(payload, this.voiceDiagnosticsSupported));
+  }
 
   private clearTimers(): void {
     if (this.heartbeatTimer) {
@@ -252,6 +259,7 @@ class AppRealtimeConnection {
       return;
     const generation = ++this.openGeneration;
     const socket = new WebSocket(wsUrl());
+    this.voiceDiagnosticsSupported = false;
     this.readyUserId = undefined;
     this.socket = socket;
     let opened = false;
@@ -268,7 +276,7 @@ class AppRealtimeConnection {
       this.lastHeardAt = Date.now();
       this.connectionEpoch += 1;
       this.reconnectAttempt = 0;
-      this.send('hello', {});
+      this.send('hello', {}, VOICE_DIAGNOSTICS_HELLO_ID);
       // Restore handlers replay subscriptions lost with the previous socket.
       // On the very first open the originals are still sitting in the
       // outbound queue, so replaying would double-send them.
@@ -293,6 +301,10 @@ class AppRealtimeConnection {
       const parsed = parseRealtimeEvent(frame);
       if (!parsed) return;
       if (parsed.type === 'ready') this.readyUserId = parsed.payload.userId;
+      if (parsed.type === 'voice.diagnostics.ready') {
+        if (parsed.id === VOICE_DIAGNOSTICS_HELLO_ID) this.voiceDiagnosticsSupported = true;
+        return;
+      }
       if (parsed.type === 'pong') {
         this.lastPongAt = Date.now();
         this.heartbeatWatchdog.recordPong();

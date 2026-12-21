@@ -23,8 +23,10 @@ import type {
   VoiceTransport
 } from '@voiceroom/shared/contracts/realtime';
 import type { HeardCounts } from '@voiceroom/shared/voice-quality';
+import type { ShadowMinute } from '@voiceroom/shared/voice-shadow';
 import { kyselyOn, type Database } from '../../platform/db/kysely.ts';
 import { classifyHistoryRoom } from './room-classification.policy.ts';
+import type { VoiceMinuteDiagnostics } from '../../realtime/voice-diagnostics.ts';
 
 /** One minute of a stay's voice, summed by the server from its stats polls (realtime/voice-track.ts). */
 export type VoiceMinuteSample = {
@@ -52,11 +54,13 @@ export type VoiceMinuteSample = {
   /** The latest explicit receive engine within the minute. */
   receiveEngine?: VoiceReceiveEngine | undefined;
   nativeHeard?: NativeHeardPoll | undefined;
+  diagnostics?: VoiceMinuteDiagnostics | undefined;
   /** How its computer did, summed like the rest; absent while its client said nothing of it. */
   cpu?: MinuteCpu | undefined;
   memory?: MinuteMemory | undefined;
   windowPolls?: Record<AppWindowState, number> | undefined;
   playout?: PlayoutPoll | undefined;
+  shadow?: ShadowMinute | undefined;
 };
 
 /** The most of a minute's windows of one speaker: each number is the highest it saw, not always of the same window. */
@@ -314,6 +318,7 @@ function sampleRow(stayId: string, minute: VoiceMinuteSample) {
   return {
     stay_id: stayId,
     at: new Date(minute.at),
+    shadow: minute.shadow ?? null,
     polls_good: int(minute.polls.good),
     polls_unstable: int(minute.polls.unstable),
     polls_bad: int(minute.polls.bad),
@@ -347,6 +352,7 @@ function sampleRow(stayId: string, minute: VoiceMinuteSample) {
     receive_engine: minute.receiveEngine ?? null,
     native_heard_concealed: minute.nativeHeard ? int(minute.nativeHeard.concealedSamples) : null,
     native_heard_gaps: minute.nativeHeard ? int(minute.nativeHeard.gaps) : null,
+    diagnostics: minute.diagnostics ?? null,
     cpu_app_pct_sum: minute.cpu?.appPctSum ?? 0,
     cpu_system_pct_sum: minute.cpu?.systemPctSum ?? 0,
     cpu_polls: int(minute.cpu?.polls ?? 0),

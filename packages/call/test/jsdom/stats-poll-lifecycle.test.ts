@@ -222,6 +222,179 @@ test('a late inbound report cannot seed the next call incoming packet baseline',
   expect(polls.at(-1)?.heard).toEqual([{ peerId: 'peer', packets: 20, lost: 0, concealedSamples: 0, gaps: 0 }]);
 });
 
+test('signed RTP loss corrections and bad recovery counters preserve received packets', async () => {
+  const { stats, state, polls, noteStrain } = await loadPoll();
+  const sample = (
+    timestamp: number,
+    packetsReceived: number,
+    packetsLost: number,
+    concealedSamples: number,
+    silentConcealedSamples?: number
+  ) =>
+    report([
+      {
+        id: 'mic-stats',
+        type: 'inbound-rtp',
+        kind: 'audio',
+        timestamp,
+        packetsReceived,
+        packetsLost,
+        totalSamplesReceived: packetsReceived * 960,
+        concealedSamples,
+        silentConcealedSamples,
+        concealmentEvents: timestamp / 3_000
+      }
+    ]);
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce(sample(0, 100, -4, 10_000, 1_000))
+    .mockResolvedValueOnce(sample(3_000, 140, -2, 10_100, 1_060))
+    .mockResolvedValueOnce(sample(6_000, 180, 100, 10_200, 1_160))
+    .mockResolvedValueOnce(sample(9_000, 220, 99, 10_300, 1_200))
+    .mockResolvedValueOnce(sample(6_000, 180, 100, 10_200, 1_160))
+    .mockResolvedValueOnce(sample(12_000, 260, 100, 100_000, 1_200))
+    .mockResolvedValueOnce(sample(15_000, 300, 100, 100_100))
+    .mockResolvedValueOnce(sample(18_000, 340, 100, 100_200, 1_300))
+    .mockResolvedValue(sample(21_000, 380, 100, 100_300, 1_340));
+  const mic = { source: 'microphone', track: { getRTCStatsReport: read } };
+  Object.assign(state, {
+    peers: new Map([
+      [
+        'peer',
+        {
+          livekitParticipant: {
+            audioTrackPublications: new Map([
+              ['mic', mic],
+              ['duplicate', mic]
+            ])
+          }
+        }
+      ]
+    ])
+  });
+  stats.startPeerLatencyStats();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(polls.at(-1)?.heard).toEqual([]);
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(polls.at(-1)?.heard).toEqual([{ peerId: 'peer', packets: 40, lost: 0, concealedSamples: 40, gaps: 1 }]);
+  await vi.advanceTimersByTimeAsync(6_000);
+  expect(polls.at(-1)?.heard).toEqual([{ peerId: 'peer', packets: 40, lost: 0, concealedSamples: 60, gaps: 1 }]);
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(polls.at(-1)?.heard).toEqual([]);
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(polls.at(-1)?.heard).toEqual([]);
+  expect(noteStrain).toHaveBeenLastCalledWith(
+    expect.objectContaining({ inboundPackets: 41, inboundLost: 1, playedSamples: 0, concealedSamples: 0 })
+  );
+  await vi.advanceTimersByTimeAsync(6_000);
+  expect(polls.at(-1)?.heard).toEqual([]);
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(polls.at(-1)?.heard).toEqual([{ peerId: 'peer', packets: 40, lost: 0, concealedSamples: 60, gaps: 1 }]);
+});
+
+test('audio rebaselines on mute, track replacement, and an RTP receipt counter reset', async () => {
+  const { stats, state, polls } = await loadPoll();
+  let received = 100;
+  const read = async () => inbound(received);
+  const mic = { source: 'microphone', isMuted: false, track: { getRTCStatsReport: read } };
+  Object.assign(state, {
+    peers: new Map([
+      [
+        'peer',
+        {
+          livekitParticipant: { audioTrackPublications: new Map([['mic', mic]]) }
+        }
+      ]
+    ])
+  });
+  stats.startPeerLatencyStats();
+  await vi.advanceTimersByTimeAsync(0);
+  received = 110;
+  mic.isMuted = true;
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(polls.at(-1)?.heard).toEqual([]);
+  received = 150;
+  mic.isMuted = false;
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(polls.at(-1)?.heard).toEqual([]);
+  received = 250;
+  mic.track = { getRTCStatsReport: read };
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(polls.at(-1)?.heard).toEqual([]);
+  received = 50;
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(polls.at(-1)?.heard).toEqual([]);
+  received = 60;
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(polls.at(-1)?.heard).toEqual([{ peerId: 'peer', packets: 10, lost: 0, concealedSamples: 0, gaps: 0 }]);
+  stats.resetPeerLatencyBaselines();
+  received = 300;
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(polls.at(-1)?.heard).toEqual([]);
+});
+
+test('outbound loss corrections preserve sends and switching the sender rebaselines', async () => {
+  const { stats, state, polls } = await loadPoll();
+  const up = (packetsSent: number, packetsLost: number) =>
+    report([
+      { id: 'out', type: 'outbound-rtp', kind: 'audio', packetsSent },
+      { id: 'remote', type: 'remote-inbound-rtp', kind: 'audio', packetsLost }
+    ]);
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce(up(100, 10))
+    .mockResolvedValueOnce(up(150, 9))
+    .mockResolvedValueOnce(up(800, 12))
+    .mockResolvedValue(up(850, 13));
+  const track = { sender: {}, getRTCStatsReport: read };
+  Object.assign(state, { localMicPublication: { track } });
+  stats.startPeerLatencyStats();
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(polls.at(-1)?.uplink).toEqual({ packets: 50, lost: 0 });
+  track.sender = {};
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(polls.at(-1)?.uplink).toEqual({ packets: 0, lost: 0 });
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(polls.at(-1)?.uplink).toEqual({ packets: 50, lost: 1 });
+});
+
+test('a native round trip between polls rebaselines browser microphones while screen audio stays measured', async () => {
+  const { stats, state, polls, noteStrain } = await loadPoll();
+  const { setNativeReceiveRouteActive } = await import('@voiceroom/call/engine/core/native-receive-route');
+  let received = 100;
+  const publication = (source: string) => ({
+    source,
+    track: { getRTCStatsReport: async () => inbound(received) }
+  });
+  Object.assign(state, {
+    peers: new Map([
+      [
+        'peer',
+        {
+          livekitParticipant: {
+            audioTrackPublications: new Map([
+              ['mic', publication('microphone')],
+              ['screen', publication('screen_share_audio')]
+            ])
+          }
+        }
+      ]
+    ])
+  });
+  stats.startPeerLatencyStats();
+  await vi.advanceTimersByTimeAsync(0);
+  setNativeReceiveRouteActive(true);
+  setNativeReceiveRouteActive(false);
+  received = 150;
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(polls.at(-1)).toMatchObject({ receiveEngine: 'browser', heard: [] });
+  expect(noteStrain).toHaveBeenLastCalledWith(expect.objectContaining({ inboundPackets: 50 }));
+  received = 190;
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(polls.at(-1)?.heard).toEqual([{ peerId: 'peer', packets: 40, lost: 0, concealedSamples: 0, gaps: 0 }]);
+  expect(noteStrain).toHaveBeenLastCalledWith(expect.objectContaining({ inboundPackets: 80 }));
+});
+
 test('a late video report cannot seed the next call encoder baseline', async () => {
   const { stats, state, polls, noteStrain } = await loadPoll();
   const old = Promise.withResolvers<ReturnType<typeof report>>();

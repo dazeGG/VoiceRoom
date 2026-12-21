@@ -6,6 +6,7 @@
 # Database migrations are not reverted: restore the dump taken here instead.
 #
 # Usage: remote-deploy.sh <deploy-path> <commit> <api-image> <worker-image> <web-image> [all|api|web]
+#                       [api-digest] [web-digest]
 set -Eeuo pipefail
 
 # The script arrives on stdin, so bash must read all of it before running any
@@ -13,6 +14,7 @@ set -Eeuo pipefail
 main() {
   local deploy_path=$1 commit=$2 api_image=$3 worker_image=$4 web_image=$5
   local component=${6:-all}
+  local api_digest=${7:-} web_digest=${8:-}
   local gate_override_set=${VOICEROOM_GATE_IMAGE+x} gate_override=${VOICEROOM_GATE_IMAGE-}
   unset VOICEROOM_GATE_IMAGE
   case "$component" in
@@ -184,18 +186,34 @@ main() {
   gate_image=${gate_pin:-$api_image}
   report_phase fetch-and-prepare
 
+  pull_release_image() {
+    local image=$1 expected=$2 actual
+    if [ -z "$expected" ]; then
+      docker pull --quiet "$image"
+      return
+    fi
+    [[ "$expected" =~ ^sha256:[a-f0-9]{64}$ ]]
+    local repo=${image%:*}
+    # Pull by digest first so a replaced release tag cannot modify local
+    # rollback state. Keep the existing tag for Compose and backup retention.
+    docker pull --quiet "$repo@$expected"
+    actual=$(docker image inspect --format '{{.Id}}' "$repo@$expected")
+    [[ "$actual" =~ ^sha256:[a-f0-9]{64}$ ]]
+    docker tag "$actual" "$image"
+  }
+
   echo "== pulling images"
   if [ "$component" = web ]; then
     api_image=$previous_api
     gate_image=$previous_gate
     worker_image=$previous_worker
   else
-    docker pull --quiet "$api_image"
+    pull_release_image "$api_image" "$api_digest"
     # Missing proof (including a legacy image) means a normal gate upgrade.
     if [ -z "$gate_override_set" ] && [ -n "$previous_gate" ]; then
       local old_signature new_signature
       gate_signature() {
-        docker run --rm --network none --read-only --entrypoint cat "$1" /gate-signature < /dev/null
+        docker run --rm --pull=never --network none --read-only --entrypoint cat "$1" /gate-signature < /dev/null
       }
       if old_signature=$(gate_signature "$previous_gate") && [[ "$old_signature" =~ ^[0-9a-f]{64}$ ]] &&
          new_signature=$(gate_signature "$api_image") && [ "$old_signature" = "$new_signature" ]; then
@@ -203,7 +221,8 @@ main() {
         gate_image=$previous_gate
       fi
     fi
-    if [ "$gate_image" != "$api_image" ]; then
+    if [ "$gate_image" != "$api_image" ] &&
+       { [ -n "$gate_override_set" ] || [ "$gate_image" != "$previous_gate" ]; }; then
       docker pull --quiet "$gate_image"
     fi
     if [ "$worker_image" != "$api_image" ] && [ "$worker_image" != "$gate_image" ]; then
@@ -213,7 +232,7 @@ main() {
   if [ "$component" = api ]; then
     web_image=$previous_web
   else
-    docker pull --quiet "$web_image"
+    pull_release_image "$web_image" "$web_digest"
   fi
   report_phase image-pull
   if [ "$component" = web ]; then
@@ -384,38 +403,6 @@ if not re.fullmatch(r"[1-9][0-9]*", available) or int(available) < int(required)
   report_phase compose-rollout-and-health
   log_deploy deployment.completed
 
-  echo "== cleaning up"
-  # Keep this release and the previous one,
-  # whose tags the .env backup holds, so a manual rollback needs no pull.
-  # Prod and dev can share a host (docs/SELF_HOSTING.md), so the same pair of
-  # every other compose stack here is kept too: its .env and newest backup.
-  kept_release_images() {
-    local stack previous
-    printf '%s\n' "$api_image" "$gate_image" "$worker_image" "$web_image"
-    grep -hE '^VOICEROOM_(API|GATE|WORKER|WEB)_IMAGE=' "$env_backup" | cut -d= -f2- || return 1
-    docker ps --all --format '{{.Label "com.docker.compose.project.working_dir"}}' | sort -u \
-      | while IFS= read -r stack; do
-        [ -n "$stack" ] && [ -f "$stack/.env" ] || continue
-        previous=''
-        if [ -d "$stack/deploy-backups/ci" ]; then
-          previous=$(find "$stack/deploy-backups/ci" -maxdepth 1 -type f -name 'env-*' -printf '%T@ %p\n' 2> /dev/null \
-            | sort -rn | sed -n '1s/^[^ ]* //p') || exit 1
-        fi
-        grep -hE '^VOICEROOM_(API|GATE|WORKER|WEB)_IMAGE=' "$stack/.env" ${previous:+"$previous"} 2> /dev/null \
-          | cut -d= -f2- || { [ "$?" -eq 1 ] || exit 1; }
-      done
-  }
-  prune_release_images() {
-    local keep_list
-    keep_list=$(kept_release_images) || {
-      echo 'warning: cannot read shared-host release inventory; skipping tagged-image cleanup' >&2
-      return 0
-    }
-    docker image ls --format '{{.Repository}}:{{.Tag}}' \
-      | grep -E '/voiceroom-(api|worker|web):' \
-      | grep -vxF -f <(printf '%s\n' "$keep_list") \
-      | xargs -r docker image rm > /dev/null 2>&1 || true
-  }
   prune_oldest() {
     find "$backup_dir" -maxdepth 1 -type f -name "$1" -printf '%T@ %p\n' \
       | sort -rn | tail -n +"$((keep + 1))" | cut -d' ' -f2- | xargs -r rm -f
@@ -425,14 +412,15 @@ if not re.fullmatch(r"[1-9][0-9]*", available) or int(available) < int(required)
   # Backups older than the privacy policy's retention go too, manual ones
   # included. The script comes from the commit just checked out.
   bash scripts/cd/prune-backups.sh . || true
-  # Cleanup must not turn a finished rollout into a failed job.
-  prune_release_images
-  # Tagged rollback images above must survive regardless of their age.
-  # --all would discard them (and unrelated stacks' images) host-wide.
-  docker image prune -f --filter 'until=72h' > /dev/null || true
-  docker builder prune -af --filter 'until=72h' > /dev/null || true
-  report_phase cleanup
+  report_phase backup-retention
 
+  if [ "$component" != api ] && [ -n "$web_digest" ]; then
+    local web_version
+    web_version=$(docker compose exec -T caddy cat /srv/web/_app/version.json < /dev/null |
+      python3 -c 'import json, sys; print(json.load(sys.stdin)["version"])')
+    [[ "$web_version" =~ ^[0-9]+$ ]]
+    printf 'deployed Web version %s\n' "$web_version"
+  fi
   docker compose ps --format '{{.Service}}\t{{.Status}}'
   echo "deployed $commit"
 }

@@ -15,6 +15,11 @@ const names: Record<string, string> = {
   'API tests': 'test',
   'API without PostgreSQL': 'api-unit',
   'API with PostgreSQL': 'api-integration',
+  'API with PostgreSQL (integration-1)': 'api-integration',
+  'API with PostgreSQL (integration-2)': 'api-integration',
+  'Web workspace': 'test-web',
+  'UI kit and Call workspaces': 'test-web',
+  'Client workspaces': 'test-web',
   'Web tests': 'test-web',
   'Voice room join smoke': 'voice-join',
   'Voice feature journeys': 'voice-features',
@@ -49,7 +54,18 @@ function coversFailure(job: Job, selected: Selection): boolean | undefined {
   if (!isSelected(lane, selected)) return false;
   if (lane === 'test-web') {
     const workspaces = job.steps.flatMap((s) => [...s.matchAll(/@voiceroom\/([\w-]+)/g)].map((m) => m[1]));
-    const required = workspaces.length ? workspaces : FULL_SELECTION.workspaces;
+    const batch: Record<string, string[]> = {
+      'Web workspace': ['web'],
+      'UI kit and Call workspaces': ['ui-kit', 'call'],
+      'Client workspaces': ['admin', 'meet', 'widget']
+    };
+    const reported = job.steps.flatMap(
+      (step) => /^Test (Web|Admin|Meet|Widget) workspace$/.exec(step)?.[1]?.toLowerCase() ?? []
+    );
+    const required =
+      workspaces.length || reported.length
+        ? [...workspaces, ...reported]
+        : (batch[job.name] ?? FULL_SELECTION.workspaces);
     return required.every((w) => w !== undefined && selected.workspaces.includes(w));
   }
   if (lane === 'voice-join' || lane === 'voice-features') {

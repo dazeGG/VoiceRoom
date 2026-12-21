@@ -27,6 +27,11 @@ Run `npm --workspace @voiceroom/api run metrics:history:dry-run` against a migra
 
 Account deletion and guest erasure are separate operations. For guest erasure, run `npm --workspace @voiceroom/api run metrics:erase-guest -- <guestId>` with the guest browser UUID. The command returns counts of deleted guest milestones and closed stays. The stays' quality samples are deleted with them. A SHA-256 hash of the UUID and the erasure time prevent stays that began before erasure from returning when they close. Stays that begin after erasure can create new observations. Call-feedback authorship follows its own retention. Frozen aggregate totals stay available.
 
+Opt-in diagnostic attachments to negative feedback are keyed to the author's
+finished stay. They retain up to 20 numeric polls from the last minute of the
+call for up to seven days. The report can read them as client-supplied evidence
+alongside the stay. Attachments do not contribute to historical metrics.
+
 ## Known limitations
 
 - Application rollback supports the last released API, version 1.7.0 before metrics. Intermediate commits of the metrics branch are never deployed.
@@ -172,6 +177,27 @@ room and message deletion. The database guard permits deletion in guest
 erasure or in scheduled cleanup after materialization covers the cutoff.
 
 ## Daily voice quality
+
+See the [voice quality and diagnostics plan](VOICE_QUALITY_PLAN.md) for proposed changes to staff summaries, measurement and incident investigation.
+
+Version 1 of `voice_session_samples.diagnostics` groups observations by the active
+receive engine and the minute of server receipt. Elapsed milliseconds come from
+the client's monotonic clock. Interpret elapsed values as collector intervals
+that can span a minute boundary.
+Baseline reads, engine switches and gaps over ten seconds carry no elapsed
+coverage. Audio counters separate microphone tracks, screen audio tracks and
+native aggregate receive. A signal is present for a poll when every measured
+source in its group supplied it. Source continuity counts and each signal's poll
+count indicate coverage. An absent value means unknown.
+
+The browser's received sample count includes concealed samples. Silent
+concealment is a subset of all concealment. To find the average actual or target
+buffer delay in seconds, divide that delay's sample-seconds sum by its emitted
+sample count. Native listener totals pair concealment and events with the
+decoded sample denominator, using emitted buffer samples where the decoder
+count is unavailable. The legacy native concealment estimate excludes silent
+concealment where reported. Shared browser output has its own duration, synthesized
+duration and underrun counts. See [WebRTC statistics definitions](https://www.w3.org/TR/webrtc-stats/).
 
 Each Moscow date has all-stay totals and separate rows for each observed
 client, media region and room category combination. Desktop app, browser

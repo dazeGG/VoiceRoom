@@ -6,7 +6,11 @@ import { nextTick } from 'vue';
 import userEvent from '@testing-library/user-event';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import type { CallFeedbackCall } from '@voiceroom/shared/contracts/feedback';
+import {
+  CALL_FEEDBACK_CONTEXT_TTL_MS,
+  type CallFeedbackCall,
+  type CallFeedbackContextPoll
+} from '@voiceroom/shared/contracts/feedback';
 import {
   FEEDBACK_ASK_INTERVAL_MS,
   FEEDBACK_MAX_INTERVAL_MS,
@@ -28,6 +32,15 @@ import { renderWithApp } from '../helpers/render';
 
 const DAY = 24 * 60 * 60 * 1000;
 const T0 = Date.UTC(2026, 9, 17, 12);
+const CLIENT = '6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b';
+const RECEIPT = '6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4c';
+const poll: Omit<CallFeedbackContextPoll, 'beforeEndMs'> = {
+  receiveEngine: 'browser',
+  rttMs: 42,
+  jitterBufferMs: 31,
+  uplink: { packets: 130, lost: 5 },
+  mic: null
+};
 
 const call: CallFeedbackCall = {
   roomId: 'kitchen',
@@ -65,6 +78,65 @@ function leave(at: number, finished: CallFeedbackCall = call): void {
   feedback.noteCallFinished(finished, at);
   feedback.offerCallFeedback(at + 200);
 }
+
+function leaveWithContext(): void {
+  localStorage.setItem('voice-room:guest-id', CLIENT);
+  feedback.recordPoll(poll);
+  leave(T0);
+}
+
+test.each(['consent', 'decline', 'close', 'legacy API'])(
+  'call diagnostics require an explicit submit with consent (%s)',
+  async (choice) => {
+    const { calls } = stubFetch({
+      'POST /api/feedback/calls': {
+        status: 201,
+        body: { ok: true, ...(choice !== 'legacy API' && { feedbackId: RECEIPT }) }
+      },
+      'POST /api/feedback/calls/context': { status: 503, body: { ok: false } }
+    });
+    await renderPrompt();
+    leaveWithContext();
+    await userEvent.click(await screen.findByRole('button', { name: 'Хорошо' }));
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Плохо' }));
+    const checkbox = screen.getByRole('checkbox', { name: 'Приложить диагностику звонка' });
+    expect(checkbox.getAttribute('aria-checked')).toBe('false');
+    if (choice !== 'decline') await userEvent.click(checkbox);
+    expect(calls).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: choice === 'close' ? 'Закрыть' : 'Отправить' }));
+    await vi.waitFor(() => expect(calls).toHaveLength(choice === 'consent' ? 2 : 1));
+    expect(calls[0]?.body).toEqual({ rating: 'bad', tags: [], call });
+    expect(feedback.hasContext).toBe(false);
+    if (choice === 'consent') {
+      const anyNumber: unknown = expect.any(Number);
+      expect(calls[1]?.body).toEqual({
+        clientId: CLIENT,
+        feedbackId: RECEIPT,
+        endedAgoMs: anyNumber,
+        context: { version: 1, overflow: false, polls: [{ ...poll, beforeEndMs: anyNumber }] }
+      });
+      expect(screen.getByRole('status').textContent).toContain('Спасибо');
+    }
+  }
+);
+
+test('diagnostics expire, never enter session storage and cannot survive a new call', () => {
+  vi.useFakeTimers({ now: T0 });
+  leaveWithContext();
+  expect(feedback.hasContext).toBe(true);
+  const reopened = useCallFeedbackStore(createPinia());
+  reopened.restorePendingCallFeedback(T0 + 500);
+  expect(reopened.call).toEqual(call);
+  expect(reopened.hasContext).toBe(false);
+  vi.advanceTimersByTime(CALL_FEEDBACK_CONTEXT_TTL_MS);
+  expect(feedback.hasContext).toBe(false);
+  expect(feedback.call).toEqual(call);
+  feedback.dropCallFeedback();
+  leave(T0 + FEEDBACK_ASK_INTERVAL_MS + 1000);
+  expect(feedback.call).toEqual(call);
+  expect(feedback.hasContext).toBe(false);
+});
 
 test('the next question waits three days, doubling with every one skipped, at most a month', () => {
   expect(nextAskAt(null)).toBe(0);

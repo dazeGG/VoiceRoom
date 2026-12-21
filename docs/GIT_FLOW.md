@@ -13,6 +13,16 @@ This repository uses Git Flow for all development and releases. This file is the
 - `release/<scope>` — release stabilization. Branch from `develop`; allow only versioning, QA fixes, and polish. Merge into `main` and back into `develop`.
 - `hotfix/<short-name>` or `hotfix/<version>` — urgent production fixes. Branch from `main`; merge into `main` and back into `develop`.
 
+## Multi-task initiatives
+
+Use this route when a plan calls for several independently reviewed changes in one delivery milestone. Start `feature/<initiative>` from current `develop`. Record the task order, dependencies and acceptance checks in the plan. Keep the integration branch short-lived and sync with `develop` before final verification.
+
+1. Start each `task/<short-name>` from the latest integrated feature. Independent tasks may run in parallel. Land prerequisites before dependent work or update the dependent task with the integrated prerequisite before review.
+2. Open each task PR against its integration branch. Include scope, tests run and any gaps. The standard PR workflow targets `develop` and `main` only. Run affected tests, type and lint checks locally and relevant integration checks, including migration and rollback checks for database changes.
+3. Have another reviewer check correctness, compatibility, data handling and missing regression coverage. Resolve material findings and verify the fixes. Keep cosmetic preferences out of the approval path. Squash the authorized task merge and remove the task branch. Record the PR in the milestone summary.
+4. Review the combined result, run repository gates and open one integration PR into `develop` with task links, risks and rollback instructions. Standard CI applies. For app changes verify the dev deployment after merge. Keep deployment credentials and publication off task branches.
+5. Follow the normal release workflow from verified `develop`. For another release, start a fresh integration branch from updated `develop`. Authorization for dev work does not cover `main`, production or tags.
+
 ## Pull request rules
 
 - Default PR target for feature work is `develop`.

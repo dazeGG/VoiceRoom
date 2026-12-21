@@ -136,6 +136,20 @@ test('every room change reaches voice peers, preview watchers and account tabs w
   async function step(name: string, action: () => Promise<unknown> | void): Promise<void> {
     const marks = sessions.map((session) => session.frames.length);
     await action();
+    const expected = EXPECTED[name];
+    assert.ok(expected, `missing expected frames for ${name}`);
+    const deadline = Date.now() + 5_000;
+    for (;;) {
+      const counts = Object.fromEntries(
+        names.map((socket, index) => [
+          socket,
+          sockets[socket].frames.slice(marks[index]).filter((frame) => ROOM_EVENTS.has(frame.type)).length
+        ])
+      );
+      if (names.every((socket) => (counts[socket] ?? 0) >= (expected[socket]?.length ?? 0))) break;
+      assert.ok(Date.now() < deadline, `${name}: timed out waiting for room frames: ${JSON.stringify(counts)}`);
+      await wait(20);
+    }
     await settle(sessions);
     const frames: Partial<Record<Name, string[]>> = {};
     names.forEach((socket, index) => {
