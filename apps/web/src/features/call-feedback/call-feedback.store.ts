@@ -5,17 +5,28 @@
 // an answer, so someone who never answers is asked about once a month.
 //
 // The room client notes every call that ends (noteCallFinished); the leave
-// actions then offer the question (offerCallFeedback). Leaving the room page
-// for the lobby is a full page load, so the question waits for it in
-// sessionStorage and the next page picks it up (restorePendingCallFeedback).
+// actions then offer the question (offerCallFeedback). The rating prompt
+// survives a full page load via sessionStorage. Optional diagnostics stay in
+// memory and are discarded if the page unloads.
 
 import { defineStore } from 'pinia';
-import { ref } from 'vue';
+import { computed, ref, shallowRef } from 'vue';
 import { Type } from 'typebox';
 import { Value } from 'typebox/value';
-import { CallFeedbackCall } from '@voiceroom/shared/contracts/feedback';
-import { submitCallFeedback, type CallFeedbackRating, type CallFeedbackTag } from '@/api/feedback';
+import {
+  CALL_FEEDBACK_CONTEXT_TTL_MS,
+  CallFeedbackCall,
+  type CallFeedbackContext
+} from '@voiceroom/shared/contracts/feedback';
+import {
+  attachCallFeedbackContext,
+  submitCallFeedback,
+  type CallFeedbackRating,
+  type CallFeedbackTag
+} from '@/api/feedback';
+import { existingGuestBrowserId } from '@/entities/room/guest-id';
 import { createLogger, errorContext } from '@/shared/log';
+import { createCallFeedbackContextRing } from './call-feedback-context';
 
 const log = createLogger('call-feedback');
 
@@ -107,22 +118,54 @@ export const useCallFeedbackStore = defineStore('call-feedback', () => {
   const call = ref<CallFeedbackCall | null>(null);
 
   let finished: { call: CallFeedbackCall; at: number } | null = null;
+  const ring = createCallFeedbackContextRing();
+  const context = shallowRef<{ data: CallFeedbackContext; clientId: string; endedAt: number } | null>(null);
+  const hasContext = computed(() => call.value !== null && context.value !== null);
+  let contextTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function clearContext(): void {
+    clearTimeout(contextTimer);
+    context.value = null;
+  }
+
+  function recordPoll(poll: Parameters<typeof ring.record>[0]): void {
+    ring.record(poll, performance.now());
+  }
 
   /**
    * The room client's account of a call that just ended, whatever ended it;
    * null for a leave before the call was up, so no earlier call stands in for it.
    */
   function noteCallFinished(ended: CallFeedbackCall | null, now = Date.now()): void {
+    if (call.value) dropCallFeedback();
+    clearContext();
     finished = ended ? { call: ended, at: now } : null;
+    const endedAt = performance.now();
+    const data = ring.finish(endedAt);
+    const clientId = data && ended ? existingGuestBrowserId() : '';
+    if (data && clientId) {
+      context.value = { data, clientId, endedAt };
+      contextTimer = setTimeout(clearContext, FINISHED_CALL_TTL_MS);
+    }
   }
 
   /** After the person left a call themselves: asks about it when it is worth asking. */
   function offerCallFeedback(now = Date.now()): void {
     const last = finished;
     finished = null;
-    if (!last || now - last.at > FINISHED_CALL_TTL_MS) return;
+    if (!last) return;
     const history = readHistory();
-    if (!worthAsking(last.call, history, now)) return;
+    if (now - last.at > FINISHED_CALL_TTL_MS || !worthAsking(last.call, history, now)) {
+      clearContext();
+      return;
+    }
+    if (context.value) {
+      clearTimeout(contextTimer);
+      contextTimer = setTimeout(
+        clearContext,
+        Math.max(0, CALL_FEEDBACK_CONTEXT_TTL_MS - (performance.now() - context.value.endedAt))
+      );
+    }
     writeHistory({ lastAskedAt: now, skipped: history?.skipped ?? 0 });
     writeJson(session, PENDING_KEY, { call: last.call, at: now });
     call.value = last.call;
@@ -139,6 +182,7 @@ export const useCallFeedbackStore = defineStore('call-feedback', () => {
 
   function close(): CallFeedbackCall | null {
     const closed = call.value;
+    clearContext();
     call.value = null;
     writeJson(session, PENDING_KEY, null);
     return closed;
@@ -149,17 +193,39 @@ export const useCallFeedbackStore = defineStore('call-feedback', () => {
     rating: CallFeedbackRating;
     tags: CallFeedbackTag[];
     comment: string;
+    includeContext?: boolean;
   }): Promise<void> {
+    const { comment, includeContext, ...rating } = answer;
+    let attachment = includeContext && answer.rating === 'bad' ? context.value : null;
     const closed = close();
     if (!closed) return;
     const history = readHistory();
     if (history) writeHistory({ ...history, skipped: 0 });
+    const note = comment.trim();
+    const expiry = attachment
+      ? setTimeout(() => (attachment = null), CALL_FEEDBACK_CONTEXT_TTL_MS - (performance.now() - attachment.endedAt))
+      : undefined;
+    let feedbackId: string | undefined;
     try {
-      const { comment, ...rest } = answer;
-      const note = comment.trim();
-      await submitCallFeedback({ ...rest, ...(note ? { comment: note } : {}), call: closed });
+      feedbackId = await submitCallFeedback({ ...rating, ...(note ? { comment: note } : {}), call: closed });
     } catch (error) {
       log.warn('call feedback not sent', errorContext(error));
+      return;
+    } finally {
+      clearTimeout(expiry);
+    }
+    if (!attachment || !feedbackId) return;
+    const endedAgoMs = Math.round(performance.now() - attachment.endedAt);
+    if (endedAgoMs > CALL_FEEDBACK_CONTEXT_TTL_MS) return;
+    try {
+      await attachCallFeedbackContext({
+        feedbackId,
+        clientId: attachment.clientId,
+        endedAgoMs,
+        context: attachment.data
+      });
+    } catch (error) {
+      log.warn('call feedback context not sent', errorContext(error));
     }
   }
 
@@ -176,11 +242,14 @@ export const useCallFeedbackStore = defineStore('call-feedback', () => {
    */
   function dropCallFeedback(): void {
     finished = null;
+    ring.clear();
     close();
   }
 
   return {
     call,
+    hasContext,
+    recordPoll,
     noteCallFinished,
     offerCallFeedback,
     restorePendingCallFeedback,

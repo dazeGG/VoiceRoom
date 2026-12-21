@@ -285,6 +285,7 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
   registerReportRoutes(app, ctx, { reports: deps.domain.reports, limiter: deps.limits.reports, staffUserId });
   registerCallFeedbackRoutes(app, ctx, {
     feedback: deps.domain.callFeedback,
+    ipKeyOf: deps.services.ipKeyOf,
     limiter: deps.limits.callFeedback,
     staffUserId
   });

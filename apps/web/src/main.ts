@@ -16,13 +16,13 @@ import { useLocaleStore } from './shared/i18n';
 import './styles/main.scss';
 
 const pinia = createPinia();
+const router = createAppRouter();
 // Imperative code (the room client, services) reads stores outside components.
 setActivePinia(pinia);
-installCallPorts(createWebCallPorts(pinia));
+installCallPorts(createWebCallPorts(pinia, router));
 installBodyClasses();
 installScrollbarVisibility(document);
 
-const router = createAppRouter();
 const app = createApp(App).use(pinia).use(router);
 loadFailedPagesInFull(router);
 startConversionCapture(router);

@@ -52,7 +52,8 @@ function serviceFor(permissions: readonly StaffPermission[]) {
   const asked: StayAsk[][] = [];
   const service = createCallFeedbackService({
     repository: () => ({
-      insert: () => Promise.resolve(true),
+      insert: () => Promise.resolve('f1'),
+      attachContext: () => Promise.resolve(false),
       summarize: () => Promise.resolve({ good: 0, bad: 1, tags: [] }),
       listRecent: () => Promise.resolve([answer])
     }),

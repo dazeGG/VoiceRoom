@@ -11,7 +11,7 @@ import { computed, ref, watchEffect } from 'vue';
 import { CALL_FEEDBACK_COMMENT_MAX_LENGTH, CALL_FEEDBACK_TAGS_BY_RATING } from '@voiceroom/shared/contracts/feedback';
 import { CALL_FEEDBACK_TAG_LABELS } from '@/shared/i18n/feedback-labels';
 import type { CallFeedbackCall, CallFeedbackRating, CallFeedbackTag } from '@/api/feedback';
-import { Field, Textarea, Toggle, Button, Tag } from '@voiceroom/ui-kit/components';
+import { Field, Textarea, Toggle, Button, Checkbox, Tag } from '@voiceroom/ui-kit/components';
 import { useCallFeedbackStore } from './call-feedback.store';
 
 const props = withDefaults(defineProps<{ call: CallFeedbackCall; hosted?: boolean }>(), { hosted: false });
@@ -26,6 +26,7 @@ const feedback = useCallFeedbackStore();
 const rating = ref<CallFeedbackRating | null>(null);
 const tags = ref<CallFeedbackTag[]>([]);
 const comment = ref('');
+const includeContext = ref(false);
 
 const minutes = computed(() => Math.max(1, Math.round(props.call.durationS / 60)));
 
@@ -47,7 +48,10 @@ watchEffect((onCleanup) => {
 });
 
 function choose(next: CallFeedbackRating): void {
-  if (rating.value !== next) tags.value = [];
+  if (rating.value !== next) {
+    tags.value = [];
+    includeContext.value = false;
+  }
   rating.value = next;
 }
 
@@ -55,15 +59,20 @@ function toggle(tag: CallFeedbackTag): void {
   tags.value = tags.value.includes(tag) ? tags.value.filter((other) => other !== tag) : [...tags.value, tag];
 }
 
-function send(): void {
+function send(attach: boolean): void {
   if (!rating.value) return;
-  void feedback.answerCallFeedback({ rating: rating.value, tags: tags.value, comment: comment.value });
+  void feedback.answerCallFeedback({
+    rating: rating.value,
+    tags: tags.value,
+    comment: comment.value,
+    includeContext: attach
+  });
   emit('answered');
 }
 
 // A chosen thumb is already an answer: closing sends what is there.
 function close(): void {
-  if (rating.value) send();
+  if (rating.value) send(false);
   else feedback.skipCallFeedback();
 }
 
@@ -94,7 +103,7 @@ defineExpose({ close });
       </Toggle>
     </div>
 
-    <form v-if="rating" class="call-feedback__details" @submit.prevent="send">
+    <form v-if="rating" class="call-feedback__details" @submit.prevent="send(includeContext)">
       <fieldset class="call-feedback__tags">
         <legend>{{ rating === 'good' ? t('Что понравилось?') : t('Что пошло не так?') }}</legend>
         <Tag
@@ -114,6 +123,16 @@ defineExpose({ close });
           :placeholder="rating === 'good' ? t('Что ещё улучшить?') : t('Что случилось? Расскажите подробнее')"
         />
       </Field>
+      <Checkbox
+        v-if="rating === 'bad' && feedback.hasContext"
+        :model-value="includeContext"
+        :description="
+          t('Числа за последнюю минуту: задержка, буфер, исходящие пакеты и работа микрофона. Без звука и сообщений.')
+        "
+        @update:model-value="includeContext = $event === true"
+      >
+        {{ t('Приложить диагностику звонка') }}
+      </Checkbox>
       <div class="call-feedback__actions">
         <Button variant="primary" type="submit">{{ t('Отправить') }}</Button>
       </div>

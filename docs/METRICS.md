@@ -27,6 +27,11 @@ Run `npm --workspace @voiceroom/api run metrics:history:dry-run` against a migra
 
 Account deletion and guest erasure are separate operations. For guest erasure, run `npm --workspace @voiceroom/api run metrics:erase-guest -- <guestId>` with the guest browser UUID. The command returns counts of deleted guest milestones and closed stays. The stays' quality samples are deleted with them. A SHA-256 hash of the UUID and the erasure time prevent stays that began before erasure from returning when they close. Stays that begin after erasure can create new observations. Call-feedback authorship follows its own retention. Frozen aggregate totals stay available.
 
+Opt-in diagnostic attachments to negative feedback are keyed to the author's
+finished stay. They retain up to 20 numeric polls from the last minute of the
+call for up to seven days. The report can read them as client-supplied evidence
+alongside the stay. Attachments do not contribute to historical metrics.
+
 ## Known limitations
 
 - Application rollback supports the last released API, version 1.7.0 before metrics. Intermediate commits of the metrics branch are never deployed.
