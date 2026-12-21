@@ -233,6 +233,47 @@ test('staff voice diagnostics bounds evidence, checks permissions and refuses un
     rowsWithBadPolls: 1
   });
 
+  const detailed = await stay('detailed-report', 0, 120_000);
+  await db.query(
+    `insert into voice_session_samples (stay_id, at, polls_unstable, rtt_polls, rtt_ms_sum, transport,
+      mic_context_ms, jitter_buffer_polls, jitter_buffer_ms_sum, receive_engine)
+     values ($1,$2,1,4,200,'udp',3000,4,160,'browser'), ($1,$3,0,0,0,null,0,0,0,null)`,
+    [detailed, from(30_000), from(90_000)]
+  );
+  await db.query(
+    `insert into voice_call_events (stay_id, at, kind, native_fallback_reason)
+     values ($1,$2,'native_fallback','admission_unreachable'), ($1,$3,'cpu_critical',null)`,
+    [detailed, from(40_000), from(50_000)]
+  );
+  await db.query('insert into system_snapshots (at, voice_rooms, event_loop_p99_ms, sfu_cpu_pct) values ($1,1,5,37)', [
+    from(30_000)
+  ]);
+  const detailedReport = await request(
+    socketPath,
+    { pathname: `${PATH}?callId=${detailed}`, cookie: (await login('detailreviewer', 'admin')).staff },
+    VoiceDiagnosticsReport
+  );
+  assert.equal(detailedReport.status, 200);
+  const [rich, plain] = detailedReport.body.sections.samples;
+  assert.equal(rich?.receiveEngine, 'browser');
+  assert.equal(rich?.network.rttSumMs, 200);
+  assert.equal(rich?.network.transport, 'udp');
+  assert.equal(rich?.capture?.contextMs, 3000);
+  assert.equal(rich?.playout.bufferDelaySumMs, 160);
+  assert.equal(plain?.network.rttSumMs, null);
+  assert.equal(plain?.network.transport, null);
+  assert.equal(plain?.capture, null);
+  assert.equal(plain?.playout.bufferDelaySumMs, null);
+  assert.deepEqual(
+    detailedReport.body.sections.events.map(({ kind, nativeFallback }) => [kind, nativeFallback]),
+    [
+      ['native_fallback', 'admission_unreachable'],
+      ['cpu_critical', null]
+    ]
+  );
+  assert.ok(detailedReport.body.sections.server.some(({ maxReportedMediaCpuPct }) => maxReportedMediaCpuPct === 37));
+  assert.ok(!JSON.stringify(detailedReport.body).includes('PRIVATE_'));
+
   const missing = await stay('missing-report-data', -180_000, -60_000);
   const missingReport = await ask(`callId=${missing}`);
   assert.ok(Value.Check(VoiceDiagnosticsReport, missingReport.body));
