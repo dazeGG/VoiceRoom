@@ -109,11 +109,12 @@ test.each(['consent', 'decline', 'close', 'legacy API'])(
     expect(calls[0]?.body).toEqual({ rating: 'bad', tags: [], call });
     expect(feedback.hasContext).toBe(false);
     if (choice === 'consent') {
+      const anyNumber: unknown = expect.any(Number);
       expect(calls[1]?.body).toEqual({
         clientId: CLIENT,
         feedbackId: RECEIPT,
-        endedAgoMs: expect.any(Number),
-        context: { version: 1, overflow: false, polls: [{ ...poll, beforeEndMs: expect.any(Number) }] }
+        endedAgoMs: anyNumber,
+        context: { version: 1, overflow: false, polls: [{ ...poll, beforeEndMs: anyNumber }] }
       });
       expect(screen.getByRole('status').textContent).toContain('Спасибо');
     }

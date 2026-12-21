@@ -15,7 +15,7 @@ test('matrix pairs clean and equal loss patterns across activity and holdout', (
       );
       assert.equal(group[0]?.lost, 0);
       assert.equal(group[1]?.lost, group[2]?.lost);
-      assert.ok(group[1]!.gaps > group[2]!.gaps);
+      assert.ok((group[1]?.gaps ?? 0) > (group[2]?.gaps ?? Infinity));
     }
   assert.deepEqual(
     shuffled([1, 2, 3], () => 0),

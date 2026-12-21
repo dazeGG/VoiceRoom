@@ -172,7 +172,7 @@ const goodShare = computed(() => (summary.value && total.value ? (summary.value.
                       <Pill v-for="tag in entry.tags" :key="tag" compact>{{ CALL_FEEDBACK_TAG_LABELS[tag] }}</Pill>
                     </span>
                     <span v-if="entry.comment" class="admin-feedback__comment">{{ entry.comment }}</span>
-                    <VoiceDiagnostics kind="feedbackId" :id="entry.id" />
+                    <VoiceDiagnostics :id="entry.id" kind="feedbackId" />
                   </span>
                 </td>
               </tr>

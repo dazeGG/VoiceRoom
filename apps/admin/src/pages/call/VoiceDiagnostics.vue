@@ -20,6 +20,9 @@ const sections: Record<VoiceDiagnosticsPreview['coverage']['available'][number],
   samples: 'замеры связи',
   server: 'нагрузка серверов',
   comparison: 'сравнение с другими комнатами',
+  context: 'приложенная диагностика',
+  measurements: 'счётчики звука',
+  shadow: 'сравнение оценок',
   releases: 'версии приложений'
 };
 let generation = 0;

@@ -1,3 +1,4 @@
+import { consistentFeedbackDuration, readFeedbackContext } from '../feedback/call-feedback.repository.ts';
 import { sql } from 'kysely';
 import { VOICE_HISTORY_KEEP_DAYS } from '@voiceroom/shared/contracts/admin';
 import { VOICE_DIAGNOSTICS_LIMITS, type VoiceDiagnosticsQuery } from '@voiceroom/shared/contracts/voice-diagnostics';
@@ -54,7 +55,7 @@ function roomCalls(db: Database, roomId: string, asOf: Date) {
 function feedbackRows(db: Database) {
   return db
     .selectFrom('call_feedback as f')
-    .select(['f.id', 'f.room_id', 'f.created_at', 'f.rating', 'f.tags', 'f.user_id', 'f.guest_id'])
+    .select(['f.id', 'f.room_id', 'f.created_at', 'f.duration_s', 'f.rating', 'f.tags', 'f.user_id', 'f.guest_id'])
     .where('f.room_id', 'not in', db.selectFrom('rooms').select('id').where('kind', 'in', ['call', 'meet']));
 }
 
@@ -133,7 +134,9 @@ async function matchFeedback(db: Database, answers: DiagnosticFeedbackRow[], sta
     if (earlierAuthor || candidates.length > 1 || stays.length > limits.participants) {
       return { answer, match: 'ambiguous' as const, stayId: null };
     }
-    if (candidates[0]) return { answer, match: 'unique' as const, stayId: candidates[0].id };
+    const candidate = candidates[0];
+    if (candidate && consistentFeedbackDuration(candidate.joined_at, candidate.left_at, answer.duration_s))
+      return { answer, match: 'unique' as const, stayId: candidate.id };
     // Keep room-time observations without attributing them to a person. A known
     // author missing from the call cannot be used to resolve a feedback link.
     return { answer, match: 'room_time_only' as const, stayId: null };
@@ -148,6 +151,8 @@ function samples(db: Database, stayIds: string[], started: Date, ended: Date, cu
       'stay_id',
       'at',
       'receive_engine',
+      'shadow',
+      'diagnostics',
       'polls_good',
       'polls_unstable',
       'polls_bad',
@@ -296,6 +301,7 @@ export async function readVoiceDiagnostics(
       .orderBy('native_fallback_reason')
       .limit(limits.events + 1)
       .execute();
+    const context = await readFeedbackContext(trx, stayIds, asOf.getTime());
     const minutes = await samples(trx, stayIds, started, ended, cutoff);
 
     const snapshots = await trx
@@ -324,6 +330,7 @@ export async function readVoiceDiagnostics(
       selectedId: selected?.id ?? null,
       stays,
       feedback,
+      context,
       feedbackTruncated: answers.length > limits.feedback,
       events,
       minutes,

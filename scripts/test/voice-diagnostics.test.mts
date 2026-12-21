@@ -8,7 +8,7 @@ test('the CLI pins the host, sends the staff session only there and checks the r
   const request: typeof fetch = async (url, init) => {
     calls++;
     assert.equal(
-      String(url),
+      url instanceof Request ? url.url : url.toString(),
       'https://admin.dev.voiceroom.ru/api/admin/voice-diagnostics?feedbackId=' + id + '&preview=true'
     );
     assert.equal(init?.redirect, 'error');

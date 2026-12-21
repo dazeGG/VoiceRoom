@@ -437,7 +437,7 @@ export function noteVoiceReport<Peer extends VoicePeer>(
     observe((minute.shadow ??= newShadowMinute()), {
       at,
       legacy: voice.verdict,
-      heard: polled.values(),
+      heard: [...polled.values()],
       discontinuous:
         !!poll.diagnostics &&
         (poll.diagnostics.continuity !== 'continuous' || !source?.measured || source.discontinuous > 0),

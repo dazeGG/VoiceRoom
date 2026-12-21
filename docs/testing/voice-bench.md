@@ -7,3 +7,15 @@ The existing `loss-bench.mts` is an interactive local stack experiment that chan
 `node scripts/voice-bench/tracking-bench.mts` runs synthetic reports through the actual API room tracker, including stay collection. It reports elapsed wall time for 8 peers, 100 rounds and 800 reports. This is a local microbenchmark, not a capacity limit or network test; compare on the same machine and runtime, with warmup and repeated runs for decisions.
 
 Local run on 2026-12-21, Windows, Node 24.18.0: 800 reports in 483.7 ms (one cold run, 8 peers, 100 rounds). This is only a reproducibility reference; no thresholds or human ratings were derived from it.
+
+## Local tracker smoke measurement, 21 December 2026
+
+Median milliseconds for 100 rounds after 10 warm-up rounds, five runs per size, Node 24.18.0. Each participant submits one synthetic report in every round. The default room cap is 12. The baseline uses the same script on the pre-change tracker.
+
+| Peers | Baseline | Integrated tracker |
+| --- | ---: | ---: |
+| 2 | 12.29 | 8.89 |
+| 8 | 250.98 | 237.48 |
+| 12 | 1096.38 | 1257.02 |
+
+Concurrent builds and tests affected timing. The 12-peer result merits an isolated rerun before promotion. These are legacy input reports with the shadow observer enabled on the integrated tracker. The run excludes browser polling, optional diagnostics, network, storage and rendering costs. Do not extrapolate it to production capacity.

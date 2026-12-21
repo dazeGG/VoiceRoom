@@ -25,7 +25,7 @@ export async function fetchDiagnostics(args: string[], token: string | undefined
     redirect: 'error',
     signal: AbortSignal.timeout(15000)
   });
-  if (!response.ok) throw new Error('Report unavailable (HTTP ' + response.status + ')');
+  if (!response.ok) throw new Error(`Report unavailable (HTTP ${String(response.status)})`);
   const result: unknown = await response.json();
   if (!Value.Check(action === 'preview' ? VoiceDiagnosticsPreview : VoiceDiagnosticsReport, result))
     throw new Error('Unexpected report format');

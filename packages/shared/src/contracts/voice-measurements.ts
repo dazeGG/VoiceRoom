@@ -24,9 +24,11 @@ export const VoiceDiagnosticValues = Type.Object({
   targetDelayEmittedSamples: Type.Optional(Count)
 });
 export type VoiceDiagnosticValues = Static<typeof VoiceDiagnosticValues>;
-export const VOICE_DIAGNOSTIC_SIGNALS = Object.keys(VoiceDiagnosticValues.properties) as Array<
-  keyof VoiceDiagnosticValues
->;
+const isDiagnosticSignal = (key: string): key is keyof VoiceDiagnosticValues =>
+  Object.hasOwn(VoiceDiagnosticValues.properties, key);
+export const VOICE_DIAGNOSTIC_SIGNALS: ReadonlyArray<keyof VoiceDiagnosticValues> = Object.keys(
+  VoiceDiagnosticValues.properties
+).filter(isDiagnosticSignal);
 const SourceCount = Type.Integer({ minimum: 0, maximum: MAX_VOICE_DIAGNOSTIC_SOURCES });
 export const VoiceDiagnosticAudio = Type.Object({
   measured: SourceCount,

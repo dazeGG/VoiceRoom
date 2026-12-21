@@ -2,6 +2,8 @@ import { ClientKind, CallEventKind } from '@voiceroom/shared/contracts/admin';
 import { NativeVoiceFallbackReason, VoiceReceiveEngine } from '@voiceroom/shared/contracts/admission';
 import { CALL_FEEDBACK_RATINGS, CALL_FEEDBACK_TAGS, type CallFeedbackTag } from '@voiceroom/shared/contracts/feedback';
 import {
+  RetainedVoiceMeasurements,
+  RetainedVoiceShadow,
   VOICE_DIAGNOSTICS_LIMITS,
   VoiceDiagnosticsDesktopBuild,
   type VoiceDiagnosticsPreview,
@@ -60,6 +62,8 @@ function minuteEvidence(row: Minute, participant: string, ref: string, minuteOff
     ref,
     participant,
     minuteOffsetMs,
+    ...(Value.Check(RetainedVoiceMeasurements, row.diagnostics) && { measurements: row.diagnostics }),
+    ...(Value.Check(RetainedVoiceShadow, row.shadow) && { shadow: row.shadow }),
     receiveEngine: Value.Check(VoiceReceiveEngine, row.receive_engine) ? row.receive_engine : null,
     polls: {
       good: row.polls_good,
@@ -118,6 +122,10 @@ function reportOf(read: Evidence, asOf: Date): VoiceDiagnosticsReport {
   }));
   const feedback = read.feedback.flatMap(({ answer, match, stayId }, index): Sections['feedback'] => {
     const { rating } = answer;
+    const context =
+      stayId && rating === 'bad'
+        ? read.context.find((item) => item.feedbackId === answer.id && item.stayId === stayId)?.context
+        : undefined;
     if (rating !== CALL_FEEDBACK_RATINGS[0] && rating !== CALL_FEEDBACK_RATINGS[1]) return [];
     return [
       {
@@ -127,6 +135,7 @@ function reportOf(read: Evidence, asOf: Date): VoiceDiagnosticsReport {
         tags: [...new Set(answer.tags.filter(isTag))],
         match,
         participant: stayId ? (aliases.get(stayId) ?? null) : null,
+        ...(context && { context }),
         selected: answer.id === read.selectedId
       }
     ];
@@ -193,6 +202,9 @@ function reportOf(read: Evidence, asOf: Date): VoiceDiagnosticsReport {
   if (participants.some(({ desktopBuild }) => desktopBuild === null)) omissions.push('peer_builds');
   if (read.comparison.status === 'available') available.push('comparison');
   else omissions.push('other_rooms');
+  if (feedback.some((item) => item.context)) available.push('context');
+  if (samples.some((item) => item.measurements)) available.push('measurements');
+  if (samples.some((item) => item.shadow)) available.push('shadow');
   const sections = { feedback, events, samples, server };
   for (const section of ['feedback', 'events', 'samples', 'server'] as const) {
     if (sections[section].length) available.push(section);

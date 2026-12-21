@@ -1,7 +1,7 @@
 import { Type, type Static } from 'typebox';
 import { CallEventKind, ClientKind } from './admin.ts';
 import { NativeVoiceFallbackReason, VoiceReceiveEngine } from './admission.ts';
-import { CALL_FEEDBACK_RATINGS, CALL_FEEDBACK_TAGS } from './feedback.ts';
+import { CallFeedbackContext, CALL_FEEDBACK_RATINGS, CALL_FEEDBACK_TAGS } from './feedback.ts';
 import { Nullable } from './http.ts';
 
 const Ref = Type.String({ pattern: '^[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$' });
@@ -55,6 +55,7 @@ const feedback = Type.Object(
     tags: Type.Array(Type.Enum(CALL_FEEDBACK_TAGS), { maxItems: CALL_FEEDBACK_TAGS.length }),
     match: Type.Enum(['unique', 'room_time_only', 'ambiguous'] as const),
     participant: Nullable(alias),
+    context: Type.Optional(CallFeedbackContext),
     selected: Type.Boolean()
   },
   closed
@@ -87,12 +88,97 @@ const heard = Type.Object(
   closed
 );
 
+// Reject unknown properties at every level before copying retained JSON into an export.
+const signalTotal = Type.Optional(Type.Object({ sum: measurement, polls: count }, closed));
+const audioTotals = Type.Optional(
+  Type.Object(
+    {
+      measured: count,
+      discontinuous: count,
+      signals: Type.Object(
+        {
+          receivedSamples: signalTotal,
+          concealedSamples: signalTotal,
+          silentConcealedSamples: signalTotal,
+          concealmentEvents: signalTotal,
+          discardedPackets: signalTotal,
+          acceleratedSamples: signalTotal,
+          deceleratedSamples: signalTotal,
+          actualDelaySampleSeconds: signalTotal,
+          actualDelayEmittedSamples: signalTotal,
+          targetDelaySampleSeconds: signalTotal,
+          targetDelayEmittedSamples: signalTotal
+        },
+        closed
+      )
+    },
+    closed
+  )
+);
+const engine = Type.Optional(
+  Type.Object(
+    {
+      elapsedMs: measurement,
+      continuity: Type.Object({ continuous: count, baseline: count, gap: count, 'engine-switch': count }, closed),
+      microphone: audioTotals,
+      screen: audioTotals,
+      native: audioTotals,
+      nativeHeard: Type.Optional(
+        Type.Object({ polls: count, playedSamples: count, concealedSamples: count, events: count }, closed)
+      ),
+      browserOutput: Type.Optional(
+        Type.Object({ totalSeconds: measurement, synthesizedSeconds: measurement, events: count, polls: count }, closed)
+      )
+    },
+    closed
+  )
+);
+export const RetainedVoiceMeasurements = Type.Object(
+  {
+    version: Type.Literal(1),
+    byEngine: Type.Object({ browser: engine, native: engine }, closed)
+  },
+  closed
+);
+export const RetainedVoiceShadow = Type.Object(
+  {
+    version: Type.Literal(1),
+    observed: count,
+    estimated: count,
+    unknown: count,
+    anomalous: count,
+    candidate: count,
+    paired: count,
+    both: count,
+    legacyOnly: count,
+    candidateOnly: count,
+    peakConcealedMs: count,
+    truncated: Type.Boolean(),
+    episodes: Type.Array(
+      Type.Object(
+        {
+          signal: Type.Enum(['speech', 'delay', 'capture', 'output'] as const),
+          firstMs: count,
+          lastMs: count,
+          observations: count,
+          continued: Type.Boolean()
+        },
+        closed
+      ),
+      { maxItems: 12 }
+    )
+  },
+  closed
+);
+
 const sample = Type.Object(
   {
     ref: evidence,
     participant: alias,
     // Buckets can begin before the participant joined. Poll timestamps are unavailable.
     minuteOffsetMs: Type.Integer(),
+    measurements: Type.Optional(RetainedVoiceMeasurements),
+    shadow: Type.Optional(RetainedVoiceShadow),
     receiveEngine: Nullable(VoiceReceiveEngine),
     polls: Type.Object(
       { good: count, unstable: count, bad: count, hearsBadly: count, heardBadly: count, delay: count },
@@ -178,7 +264,18 @@ const metadata = {
       minuteRows: count,
       feedbackMatch: Type.Enum(['unique', 'not_requested'] as const),
       available: Type.Array(
-        Type.Enum(['participants', 'feedback', 'events', 'samples', 'server', 'comparison', 'releases'] as const)
+        Type.Enum([
+          'participants',
+          'feedback',
+          'events',
+          'samples',
+          'server',
+          'comparison',
+          'releases',
+          'context',
+          'measurements',
+          'shadow'
+        ] as const)
       ),
       truncated: Type.Array(Type.Enum(['participants', 'feedback', 'events', 'samples', 'server'] as const)),
       omissions: Type.Array(
