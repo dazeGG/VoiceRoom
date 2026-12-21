@@ -175,6 +175,25 @@ erasure or in scheduled cleanup after materialization covers the cutoff.
 
 See the [voice quality and diagnostics plan](VOICE_QUALITY_PLAN.md) for proposed changes to staff summaries, measurement and incident investigation.
 
+Version 1 of `voice_session_samples.diagnostics` groups observations by the active
+receive engine and the minute of server receipt. Elapsed milliseconds come from
+the client's monotonic clock. Interpret elapsed values as collector intervals
+that can span a minute boundary.
+Baseline reads, engine switches and gaps over ten seconds carry no elapsed
+coverage. Audio counters separate microphone tracks, screen audio tracks and
+native aggregate receive. A signal is present for a poll when every measured
+source in its group supplied it. Source continuity counts and each signal's poll
+count indicate coverage. An absent value means unknown.
+
+The browser's received sample count includes concealed samples. Silent
+concealment is a subset of all concealment. To find the average actual or target
+buffer delay in seconds, divide that delay's sample-seconds sum by its emitted
+sample count. Native listener totals pair concealment and events with the
+decoded sample denominator, using emitted buffer samples where the decoder
+count is unavailable. The legacy native concealment estimate excludes silent
+concealment where reported. Shared browser output has its own duration, synthesized
+duration and underrun counts. See [WebRTC statistics definitions](https://www.w3.org/TR/webrtc-stats/).
+
 Each Moscow date has all-stay totals and separate rows for each observed
 client, media region and room category combination. Desktop app, browser
 and mobile are separate client kinds. Mobile apps and mobile browsers share

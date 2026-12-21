@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { FakeWebSocket, installFakeWebSocket } from '../fixtures/fake-websocket.ts';
 import { freshImport, muteWarnings } from '../helpers/fresh-module.ts';
 import { lobbyRoom } from '../fixtures/answers.ts';
+import type { VoicePoll } from '@voiceroom/shared/contracts/realtime';
 
 async function load() {
   installFakeWebSocket();
@@ -25,6 +26,44 @@ test('subscribers share one socket that opens with hello and flushes what was se
   expect(FakeWebSocket.latest().sent.map((frame) => frame.type)).toEqual(['hello', 'room.preview.subscribe']);
   unsubscribeFirst();
   unsubscribeSecond();
+});
+
+test('voice diagnostics need an acknowledgement from the current socket', async () => {
+  const realtime = (await load()).getAppRealtime();
+  const unsubscribe = realtime.subscribe(() => {});
+  const socket = FakeWebSocket.latest();
+  socket.open();
+  const id = socket.sent.find((frame) => frame.type === 'hello')?.id;
+  expect(id).toBeDefined();
+  const legacy: VoicePoll = {
+    roomId: 'room-0001',
+    peerId: 'peer-0001',
+    sessionToken: 's'.repeat(32),
+    rttMs: null,
+    jitterBufferMs: null,
+    transport: null,
+    uplink: { packets: 0, lost: 0 },
+    heard: [],
+    receiveEngine: 'browser'
+  };
+  const poll: VoicePoll = {
+    ...legacy,
+    diagnostics: { version: 1, elapsedMs: null, continuity: 'baseline' }
+  };
+  realtime.reportVoicePoll(poll);
+  expect(socket.sent.at(-1)?.payload).toEqual(legacy);
+  socket.receive({ type: 'voice.diagnostics.ready', payload: { version: 1 }, id });
+  realtime.reportVoicePoll(poll);
+  expect(socket.sent.at(-1)?.payload).toEqual(poll);
+
+  socket.serverClose(1006);
+  await vi.advanceTimersByTimeAsync(1000);
+  const replacement = FakeWebSocket.latest();
+  expect(replacement).not.toBe(socket);
+  replacement.open();
+  realtime.reportVoicePoll(poll);
+  expect(replacement.sent.at(-1)?.payload).toEqual(legacy);
+  unsubscribe();
 });
 
 test('events reach every subscriber; server errors arrive as error events', async () => {

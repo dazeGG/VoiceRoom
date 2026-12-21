@@ -26,6 +26,7 @@ import type { HeardCounts } from '@voiceroom/shared/voice-quality';
 import type { ShadowMinute } from '@voiceroom/shared/voice-shadow';
 import { kyselyOn, type Database } from '../../platform/db/kysely.ts';
 import { classifyHistoryRoom } from './room-classification.policy.ts';
+import type { VoiceMinuteDiagnostics } from '../../realtime/voice-diagnostics.ts';
 
 /** One minute of a stay's voice, summed by the server from its stats polls (realtime/voice-track.ts). */
 export type VoiceMinuteSample = {
@@ -53,6 +54,7 @@ export type VoiceMinuteSample = {
   /** The latest explicit receive engine within the minute. */
   receiveEngine?: VoiceReceiveEngine | undefined;
   nativeHeard?: NativeHeardPoll | undefined;
+  diagnostics?: VoiceMinuteDiagnostics | undefined;
   /** How its computer did, summed like the rest; absent while its client said nothing of it. */
   cpu?: MinuteCpu | undefined;
   memory?: MinuteMemory | undefined;
@@ -350,6 +352,7 @@ function sampleRow(stayId: string, minute: VoiceMinuteSample) {
     receive_engine: minute.receiveEngine ?? null,
     native_heard_concealed: minute.nativeHeard ? int(minute.nativeHeard.concealedSamples) : null,
     native_heard_gaps: minute.nativeHeard ? int(minute.nativeHeard.gaps) : null,
+    diagnostics: minute.diagnostics ?? null,
     cpu_app_pct_sum: minute.cpu?.appPctSum ?? 0,
     cpu_system_pct_sum: minute.cpu?.systemPctSum ?? 0,
     cpu_polls: int(minute.cpu?.polls ?? 0),

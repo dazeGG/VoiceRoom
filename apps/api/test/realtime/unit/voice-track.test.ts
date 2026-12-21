@@ -108,6 +108,96 @@ test('shadow comparisons are private to the listener and never change the live v
   assert.equal(evidence?.candidate, 1);
 });
 
+test('shadow compares clean supported polls and excludes discontinuous microphone readings', () => {
+  const peers = room('a', 'b');
+  const listener = peer(peers, 'a');
+  for (const [index, discontinuous] of [0, 0, 1].entries()) {
+    noteVoiceReport(
+      peers,
+      listener,
+      {
+        ...poll([heard('b')]),
+        receiveEngine: 'browser',
+        diagnostics: {
+          version: 1,
+          continuity: 'continuous',
+          elapsedMs: 3000,
+          microphone: { measured: 1, discontinuous, values: { concealedSamples: 0 } }
+        }
+      },
+      T + index * 3000
+    );
+  }
+  assert.equal(listener.voice?.minutes[0]?.shadow?.observed, 1);
+  assert.equal(listener.voice?.minutes[0]?.shadow?.unknown, 2);
+});
+
+test('diagnostic minutes count native coverage independently across fallback and receipt buckets', () => {
+  const peers = room('self');
+  const self = peer(peers, 'self');
+  noteVoiceReport(peers, self, poll([]), 1000);
+  assert.equal(self.voice?.minutes[0]?.diagnostics, undefined);
+  noteVoiceReport(
+    peers,
+    self,
+    {
+      ...poll([]),
+      receiveEngine: 'native',
+      nativeHeard: { playedSamples: 144_000, concealedSamples: 960, gaps: 1 },
+      diagnostics: { version: 1, continuity: 'continuous', elapsedMs: 3100 }
+    },
+    4000
+  );
+  noteVoiceReport(
+    peers,
+    self,
+    {
+      ...poll([]),
+      receiveEngine: 'native',
+      nativeHeard: { concealedSamples: 960, gaps: 2 },
+      diagnostics: { version: 1, continuity: 'gap', elapsedMs: null }
+    },
+    20_000
+  );
+  noteVoiceReport(
+    peers,
+    self,
+    {
+      ...poll([]),
+      receiveEngine: 'browser',
+      diagnostics: { version: 1, continuity: 'engine-switch', elapsedMs: null }
+    },
+    23_000
+  );
+  noteVoiceReport(
+    peers,
+    self,
+    {
+      ...poll([]),
+      receiveEngine: 'browser',
+      diagnostics: { version: 1, continuity: 'continuous', elapsedMs: 3000 },
+      playout: { totalSeconds: 3, synthesizedSeconds: 0.1, events: 1 }
+    },
+    60_001
+  );
+  const [first, second] = self.voice?.minutes ?? [];
+  assert.deepEqual(first?.nativeHeard, { concealedSamples: 1920, gaps: 3 });
+  assert.deepEqual(first?.diagnostics?.byEngine, {
+    native: {
+      elapsedMs: 3100,
+      continuity: { continuous: 1, baseline: 0, gap: 1, 'engine-switch': 0 },
+      nativeHeard: { playedSamples: 144_000, concealedSamples: 960, events: 1, polls: 1 }
+    },
+    browser: { elapsedMs: 0, continuity: { continuous: 0, baseline: 0, gap: 0, 'engine-switch': 1 } }
+  });
+  assert.deepEqual(second?.diagnostics?.byEngine.browser?.browserOutput, {
+    totalSeconds: 3,
+    synthesizedSeconds: 0.1,
+    events: 1,
+    polls: 1
+  });
+});
+
 test('desktop memory sums, counts and peaks are independent per minute and per process type', () => {
   const peers = room('self');
   const self = peer(peers, 'self');

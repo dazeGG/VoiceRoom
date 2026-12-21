@@ -534,7 +534,7 @@ function createRoomRealtimeRuntime(
   function reportVoice(connection: WsConnection, payload: ClientCommands['room.voice.report']) {
     const active = activePeer(connection, payload);
     if (!active.ok) return active;
-    const { nativeVoice: nativeReport, nativeHeard, receiveEngine, ...poll } = payload;
+    const { nativeVoice: nativeReport, nativeHeard, receiveEngine, diagnostics, ...poll } = payload;
     const { roomId, mic } = poll;
     const reportsNative = Boolean(nativeReport || nativeHeard || receiveEngine === 'native');
     const accepted = reportsNative && acceptNativeVoiceReport(active.peer);
@@ -557,7 +557,8 @@ function createRoomRealtimeRuntime(
       active.peer,
       {
         ...poll,
-        ...((accepted || receiveEngine === 'browser') && receiveEngine && { receiveEngine }),
+        ...((accepted || receiveEngine === 'browser') &&
+          receiveEngine && { receiveEngine, ...(diagnostics && { diagnostics }) }),
         ...(accepted && nativeHeard && { nativeHeard })
       },
       now(),

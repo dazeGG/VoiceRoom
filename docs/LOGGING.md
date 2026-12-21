@@ -1,5 +1,8 @@
 # VoiceRoom logging
 
+The optional voice diagnostics counters are summed in the existing participant-minute
+records. The application does not write these per-poll fields to its logs.
+
 Logs answer one question that metrics cannot: *what happened to this user, in this
 room, at this moment*. `/api/metrics` already reports how many requests failed;
 this document covers how to find out why.

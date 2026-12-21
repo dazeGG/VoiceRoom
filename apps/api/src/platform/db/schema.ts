@@ -1179,6 +1179,7 @@ export interface VoiceSessionSamples {
   cpu_pressure_max: string | null;
   cpu_relieved: Generated<boolean>;
   cpu_system_pct_sum: Generated<number>;
+  diagnostics: Json | null;
   heard_by_concealed: Generated<number>;
   heard_by_gaps: Generated<number>;
   heard_by_lost: Generated<number>;

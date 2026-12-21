@@ -4,7 +4,7 @@ import { PEER_LATENCY_INTERVAL_MS } from '../core/config';
 import { state } from '../core/room-runtime.store';
 import { currentReceivePath } from '../core/native-receive-route';
 import { findFirstLocalPublication, findLocalMicrophonePublication } from '../services/livekit-service';
-import { isMicrophonePublication } from '../services/livekit/publication-kinds';
+import { isMicrophonePublication, isScreenAudioPublication } from '../services/livekit/publication-kinds';
 import {
   counterGrowth,
   isActiveCandidatePair,
@@ -15,6 +15,12 @@ import {
 import { monotonicDelta, packetLossDelta, recoveryDelta } from '../media/voice-interval';
 import { isRecord } from '@voiceroom/shared/guards';
 import type { CpuPoll, HeardPoll, NativeHeardPoll, PlayoutPoll } from '@voiceroom/shared/contracts/realtime';
+import type { VoiceDiagnosticAudio } from '@voiceroom/shared/contracts/voice-measurements';
+import {
+  createVoiceDiagnosticsCollector,
+  observeDiagnosticAudio,
+  type DiagnosticReadings
+} from '../media/voice-diagnostics';
 import type { DesktopMemory } from '@voiceroom/shared/contracts/desktop-telemetry';
 import { parseDesktopMemory } from '../desktop-load';
 import { takeJoinTiming } from './join-timing';
@@ -48,6 +54,7 @@ const log = createLogger('room:stats');
 let peerLatencyTimer = 0;
 let pollGeneration = 0;
 let pendingPoll: (() => boolean) | null = null;
+const voiceDiagnostics = createVoiceDiagnosticsCollector();
 
 export function startPeerLatencyStats(): void {
   if (peerLatencyTimer) return;
@@ -69,6 +76,7 @@ export function resetPeerLatencyBaselines(): void {
   pollGeneration += 1;
   pendingPoll = null;
   lastSeat = undefined;
+  voiceDiagnostics.reset();
   previousInbound = new Map();
   previousPlayout = null;
   previousOutbound = null;
@@ -124,6 +132,7 @@ async function updatePeerLatencyStats(): Promise<void> {
     track?.sender === sender;
   // A replaced room or sender may start polling even if its old read never settles.
   pendingPoll = isCurrent;
+  const pollStartedAt = performance.now();
   try {
     const outbound = await updateLocalLiveKitLatency(isCurrent);
     if (!isCurrent()) return;
@@ -138,7 +147,7 @@ async function updatePeerLatencyStats(): Promise<void> {
     recordPollCounts({ ...inbound, ...outbound });
     noteCallStrain({ ...inbound, ...video });
     recordLoadCounts(load);
-    postVoicePoll(inbound, outbound, load);
+    postVoicePoll(inbound, outbound, load, pollStartedAt);
   } finally {
     if (pendingPoll === isCurrent) pendingPoll = null;
   }
@@ -167,7 +176,7 @@ function cpuPoll(load: LoadCounts): CpuPoll | null {
 }
 
 /** The poll as the server judges the room from it (room.voice.report); it answers with room.voice.quality. */
-function postVoicePoll(inbound: InboundCounts, outbound: OutboundCounts, load: PollLoad): void {
+function postVoicePoll(inbound: InboundCounts, outbound: OutboundCounts, load: PollLoad, pollStartedAt: number): void {
   const report = (ms: number | null) => (ms === null ? null : Math.min(MAX_REPORTED_MS, Math.max(0, ms)));
   const mic = takeMicPoll();
   const capture = getMicrophoneCaptureDiagnostics();
@@ -191,6 +200,13 @@ function postVoicePoll(inbound: InboundCounts, outbound: OutboundCounts, load: P
   const joinTiming = takeJoinTiming();
   const cpu = cpuPoll(load);
   const nativeVoice = nativeVoiceTelemetryForReport();
+  const diagnostics = voiceDiagnostics.collect(
+    pollStartedAt,
+    inbound.receiveEngine,
+    inbound.diagnosticReadings,
+    inbound.nativeDiagnostics
+  );
+  const nativeHeard = inbound.nativeHeard;
   const { platform, transport } = getCallPorts();
   transport.realtime.reportPoll({
     roomId: state.roomId,
@@ -200,7 +216,8 @@ function postVoicePoll(inbound: InboundCounts, outbound: OutboundCounts, load: P
     ...(rttUnchanged ? { rttUnchanged: true } : {}),
     jitterBufferMs: report(inbound.jitterBufferMs),
     receiveEngine: inbound.receiveEngine,
-    ...(inbound.nativeHeard ? { nativeHeard: inbound.nativeHeard } : {}),
+    ...(nativeHeard && { nativeHeard }),
+    diagnostics,
     ...(nativeVoice && { nativeVoice }),
     uplink: { packets: outbound.outboundPackets, lost: outbound.outboundLost },
     transport: state.localNetwork.transport,
@@ -260,6 +277,8 @@ type InboundCounts = Pick<
   playout: PlayoutPoll | null;
   receiveEngine: 'browser' | 'native';
   nativeHeard?: NativeHeardPoll;
+  diagnosticReadings: DiagnosticReadings;
+  nativeDiagnostics?: VoiceDiagnosticAudio;
 };
 type OutboundCounts = Pick<PollCounts, 'outboundPackets' | 'outboundLost' | 'rttSeconds' | 'rttChecks'>;
 
@@ -272,6 +291,7 @@ function readNativeInbound(counts: InboundCounts): [bufferSeconds: number, buffe
     counts.concealedSamples += concealedSamples;
     counts.nativeHeard = { playedSamples, concealedSamples, gaps };
   }
+  if (deltas.diagnostics) counts.nativeDiagnostics = deltas.diagnostics;
   return [bufferSeconds, bufferSamples];
 }
 
@@ -313,7 +333,8 @@ async function updateInboundAudioStats(
     heard: [],
     jitterBufferMs: null,
     playout: null,
-    receiveEngine: native ? 'native' : 'browser'
+    receiveEngine: native ? 'native' : 'browser',
+    diagnosticReadings: new Map()
   };
   const current = new Map<object, InboundTrack>();
   const playout = new Map<string, PlayoutReading>();
@@ -368,6 +389,9 @@ async function updateInboundAudioStats(
           continue;
         }
         if (report.type !== 'inbound-rtp' || (report.kind ?? report.mediaType) !== 'audio') continue;
+        if (voice || isScreenAudioPublication(publication)) {
+          observeDiagnosticAudio(counts.diagnosticReadings, track, voice ? 'microphone' : 'screen', report);
+        }
         const before = beforeTrack?.get(report.id);
         if (before && sameRtpStream(report, before) && isOldReading(report, before)) {
           readings.set(report.id, before);

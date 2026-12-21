@@ -10,6 +10,7 @@ import { clientKind, describeUserAgent } from '@voiceroom/shared/account-securit
 import type { ErrorCode } from '@voiceroom/shared/contracts/errors';
 import type { ClientCommand, ClientCommands, MediaGrant, TypingActivity } from '@voiceroom/shared/contracts/realtime';
 import { buildServerEnvelope, buildServerErrorEnvelope, parseInboundMessage } from './envelope.ts';
+import { VOICE_DIAGNOSTICS_HELLO_ID } from '@voiceroom/shared/contracts/voice-measurements';
 import { createTypingThrottle } from './typing-throttle.ts';
 import type { MeetChat } from './meet-chat.ts';
 import type { ConnectionRegistry, RealtimeSocket, WsConnection } from './registry.ts';
@@ -268,6 +269,12 @@ function createWsHandler({
     switch (envelope.type) {
       case 'hello': {
         registry.touch(connection);
+        if (envelope.id === VOICE_DIAGNOSTICS_HELLO_ID) {
+          registry.sendToConnection(
+            connection,
+            buildServerEnvelope('voice.diagnostics.ready', { version: 1 }, envelope.id)
+          );
+        }
         return;
       }
 

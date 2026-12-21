@@ -30,6 +30,10 @@ keep the first and last known sightings, first known voice connection and
 registration where available, with their observation window and a
 partial-coverage flag. Milestones remain until the applicable erasure.
 
+Voice quality diagnostics add numeric totals to the existing participant-minute
+records, including sample counts, buffer delay, output underruns and measurement
+coverage. They follow the same retention and erasure rules as the minute records.
+
 Account deletion removes account milestones and identifiable account detail.
 Guest erasure is a separate operation. It requires the browser's guest UUID
 and removes its guest milestones and closed stays. The service keeps a hash of
