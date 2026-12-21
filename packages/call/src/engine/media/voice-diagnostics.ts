@@ -72,12 +72,13 @@ export function addDiagnosticInterval(audio: VoiceDiagnosticAudio, values: Voice
     audio.values = values;
   } else {
     // Each reported sum covers every measured interval in its source group.
+    const summed: VoiceDiagnosticValues = {};
     for (const signal of VOICE_DIAGNOSTIC_SIGNALS) {
       const current = values[signal];
       const sum = audio.values[signal];
-      if (current === undefined || sum === undefined) delete audio.values[signal];
-      else audio.values[signal] = sum + current;
+      if (current !== undefined && sum !== undefined) summed[signal] = sum + current;
     }
+    audio.values = summed;
   }
   audio.measured += 1;
 }
