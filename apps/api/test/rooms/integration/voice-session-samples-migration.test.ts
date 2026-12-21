@@ -217,6 +217,31 @@ test(
 );
 
 test(
+  'reapplying voice diagnostics preserves the earlier minute and leaves its diagnostics unknown',
+  { skip },
+  async (t) => {
+    const { cleanup, databaseUrl, pool } = await createTestDatabase(t);
+    t.after(cleanup);
+    await rollBackThrough(databaseUrl, '20261221080000_add_voice_sample_diagnostics');
+    await assert.rejects(pool.query('SELECT diagnostics FROM voice_session_samples'), /does not exist/);
+    await pool.query(`
+      WITH stay AS (INSERT INTO voice_sessions (room_id, joined_at, left_at) VALUES ('telemetry-room', now(), now()) RETURNING id)
+      INSERT INTO voice_session_samples (stay_id, at, heard_packets) SELECT id, now(), 17 FROM stay
+    `);
+    await runMigrations({ databaseUrl, logger: SILENT });
+    const read = () =>
+      pool.query<{ diagnostics: unknown; heard_packets: number }>(
+        'SELECT diagnostics, heard_packets FROM voice_session_samples'
+      );
+    assert.deepEqual((await read()).rows, [{ diagnostics: null, heard_packets: 17 }]);
+    await pool.query(`UPDATE voice_session_samples SET diagnostics = '{"version":1,"byEngine":{}}'`);
+    await rollBackThrough(databaseUrl, '20261221080000_add_voice_sample_diagnostics');
+    await runMigrations({ databaseUrl, logger: SILENT });
+    assert.deepEqual((await read()).rows, [{ diagnostics: null, heard_packets: 17 }]);
+  }
+);
+
+test(
   "the minutes go with the room's history and with the stay, and the table rolls back cleanly",
   { skip },
   async (t) => {

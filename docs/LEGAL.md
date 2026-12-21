@@ -30,11 +30,23 @@ keep the first and last known sightings, first known voice connection and
 registration where available, with their observation window and a
 partial-coverage flag. Milestones remain until the applicable erasure.
 
+Voice quality diagnostics add numeric totals to the existing participant-minute
+records, including sample counts, buffer delay, output underruns and measurement
+coverage. They follow the same retention and erasure rules as the minute records.
+
 Account deletion removes account milestones and identifiable account detail.
 Guest erasure is a separate operation. It requires the browser's guest UUID
 and removes its guest milestones and closed stays. The service keeps a hash of
 the UUID and the erasure time to discard older stays that close later.
 Call-feedback authorship follows its own retention. See [Product metrics history](METRICS.md).
+
+The web app keeps up to one minute of numeric call snapshots in memory. A
+negative rating can include them only with explicit consent. The attachment
+contains latency, buffer, outgoing packet and microphone duration counters,
+with relative timing and the receive engine. It contains no audio, messages
+or participant identifiers. The upload uses the existing installation id to
+find the finished stay. Attachments expire within seven days and are deleted
+with the stay during account deletion or guest erasure.
 
 ## Operator checklist
 

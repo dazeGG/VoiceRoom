@@ -21,7 +21,7 @@ import { joinRoom } from '@voiceroom/call/engine/room/room';
 import { postState } from '@voiceroom/call/engine/room/presence';
 import * as playback from '@voiceroom/call/engine/services/media-playback-service';
 import type { RoomCapabilities } from '@voiceroom/shared/contracts/rooms';
-import type { ServerFrame } from '@voiceroom/shared/contracts/realtime';
+import type { ServerFrame, VoicePoll } from '@voiceroom/shared/contracts/realtime';
 import { defaultWidgetConfig } from '@voiceroom/shared/contracts/widget';
 import { buildServerEnvelope, parseClientEnvelope } from '@voiceroom/shared/realtime';
 import { createWidgetSession, widgetSessionKey } from '../src/session';
@@ -596,6 +596,27 @@ test('widget realtime keeps one frame identity through reconnect and owns heartb
   expect(join?.payload).toMatchObject({ ...target, name: 'Ada' });
   expect(typeof join?.payload.guestId).toBe('string');
   expect(typeof join?.payload.clientId).toBe('string');
+  original.attachRoster({ ...target, name: 'Ada' });
+  const legacy: VoicePoll = {
+    ...target,
+    rttMs: null,
+    jitterBufferMs: null,
+    uplink: { packets: 0, lost: 0 },
+    transport: null,
+    heard: [],
+    receiveEngine: 'browser'
+  };
+  const poll: VoicePoll = {
+    ...legacy,
+    diagnostics: { version: 1, elapsedMs: null, continuity: 'baseline' }
+  };
+  realtime.reportPoll(poll);
+  expect(original.commands().at(-1)?.payload).toEqual(legacy);
+  const hello = original.commands().find(({ type }) => type === 'hello');
+  expect(hello?.id).toBeDefined();
+  original.receive(buildServerEnvelope('voice.diagnostics.ready', { version: 1 }, hello?.id));
+  realtime.reportPoll(poll);
+  expect(original.commands().at(-1)?.payload).toEqual(poll);
   await vi.advanceTimersByTimeAsync(15_000);
   expect(original.commands()).toContainEqual(expect.objectContaining({ type: 'ping' }));
 
@@ -605,6 +626,9 @@ test('widget realtime keeps one frame identity through reconnect and owns heartb
   if (!replacement) throw new Error('Missing replacement socket');
   replacement.receive(buildServerEnvelope('ready', { guest: true }));
   expect(replacement.commands().find(({ type }) => type === 'room.join')?.payload).toEqual(join?.payload);
+  replacement.attachRoster({ ...target, name: 'Ada' });
+  realtime.reportPoll(poll);
+  expect(replacement.commands().at(-1)?.payload).toEqual(legacy);
 
   session.leave();
   expect(replacement.commands().at(-1)).toMatchObject({ type: 'room.leave', payload: target });

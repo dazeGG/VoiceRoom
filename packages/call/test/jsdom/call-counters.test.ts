@@ -1,7 +1,7 @@
 // The stats poll turns the browser's ever-growing counters into each poll's
 // own share, so the call's account sums every packet and sample exactly once:
-// the first reading of a stream counts from its start, upstream counters and
-// the connection's round trips start from a baseline, and concealment that
+// the first reading of a stream and the connection's round trips start
+// from a baseline, and concealment that
 // only filled in silence is not counted as heard.
 
 import { afterEach, expect, test, vi } from 'vitest';
@@ -156,18 +156,18 @@ test('two polls of growing counters add up to the exact loss, concealment and ro
 
   const call = defined(quality.finishCallQuality(60_000), 'the call quality summary').stats;
   expect(call).toMatchObject({
-    // 2 of 300 incoming packets, counted from the stream's start.
-    inboundPackets: 300,
+    // 2 of 200 incoming packets between readings.
+    inboundPackets: 200,
     inboundLostPackets: 2,
-    inboundLossAvgPct: 0.7,
+    inboundLossAvgPct: 1,
     // Upstream counts from the first reading on: 3 of 200.
     outboundPackets: 200,
     outboundLostPackets: 3,
     outboundLossAvgPct: 1.5,
     // 0.2 s over 4 checks since the first reading.
     rttAvgMs: 50,
-    // 4 800 audible of 288 000 played; the 2 000 that filled silence do not count.
-    concealedAvgPct: 1.7
+    // 4 800 audible of 192 000 played; the earlier 2 000 that filled silence do not count.
+    concealedAvgPct: 2.5
   });
 });
 
@@ -195,7 +195,13 @@ test("each poll tells the server what this tab heard of every speaker's micropho
   const audio = (id: string) => ({
     getRTCStatsReport: async () =>
       report([
-        { id, type: 'inbound-rtp', kind: 'audio', ...defined(readings[Math.min(pollNo, readings.length - 1)], 'r') }
+        {
+          id,
+          type: 'inbound-rtp',
+          kind: 'audio',
+          timestamp: pollNo * 3000,
+          ...defined(readings[Math.min(pollNo, readings.length - 1)], 'r')
+        }
       ])
   });
   const mic = {
@@ -234,6 +240,17 @@ test("each poll tells the server what this tab heard of every speaker's micropho
   await vi.advanceTimersByTimeAsync(3_000);
   stats.stopPeerLatencyStats();
 
+  const observed = {
+    measured: 1,
+    discontinuous: 0,
+    values: {
+      concealedSamples: 9600,
+      silentConcealedSamples: 0,
+      concealmentEvents: 4,
+      actualDelaySampleSeconds: 14_400,
+      actualDelayEmittedSamples: 144_000
+    }
+  };
   expect(polls.at(-1)).toEqual({
     roomId: 'kitchen',
     peerId: 'peer-self-1',
@@ -246,11 +263,12 @@ test("each poll tells the server what this tab heard of every speaker's micropho
     transport: null,
     windowState: 'visible',
     relief: [],
+    diagnostics: { version: 1, elapsedMs: 3000, continuity: 'continuous', microphone: observed, screen: observed },
     heard: [{ peerId: 'peer-anna-1', packets: 150, lost: 10, concealedSamples: 9_600, gaps: 4 }]
   });
 });
 
-test('a poll that could not read a stream does not count its whole history again at the next one', async () => {
+test('a stream rebaselines after a failed read without attributing the unobserved span to a single poll', async () => {
   vi.useFakeTimers();
   const polls: Array<{ heard: unknown }> = [];
   vi.doMock('@/entities/room/room-realtime', () => ({
@@ -278,7 +296,8 @@ test('a poll that could not read a stream does not count its whole history again
     async () => {
       throw new Error('the track is being replaced');
     },
-    async () => report([reading(180_300, 400)])
+    async () => report([reading(180_300, 400)]),
+    async () => report([reading(180_430, 400)])
   ];
   let pollNo = 0;
   const track = { getRTCStatsReport: () => defined(answers[pollNo], 'answer')() };
@@ -302,9 +321,12 @@ test('a poll that could not read a stream does not count its whole history again
   await vi.advanceTimersByTimeAsync(3_000);
   pollNo = 2;
   await vi.advanceTimersByTimeAsync(3_000);
+  expect(polls.map((poll) => poll.heard)).toEqual([[], [], []]);
+  pollNo = 3;
+  await vi.advanceTimersByTimeAsync(3_000);
   stats.stopPeerLatencyStats();
 
-  expect(polls.at(-1)?.heard).toEqual([{ peerId: 'peer-anna-1', packets: 300, lost: 0, concealedSamples: 0, gaps: 0 }]);
+  expect(polls.at(-1)?.heard).toEqual([{ peerId: 'peer-anna-1', packets: 130, lost: 0, concealedSamples: 0, gaps: 0 }]);
 });
 
 test("the desktop app's CPU totals give VoiceRoom's share of the computer apart from the whole computer's", async () => {

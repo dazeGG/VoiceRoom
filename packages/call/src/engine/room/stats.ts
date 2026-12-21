@@ -2,18 +2,25 @@ import { hasOwnerPlayout, takeOwnerPlayoutDeltas } from '../media/native-playout
 import { getCallPorts, getInstalledCallPorts } from '../ports';
 import { PEER_LATENCY_INTERVAL_MS } from '../core/config';
 import { state } from '../core/room-runtime.store';
+import { currentReceivePath } from '../core/native-receive-route';
 import { findFirstLocalPublication, findLocalMicrophonePublication } from '../services/livekit-service';
-import { isMicrophonePublication } from '../services/livekit/publication-kinds';
+import { isMicrophonePublication, isScreenAudioPublication } from '../services/livekit/publication-kinds';
 import {
   counterGrowth,
   isActiveCandidatePair,
   readRtcStats,
-  speechConcealment,
   type RtcStat,
   type RtcStatsSource
 } from '../media/rtc-stats';
+import { monotonicDelta, packetLossDelta, recoveryDelta } from '../media/voice-interval';
 import { isRecord } from '@voiceroom/shared/guards';
-import type { CpuPoll, HeardPoll, PlayoutPoll } from '@voiceroom/shared/contracts/realtime';
+import type { CpuPoll, HeardPoll, NativeHeardPoll, PlayoutPoll } from '@voiceroom/shared/contracts/realtime';
+import type { VoiceDiagnosticAudio } from '@voiceroom/shared/contracts/voice-measurements';
+import {
+  createVoiceDiagnosticsCollector,
+  observeDiagnosticAudio,
+  type DiagnosticReadings
+} from '../media/voice-diagnostics';
 import type { DesktopMemory } from '@voiceroom/shared/contracts/desktop-telemetry';
 import { parseDesktopMemory } from '../desktop-load';
 import { takeJoinTiming } from './join-timing';
@@ -47,6 +54,7 @@ const log = createLogger('room:stats');
 let peerLatencyTimer = 0;
 let pollGeneration = 0;
 let pendingPoll: (() => boolean) | null = null;
+const voiceDiagnostics = createVoiceDiagnosticsCollector();
 
 export function startPeerLatencyStats(): void {
   if (peerLatencyTimer) return;
@@ -60,8 +68,15 @@ export function startPeerLatencyStats(): void {
 export function stopPeerLatencyStats(): void {
   if (peerLatencyTimer) window.clearInterval(peerLatencyTimer);
   peerLatencyTimer = 0;
+  resetPeerLatencyBaselines();
+}
+
+/** A replaced transport can reuse its receiver objects and stats IDs. */
+export function resetPeerLatencyBaselines(): void {
   pollGeneration += 1;
   pendingPoll = null;
+  lastSeat = undefined;
+  voiceDiagnostics.reset();
   previousInbound = new Map();
   previousPlayout = null;
   previousOutbound = null;
@@ -81,13 +96,28 @@ export function stopPeerLatencyStats(): void {
   outboundLoss.reset();
 }
 
+type PollSeat = Pick<typeof state, 'roomId' | 'peerId' | 'sessionToken' | 'livekitRoom'>;
+let lastSeat: PollSeat | undefined;
+
 async function updatePeerLatencyStats(): Promise<void> {
   if (!state.joined || pendingPoll?.()) return;
 
-  const generation = pollGeneration;
   const { roomId, peerId, sessionToken, livekitRoom, localMicPublication } = state;
+  if (
+    lastSeat &&
+    (lastSeat.roomId !== roomId ||
+      lastSeat.peerId !== peerId ||
+      lastSeat.sessionToken !== sessionToken ||
+      lastSeat.livekitRoom !== livekitRoom)
+  )
+    resetPeerLatencyBaselines();
+  lastSeat = { roomId, peerId, sessionToken, livekitRoom };
+  const generation = pollGeneration;
+  const receivePath = currentReceivePath();
+  const native = hasOwnerPlayout() || isNativeVoiceReceiving();
   const publication = localMicPublication || findLocalMicrophonePublication() || findFirstLocalPublication();
   const track = publication?.track;
+  const sender = track?.sender;
   const isCurrent = () =>
     generation === pollGeneration &&
     state.joined &&
@@ -95,15 +125,18 @@ async function updatePeerLatencyStats(): Promise<void> {
     state.peerId === peerId &&
     state.sessionToken === sessionToken &&
     state.livekitRoom === livekitRoom &&
+    currentReceivePath() === receivePath &&
     state.localMicPublication === localMicPublication &&
     (state.localMicPublication || findLocalMicrophonePublication() || findFirstLocalPublication()) === publication &&
-    publication?.track === track;
+    publication?.track === track &&
+    track?.sender === sender;
   // A replaced room or sender may start polling even if its old read never settles.
   pendingPoll = isCurrent;
+  const pollStartedAt = performance.now();
   try {
     const outbound = await updateLocalLiveKitLatency(isCurrent);
     if (!isCurrent()) return;
-    const inbound = await updateInboundAudioStats(isCurrent);
+    const inbound = await updateInboundAudioStats(isCurrent, native, receivePath);
     if (!isCurrent()) return;
     const video = await readVideoStrain(isCurrent);
     if (!isCurrent()) return;
@@ -114,7 +147,7 @@ async function updatePeerLatencyStats(): Promise<void> {
     recordPollCounts({ ...inbound, ...outbound });
     noteCallStrain({ ...inbound, ...video });
     recordLoadCounts(load);
-    postVoicePoll(inbound, outbound, load);
+    postVoicePoll(inbound, outbound, load, pollStartedAt);
   } finally {
     if (pendingPoll === isCurrent) pendingPoll = null;
   }
@@ -143,7 +176,7 @@ function cpuPoll(load: LoadCounts): CpuPoll | null {
 }
 
 /** The poll as the server judges the room from it (room.voice.report); it answers with room.voice.quality. */
-function postVoicePoll(inbound: InboundCounts, outbound: OutboundCounts, load: PollLoad): void {
+function postVoicePoll(inbound: InboundCounts, outbound: OutboundCounts, load: PollLoad, pollStartedAt: number): void {
   const report = (ms: number | null) => (ms === null ? null : Math.min(MAX_REPORTED_MS, Math.max(0, ms)));
   const mic = takeMicPoll();
   const capture = getMicrophoneCaptureDiagnostics();
@@ -167,7 +200,14 @@ function postVoicePoll(inbound: InboundCounts, outbound: OutboundCounts, load: P
   const joinTiming = takeJoinTiming();
   const cpu = cpuPoll(load);
   const nativeVoice = nativeVoiceTelemetryForReport();
-  const { platform, transport } = getCallPorts();
+  const diagnostics = voiceDiagnostics.collect(
+    pollStartedAt,
+    inbound.receiveEngine,
+    inbound.diagnosticReadings,
+    inbound.nativeDiagnostics
+  );
+  const nativeHeard = inbound.nativeHeard;
+  const { platform, transport, feedback } = getCallPorts();
   transport.realtime.reportPoll({
     roomId: state.roomId,
     peerId: state.peerId,
@@ -176,7 +216,8 @@ function postVoicePoll(inbound: InboundCounts, outbound: OutboundCounts, load: P
     ...(rttUnchanged ? { rttUnchanged: true } : {}),
     jitterBufferMs: report(inbound.jitterBufferMs),
     receiveEngine: inbound.receiveEngine,
-    ...(inbound.nativeHeard ? { nativeHeard: inbound.nativeHeard } : {}),
+    ...(nativeHeard && { nativeHeard }),
+    diagnostics,
     ...(nativeVoice && { nativeVoice }),
     uplink: { packets: outbound.outboundPackets, lost: outbound.outboundLost },
     transport: state.localNetwork.transport,
@@ -188,6 +229,13 @@ function postVoicePoll(inbound: InboundCounts, outbound: OutboundCounts, load: P
     ...(inbound.playout ? { playout: inbound.playout } : {}),
     ...(mic ? { mic } : {}),
     ...(joinTiming ? { joinTiming } : {})
+  });
+  feedback.recordPoll?.({
+    receiveEngine: inbound.receiveEngine,
+    rttMs: rttUnchanged || reportedRttMs === null ? null : report(Math.round(reportedRttMs)),
+    jitterBufferMs: report(inbound.jitterBufferMs),
+    uplink: outbound.outboundPackets > 0 ? { packets: outbound.outboundPackets, lost: outbound.outboundLost } : null,
+    mic: mic && mic.expectedMs > 0 ? { expectedMs: mic.expectedMs, deliveredMs: mic.deliveredMs } : null
   });
 }
 
@@ -215,26 +263,12 @@ function readMicSend(stats: Map<string, RtcStat>): MicReading | null {
   };
 }
 
-// The browser's counters only ever grow. Each poll keeps the previous reading
-// (inbound per stats id, for the whole call, so a stream one poll could not read
-// is not counted from zero again) and takes its own difference, so nothing
-// between two polls is missed or counted twice; the loss windows (loss-window.ts)
-// then count over the last few polls, the call's account (call-quality.ts) over all.
-interface InboundReading {
-  lost: number;
-  received: number;
-  discarded: number;
-  played: number;
-  concealed: number;
-  /** Concealment events: each a gap the listener heard. */
-  gaps: number;
-  bufferSeconds: number;
-  bufferSamples: number;
-}
-let previousInbound = new Map<string, InboundReading>();
+// An interval needs adjacent readings of the same stream on the same receiver and track.
+type InboundTrack = { peerId: string; track: object; receivePath: number | null; reports: Map<string, RtcStat> };
+let previousInbound = new Map<object, InboundTrack>();
 type PlayoutReading = PlayoutPoll & { receivers: Set<RTCRtpReceiver> };
 let previousPlayout: { room: typeof state.livekitRoom; reports: Map<string, PlayoutReading> } | null = null;
-let previousOutbound: { lost: number; sent: number } | null = null;
+let previousOutbound: { track: object; sender: RTCRtpSender | undefined; reports: Map<string, RtcStat> } | null = null;
 let previousChecks: { seconds: number; checks: number; identity: string; publication: unknown } | null = null;
 const inboundLoss = createLossWindow();
 const outboundLoss = createLossWindow();
@@ -249,18 +283,22 @@ type InboundCounts = Pick<
   jitterBufferMs: number | null;
   playout: PlayoutPoll | null;
   receiveEngine: 'browser' | 'native';
-  nativeHeard?: { concealedSamples: number; gaps: number };
+  nativeHeard?: NativeHeardPoll;
+  diagnosticReadings: DiagnosticReadings;
+  nativeDiagnostics?: VoiceDiagnosticAudio;
 };
 type OutboundCounts = Pick<PollCounts, 'outboundPackets' | 'outboundLost' | 'rttSeconds' | 'rttChecks'>;
 
-/** The growth of a counter since the last reading; a counter that went back (a new stream) starts over from zero. */
 function readNativeInbound(counts: InboundCounts): [bufferSeconds: number, bufferSamples: number] {
   const deltas = hasOwnerPlayout() ? takeOwnerPlayoutDeltas() : takeNativeVoiceDeltas();
   if (!deltas) return [0, 0];
   const { playedSamples, concealedSamples, gaps, bufferSeconds, bufferSamples } = deltas;
-  counts.playedSamples += playedSamples;
-  counts.concealedSamples += concealedSamples;
-  counts.nativeHeard = { concealedSamples, gaps };
+  if (playedSamples > 0) {
+    counts.playedSamples += playedSamples;
+    counts.concealedSamples += concealedSamples;
+    counts.nativeHeard = { playedSamples, concealedSamples, gaps };
+  }
+  if (deltas.diagnostics) counts.nativeDiagnostics = deltas.diagnostics;
   return [bufferSeconds, bufferSamples];
 }
 
@@ -287,8 +325,11 @@ function playoutDelta(readings: Map<string, PlayoutReading>): PlayoutPoll | null
   return result;
 }
 
-async function updateInboundAudioStats(isCurrent: () => boolean): Promise<InboundCounts> {
-  const native = hasOwnerPlayout() || isNativeVoiceReceiving();
+async function updateInboundAudioStats(
+  isCurrent: () => boolean,
+  native: boolean,
+  receivePath: number
+): Promise<InboundCounts> {
   const counts: InboundCounts = {
     inboundPackets: 0,
     inboundLost: 0,
@@ -299,22 +340,40 @@ async function updateInboundAudioStats(isCurrent: () => boolean): Promise<Inboun
     heard: [],
     jitterBufferMs: null,
     playout: null,
-    receiveEngine: native ? 'native' : 'browser'
+    receiveEngine: native ? 'native' : 'browser',
+    diagnosticReadings: new Map()
   };
+  const current = new Map<object, InboundTrack>();
   const playout = new Map<string, PlayoutReading>();
   let jitterSum = 0;
   let jitterCount = 0;
-  let [bufferSeconds, bufferSamples] = native ? readNativeInbound(counts) : [0, 0];
+  let bufferSeconds = 0;
+  let bufferSamples = 0;
   for (const [peerId, peer] of state.peers) {
     // Screen audio is not the voice the status speaks of.
     let heard: HeardPoll | null = null;
     for (const publication of peer.livekitParticipant?.audioTrackPublications?.values() || []) {
       const voice = isMicrophonePublication(publication);
-      if (voice && native) continue;
       const track = publication.track;
-      const receiver = track?.receiver;
-      const stats = readRtcStats(await track?.getRTCStatsReport?.().catch(() => undefined));
+      if (!track || publication.isMuted || (voice && native)) continue;
+      const receiver = track.receiver;
+      const source = receiver ?? track;
+      if (current.has(source)) continue;
+      const prior = previousInbound.get(source);
+      const path = voice ? receivePath : null;
+      const beforeTrack =
+        prior?.track === track && prior.peerId === peerId && prior.receivePath === path ? prior.reports : undefined;
+      const readings = new Map<string, RtcStat>();
+      const stats = readRtcStats(await track.getRTCStatsReport?.().catch(() => undefined));
       if (!isCurrent()) return counts;
+      if (
+        publication.track !== track ||
+        track.receiver !== receiver ||
+        publication.isMuted ||
+        state.peers.get(peerId) !== peer
+      )
+        continue;
+      current.set(source, { peerId, track, receivePath: path, reports: readings });
       for (const report of stats.values()) {
         if (report.type === 'media-playout') {
           const { totalSamplesDuration, synthesizedSamplesDuration, synthesizedSamplesEvents } = report;
@@ -336,50 +395,68 @@ async function updateInboundAudioStats(isCurrent: () => boolean): Promise<Inboun
           }
           continue;
         }
-        if (report.type !== 'inbound-rtp' || report.kind !== 'audio') continue;
-        const reading: InboundReading = {
-          lost: Math.max(0, report.packetsLost || 0),
-          received: report.packetsReceived || 0,
-          discarded: report.packetsDiscarded || 0,
-          played: report.totalSamplesReceived || 0,
-          // Made-up sound that was silence anyway is not heard as a gap.
-          concealed: speechConcealment(report.concealedSamples, report.silentConcealedSamples),
-          gaps: report.concealmentEvents || 0,
-          bufferSeconds: report.jitterBufferDelay || 0,
-          bufferSamples: report.jitterBufferEmittedCount || 0
-        };
-        const before = previousInbound.get(report.id) || {
-          lost: 0,
-          received: 0,
-          discarded: 0,
-          played: 0,
-          concealed: 0,
-          gaps: 0,
-          bufferSeconds: 0,
-          bufferSamples: 0
-        };
-        previousInbound.set(report.id, reading);
-        const lost = counterGrowth(reading.lost, before.lost);
-        counts.inboundLost += lost;
-        counts.inboundPackets += lost + counterGrowth(reading.received, before.received);
-        counts.inboundDiscarded += counterGrowth(reading.discarded, before.discarded);
-        counts.playedSamples += counterGrowth(reading.played, before.played);
-        counts.concealedSamples += counterGrowth(reading.concealed, before.concealed);
+        if (report.type !== 'inbound-rtp' || (report.kind ?? report.mediaType) !== 'audio') continue;
+        if (voice || isScreenAudioPublication(publication)) {
+          observeDiagnosticAudio(counts.diagnosticReadings, track, voice ? 'microphone' : 'screen', report);
+        }
+        const before = beforeTrack?.get(report.id);
+        if (before && sameRtpStream(report, before) && isOldReading(report, before)) {
+          readings.set(report.id, before);
+          continue;
+        }
+        readings.set(report.id, report);
         if (report.jitter !== undefined) {
           jitterSum += report.jitter * 1000;
           jitterCount += 1;
         }
+        if (!before || !sameRtpStream(report, before)) continue;
+        const received = monotonicDelta(report.packetsReceived, before.packetsReceived);
+        if (received === undefined && report.packetsReceived !== undefined && before.packetsReceived !== undefined) {
+          log.debug('voice RTP interval omitted', {
+            reason: 'packets-received-decreased',
+            previous: before.packetsReceived,
+            current: report.packetsReceived
+          });
+          continue;
+        }
+        const lost = received === undefined ? 0 : packetLossDelta(report.packetsLost, before.packetsLost);
+        const packets = (received ?? 0) + lost;
+        counts.inboundLost += lost;
+        counts.inboundPackets += packets;
+        counts.inboundDiscarded += monotonicDelta(report.packetsDiscarded, before.packetsDiscarded) ?? 0;
+        const played = monotonicDelta(report.totalSamplesReceived, before.totalSamplesReceived);
+        const recovery = recoveryDelta(report, before, played, 'browser');
+        if (played !== undefined && recovery) {
+          counts.playedSamples += played;
+          counts.concealedSamples += recovery.concealedSamples;
+        }
         if (!voice) continue;
-        heard ??= { peerId, packets: 0, lost: 0, concealedSamples: 0, gaps: 0 };
-        heard.packets += lost + counterGrowth(reading.received, before.received);
-        heard.lost += lost;
-        heard.concealedSamples += counterGrowth(reading.concealed, before.concealed);
-        heard.gaps += counterGrowth(reading.gaps, before.gaps);
-        bufferSeconds += counterGrowth(reading.bufferSeconds, before.bufferSeconds);
-        bufferSamples += counterGrowth(reading.bufferSamples, before.bufferSamples);
+        // The legacy speaker payload requires recovery counts. Skip a broken recovery interval
+        // in that payload while retaining its valid network and buffer deltas.
+        const recoveryUnknown =
+          !recovery && (report.concealedSamples !== undefined || before.concealedSamples !== undefined);
+        if (!recoveryUnknown && (packets || recovery?.concealedSamples || recovery?.gaps)) {
+          heard ??= { peerId, packets: 0, lost: 0, concealedSamples: 0, gaps: 0 };
+          heard.packets += packets;
+          heard.lost += lost;
+          heard.concealedSamples += recovery?.concealedSamples ?? 0;
+          heard.gaps += recovery?.gaps ?? 0;
+        }
+        const seconds = monotonicDelta(report.jitterBufferDelay, before.jitterBufferDelay);
+        const samples = monotonicDelta(report.jitterBufferEmittedCount, before.jitterBufferEmittedCount);
+        if (seconds !== undefined && samples) {
+          bufferSeconds += seconds;
+          bufferSamples += samples;
+        }
       }
     }
     if (heard) counts.heard.push(heard);
+  }
+  previousInbound = current;
+  if (native) {
+    const [seconds, samples] = readNativeInbound(counts);
+    bufferSeconds += seconds;
+    bufferSamples += samples;
   }
   counts.jitterBufferMs = bufferSamples > 0 ? Math.round((bufferSeconds / bufferSamples) * 1000) : null;
   counts.playout = playoutDelta(playout);
@@ -387,6 +464,14 @@ async function updateInboundAudioStats(isCurrent: () => boolean): Promise<Inboun
   state.localNetwork.jitterMs = jitterCount > 0 ? Math.round(jitterSum / jitterCount) : null;
   counts.jitterMs = state.localNetwork.jitterMs;
   return counts;
+}
+
+function sameRtpStream(now: RtcStat, before: RtcStat): boolean {
+  return now.type === before.type && now.ssrc === before.ssrc;
+}
+
+function isOldReading(now: RtcStat, before: RtcStat): boolean {
+  return now.timestamp !== undefined && before.timestamp !== undefined && now.timestamp <= before.timestamp;
 }
 
 type VideoCounts = Pick<
@@ -524,8 +609,9 @@ const NO_OUTBOUND: OutboundCounts = { outboundPackets: 0, outboundLost: 0, rttSe
 async function updateLocalLiveKitLatency(isCurrent: () => boolean): Promise<OutboundCounts> {
   try {
     const publication = state.localMicPublication || findLocalMicrophonePublication() || findFirstLocalPublication();
+    const track = publication?.track;
     const readStarted = performance.now();
-    const stats = readRtcStats(await publication?.track?.getRTCStatsReport?.());
+    const stats = readRtcStats(await track?.getRTCStatsReport?.());
     if (!isCurrent()) return NO_OUTBOUND;
     lastStatsReadMs = Math.max(0, Math.round(performance.now() - readStarted));
     lastStatsReceivedAt = performance.now();
@@ -539,11 +625,11 @@ async function updateLocalLiveKitLatency(isCurrent: () => boolean): Promise<Outb
     rttUnchanged = rtt.kind === 'unchanged';
     state.localPingMs = lastFreshRtt === null ? null : Math.round(lastFreshRtt.valueMs);
     const outbound = outboundNetwork(stats);
-    const packets = noteOutboundPackets(outbound.packetsLost, outbound.packetsSent);
+    const packets = noteOutboundPackets(stats, publication?.isMuted ? undefined : track, track?.sender);
     state.localNetwork.outboundLossPct = outboundLoss.add(packets.lost, packets.sent);
     state.localNetwork.transport = outbound.transport;
     const pairId = [...stats.values()].find(isActiveCandidatePair)?.id ?? null;
-    const checks = noteChecks(outbound.rttSeconds, outbound.rttChecks, `${state.roomId}:${pairId}`, publication);
+    const checks = noteChecks(outbound.rttSeconds, outbound.rttChecks, `${state.roomId}:${pairId}`, track);
     return { outboundPackets: packets.sent, outboundLost: packets.lost, ...checks };
   } catch (error) {
     if (!isCurrent()) return NO_OUTBOUND;
@@ -555,6 +641,8 @@ async function updateLocalLiveKitLatency(isCurrent: () => boolean): Promise<Outb
     lastMicSourceAvailable = false;
     lastMicUpstreamPaused = null;
     lastStatsReceivedAt = null;
+    previousOutbound = null;
+    previousChecks = null;
     log.warn('liveKit latency unavailable', errorContext(error));
     return NO_OUTBOUND;
   }
@@ -654,14 +742,42 @@ function observeRoundTripTime(
   return { kind: 'fresh', valueMs: observation.valueMs };
 }
 
-/** The poll's own upstream packets from the cumulative counters; the first reading only sets the baseline. */
-function noteOutboundPackets(packetsLost: number | null, packetsSent: number | null): { lost: number; sent: number } {
-  if (packetsLost === null || packetsSent === null) return { lost: 0, sent: 0 };
-  const before = previousOutbound;
-  previousOutbound = { lost: packetsLost, sent: packetsSent };
-  // Counters that went back (a republished microphone) start a new baseline too.
-  if (!before || packetsSent < before.sent || packetsLost < before.lost) return { lost: 0, sent: 0 };
-  return { lost: packetsLost - before.lost, sent: packetsSent - before.sent };
+/** Sender and RTCP reports advance independently. A repeated RTCP report must not erase valid sends. */
+function noteOutboundPackets(
+  stats: Map<string, RtcStat>,
+  track: object | undefined,
+  sender: RTCRtpSender | undefined
+): { lost: number; sent: number } {
+  const lastOutbound = previousOutbound;
+  const before = lastOutbound?.track === track && lastOutbound?.sender === sender ? lastOutbound?.reports : undefined;
+  const current = new Map<string, RtcStat>();
+  previousOutbound = track ? { track, sender, reports: current } : null;
+  let sent = 0;
+  let lost = 0;
+  let continuousSender = true;
+  let hasSender = false;
+  for (const reading of stats.values()) {
+    if (reading.type !== 'outbound-rtp' && reading.type !== 'remote-inbound-rtp') continue;
+    const kind = reading.kind ?? reading.mediaType;
+    if (kind !== undefined && kind !== 'audio') continue;
+    const last = before?.get(reading.id);
+    const same = last && sameRtpStream(reading, last);
+    if (same && isOldReading(reading, last)) {
+      current.set(reading.id, last);
+      if (reading.type === 'outbound-rtp') hasSender = true;
+      continue;
+    }
+    current.set(reading.id, reading);
+    if (reading.type === 'outbound-rtp') {
+      hasSender = true;
+      const delta = same ? monotonicDelta(reading.packetsSent, last.packetsSent) : undefined;
+      if (delta === undefined) continuousSender = false;
+      else sent += delta;
+    } else if (same) {
+      lost += packetLossDelta(reading.packetsLost, last.packetsLost);
+    }
+  }
+  return { sent, lost: hasSender && continuousSender ? lost : 0 };
 }
 
 /** The poll's own connection checks; a new pair (an ICE restart) starts a new baseline. */

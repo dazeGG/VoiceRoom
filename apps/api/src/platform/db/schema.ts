@@ -75,6 +75,13 @@ export interface CallFeedback {
   user_id: string | null;
 }
 
+export interface CallFeedbackContext {
+  context: Json;
+  expires_at: Timestamp;
+  feedback_id: string;
+  stay_id: string;
+}
+
 export interface ContactAllowList {
   allowed_id: string;
   created_at: Generated<Timestamp>;
@@ -1179,6 +1186,7 @@ export interface VoiceSessionSamples {
   cpu_pressure_max: string | null;
   cpu_relieved: Generated<boolean>;
   cpu_system_pct_sum: Generated<number>;
+  diagnostics: Json | null;
   heard_by_concealed: Generated<number>;
   heard_by_gaps: Generated<number>;
   heard_by_lost: Generated<number>;
@@ -1215,6 +1223,7 @@ export interface VoiceSessionSamples {
   receive_engine: string | null;
   rtt_ms_sum: Generated<number>;
   rtt_polls: Generated<number>;
+  shadow: Json | null;
   stay_id: string;
   transport: string | null;
   uplink_lost: Generated<number>;
@@ -1243,6 +1252,7 @@ export interface DB {
   account_recovery_codes: AccountRecoveryCodes;
   admin_actions: AdminActions;
   call_feedback: CallFeedback;
+  call_feedback_context: CallFeedbackContext;
   contact_allow_list: ContactAllowList;
   content_reports: ContentReports;
   device_tokens: DeviceTokens;

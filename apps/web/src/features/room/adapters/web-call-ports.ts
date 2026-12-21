@@ -1,5 +1,6 @@
 import { isRecord } from '@voiceroom/shared/guards';
 import type { Pinia } from 'pinia';
+import type { Router } from 'vue-router';
 import { addRoomByCode, fetchOwnedRooms, type AuthUser } from '@/api/auth';
 import { useSessionStore } from '@/features/auth/session.store';
 import { useCallFeedbackStore } from '@/features/call-feedback/call-feedback.store';
@@ -60,7 +61,7 @@ function identityOf(user: AuthUser | null, pinia: Pinia): CallIdentity {
 }
 
 /** Captures this application's Pinia; importing the adapter never acquires stores. */
-export function createWebCallPorts(pinia: Pinia): CallPorts {
+export function createWebCallPorts(pinia: Pinia, router?: Router): CallPorts {
   return {
     storage: { read: readStorage, write: writeStorage, remove: removeStorage },
     transport: webCallTransport,
@@ -125,6 +126,7 @@ export function createWebCallPorts(pinia: Pinia): CallPorts {
       }
     },
     feedback: {
+      recordPoll: (poll) => useCallFeedbackStore(pinia).recordPoll(poll),
       drop: () => useCallFeedbackStore(pinia).dropCallFeedback(),
       finished: (call) => useCallFeedbackStore(pinia).noteCallFinished(call),
       offer: () => useCallFeedbackStore(pinia).offerCallFeedback()
@@ -141,6 +143,13 @@ export function createWebCallPorts(pinia: Pinia): CallPorts {
         else window.location.href = path;
       },
       goHome: () => {
+        if (router && useCallFeedbackStore(pinia).hasContext) {
+          // Keep the opt-in evidence in memory while the lobby opens.
+          void router.push(APP_HOME).catch(() => {
+            window.location.href = APP_HOME;
+          });
+          return;
+        }
         window.location.href = APP_HOME;
       },
       forceRelay: () => new URLSearchParams(window.location.search).get('forceRelay') === '1',

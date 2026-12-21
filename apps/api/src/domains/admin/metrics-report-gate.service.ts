@@ -21,6 +21,7 @@ export function createReportGate<T>({
   let last: Promise<unknown> = Promise.resolve();
 
   function keep(key: string, value: T): void {
+    if (keepMs <= 0) return;
     for (const [other, { until }] of kept) if (until <= now()) kept.delete(other);
     const oldest = kept.keys().next();
     if (kept.size >= maxKept && !oldest.done) kept.delete(oldest.value);

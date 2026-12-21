@@ -5,7 +5,6 @@
 import { isRecord } from '@voiceroom/shared/guards';
 
 export const counterGrowth = (now: number, before: number) => (now >= before ? now - before : now);
-export const speechConcealment = (concealed = 0, silent = 0) => Math.max(0, concealed - silent);
 
 export interface RtcStat {
   readonly id: string;
@@ -20,6 +19,7 @@ export interface RtcStat {
   readonly packetsSent: number | undefined;
   /** inbound-rtp: packets that came too late to be played. */
   readonly packetsDiscarded: number | undefined;
+  readonly ssrc: number | undefined;
   /** outbound-rtp: the source a simulcast layer encodes; its layers share it. */
   readonly mediaSourceId: string | undefined;
   /** Audio duration in seconds, for media-source, inbound-rtp or media-playout. */
@@ -36,6 +36,9 @@ export interface RtcStat {
   /** inbound-rtp audio: seconds the played samples waited in the jitter buffer, summed, and how many samples. */
   readonly jitterBufferDelay: number | undefined;
   readonly jitterBufferEmittedCount: number | undefined;
+  readonly jitterBufferTargetDelay: number | undefined;
+  readonly removedSamplesForAcceleration: number | undefined;
+  readonly insertedSamplesForDeceleration: number | undefined;
   readonly jitter: number | undefined;
   readonly fractionLost: number | undefined;
   readonly roundTripTime: number | undefined;
@@ -173,6 +176,10 @@ function toRtcStat(value: unknown): RtcStat | null {
     concealmentEvents: number('concealmentEvents'),
     jitterBufferDelay: number('jitterBufferDelay'),
     jitterBufferEmittedCount: number('jitterBufferEmittedCount'),
+    jitterBufferTargetDelay: nonnegative('jitterBufferTargetDelay'),
+    removedSamplesForAcceleration: counter('removedSamplesForAcceleration'),
+    insertedSamplesForDeceleration: counter('insertedSamplesForDeceleration'),
+    ssrc: counter('ssrc'),
     totalRoundTripTime: nonnegative('totalRoundTripTime'),
     responsesReceived: counter('responsesReceived'),
     roundTripTimeMeasurements: counter('roundTripTimeMeasurements'),

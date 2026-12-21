@@ -36,6 +36,7 @@ import { escapeLike } from '../../platform/db/like.ts';
 import { toMillis } from '../../platform/epoch-millis.ts';
 import { avatarUrl } from '../../lib/avatar-url.ts';
 import type { StayEvent, StayEventKind, VoiceMinuteSample, WorstWindow } from '../rooms/voice-session.repository.ts';
+import { earlierVoiceEnd, feedbackUntil, voiceCallNumber } from './call-boundaries.policy.ts';
 
 export interface AdminRoomRow {
   id: string;
@@ -117,7 +118,7 @@ export interface StayAsk {
 const STAY_ENDS_AFTER_MS = 5 * 60_000;
 const STAY_ENDS_BEFORE_MS = 24 * 60 * 60_000;
 /** An answer belongs to the call it came during or this soon after, unless the room's next call began first. */
-export const FEEDBACK_AFTER_CALL_MS = 30 * 60_000;
+export { FEEDBACK_AFTER_CALL_MS } from './call-boundaries.policy.ts';
 
 /**
  * The joined_at index narrows the stays of the last 30 days; no stay lasts the two days more.
@@ -324,12 +325,6 @@ type StaticRoomSqlRow = AccountColumns & {
   unstable: unknown;
   bad: unknown;
 };
-
-/** The end of the span of answers about a call that ended at `endedAt`. */
-function feedbackUntil(endedAt: number, nextStartedAt: number | null): number {
-  const latest = endedAt + FEEDBACK_AFTER_CALL_MS;
-  return nextStartedAt === null ? latest : Math.min(latest, Math.max(nextStartedAt, endedAt + 1));
-}
 
 export function createAdminRoomsRepository({ pool }: { pool: pg.Pool }) {
   const db = kyselyOn(pool);
@@ -563,10 +558,7 @@ export function createAdminRoomsRepository({ pool }: { pool: pg.Pool }) {
             'ip_key',
             'joined_at',
             'left_at',
-            sql<Date | null>`max(left_at) over (
-              partition by room_id order by joined_at, id
-              rows between unbounded preceding and 1 preceding
-            )`.as('earlier_end')
+            earlierVoiceEnd
           ])
           .where('room_id', 'is not', null)
           .where('room_id', '!=', '')
@@ -603,22 +595,22 @@ export function createAdminRoomsRepository({ pool }: { pool: pg.Pool }) {
         return base;
       })
       .with('numbered', (qb) =>
-        qb.selectFrom('ordered').select([
-          'id',
-          'room_id',
-          'room_kind',
-          'media_region',
-          'media_switched',
-          'user_id',
-          'client_id',
-          'guest_id',
-          'ip_key',
-          'joined_at',
-          'left_at',
-          sql<string>`sum(case when earlier_end is null or joined_at > earlier_end then 1 else 0 end) over (
-              partition by room_id order by joined_at, id
-            )`.as('call_no')
-        ])
+        qb
+          .selectFrom('ordered')
+          .select([
+            'id',
+            'room_id',
+            'room_kind',
+            'media_region',
+            'media_switched',
+            'user_id',
+            'client_id',
+            'guest_id',
+            'ip_key',
+            'joined_at',
+            'left_at',
+            voiceCallNumber
+          ])
       )
       .with('gathered', (qb) =>
         qb

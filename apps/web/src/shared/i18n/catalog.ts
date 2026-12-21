@@ -536,6 +536,9 @@ export const english = {
   'Увеличить значение': 'Increase value',
   'Как прошёл звонок?': 'How was the call?',
   'Звонок длился': 'The call lasted',
+  'Приложить диагностику звонка': 'Attach call diagnostics',
+  'Числа за последнюю минуту: задержка, буфер, исходящие пакеты и работа микрофона. Без звука и сообщений.':
+    'Numbers from the last minute: latency, playback buffering, outgoing packets, and microphone timing. No audio or messages.',
   мин: 'min',
   Хорошо: 'Okay',
   Плохо: 'Bad',
@@ -1232,6 +1235,12 @@ export const english = {
   'Кто пожаловался, на какое сообщение или на какого пользователя, причина и комментарий.':
     'Who complained, about which message or which user, reason and comment.',
   'Отзывы о звонках': 'Call reviews',
+  'Веб-приложение держит в памяти числа за последнюю минуту звонка: задержку, буфер воспроизведения, число отправленных и потерянных пакетов и длительность работы микрофона. После низкой оценки они отправляются только с вашего согласия. Звук и сообщения в диагностику не входят. Для связи с завершённым участием в звонке используется идентификатор браузера или приложения.':
+    'The web app keeps numbers from the last minute of a call in memory: latency, playback buffering, sent and lost packet counts, and microphone timing. After a negative rating, these are sent only with your consent. The diagnostics contain no audio or messages. The browser or app installation ID is used to link the diagnostics to the completed stay.',
+  'Диагностику звонка обрабатываем с вашего согласия, чтобы разобраться, что пошло не так.':
+    'We use call diagnostics with your consent to understand what went wrong.',
+  'Диагностика, приложенная к отзыву, хранится до {p0} дней. При удалении аккаунта или данных гостевого браузера она удаляется раньше.':
+    'Diagnostics attached to feedback are kept for up to {p0} days. They are deleted sooner if you delete your account or guest browser data.',
   ', если вы ответили на вопрос «Как прошёл звонок?»: оценка, выбранные пункты, комментарий, комната, длительность звонка, число собеседников, тип клиента и качество связи: задержка, потери пакетов и джиттер (средние и худшие), число отправленных, полученных и потерянных пакетов, доля звука, которую пришлось восстановить, переподключения, загрузка компьютера (в приложении для компьютера — отдельно доля процессора самого VoiceRoom) и отключения микрофона. У гостя без аккаунта — также идентификатор браузера, чтобы связать отзыв с его участием в звонке.':
     'if you answered the question “How was the call?”: rating, selected items, comment, room, call duration, number of interlocutors, client type and call quality: delay, packet loss and jitter (average and worst), number of sent, received and lost packets, share of audio that had to be restored, reconnections, computer loading (in the computer application - separately the share of the VoiceRoom processor itself) and microphone mutes. A guest without an account also has a browser ID to associate the review with his participation in the call.',
   'Статистика использования.': 'Usage statistics.',
@@ -2697,6 +2706,9 @@ export const french: Record<MessageKey, string> = {
   'Увеличить значение': 'Augmenter la valeur',
   'Как прошёл звонок?': "Comment s'est passé l'appel ?",
   'Звонок длился': "L'appel a duré",
+  'Приложить диагностику звонка': 'Joindre le diagnostic de l’appel',
+  'Числа за последнюю минуту: задержка, буфер, исходящие пакеты и работа микрофона. Без звука и сообщений.':
+    'Mesures de la dernière minute : latence, tampon de lecture, paquets sortants et durée de fonctionnement du micro. Aucun son ni message.',
   мин: 'minutes',
   Хорошо: "D'accord",
   Плохо: 'Mauvais',
@@ -3405,6 +3417,12 @@ export const french: Record<MessageKey, string> = {
   'Кто пожаловался, на какое сообщение или на какого пользователя, причина и комментарий.':
     "Qui s'est plaint, de quel message ou de quel utilisateur, raison et commentaire.",
   'Отзывы о звонках': "Avis d'appels",
+  'Веб-приложение держит в памяти числа за последнюю минуту звонка: задержку, буфер воспроизведения, число отправленных и потерянных пакетов и длительность работы микрофона. После низкой оценки они отправляются только с вашего согласия. Звук и сообщения в диагностику не входят. Для связи с завершённым участием в звонке используется идентификатор браузера или приложения.':
+    'L’application web garde en mémoire les mesures de la dernière minute d’un appel : latence, tampon de lecture, paquets envoyés et perdus, et durée de fonctionnement du micro. Après un avis négatif, elles sont envoyées uniquement avec votre accord. Le diagnostic ne contient ni son ni message. L’identifiant du navigateur ou de l’installation de l’application sert à l’associer à la participation terminée.',
+  'Диагностику звонка обрабатываем с вашего согласия, чтобы разобраться, что пошло не так.':
+    'Avec votre accord, nous utilisons le diagnostic d’appel pour comprendre ce qui s’est mal passé.',
+  'Диагностика, приложенная к отзыву, хранится до {p0} дней. При удалении аккаунта или данных гостевого браузера она удаляется раньше.':
+    'Le diagnostic joint à un avis est conservé jusqu’à {p0} jours. Il est supprimé plus tôt si vous supprimez votre compte ou vos données de navigateur invité.',
   ', если вы ответили на вопрос «Как прошёл звонок?»: оценка, выбранные пункты, комментарий, комната, длительность звонка, число собеседников, тип клиента и качество связи: задержка, потери пакетов и джиттер (средние и худшие), число отправленных, полученных и потерянных пакетов, доля звука, которую пришлось восстановить, переподключения, загрузка компьютера (в приложении для компьютера — отдельно доля процессора самого VoiceRoom) и отключения микрофона. У гостя без аккаунта — также идентификатор браузера, чтобы связать отзыв с его участием в звонке.':
     "si vous avez répondu à la question « Comment s'est passé l'appel ? » : note, éléments sélectionnés, commentaire, salon, durée de l'appel, nombre d'interlocuteurs, type de client et qualité de l'appel : délai, perte de paquets et gigue (moyenne et pire), nombre de paquets envoyés, reçus et perdus, part d'audio qui a dû être restaurée, reconnexions, chargement de l'ordinateur (dans l'application informatique - séparément la part du processeur VoiceRoom lui-même) et sourdine du microphone. Un invité sans compte dispose également d'un identifiant de navigateur pour associer l'avis à sa participation à l'appel.",
   'Статистика использования.': 'Statistiques d’utilisation.',

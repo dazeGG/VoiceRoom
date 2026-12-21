@@ -1,5 +1,8 @@
 # VoiceRoom logging
 
+The optional voice diagnostics counters are summed in the existing participant-minute
+records. The application does not write these per-poll fields to its logs.
+
 Logs answer one question that metrics cannot: *what happened to this user, in this
 room, at this moment*. `/api/metrics` already reports how many requests failed;
 this document covers how to find out why.
@@ -314,3 +317,7 @@ On the browser side use `createLogger('<namespace>')` from `@/shared/log`.
 Direct `console.*` calls are rejected by ESLint (`no-console` in
 `eslint.config.mjs`): they reach no buffer, so they are missing from the report that gets sent when a
 call fails.
+
+## Voice report access
+
+The restricted staff endpoint emits `staff.voice_diagnostics_read` for authorized preview and download requests. It records actor, requested reference, scope, preview flag and request time. Treat the audit trail as restricted. Do not log the exported payload, session cookie, feedback attachments or free text. See [the investigation guide](VOICE_DIAGNOSTICS.md).

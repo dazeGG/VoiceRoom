@@ -27,6 +27,7 @@ These rules bind every agent working in this repository (Claude, Codex, Grok and
 ## Mandatory Git Flow
 - Before changing files, run `git status --short --branch` and preserve unrelated user changes.
 - Normal work starts from `develop` on `feature/<short-name>` and returns through a pull request to `develop`.
+- For a planned multi-task initiative, branch each `task/<short-name>` from the current integration branch `feature/<initiative>` and review its PR back there. Follow the local checks and review rules in [Git Flow](docs/GIT_FLOW.md#multi-task-initiatives). Send the integrated feature through one PR to `develop` per delivery milestone.
 - Never put feature commits directly on `develop` or `main`.
 - Release stabilization uses `release/<scope>` from `develop`. Merge it into `main`, tag each released component as `<component>/vX.Y.Z`, then back-merge into `develop`.
 - Production-only urgent fixes use `hotfix/<short-name>` from `main`; merge them into `main`, tag when applicable, then back-merge or cherry-pick into `develop`.

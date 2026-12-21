@@ -334,6 +334,25 @@ test('a call shows its span and length, and opens to who was there and when', as
   expect(within(guestRow).getByText('1 ч 15 мин')).toBeTruthy();
 });
 
+function technicalTable(container: HTMLElement = document.body): HTMLElement {
+  const table = within(container).getAllByRole('table', { name: 'Участники звонка' })[1];
+  if (!table) throw new Error('technical table expected');
+  return table;
+}
+
+test.each([
+  ['admin', true],
+  ['moderator', false]
+] as const)('complaint counts respect the %s permission', async (role, visible) => {
+  stubApi({
+    'GET /api/admin/rooms': live([]),
+    'GET /api/admin/rooms/calls': history([call('c-feedback', [stay('s-feedback')], { badFeedback: 2 })])
+  });
+  renderAsStaff(CallsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } }, role);
+  await screen.findByRole('button', { name: /^Кто был в звонке/ });
+  expect(Boolean(screen.queryByText('Плохие отзывы: 2'))).toBe(visible);
+});
+
 test("an older stay's bar is coloured by its client's own changes, and grey where it never said", async () => {
   const startedAt = new Date(2026, 9, 15, 14, 30).getTime();
   stubApi({
@@ -359,7 +378,8 @@ test("an older stay's bar is coloured by its client's own changes, and grey wher
   renderAsStaff(CallsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
 
   await userEvent.click(await screen.findByRole('button', { name: 'Кто был в звонке 14:30–15:30' }));
-  const table = screen.getByRole('table', { name: 'Участники звонка' });
+  await userEvent.click(screen.getByRole('button', { name: 'Технические подробности' }));
+  const table = technicalTable();
   const [, aliceRow, guestRow] = within(table).getAllByRole('row');
   if (!aliceRow || !guestRow) throw new Error('two people expected');
   const stretches = (row: HTMLElement) =>
@@ -426,13 +446,14 @@ test("a stay's bar shows its voice minute by minute with the minute's numbers, g
   renderAsStaff(CallsPage, { props: { onOpenCall: vi.fn(), onOpenAccount: vi.fn() } });
 
   await userEvent.click(await screen.findByRole('button', { name: 'Кто был в звонке 14:30–14:34' }));
-  const table = screen.getByRole('table', { name: 'Участники звонка' });
+  await userEvent.click(screen.getByRole('button', { name: 'Технические подробности' }));
+  const table = technicalTable();
   const [, aliceRow] = within(table).getAllByRole('row');
   if (!aliceRow) throw new Error('one person expected');
   expect(
     [...aliceRow.querySelectorAll('.admin-network-span__stretch')].map((stretch) => stretch.getAttribute('title'))
   ).toEqual([
-    '14:30–14:31 · голос в порядке · сбои 15 с из 60 с: плохо слышит других · слышал других: пропуски 0,4%, 6 разрывов/мин, худшие 15 с: до 6% · его слышали: пропуски 0%, 0 разрывов/мин · потери от него 0% · пинг 40 мс · буфер 60 мс',
+    '14:30–14:31 · голос в порядке · отмечено наблюдений 5 из 20: плохо слышит других · слышал других: пропуски 0,4%, 6 разрывов/мин, худшие 15 с: до 6% · его слышали: пропуски 0%, 0 разрывов/мин · потери от него 0% · пинг 40 мс · буфер 60 мс',
     '14:31–14:32 · плохая связь · слышал других: пропуски 0%, 0 разрывов/мин · его слышали: пропуски 21,4%, 260 разрывов/мин · потери от него 18,2% · пинг 310 мс · буфер 60 мс · через ретранслятор',
     '14:32–14:34 · нет данных',
     '14:34–14:34 · голос нестабилен'
@@ -472,7 +493,8 @@ test('each seat says its device and where from, by place and address key, never 
   expect(cellOf(alicePeer, 'ip·012345')).not.toBe(cellOf(alicePeer, 'Windows · Москва, Россия'));
 
   await userEvent.click(await screen.findByRole('button', { name: /^Кто был в звонке/ }));
-  const table = within(screen.getByRole('table', { name: 'Участники звонка' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Технические подробности' }));
+  const table = within(technicalTable());
   expect(
     table
       .getAllByRole('columnheader')
@@ -515,7 +537,8 @@ test('a role that is not told where people came from sees only what the server s
   expect(within(people).getByLabelText('телефон')).toBeTruthy();
 
   await userEvent.click(await screen.findByRole('button', { name: /^Кто был в звонке/ }));
-  const [, row] = within(screen.getByRole('table', { name: 'Участники звонка' })).getAllByRole('row');
+  await userEvent.click(screen.getByRole('button', { name: 'Технические подробности' }));
+  const [, row] = within(technicalTable()).getAllByRole('row');
   expect(
     row &&
       within(row)
@@ -924,7 +947,8 @@ test('a call row opens its people, the arrow its page, and a filtered row names 
   expect(onOpenCall).toHaveBeenCalledWith({ kind: 'finished', callId: 'c-widget' });
 
   // Narrowed to the guest's address from the call's own people, the row names them.
-  const table = screen.getByRole('table', { name: 'Участники звонка' });
+  await userEvent.click(within(row).getByRole('button', { name: 'Технические подробности' }));
+  const table = technicalTable(row);
   await userEvent.click(ipToken(table));
   expect(await within(row).findByText('совпадение: Петя')).toBeTruthy();
 });

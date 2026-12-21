@@ -2,6 +2,34 @@ import { test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import { freshImport } from '../../../../apps/web/test/helpers/fresh-module';
 import type { RtcStatsSource } from '@voiceroom/call/engine/media/rtc-stats';
+import { validateClientCommand } from '@voiceroom/shared/realtime';
+
+test('native receive polls accept both legacy counts and a measured denominator', () => {
+  const poll = (nativeHeard: { concealedSamples: number; gaps: number; playedSamples?: number }) =>
+    validateClientCommand({
+      type: 'room.voice.report',
+      payload: {
+        roomId: 'abcdefghij',
+        peerId: 'peer-0001',
+        sessionToken: 's'.repeat(32),
+        rttMs: null,
+        jitterBufferMs: null,
+        uplink: { packets: 0, lost: 0 },
+        transport: null,
+        receiveEngine: 'native',
+        heard: [],
+        relief: [],
+        nativeHeard
+      }
+    });
+  const legacy = { concealedSamples: 960, gaps: 1 };
+  for (const nativeHeard of [legacy, { ...legacy, playedSamples: 48_000 }]) {
+    const result = poll(nativeHeard);
+    assert.ok(result.ok && result.envelope.type === 'room.voice.report');
+    assert.deepEqual(result.envelope.payload.nativeHeard, nativeHeard);
+  }
+  assert.equal(poll({ ...legacy, playedSamples: -1 }).ok, false);
+});
 
 async function load<Module>(importModule: () => Promise<Module>): Promise<Module> {
   vi.stubGlobal('window', { location: { hash: '', pathname: '/', search: '' } });

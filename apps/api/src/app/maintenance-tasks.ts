@@ -20,7 +20,10 @@ export interface ApiMaintenanceDeps {
   linkPreviews(): { pruneExpired(): Promise<unknown> } | null;
   rooms(): { purgeDeleted?: (options: { olderThanMs: number }) => Promise<unknown> };
   metricsHistory(): Pick<MetricsHistoryService, 'scrubVoice' | 'scrubActivity'> | null;
-  callFeedback(): { forgetAuthorsBefore(cutoff: Date): Promise<unknown> } | null;
+  callFeedback(): {
+    forgetAuthorsBefore(cutoff: Date): Promise<unknown>;
+    pruneContext(now: Date): Promise<void>;
+  } | null;
   staffSessions?: (() => { pruneSessions(now: Date): Promise<unknown> } | null) | undefined;
   roomBans(): { keyStoredAddresses(): Promise<unknown> } | null;
   now?: () => number;
@@ -86,7 +89,15 @@ export function apiMaintenanceTasks(deps: ApiMaintenanceDeps): MaintenanceTask[]
       label: 'call-feedback-forget',
       failureMessage: 'call feedback forget timer failed',
       enabled: () => Boolean(deps.callFeedback()),
-      run: async () => deps.callFeedback()?.forgetAuthorsBefore(new Date(now() - VOICE_HISTORY_KEEP_DAYS * DAY_MS))
+      run: async () => {
+        const repository = deps.callFeedback();
+        if (!repository) return;
+        const at = now();
+        await Promise.all([
+          repository.forgetAuthorsBefore(new Date(at - VOICE_HISTORY_KEEP_DAYS * DAY_MS)),
+          repository.pruneContext(new Date(at))
+        ]);
+      }
     },
     {
       name: 'staff_session_prune',

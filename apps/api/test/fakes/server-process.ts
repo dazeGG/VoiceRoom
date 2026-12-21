@@ -222,7 +222,7 @@ export const wait = (ms: number): Promise<void> => new Promise((resolve) => setT
  */
 export async function startApiServer(
   t: TestContext,
-  { prefix, env = {} }: { prefix?: string; env?: Record<string, string> } = {}
+  { prefix, env = {}, readyTimeoutMs }: { prefix?: string; env?: Record<string, string>; readyTimeoutMs?: number } = {}
 ): Promise<{
   socketPath: string;
   databaseUrl: string;
@@ -241,7 +241,12 @@ export async function startApiServer(
     fs.rmSync(dir, { recursive: true, force: true });
     await cleanup();
   });
-  await waitForHealthz(socketPath);
+  try {
+    await waitForHealthz(socketPath, readyTimeoutMs);
+  } catch (error) {
+    dumpServerLogs(logs);
+    throw error;
+  }
   return { socketPath, databaseUrl, logs, beforeCleanup: (stop) => stops.push(stop) };
 }
 
