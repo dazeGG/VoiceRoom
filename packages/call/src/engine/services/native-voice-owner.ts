@@ -53,6 +53,18 @@ import { ExclusivePlayoutWatch } from '../media/native-playout-watch';
 import { beginOwnerPlayout, observeOwnerPlayout, endOwnerPlayout } from '../media/native-playout-stats';
 import type { CallTransport, RunNativeHandoff } from '../transport';
 
+// Longer than the shell's own command timeout: a close still unanswered by then is not coming.
+const CLOSE_CONFIRM_MS = 3000;
+
+/** Rejects a reply that does not arrive in time, so that it cannot be waited on for ever. */
+function confirmWithin<T>(reply: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(Error('Microphone close unconfirmed')), ms);
+  });
+  return Promise.race([reply, late]).finally(() => clearTimeout(timer));
+}
+
 export type OwnerHandoffReason = 'profile' | 'media' | 'connection';
 const log = createLogger('room:native-owner');
 type Failure = { reason: NativeVoiceFailureReason; code?: unknown };
@@ -342,20 +354,23 @@ class OwnerSession {
   private startStep: NativeVoiceFailureReason | 'admission' = 'start_failed';
   private readonly noiseMode = resolveNoiseMode(state.noiseMode, state.autoNoiseRelieved);
   private appliedProcessing = '';
+  private processingPending = false;
   private lastClosedSequence = 0;
-  private configuring = false;
   private init?: Promise<void>;
   private switching?: Promise<boolean>;
   private closed = false;
   private started = false;
   private armed = false;
-  private micAcknowledged: Promise<void> | undefined;
+  /** Wakes `start()` when a capture command settles or the session stops. */
+  private commandSettled = () => {};
   private detach?: () => void;
   private unwatch?: () => void;
   private timer?: ReturnType<typeof setTimeout>;
   private expires?: ReturnType<typeof setTimeout>;
+  /** The last microphone command sent; `micPending` until the shell answers that one. */
   private mic: boolean | undefined;
   private micPending = false;
+  private micSequence = 0;
   private micPressId: number | undefined;
   private releasedPressId: number | undefined;
   private media?: OwnerMediaSnapshot;
@@ -719,7 +734,10 @@ class OwnerSession {
     );
     this.schedule(ack.expiresAt);
     this.sync();
-    while (this.current && this.micAcknowledged) await this.micAcknowledged;
+    while (this.current && (this.micPending || this.processingPending))
+      await new Promise<void>((resolve) => {
+        this.commandSettled = resolve;
+      });
   }
 
   private schedule(expiry: number) {
@@ -872,61 +890,88 @@ class OwnerSession {
     useRoomDeviceUiStore().micLevelDb = amplitudeToDb(fresh ? (this.media?.localLevel ?? 0) : 0);
   }
 
+  /**
+   * Brings the helper up to the latest intent and settings. A close is sent at
+   * once, even while an open is unanswered: the shell and the helper serve
+   * commands in order, so the close lands last. Everything else waits for the
+   * answer in flight and then sends only what is wanted by then.
+   */
   private syncCapture(): void {
     if (state.self?.serverMuted) this.hardMute();
     const settings = processing(this.candidate.modes ? this.noiseMode : undefined);
     const key = JSON.stringify(settings);
-    const needsProcessing = key !== this.appliedProcessing;
-    const enabled = hasMicrophoneCaptureIntent() && !needsProcessing;
-    const pressId = enabled && state.microphoneMode === 'push-to-talk' ? state.pushToTalkPressId : undefined;
-    this.showLocalLevel(enabled && this.mic === true && !this.micPending);
-    if (this.configuring) return;
-    if (this.micPending) {
-      if (this.mic && !enabled) void this.fallback('connection', { reason: 'capture_interrupted' });
-      return;
-    }
-    const configure = needsProcessing && this.mic !== true;
-    if (
-      !configure &&
-      ((this.mic === enabled && this.micPressId === pressId) ||
-        (pressId !== undefined && pressId === this.releasedPressId))
+    const pressId = state.microphoneMode === 'push-to-talk' ? state.pushToTalkPressId : undefined;
+    // A press the shell already saw released cannot hold the microphone open.
+    const wanted = hasMicrophoneCaptureIntent() && (pressId === undefined || pressId !== this.releasedPressId);
+    // Gain and gate reach a running capture; only opening one waits for them.
+    if (key !== this.appliedProcessing && !this.processingPending) this.applyProcessing(settings, key);
+    if (!wanted) {
+      if (this.mic !== false) this.setMic(false);
+    } else if (
+      !this.micPending &&
+      (this.mic === true ? this.micPressId !== pressId : !this.processingPending && key === this.appliedProcessing)
     )
-      return;
-    const bridge = this.candidate.bridge;
-    this.configuring = configure;
-    this.micPending = !configure;
-    if (!configure) {
-      this.mic = enabled;
-      this.micPressId = pressId;
-    }
-    const receipt = configure
-      ? bridge.setOwnerProcessing({ ...this.call, ...settings })
-      : bridge.setOwnerMic({
-          ...this.call,
-          enabled,
-          inputDeviceId: this.endpoint,
-          ...(pressId !== undefined && { pressId })
-        });
-    this.micAcknowledged = receipt
+      this.setMic(true, pressId);
+    this.showLocalLevel(wanted && this.mic === true && !this.micPending);
+  }
+
+  private applyProcessing(settings: ReturnType<typeof processing>, key: string): void {
+    this.processingPending = true;
+    void this.candidate.bridge
+      .setOwnerProcessing({ ...this.call, ...settings })
       .then((result) => {
-        if (!result.ok) throw refused('Owner capture command refused', result);
-        this.configuring = false;
-        this.micPending = false;
-        this.micAcknowledged = undefined;
-        if (configure) this.appliedProcessing = key;
-        if ('pttReleased' in result && result.pttReleased) {
-          this.releasedPressId = pressId;
-          this.micPressId = undefined;
-          this.mic = false;
+        if (!this.current) return;
+        if (!result.ok) throw refused('Owner processing refused', result);
+        this.processingPending = false;
+        this.appliedProcessing = key;
+        this.syncCapture();
+      })
+      .catch((error: unknown) => this.captureFailed('processing_failed', error))
+      .finally(() => this.commandSettled());
+  }
+
+  private setMic(enabled: boolean, pressId?: number): void {
+    const before = this.mic;
+    const sequence = ++this.micSequence;
+    this.mic = enabled;
+    this.micPressId = pressId;
+    this.micPending = true;
+    const reply = this.candidate.bridge.setOwnerMic({
+      ...this.call,
+      enabled,
+      inputDeviceId: this.endpoint,
+      ...(pressId !== undefined && { pressId })
+    });
+    // The shell refuses an open that a close overtook; that is not a failure.
+    const overtaken = (code: unknown) => sequence !== this.micSequence && code === 'session-stopped';
+    void (enabled ? reply : confirmWithin(reply, CLOSE_CONFIRM_MS))
+      .then((result) => {
+        if (!this.current) return;
+        const released = 'pttReleased' in result && !!result.pttReleased;
+        if (released) this.releasedPressId = pressId;
+        if (!result.ok) {
+          if (overtaken(result.code)) return;
+          throw refused('Owner capture command refused', result);
         }
-        if (this.current) this.syncCapture();
+        if (sequence !== this.micSequence) return;
+        this.micPending = false;
+        if (released) {
+          this.micPressId = undefined;
+          // Nothing was opened, but a capture that was already open may still be: close it.
+          this.mic = before === false ? false : undefined;
+        }
+        this.syncCapture();
       })
       .catch((error: unknown) => {
-        if (!this.current) return;
-        this.hardMute();
-        const reason = configure ? 'processing_failed' : 'capture_failed';
-        void this.fallback('connection', { reason, code: errorCode(error) });
-      });
+        if (!overtaken(errorCode(error))) this.captureFailed(enabled ? 'capture_failed' : 'capture_interrupted', error);
+      })
+      .finally(() => this.commandSettled());
+  }
+
+  private captureFailed(reason: NativeVoiceFailureReason, error: unknown): void {
+    if (!this.current) return;
+    this.hardMute();
+    void this.fallback('connection', { reason, code: errorCode(error) });
   }
 
   hardMute(): void {
@@ -938,6 +983,7 @@ class OwnerSession {
 
   stop(reason?: NativeVoiceFailureReason): void {
     this.closed = true;
+    this.commandSettled();
     this.rawVideo?.close();
     this.playout.stop();
     this.mediaRetired ??= this.companion?.retire() ?? Promise.resolve(true);

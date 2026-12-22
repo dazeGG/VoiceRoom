@@ -575,26 +575,300 @@ test.each(['apm', 'noise', 'gain', 'input', 'output', 'cues'] as const)(
   }
 );
 
+type MicReply = Awaited<ReturnType<NativeOwnerCommands['setOwnerMic']>>;
+type ProcessingReply = Awaited<ReturnType<NativeOwnerCommands['setOwnerProcessing']>>;
+/** What the shell answers to an open that a later command overtook. */
+const overtaken = { ok: false, code: 'session-stopped' } as const;
+
+/** Holds every microphone command from here on until the test answers it. */
+function holdMic(f: Awaited<ReturnType<typeof fixture>>) {
+  const sent: Array<{ enabled: boolean; answer: (reply?: MicReply) => Promise<unknown> }> = [];
+  f.bridge.setOwnerMic.mockClear();
+  f.bridge.setOwnerMic.mockImplementation(
+    ({ enabled }) =>
+      new Promise((resolve) => {
+        sent.push({
+          enabled,
+          answer: (reply = { ok: true }) => {
+            resolve(reply);
+            return vi.advanceTimersByTimeAsync(0);
+          }
+        });
+      })
+  );
+  const at = (index: number) => {
+    const command = sent[index];
+    if (!command) throw Error(`no microphone command ${index.toString()}`);
+    return command;
+  };
+  return { at, enabled: () => sent.map((command) => command.enabled) };
+}
+
+function holdProcessing(f: Awaited<ReturnType<typeof fixture>>) {
+  const sent: Array<{ gain: number; answer: (reply?: ProcessingReply) => Promise<unknown> }> = [];
+  f.bridge.setOwnerProcessing.mockClear();
+  f.bridge.setOwnerProcessing.mockImplementation(
+    ({ gain }) =>
+      new Promise((resolve) => {
+        sent.push({
+          gain,
+          answer: (reply = { ok: true }) => {
+            resolve(reply);
+            return vi.advanceTimersByTimeAsync(0);
+          }
+        });
+      })
+  );
+  const at = (index: number) => {
+    const command = sent[index];
+    if (!command) throw Error(`no processing command ${index.toString()}`);
+    return command;
+  };
+  return { at, gains: () => sent.map((command) => command.gain) };
+}
+
+/** The helper reports a loud local voice; returns what the call shows of it. */
+async function localVoice(f: Awaited<ReturnType<typeof fixture>>, sequence: number) {
+  f.emit({ generation, sequence, peers: [], localSpeaking: true, localLevel: 0.1 });
+  const ui = (await import('../../src/engine/core/room-device-ui.store')).useRoomDeviceUiStore();
+  return { speaking: !!f.state.self?.speaking, level: ui.micLevelDb };
+}
+const shownClosed = { speaking: false, level: -100 };
+const shownOpen = { speaking: true, level: -20 };
+
+function expectNative(f: Awaited<ReturnType<typeof fixture>>) {
+  expect(f.bridge.stopWithReason).not.toHaveBeenCalled();
+  expect(f.bridge.stop).not.toHaveBeenCalled();
+  expect(f.browser).not.toHaveBeenCalled();
+}
+
+const replyOrders = ['in order', 'close first'] as const;
+/** Answers an open and the close that overtook it, in either order. */
+async function answerClosed(mic: ReturnType<typeof holdMic>, order: (typeof replyOrders)[number], from = 0) {
+  const answers = [() => mic.at(from).answer(overtaken), () => mic.at(from + 1).answer()];
+  if (order === 'close first') answers.reverse();
+  for (const answer of answers) await answer();
+}
+
+test.each(replyOrders)('a PTT tap during a pending enable closes at once and stays native (%s)', async (order) => {
+  const f = await fixture();
+  f.state.microphoneMode = 'push-to-talk';
+  await f.start();
+  const mic = holdMic(f);
+  expect(f.controls.beginPushToTalk()).toBe(true);
+  f.controls.endPushToTalk({ immediate: true });
+  expect(mic.enabled()).toEqual([true, false]);
+  expect(await localVoice(f, 2)).toEqual(shownClosed);
+  await answerClosed(mic, order);
+  expect(mic.enabled()).toEqual([true, false]);
+  expect(await localVoice(f, 3)).toEqual(shownClosed);
+  expectNative(f);
+});
+
+test.each(replyOrders)('repeated PTT taps coalesce and the last press is what opens (%s)', async (order) => {
+  const f = await fixture();
+  f.state.microphoneMode = 'push-to-talk';
+  await f.start();
+  const mic = holdMic(f);
+  for (let press = 1; press <= 3; press++) {
+    f.controls.beginPushToTalk(press);
+    f.controls.endPushToTalk({ immediate: true, pressId: press });
+  }
+  f.controls.beginPushToTalk(4);
+  expect(mic.enabled()).toEqual([true, false]);
+  await answerClosed(mic, order);
+  expect(mic.enabled()).toEqual([true, false, true]);
+  expect(f.bridge.setOwnerMic.mock.lastCall?.[0]).toMatchObject({ enabled: true, pressId: 4 });
+  expect(await localVoice(f, 2)).toEqual(shownClosed);
+  await mic.at(2).answer();
+  expect(await localVoice(f, 3)).toEqual(shownOpen);
+  f.controls.endPushToTalk({ immediate: true, pressId: 4 });
+  expect(mic.enabled()).toEqual([true, false, true, false]);
+  expect(await localVoice(f, 4)).toEqual(shownClosed);
+  await mic.at(3).answer();
+  expectNative(f);
+});
+
+test('a press the shell saw released is not reopened while it is still held in the page', async () => {
+  const f = await fixture();
+  f.state.microphoneMode = 'push-to-talk';
+  await f.start();
+  const mic = holdMic(f);
+  f.controls.beginPushToTalk(1);
+  await mic.at(0).answer();
+  // The next press arrives within the release hold, so capture is still open.
+  f.controls.endPushToTalk({ pressId: 1 });
+  f.controls.beginPushToTalk(2);
+  await mic.at(1).answer({ ok: true, pttReleased: true });
+  expect(mic.enabled()).toEqual([true, true, false]);
+  expect(await localVoice(f, 2)).toEqual(shownClosed);
+  await mic.at(2).answer();
+  expect(mic.enabled()).toEqual([true, true, false]);
+  expectNative(f);
+});
+
+test.each(replyOrders)('unmute then mute sends the close before the open is answered (%s)', async (order) => {
+  const f = await fixture();
+  f.state.muted = true;
+  await f.start();
+  const mic = holdMic(f);
+  f.controls.toggleMicrophoneMuted();
+  f.controls.toggleMicrophoneMuted();
+  expect(mic.enabled()).toEqual([true, false]);
+  expect(await localVoice(f, 2)).toEqual(shownClosed);
+  await answerClosed(mic, order);
+  expect(mic.enabled()).toEqual([true, false]);
+  expect(f.state.muted).toBe(true);
+  expectNative(f);
+});
+
+test.each(replyOrders)('off, on, off, on ends open with one command pair in flight (%s)', async (order) => {
+  const f = await fixture();
+  await f.start();
+  const mic = holdMic(f);
+  f.controls.toggleMicrophoneMuted();
+  await mic.at(0).answer();
+  f.controls.toggleMicrophoneMuted();
+  for (let toggle = 0; toggle < 5; toggle++) f.controls.toggleMicrophoneMuted();
+  // on, off; the later moves wait for the close to be confirmed
+  expect(mic.enabled()).toEqual([false, true, false]);
+  f.controls.toggleMicrophoneMuted();
+  await answerClosed(mic, order, 1);
+  expect(f.state.muted).toBe(false);
+  expect(mic.enabled()).toEqual([false, true, false, true]);
+  await mic.at(3).answer();
+  expect(await localVoice(f, 2)).toEqual(shownOpen);
+  expectNative(f);
+});
+
+test.each(['deafen', 'server mute'] as const)('%s during a pending enable closes and stays native', async (act) => {
+  for (const order of replyOrders) {
+    const f = await fixture();
+    f.state.muted = true;
+    await f.start();
+    const mic = holdMic(f);
+    f.controls.toggleMicrophoneMuted();
+    if (act === 'deafen') f.controls.toggleOutputMute();
+    else f.snapshot('active', true, peerId, true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mic.enabled()).toEqual([true, false]);
+    await answerClosed(mic, order);
+    expect(mic.enabled()).toEqual([true, false]);
+    expect(f.state.muted).toBe(true);
+    expect(await localVoice(f, 2)).toEqual(shownClosed);
+    expectNative(f);
+    f.room.leaveRoom();
+  }
+});
+
+test('a slider drag on a live microphone applies in place with one command in flight', async () => {
+  const f = await fixture();
+  await f.start();
+  const mic = holdMic(f);
+  const settings = holdProcessing(f);
+  for (const volume of [90, 80, 70]) f.state.microphoneVolume = volume;
+  expect(settings.gains()).toEqual([0.9]);
+  expect(await localVoice(f, 2)).toEqual(shownOpen);
+  await settings.at(0).answer();
+  expect(settings.gains()).toEqual([0.9, 0.7]);
+  await settings.at(1).answer();
+  expect(settings.gains()).toEqual([0.9, 0.7]);
+  expect(mic.enabled()).toEqual([]);
+  expectNative(f);
+});
+
+test('a slider drag during a pending enable neither closes it nor leaves native', async () => {
+  const f = await fixture();
+  f.state.muted = true;
+  await f.start();
+  const mic = holdMic(f);
+  const settings = holdProcessing(f);
+  f.controls.toggleMicrophoneMuted();
+  f.state.microphoneVolume = 60;
+  f.state.microphoneVolume = 40;
+  expect(mic.enabled()).toEqual([true]);
+  await mic.at(0).answer();
+  await settings.at(0).answer();
+  await settings.at(1).answer();
+  expect(settings.gains()).toEqual([0.6, 0.4]);
+  expect(mic.enabled()).toEqual([true]);
+  expect(await localVoice(f, 2)).toEqual(shownOpen);
+  expectNative(f);
+});
+
+test('a release is not held back by a settings command, and the next open waits for the latest settings', async () => {
+  const f = await fixture();
+  await f.start();
+  const mic = holdMic(f);
+  const settings = holdProcessing(f);
+  f.state.microphoneVolume = 90;
+  f.controls.toggleMicrophoneMuted();
+  expect(mic.enabled()).toEqual([false]);
+  await mic.at(0).answer();
+  f.state.microphoneVolume = 30;
+  f.controls.toggleMicrophoneMuted();
+  await settings.at(0).answer();
+  expect(mic.enabled()).toEqual([false]);
+  await settings.at(1).answer();
+  expect(settings.gains()).toEqual([0.9, 0.3]);
+  expect(mic.enabled()).toEqual([false, true]);
+  await mic.at(1).answer();
+  expectNative(f);
+});
+
+test.each(['refused', 'rejected', 'unanswered'] as const)(
+  'a %s close hard-mutes and falls back as an unconfirmed close',
+  async (failure) => {
+    const f = await fixture();
+    f.state.muted = true;
+    await f.start();
+    const mic = holdMic(f);
+    f.controls.toggleMicrophoneMuted();
+    await mic.at(0).answer();
+    if (failure === 'rejected') f.bridge.setOwnerMic.mockRejectedValueOnce(Error('stale-call'));
+    f.controls.toggleMicrophoneMuted();
+    if (failure === 'refused') await mic.at(1).answer({ ok: false, code: 'device-probe-timeout' });
+    if (failure === 'unanswered') {
+      await vi.advanceTimersByTimeAsync(2_999);
+      expect(f.bridge.stopWithReason).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+    }
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.bridge.stopWithReason).toHaveBeenCalledExactlyOnceWith({ callId: leaseId, reason: 'capture_interrupted' });
+    expect(f.state.muted).toBe(true);
+    expect(f.browser).toHaveBeenCalledOnce();
+    expect(f.capture).not.toHaveBeenCalled();
+    expect(await report()).toMatchObject({ fallback: 'update_failed', cause: 'capture_interrupted' });
+  }
+);
+
+test('an overtaken open that failed for its own reason is still a capture failure', async () => {
+  const f = await fixture();
+  f.state.muted = true;
+  await f.start();
+  const mic = holdMic(f);
+  f.controls.toggleMicrophoneMuted();
+  f.controls.toggleMicrophoneMuted();
+  await mic.at(0).answer({ ok: false, code: 'input-unavailable' });
+  expect(f.browser).toHaveBeenCalledOnce();
+  expect(await report()).toMatchObject({ cause: 'capture_failed', code: 'input-unavailable' });
+});
+
 test('a late native enable cannot reopen capture after PTT release during handover', async () => {
   const f = await fixture();
   f.state.microphoneMode = 'push-to-talk';
   await f.start();
-  let confirm = () => {};
-  f.bridge.setOwnerMic.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        confirm = () => resolve({ ok: true });
-      })
-  );
+  const mic = holdMic(f);
   expect(f.controls.beginPushToTalk()).toBe(true);
   f.controls.endPushToTalk({ immediate: true });
-  expect(f.bridge.stopWithReason).toHaveBeenCalledOnce();
-  confirm();
-  await vi.advanceTimersByTimeAsync(0);
+  const handover = f.owner.requireBrowserMedia();
+  await mic.at(0).answer();
+  expect(await handover).toBe(true);
+  await mic.at(1).answer();
   expect(f.browser).toHaveBeenCalledOnce();
-  expect(f.state.muted).toBe(true);
   expect(f.state.pushToTalkActive).toBe(false);
-  expect(f.bridge.setOwnerMic).toHaveBeenCalledTimes(2);
+  expect(f.capture).not.toHaveBeenCalled();
+  expect(mic.enabled()).toEqual([true, false]);
 });
 
 test('refused unmute restores Chromium hard-muted', async () => {
@@ -1925,6 +2199,7 @@ test.each<[string, (f: Awaited<ReturnType<typeof fixture>>) => unknown, object]>
   [
     'refused microphone command',
     (f) => {
+      f.controls.toggleMicrophoneMuted();
       f.bridge.setOwnerMic.mockResolvedValueOnce({ ok: false, code: 'device-lost' });
       f.controls.toggleMicrophoneMuted();
     },
