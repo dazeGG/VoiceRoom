@@ -595,7 +595,7 @@ test('native fallback code migration rolls back and forward and keeps the reason
   await pool.query('INSERT INTO voice_sessions (joined_at, left_at) VALUES ($1, $1)', [new Date(NOW - HOUR)]);
   await pool.query(`INSERT INTO voice_call_events (stay_id, at, kind, native_fallback_reason, native_fallback_code)
     SELECT id, joined_at, 'native_fallback', 'capture_failed', 'device-lost' FROM voice_sessions`);
-  await rollBackThrough(databaseUrl, '20261222090000_add_native_fallback_code');
+  await rollBackThrough(databaseUrl, '20261222180000_add_native_fallback_code');
   assert.deepEqual((await pool.query<object>('SELECT native_fallback_reason FROM voice_call_events')).rows, [
     { native_fallback_reason: 'capture_failed' }
   ]);
