@@ -469,7 +469,6 @@ export const english = {
   'Блокировка отменена': 'Blocking canceled',
   '{p0} разблокирован': '{p0} was unbanned',
   'Не удалось снять блокировку': 'Failed to unlock',
-  'Новая версия приложения': 'New version of the application',
   'Доступно обновление': 'Update available',
   Перезапустить: 'Restart',
   Обновить: 'Update',
@@ -938,10 +937,6 @@ export const english = {
   'Не удалось изменить автозапуск': 'Failed to change autostart',
   'Системные уведомления недоступны': 'System notifications not available',
   'Оверлей в игре': 'Overlay in the game',
-  'Панель только поверх': 'Panel on top only',
-  игры: 'games',
-  'в оконном или borderless режиме: Steam, Epic, Riot, Xbox и то, что вы добавите ниже. Браузер, проводник и лаунчеры не считаются игрой. В exclusive fullscreen Windows отдаёт монитор игре — оверлея там не будет.':
-    'in windowed or borderless mode: Steam, Epic, Riot, Xbox and whatever you add below. The browser, explorer and launchers are not considered a game. In exclusive fullscreen, Windows gives the monitor to the game - there will be no overlay.',
   Положение: 'Position',
   'Слева сверху': 'Top left',
   'Справа сверху': 'Top right',
@@ -952,7 +947,6 @@ export const english = {
   Маленькие: 'Small',
   Средние: 'Medium',
   Большие: 'Large',
-  'Размер аватаров в оверлее': 'Avatar size in overlay',
   'Имена участников': 'Participant names',
   'Если выключить, в игре останутся только аватары.': 'If you turn it off, only avatars will remain in the game.',
   'Последнее окно': 'Last window',
@@ -962,36 +956,14 @@ export const english = {
     'Switch to the game and return here - its window will appear here.',
   'Игры, добавленные вручную': 'Games added manually',
   'Убрать {p0}': 'Remove {p0}',
-  Автозапуск: 'Autostart',
   'VoiceRoom откроется при входе в систему.': 'VoiceRoom will open when you log in.',
   'Автозапуск недоступен в этой сборке приложения.': 'Autorun is not available in this application build.',
-  'Автозапуск свёрнутым': 'Autostart minimized',
-  'При автозапуске окно не откроется — VoiceRoom будет ждать в Dock.':
-    'When autorunning, the window will not open - VoiceRoom will wait in the Dock.',
-  'При автозапуске окно не откроется — VoiceRoom будет ждать в трее.':
-    'When autorunning, the window will not open - VoiceRoom will wait in the tray.',
   'Системные уведомления': 'System notifications',
-  'Уведомления Windows о сообщениях и заявках в друзья, без системного звука. Звуки VoiceRoom и счётчик на панели задач от этого не зависят.':
-    'Windows notifications about messages and friend requests, without system sound. VoiceRoom sounds and the counter on the taskbar are not affected by this.',
   Диагностика: 'Diagnostics',
-  'Логи и сведения о системе помогут поддержке разобраться с проблемой.':
-    'Logs and system information will help support understand the problem.',
   'Открыть папку логов': 'Open log folder',
-  'Скопировать информацию о системе': 'Copy system information',
-  'Push-to-talk выключен: клавиша не назначена': 'Push-to-talk disabled: no key assigned',
   'Горячие клавиши': 'Hotkeys',
-  'Назначенные сочетания работают глобально в desktop-приложении, пока вы подключены к голосу.':
-    'Assigned shortcuts work globally in the desktop application while you are connected to voice.',
-  'Мьют микрофона': 'Mute microphone',
-  'Включить или выключить микрофон': 'Turn microphone on or off',
-  'Хоткей мьюта микрофона': 'Microphone mute hotkey',
-  'Мьют звука': 'Sound mute',
-  'Заглушить весь вывод и микрофон': 'Mute all output and microphone',
-  'Хоткей мьюта звука': 'Sound mute hotkey',
   'Удерживайте, чтобы открыть микрофон': 'Hold to open microphone',
   'Клавиша Push-to-talk': 'Push-to-talk key',
-  'В приложении VoiceRoom успешно зарегистрированные сочетания работают поверх других окон, пока вы подключены к голосу. На macOS может потребоваться разрешение «Мониторинг ввода».':
-    'In the VoiceRoom app, successfully registered shortcuts work on top of other windows while you are connected to voice. On macOS, you may need the Monitor Input permission.',
   'Системные сочетания недоступны в этой сборке приложения.':
     'System shortcuts are not available in this build of the app.',
   'Уведомления приложения': 'App notifications',
@@ -1080,14 +1052,11 @@ export const english = {
   'Когда вы уже в голосе, VoiceRoom уточнит, прежде чем переключить звонок.':
     "When you're already on voice, VoiceRoom will clarify before transferring the call.",
   'Режим микрофона': 'Microphone mode',
-  'Нативный звук (beta)': 'Native audio (beta)',
   'Сборка {version}': 'Build {version}',
   'Сборка {version} · {hash}': 'Build {version} · {hash}',
   'По умолчанию': 'Default',
   Включён: 'On',
   Выключен: 'Off',
-  'Воспроизводит голоса собеседников через системный звуковой движок. Если звук работает неправильно, выключите этот режим. Включение применяется при следующем подключении.':
-    'Plays other people’s voices through the system audio engine. Turn it off if the audio sounds wrong. Turning it on takes effect the next time you connect.',
   'В Push-to-talk микрофон открыт, пока вы удерживаете назначенную клавишу.':
     'In Push-to-talk, the microphone is open as long as you hold down the assigned key.',
   'Не удалось получить релиз — откроем страницу загрузок.': 'Failed to receive the release - open the downloads page.',
@@ -2155,7 +2124,58 @@ export const english = {
   ключ: 'key',
   будильник: 'alarm clock',
   шарик: 'balloon',
-  подарок: 'gift'
+  подарок: 'gift',
+  'VoiceRoom {p0} готов': 'VoiceRoom {p0} is ready',
+  'Обновление готово': 'Update ready',
+  'Загружаем VoiceRoom {p0}…': 'Downloading VoiceRoom {p0}…',
+  'Загружаем обновление…': 'Downloading the update…',
+  'VoiceRoom {p0}': 'VoiceRoom {p0}',
+  'Сейчас установлен {p0}': 'Currently installed: {p0}',
+  'Проверяем обновления…': 'Checking for updates…',
+  'Последняя версия': 'Latest version',
+  'Не удалось проверить обновления': 'Could not check for updates',
+  'Только кто говорит': 'Only who is speaking',
+  Всегда: 'Always',
+  'Когда говорят': 'When speaking',
+  Никогда: 'Never',
+  Версия: 'Version',
+  'Проверить обновления': 'Check for updates',
+  'Открывать при входе в систему': 'Open at system sign-in',
+  'Запускать свёрнутым': 'Start minimized',
+  'VoiceRoom будет ждать в Dock': 'VoiceRoom will wait in the Dock',
+  'VoiceRoom будет ждать в трее': 'VoiceRoom will wait in the tray',
+  'Уведомления Windows': 'Windows notifications',
+  'О сообщениях и заявках в друзья. Звуки и счётчик на панели задач работают и без них.':
+    'About messages and friend requests. Sounds and the taskbar counter work without them.',
+  'Работает в оконном режиме и в окне без рамки. В полноэкранном режиме игры его не видно.':
+    'Works in windowed and borderless windowed mode. It is not visible in exclusive fullscreen.',
+  'Угол экрана': 'Screen corner',
+  Имена: 'Names',
+  'Фон под именами': 'Name background',
+  'Чем плотнее, тем легче читать на светлых кадрах': 'The denser it is, the easier to read on bright scenes',
+  'Зрители стрима': 'Stream viewers',
+  'Глазик рядом с теми, кто смотрит ваш стрим': 'An eye next to people who are watching your stream',
+  Игры: 'Games',
+  'Игры из Steam, Epic, Riot и Xbox VoiceRoom находит сам. Остальные добавьте вручную.':
+    'VoiceRoom finds games from Steam, Epic, Riot and Xbox on its own. Add the rest manually.',
+  'Последнее окно: {p0}': 'Last window: {p0}',
+  'Логи помогут поддержке разобраться с проблемой.': 'Logs help support work out a problem.',
+  'Скопировать данные о системе': 'Copy system information',
+  'Работают поверх других окон, пока вы в звонке. На macOS может понадобиться разрешение «Мониторинг ввода».':
+    'They work over other windows while you are in a call. macOS may need the “Input Monitoring” permission.',
+  'Включить или выключить': 'Turn on or off',
+  'Выключить звук вместе с микрофоном': 'Turn off the sound together with the microphone',
+  'Говорить по кнопке (Push-to-talk)': 'Push-to-talk',
+  'Микрофон открыт, пока вы держите клавишу': 'The microphone is open while you hold the key',
+  'Предпросмотр оверлея': 'Overlay preview',
+  'Смотрит ваш стрим': 'Watching your stream',
+  'Ваш ник и аватарка настоящие, остальные для примера': 'Your name and picture are real, the others are examples',
+  'Звуковой движок': 'Sound engine',
+  'Нативный звук (бета)': 'Native audio (beta)',
+  'Голоса идут через системный звуковой движок. Если звук работает неправильно, выключите. Включение сработает при следующем подключении.':
+    'Voices go through the system audio engine. If the sound misbehaves, turn it off. Turning it on takes effect on the next connection.',
+  'Обновление приложения готово': 'App update ready',
+  'Push-to-talk выключен: клавиша не назначена': 'Push-to-talk disabled: no key assigned'
 };
 
 export type MessageKey = keyof typeof english;
@@ -2643,7 +2663,6 @@ export const french: Record<MessageKey, string> = {
   'Блокировка отменена': 'Blocage annulé',
   '{p0} разблокирован': '{p0} a été débanni',
   'Не удалось снять блокировку': 'Échec du déverrouillage',
-  'Новая версия приложения': "Nouvelle version de l'application",
   'Доступно обновление': 'Mise à jour disponible',
   Перезапустить: 'Redémarrer',
   Обновить: 'Mettre à jour',
@@ -3116,10 +3135,6 @@ export const french: Record<MessageKey, string> = {
   'Не удалось изменить автозапуск': 'Échec de la modification du démarrage automatique',
   'Системные уведомления недоступны': 'Notifications système non disponibles',
   'Оверлей в игре': 'Surimpression dans le jeu',
-  'Панель только поверх': 'Panneau supérieur uniquement',
-  игры: 'jeux',
-  'в оконном или borderless режиме: Steam, Epic, Riot, Xbox и то, что вы добавите ниже. Браузер, проводник и лаунчеры не считаются игрой. В exclusive fullscreen Windows отдаёт монитор игре — оверлея там не будет.':
-    "en mode fenêtré ou sans bordure : Steam, Epic, Riot, Xbox et tout ce que vous ajoutez ci-dessous. Le navigateur, l'explorateur et les lanceurs ne sont pas considérés comme un jeu. En plein écran exclusif, Windows donne le moniteur au jeu - il n'y aura pas de superposition.",
   Положение: 'Position',
   'Слева сверху': 'En haut à gauche',
   'Справа сверху': 'En haut à droite',
@@ -3130,7 +3145,6 @@ export const french: Record<MessageKey, string> = {
   Маленькие: 'Petit',
   Средние: 'Moyen',
   Большие: 'Grand',
-  'Размер аватаров в оверлее': "Taille de l'avatar en superposition",
   'Имена участников': 'Noms des participants',
   'Если выключить, в игре останутся только аватары.': 'Si vous le désactivez, seuls les avatars resteront dans le jeu.',
   'Последнее окно': 'Dernière fenêtre',
@@ -3140,37 +3154,15 @@ export const french: Record<MessageKey, string> = {
     'Basculez vers le jeu et revenez ici - sa fenêtre apparaîtra ici.',
   'Игры, добавленные вручную': 'Jeux ajoutés manuellement',
   'Убрать {p0}': 'Supprimer {p0}',
-  Автозапуск: 'Démarrage automatique',
   'VoiceRoom откроется при входе в систему.': "VoiceRoom s'ouvrira lorsque vous vous connecterez.",
   'Автозапуск недоступен в этой сборке приложения.':
     "L'exécution automatique n'est pas disponible dans cette version d'application.",
-  'Автозапуск свёрнутым': 'Démarrage automatique minimisé',
-  'При автозапуске окно не откроется — VoiceRoom будет ждать в Dock.':
-    "Lors de l'exécution automatique, la fenêtre ne s'ouvrira pas - VoiceRoom attendra dans le Dock.",
-  'При автозапуске окно не откроется — VoiceRoom будет ждать в трее.':
-    "Lors de l'exécution automatique, la fenêtre ne s'ouvrira pas - VoiceRoom attendra dans la barre d'état.",
   'Системные уведомления': 'Notifications système',
-  'Уведомления Windows о сообщениях и заявках в друзья, без системного звука. Звуки VoiceRoom и счётчик на панели задач от этого не зависят.':
-    "Notifications Windows concernant les messages et les demandes d'amis, sans son système. Les sons de VoiceRoom et le compteur de la barre des tâches ne sont pas affectés par cela.",
   Диагностика: 'Diagnostic',
-  'Логи и сведения о системе помогут поддержке разобраться с проблемой.':
-    "Les journaux et les informations système aideront l'assistance à comprendre le problème.",
   'Открыть папку логов': 'Ouvrir le dossier des journaux',
-  'Скопировать информацию о системе': 'Copier les informations système',
-  'Push-to-talk выключен: клавиша не назначена': 'Push-to-talk désactivé : aucune touche attribuée',
   'Горячие клавиши': 'Raccourcis clavier',
-  'Назначенные сочетания работают глобально в desktop-приложении, пока вы подключены к голосу.':
-    "Les raccourcis attribués fonctionnent globalement dans l'application de bureau lorsque vous êtes connecté à la voix.",
-  'Мьют микрофона': 'Micro muet',
-  'Включить или выключить микрофон': 'Activer ou désactiver le microphone',
-  'Хоткей мьюта микрофона': 'Touche de raccourci pour couper le microphone',
-  'Мьют звука': 'Son muet',
-  'Заглушить весь вывод и микрофон': 'Couper toutes les sorties et le microphone',
-  'Хоткей мьюта звука': 'Touche de raccourci Son muet',
   'Удерживайте, чтобы открыть микрофон': 'Maintenez enfoncé pour ouvrir le microphone',
   'Клавиша Push-to-talk': 'Touche Push-to-talk',
-  'В приложении VoiceRoom успешно зарегистрированные сочетания работают поверх других окон, пока вы подключены к голосу. На macOS может потребоваться разрешение «Мониторинг ввода».':
-    "Dans l'application VoiceRoom, les raccourcis enregistrés avec succès fonctionnent au-dessus des autres fenêtres lorsque vous êtes connecté à la voix. Sur macOS, vous aurez peut-être besoin de l’autorisation Monitor Input.",
   'Системные сочетания недоступны в этой сборке приложения.':
     "Les raccourcis système ne sont pas disponibles dans cette version de l'application.",
   'Уведомления приложения': "Notifications d'application",
@@ -3262,14 +3254,11 @@ export const french: Record<MessageKey, string> = {
   'Когда вы уже в голосе, VoiceRoom уточнит, прежде чем переключить звонок.':
     "Lorsque vous êtes déjà en voix, VoiceRoom clarifiera avant de transférer l'appel.",
   'Режим микрофона': 'Mode microphone',
-  'Нативный звук (beta)': 'Audio natif (bêta)',
   'Сборка {version}': 'Version {version}',
   'Сборка {version} · {hash}': 'Version {version} · {hash}',
   'По умолчанию': 'Par défaut',
   Включён: 'Activé',
   Выключен: 'Désactivé',
-  'Воспроизводит голоса собеседников через системный звуковой движок. Если звук работает неправильно, выключите этот режим. Включение применяется при следующем подключении.':
-    'Lit les voix des autres participants via le moteur audio du système. Désactivez ce mode si le son pose problème. L’activation prend effet à la prochaine connexion.',
   'В Push-to-talk микрофон открыт, пока вы удерживаете назначенную клавишу.':
     'En Push-to-talk, le microphone est ouvert tant que vous maintenez enfoncée la touche attribuée.',
   'Не удалось получить релиз — откроем страницу загрузок.':
@@ -4355,7 +4344,60 @@ export const french: Record<MessageKey, string> = {
   ключ: 'clé',
   будильник: 'réveil',
   шарик: 'baudruche',
-  подарок: 'cadeau'
+  подарок: 'cadeau',
+  'VoiceRoom {p0} готов': 'VoiceRoom {p0} est prêt',
+  'Обновление готово': 'Mise à jour prête',
+  'Загружаем VoiceRoom {p0}…': 'Téléchargement de VoiceRoom {p0}…',
+  'Загружаем обновление…': 'Téléchargement de la mise à jour…',
+  'VoiceRoom {p0}': 'VoiceRoom {p0}',
+  'Сейчас установлен {p0}': 'Version installée : {p0}',
+  'Проверяем обновления…': 'Recherche de mises à jour…',
+  'Последняя версия': 'Dernière version',
+  'Не удалось проверить обновления': 'Impossible de rechercher les mises à jour',
+  'Только кто говорит': 'Seulement ceux qui parlent',
+  Всегда: 'Toujours',
+  'Когда говорят': 'Quand ils parlent',
+  Никогда: 'Jamais',
+  Версия: 'Version',
+  'Проверить обновления': 'Rechercher des mises à jour',
+  'Открывать при входе в систему': 'Ouvrir à l’ouverture de session',
+  'Запускать свёрнутым': 'Démarrer réduit',
+  'VoiceRoom будет ждать в Dock': 'VoiceRoom restera en attente dans le Dock',
+  'VoiceRoom будет ждать в трее': 'VoiceRoom restera en attente dans la zone de notification',
+  'Уведомления Windows': 'Notifications Windows',
+  'О сообщениях и заявках в друзья. Звуки и счётчик на панели задач работают и без них.':
+    'Messages et demandes d’ami. Les sons et le compteur de la barre des tâches fonctionnent sans elles.',
+  'Работает в оконном режиме и в окне без рамки. В полноэкранном режиме игры его не видно.':
+    'Fonctionne en mode fenêtré et en fenêtre sans bordure. Invisible en plein écran exclusif.',
+  'Угол экрана': 'Coin de l’écran',
+  Имена: 'Noms',
+  'Фон под именами': 'Fond sous les noms',
+  'Чем плотнее, тем легче читать на светлых кадрах':
+    'Plus il est dense, plus la lecture est facile sur les images claires',
+  'Зрители стрима': 'Spectateurs du flux',
+  'Глазик рядом с теми, кто смотрит ваш стрим': 'Un œil à côté de ceux qui regardent votre flux',
+  Игры: 'Jeux',
+  'Игры из Steam, Epic, Riot и Xbox VoiceRoom находит сам. Остальные добавьте вручную.':
+    'VoiceRoom détecte seul les jeux de Steam, Epic, Riot et Xbox. Ajoutez les autres manuellement.',
+  'Последнее окно: {p0}': 'Dernière fenêtre : {p0}',
+  'Логи помогут поддержке разобраться с проблемой.': 'Les journaux aident le support à comprendre le problème.',
+  'Скопировать данные о системе': 'Copier les informations système',
+  'Работают поверх других окон, пока вы в звонке. На macOS может понадобиться разрешение «Мониторинг ввода».':
+    'Elles fonctionnent par-dessus les autres fenêtres pendant un appel. Sur macOS, l’autorisation « Surveillance de l’entrée » peut être nécessaire.',
+  'Включить или выключить': 'Activer ou désactiver',
+  'Выключить звук вместе с микрофоном': 'Couper le son avec le microphone',
+  'Говорить по кнопке (Push-to-talk)': 'Appuyer pour parler (Push-to-talk)',
+  'Микрофон открыт, пока вы держите клавишу': 'Le microphone est ouvert tant que vous maintenez la touche',
+  'Предпросмотр оверлея': 'Aperçu de la superposition',
+  'Смотрит ваш стрим': 'Regarde votre flux',
+  'Ваш ник и аватарка настоящие, остальные для примера':
+    'Votre pseudo et votre avatar sont réels, les autres sont des exemples',
+  'Звуковой движок': 'Moteur audio',
+  'Нативный звук (бета)': 'Audio natif (bêta)',
+  'Голоса идут через системный звуковой движок. Если звук работает неправильно, выключите. Включение сработает при следующем подключении.':
+    'Les voix passent par le moteur audio du système. Si le son pose problème, désactivez-le. L’activation prend effet à la prochaine connexion.',
+  'Обновление приложения готово': 'Mise à jour de l’application prête',
+  'Push-to-talk выключен: клавиша не назначена': 'Push-to-talk désactivé : aucune touche attribuée'
 };
 
 /** Context-specific keys retain the original compact Russian button copy. */

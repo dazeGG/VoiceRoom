@@ -35,6 +35,7 @@ export interface FullscreenView {
   ariaLabel: string;
 }
 
+/** The participants who are watching the screen share of `ownerPeerId` right now. */
 function getScreenViewers(ownerPeerId: string): Participant[] {
   return getAllParticipants().filter((participant) => participant.viewedScreenPeerId === ownerPeerId);
 }
@@ -161,6 +162,7 @@ export const useScreenUiStore = defineStore('screen-ui', () => {
     getScreenStage,
     bumpScreenUiRevision,
     getActiveScreenPeer,
+    getScreenViewers,
     getScreenMetaView,
     getStreamVolumeView,
     getFullscreenView

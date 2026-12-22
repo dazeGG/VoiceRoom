@@ -2,6 +2,12 @@
   display: grid;
   gap: var(--space-8);
 
+  &--corners {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-6);
+  }
+
   &--cards {
     grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--space-48) * 3 + var(--space-6))), 1fr));
   }
@@ -155,5 +161,74 @@
   &:disabled {
     opacity: 0.55;
     cursor: not-allowed;
+  }
+}
+
+// A small screen frame with a marker in one corner, for choosing where a panel sits.
+.ui-choice--corner {
+  position: relative;
+  box-sizing: border-box;
+  flex: none;
+  width: var(--size-48);
+  height: var(--size-32);
+  padding: 0;
+  border: calc(var(--space-2) / 2) solid var(--vr-line-strong);
+  border-radius: var(--radius-6);
+  background: var(--vr-surface-2);
+  color: inherit;
+  cursor: pointer;
+  transition:
+    background 150ms ease,
+    border-color 150ms ease;
+
+  &:hover:not(:disabled) {
+    background: var(--vr-surface-2-hover);
+  }
+
+  &[aria-checked='true'] {
+    border-color: var(--vr-accent-line);
+    background: var(--vr-accent-soft);
+
+    .ui-choice__corner {
+      background: var(--vr-accent);
+    }
+  }
+
+  &:focus-visible {
+    outline: var(--space-2) solid var(--vr-accent);
+    outline-offset: var(--space-2);
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+
+.ui-choice__corner {
+  position: absolute;
+  width: var(--size-16);
+  height: var(--space-8);
+  border-radius: var(--space-2);
+  background: var(--vr-text-3);
+
+  &--top {
+    top: var(--space-4);
+  }
+
+  &--bottom {
+    bottom: var(--space-4);
+  }
+
+  &--left {
+    left: var(--space-4);
+  }
+
+  &--right {
+    right: var(--space-4);
   }
 }

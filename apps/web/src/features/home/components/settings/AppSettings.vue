@@ -1,6 +1,14 @@
 <script setup lang="ts">
-import EmojiText from '@/shared/chat/EmojiText.vue';
-import { IconButton, Switch, SettingRow, SettingsGroup, Select, Button } from '@voiceroom/ui-kit/components';
+import {
+  IconButton,
+  RadioGroup,
+  SegmentControl,
+  SettingRow,
+  SettingsGroup,
+  Slider,
+  Switch,
+  Button
+} from '@voiceroom/ui-kit/components';
 import { t } from '@/shared/i18n';
 import { X } from '@lucide/vue';
 import { computed, onMounted, ref, watch } from 'vue';
@@ -20,16 +28,31 @@ import {
   type DesktopOverlayPatch,
   type DesktopOverlaySettings,
   isOverlayAnchor,
-  isOverlayAvatarSize,
+  OVERLAY_NAME_BACKGROUND_DEFAULT,
+  OVERLAY_NAME_BACKGROUND_MAX,
+  OVERLAY_NAME_BACKGROUND_MIN,
+  OVERLAY_NAME_BACKGROUND_STEP,
   type OverlayAnchor,
-  type OverlayAvatarSize
+  type OverlayAvatarSize,
+  type OverlayNameMode,
+  type OverlayParticipants
 } from '@/platform/desktop-overlay';
+import { desktopUpdateCheckAvailable } from '@/platform/desktop-update';
+import { readDesktopRuntime } from '@/platform/desktop-system';
+import { useAppUpdateStore } from '@/features/app-update/app-update.store';
+import { useCallActivityStore } from '@/shared/call-activity.store';
 import { copyDesktopDiagnostics, openDesktopLogsFolder } from '@/platform/desktop-diagnostics';
 import { useNotificationPreferencesStore } from '@/shared/notifications/preferences.store';
 import type { SettingsSupport } from '../../model/settings-support';
 import type { ToastOptions } from '../../model/toasts.store';
+import OverlayPreview from './OverlayPreview.vue';
+import type { OverlayPreviewPerson } from './types';
 
-const props = defineProps<{ support: SettingsSupport }>();
+const props = defineProps<{
+  support: SettingsSupport;
+  /** The signed-in person (or guest) the overlay preview shows as themselves. */
+  me: OverlayPreviewPerson;
+}>();
 
 const emit = defineEmits<{ toast: [message: string, options?: ToastOptions] }>();
 
@@ -46,10 +69,45 @@ const overlayEnabled = ref(true);
 const overlayAnchor = ref<OverlayAnchor>('top-left');
 const overlayAvatarSize = ref<OverlayAvatarSize>('medium');
 const overlayShowNames = ref(true);
-const overlaySaving = ref(false);
+// The four newer settings are null while the shell has not reported them: an older shell never does,
+// and then its page keeps the old rows (names as one switch, nothing else).
+const overlayNameMode = ref<OverlayNameMode | null>(null);
+const overlayParticipants = ref<OverlayParticipants | null>(null);
+const overlayNameBackground = ref<number | null>(null);
+const overlayShowViewers = ref<boolean | null>(null);
+const overlayLoaded = ref(false);
+// Saving never disables a control: a disabled one drops keyboard focus and a dragged slider would stall.
+let overlaySaving = false;
 let overlayPending: DesktopOverlayPatch | null = null;
 const overlayAllowed = ref<string[]>([]);
 const overlayForeground = ref<DesktopOverlayForeground | null>(null);
+
+const appUpdate = useAppUpdateStore();
+const callActivity = useCallActivityStore();
+const currentVersion = readDesktopRuntime()?.version ?? '';
+// An older shell cannot check by hand; the page then neither offers it nor says the version is the latest.
+const canCheckUpdates = desktopUpdateCheckAvailable();
+const showVersion = computed(() => Boolean(currentVersion) || canCheckUpdates || appUpdate.shell?.status !== 'none');
+const shellStatus = computed(() => appUpdate.shell?.status ?? 'none');
+const shellVersion = computed(() => appUpdate.shell?.version ?? '');
+const versionTitle = computed(() => {
+  if (shellStatus.value === 'ready') {
+    return shellVersion.value ? t('VoiceRoom {p0} готов', { p0: shellVersion.value }) : t('Обновление готово');
+  }
+  if (shellStatus.value === 'downloading') {
+    return shellVersion.value ? t('Загружаем VoiceRoom {p0}…', { p0: shellVersion.value }) : t('Загружаем обновление…');
+  }
+  return currentVersion ? t('VoiceRoom {p0}', { p0: currentVersion }) : 'VoiceRoom';
+});
+const versionDescription = computed(() => {
+  if (shellStatus.value !== 'none') return currentVersion ? t('Сейчас установлен {p0}', { p0: currentVersion }) : '';
+  if (appUpdate.checking) return t('Проверяем обновления…');
+  return appUpdate.latestConfirmed ? t('Последняя версия') : '';
+});
+
+async function checkForUpdates(): Promise<void> {
+  if (!(await appUpdate.check())) emit('toast', t('Не удалось проверить обновления'), { variant: 'error' });
+}
 
 const systemNotificationsEnabled = computed(
   () => notificationPreferences.notificationsEnabled && notificationPreferences.deliveryPermission === 'granted'
@@ -105,20 +163,27 @@ function applyOverlaySettings(settings: DesktopOverlaySettings): void {
   overlayAnchor.value = settings.anchor;
   overlayAvatarSize.value = settings.avatarSize;
   overlayShowNames.value = settings.showNames;
+  overlayNameMode.value = settings.nameMode ?? null;
+  overlayParticipants.value = settings.participants ?? null;
+  overlayNameBackground.value = settings.nameBackground ?? null;
+  overlayShowViewers.value = settings.showViewers ?? null;
   overlayAllowed.value = settings.allowedExecutables;
 }
 
 async function loadOverlaySettings(): Promise<void> {
   const settings = await readDesktopOverlaySettings();
-  if (settings) applyOverlaySettings(settings);
+  if (settings) {
+    applyOverlaySettings(settings);
+    overlayLoaded.value = true;
+  }
 }
 
 // Changes can arrive while one is still saving. Merge them so the last value always
 // lands, and only sync the UI back once nothing is queued.
 async function changeOverlay(patch: DesktopOverlayPatch): Promise<void> {
   overlayPending = { ...(overlayPending ?? {}), ...patch };
-  if (overlaySaving.value) return;
-  overlaySaving.value = true;
+  if (overlaySaving) return;
+  overlaySaving = true;
   try {
     while (overlayPending) {
       const next: DesktopOverlayPatch = overlayPending;
@@ -132,8 +197,51 @@ async function changeOverlay(patch: DesktopOverlayPatch): Promise<void> {
       if (!overlayPending) applyOverlaySettings(settings);
     }
   } finally {
-    overlaySaving.value = false;
+    overlaySaving = false;
   }
+}
+
+// The segments and the corner frames show a choice at once and send it behind it.
+function chooseAnchor(value: string | null): void {
+  if (!isOverlayAnchor(value)) return;
+  overlayAnchor.value = value;
+  void changeOverlay({ anchor: value });
+}
+
+function chooseAvatarSize(value: OverlayAvatarSize): void {
+  overlayAvatarSize.value = value;
+  void changeOverlay({ avatarSize: value });
+}
+
+function chooseParticipants(value: OverlayParticipants): void {
+  overlayParticipants.value = value;
+  void changeOverlay({ participants: value });
+}
+
+function chooseNameMode(value: OverlayNameMode): void {
+  overlayNameMode.value = value;
+  void changeOverlay({ nameMode: value });
+}
+
+function toggleShowNames(): void {
+  overlayShowNames.value = !overlayShowNames.value;
+  void changeOverlay({ showNames: overlayShowNames.value });
+}
+
+function toggleShowViewers(): void {
+  const next = !overlayShowViewers.value;
+  overlayShowViewers.value = next;
+  void changeOverlay({ showViewers: next });
+}
+
+function chooseNameBackground(value: number): void {
+  overlayNameBackground.value = value;
+  void changeOverlay({ nameBackground: value });
+}
+
+function toggleOverlay(): void {
+  overlayEnabled.value = !overlayEnabled.value;
+  void changeOverlay({ enabled: overlayEnabled.value });
 }
 
 function executableName(exe: string): string {
@@ -142,13 +250,14 @@ function executableName(exe: string): string {
 
 async function addOverlayGame(): Promise<void> {
   const settings = await addDesktopOverlayGame(overlayForeground.value?.exe);
-  if (settings) applyOverlaySettings(settings);
+  // Only the list: the other controls may hold a change that is still on its way to the shell.
+  if (settings) overlayAllowed.value = settings.allowedExecutables;
   else emit('toast', t('Не удалось добавить игру'), { variant: 'error' });
 }
 
 async function removeOverlayGame(exe: string): Promise<void> {
   const settings = await removeDesktopOverlayGame(exe);
-  if (settings) applyOverlaySettings(settings);
+  if (settings) overlayAllowed.value = settings.allowedExecutables;
   else emit('toast', t('Не удалось убрать игру'), { variant: 'error' });
 }
 
@@ -174,20 +283,73 @@ async function toggleSystemNotifications(): Promise<void> {
   const permission = await preferences.requestNotificationsFromUiAction();
   if (permission !== 'granted') emit('toast', t('Системные уведомления недоступны'), { variant: 'error' });
 }
+
+const overlayOff = computed(() => !overlayEnabled.value);
+
+function segments<T extends string>(options: { value: T; label: string }[]) {
+  return options.map((option) => ({ ...option, disabled: overlayOff.value }));
+}
+
+const anchorOptions = computed(() => [
+  { value: 'top-left', label: t('Слева сверху') },
+  { value: 'top-right', label: t('Справа сверху') },
+  { value: 'bottom-left', label: t('Слева снизу') },
+  { value: 'bottom-right', label: t('Справа снизу') }
+]);
+const participantsOptions = computed(() =>
+  segments<OverlayParticipants>([
+    { value: 'all', label: t('Все') },
+    { value: 'speaking', label: t('Только кто говорит') }
+  ])
+);
+const avatarSizeOptions = computed(() =>
+  segments<OverlayAvatarSize>([
+    { value: 'small', label: t('Маленькие') },
+    { value: 'medium', label: t('Средние') },
+    { value: 'large', label: t('Большие') }
+  ])
+);
+const nameModeOptions = computed(() =>
+  segments<OverlayNameMode>([
+    { value: 'always', label: t('Всегда') },
+    { value: 'speaking', label: t('Когда говорят') },
+    { value: 'never', label: t('Никогда') }
+  ])
+);
+const previewNameMode = computed<OverlayNameMode>(
+  () => overlayNameMode.value ?? (overlayShowNames.value ? 'always' : 'never')
+);
+// The page can draw only what the shell does: with no viewers key it has no eye either.
+const showPreview = computed(() => overlayLoaded.value && overlayNameMode.value !== null);
 </script>
 
 <template>
   <div class="settings__sound">
+    <SettingsGroup v-if="showVersion" :heading="t('Версия')">
+      <SettingRow :label="versionTitle" :description="versionDescription">
+        <template v-if="shellStatus === 'ready'" #control>
+          <span v-if="callActivity.active" class="settings__version-wait">{{ t('после звонка') }}</span>
+          <Button v-else variant="primary" size="sm" :busy="appUpdate.applying" @click="void appUpdate.apply()">
+            {{ t('Перезапустить') }}
+          </Button>
+        </template>
+        <template v-else-if="shellStatus === 'none' && canCheckUpdates" #control>
+          <Button variant="ghost" size="sm" :busy="appUpdate.checking" @click="void checkForUpdates()">
+            {{ appUpdate.checking ? t('Проверяем…') : t('Проверить обновления') }}
+          </Button>
+        </template>
+      </SettingRow>
+    </SettingsGroup>
+
     <SettingsGroup v-if="support.autostart" :heading="t('Запуск')">
-      <SettingRow :label="t('Автозапуск')">
+      <SettingRow :label="t('Открывать при входе в систему')">
         <template #description>
-          <template v-if="autostartSupported">{{ t('VoiceRoom откроется при входе в систему.') }}</template>
-          <template v-else>{{ t('Автозапуск недоступен в этой сборке приложения.') }}</template>
+          <template v-if="!autostartSupported">{{ t('Автозапуск недоступен в этой сборке приложения.') }}</template>
         </template>
         <template #control>
           <Switch
             :model-value="openAtLogin"
-            v-bind="{ ariaLabel: t('Автозапуск') }"
+            v-bind="{ ariaLabel: t('Открывать при входе в систему') }"
             :disabled="autostartSaving || !autostartSupported"
             @update:model-value="void changeAutostart({ openAtLogin: !openAtLogin })"
           />
@@ -197,36 +359,30 @@ async function toggleSystemNotifications(): Promise<void> {
       <SettingRow
         class="settings__notification-dependent"
         :class="{ 'settings__notification-dependent--disabled': !openAtLogin }"
-        :label="t('Автозапуск свёрнутым')"
+        :label="t('Запускать свёрнутым')"
       >
         <template #description>
-          <template v-if="support.mac">{{
-            t('При автозапуске окно не откроется — VoiceRoom будет ждать в Dock.')
-          }}</template>
-          <template v-else>{{ t('При автозапуске окно не откроется — VoiceRoom будет ждать в трее.') }}</template>
+          <template v-if="support.mac">{{ t('VoiceRoom будет ждать в Dock') }}</template>
+          <template v-else>{{ t('VoiceRoom будет ждать в трее') }}</template>
         </template>
         <template #control>
           <Switch
             :model-value="startMinimized"
-            v-bind="{ ariaLabel: t('Автозапуск свёрнутым') }"
+            v-bind="{ ariaLabel: t('Запускать свёрнутым') }"
             :disabled="autostartSaving || !autostartSupported || !openAtLogin"
             @update:model-value="void changeAutostart({ startMinimized: !startMinimized })"
           />
         </template>
       </SettingRow>
 
-      <SettingRow v-if="!support.mac" :label="t('Системные уведомления')">
+      <SettingRow v-if="!support.mac" :label="t('Уведомления Windows')">
         <template #description>
-          {{
-            t(
-              'Уведомления Windows о сообщениях и заявках в друзья, без системного звука. Звуки VoiceRoom и счётчик на панели задач от этого не зависят.'
-            )
-          }}
+          {{ t('О сообщениях и заявках в друзья. Звуки и счётчик на панели задач работают и без них.') }}
         </template>
         <template #control>
           <Switch
             :model-value="systemNotificationsEnabled"
-            v-bind="{ ariaLabel: t('Системные уведомления') }"
+            v-bind="{ ariaLabel: t('Уведомления Windows') }"
             @update:model-value="void toggleSystemNotifications()"
           />
         </template>
@@ -235,151 +391,204 @@ async function toggleSystemNotifications(): Promise<void> {
 
     <template v-if="support.overlay">
       <SettingsGroup :heading="t('Оверлей в игре')">
-        <SettingRow :label="t('Показывать оверлей')">
-          <template #description>
-            {{ t('Панель только поверх') }} <strong>{{ t('игры') }}</strong>
-            {{
-              t(
-                'в оконном или borderless режиме: Steam, Epic, Riot, Xbox и то, что вы добавите ниже. Браузер, проводник и лаунчеры не считаются игрой. В exclusive fullscreen Windows отдаёт монитор игре — оверлея там не будет.'
-              )
-            }}
-          </template>
+        <SettingRow
+          :label="t('Показывать оверлей')"
+          :description="t('Работает в оконном режиме и в окне без рамки. В полноэкранном режиме игры его не видно.')"
+        >
           <template #control>
             <Switch
               :model-value="overlayEnabled"
               v-bind="{ ariaLabel: t('Показывать оверлей') }"
-              :disabled="overlaySaving"
-              @update:model-value="void changeOverlay({ enabled: !overlayEnabled })"
+              @update:model-value="toggleOverlay"
             />
           </template>
         </SettingRow>
 
         <SettingRow
           class="settings__notification-dependent"
-          :class="{ 'settings__notification-dependent--disabled': !overlayEnabled }"
-          :label="t('Положение')"
+          :class="{ 'settings__notification-dependent--disabled': overlayOff }"
+          :label="t('Угол экрана')"
         >
           <template #control>
-            <Select
-              v-model="overlayAnchor"
-              :options="[
-                { value: 'top-left', label: t('Слева сверху') },
-                { value: 'top-right', label: t('Справа сверху') },
-                { value: 'bottom-left', label: t('Слева снизу') },
-                { value: 'bottom-right', label: t('Справа снизу') }
-              ]"
-              :label="t('Положение оверлея')"
-              size="md"
-              :disabled="overlaySaving || !overlayEnabled"
-              @value-change="
-                (value: string) => {
-                  if (isOverlayAnchor(value)) void changeOverlay({ anchor: value });
-                }
-              "
-              ><template #option-label="{ text }"><EmojiText :text="text" /></template
-            ></Select>
+            <RadioGroup
+              variant="corner"
+              :model-value="overlayAnchor"
+              :options="anchorOptions"
+              :disabled="overlayOff"
+              :aria-label="t('Положение оверлея')"
+              @update:model-value="chooseAnchor"
+            />
+          </template>
+        </SettingRow>
+
+        <SettingRow
+          v-if="overlayParticipants !== null"
+          class="settings__notification-dependent"
+          :class="{ 'settings__notification-dependent--disabled': overlayOff }"
+          :label="t('Участники')"
+        >
+          <template #control>
+            <SegmentControl
+              :options="participantsOptions"
+              :value="overlayParticipants"
+              v-bind="{ ariaLabel: t('Участники') }"
+              @change="chooseParticipants"
+            />
           </template>
         </SettingRow>
 
         <SettingRow
           class="settings__notification-dependent"
-          :class="{ 'settings__notification-dependent--disabled': !overlayEnabled }"
+          :class="{ 'settings__notification-dependent--disabled': overlayOff }"
           :label="t('Размер аватаров')"
         >
           <template #control>
-            <Select
-              v-model="overlayAvatarSize"
-              :options="[
-                { value: 'small', label: t('Маленькие') },
-                { value: 'medium', label: t('Средние') },
-                { value: 'large', label: t('Большие') }
-              ]"
-              :label="t('Размер аватаров в оверлее')"
-              size="md"
-              :disabled="overlaySaving || !overlayEnabled"
-              @value-change="
-                (value: string) => {
-                  if (isOverlayAvatarSize(value)) void changeOverlay({ avatarSize: value });
-                }
-              "
-              ><template #option-label="{ text }"><EmojiText :text="text" /></template
-            ></Select>
+            <SegmentControl
+              :options="avatarSizeOptions"
+              :value="overlayAvatarSize"
+              v-bind="{ ariaLabel: t('Размер аватаров') }"
+              @change="chooseAvatarSize"
+            />
           </template>
         </SettingRow>
 
         <SettingRow
+          v-if="overlayLoaded && overlayNameMode !== null"
           class="settings__notification-dependent"
-          :class="{ 'settings__notification-dependent--disabled': !overlayEnabled }"
-          :label="t('Имена участников')"
+          :class="{ 'settings__notification-dependent--disabled': overlayOff }"
+          :label="t('Имена')"
         >
-          <template #description>{{ t('Если выключить, в игре останутся только аватары.') }}</template>
+          <template #control>
+            <SegmentControl
+              :options="nameModeOptions"
+              :value="overlayNameMode"
+              v-bind="{ ariaLabel: t('Имена') }"
+              @change="chooseNameMode"
+            />
+          </template>
+        </SettingRow>
+        <SettingRow
+          v-else-if="overlayLoaded"
+          class="settings__notification-dependent"
+          :class="{ 'settings__notification-dependent--disabled': overlayOff }"
+          :label="t('Имена участников')"
+          :description="t('Если выключить, в игре останутся только аватары.')"
+        >
           <template #control>
             <Switch
               :model-value="overlayShowNames"
               v-bind="{ ariaLabel: t('Имена участников') }"
-              :disabled="overlaySaving || !overlayEnabled"
-              @update:model-value="void changeOverlay({ showNames: !overlayShowNames })"
+              :disabled="overlayOff"
+              @update:model-value="toggleShowNames"
             />
           </template>
         </SettingRow>
-      </SettingsGroup>
-      <SettingsGroup
-        class="settings__overlay-games"
-        :class="{ 'settings__overlay-games--disabled': !overlayEnabled }"
-        :heading="t('Последнее окно')"
-      >
-        <div class="settings__overlay-window">
-          <template v-if="overlayForeground?.exe">
-            <div class="settings__overlay-window-text">
-              <span class="settings__overlay-window-name">{{
-                overlayForeground.title || overlayForeground.label
-              }}</span>
-              <span class="settings__overlay-window-exe">{{ overlayForeground.label }}</span>
+
+        <SettingRow
+          v-if="overlayNameBackground !== null"
+          class="settings__notification-dependent"
+          :class="{ 'settings__notification-dependent--disabled': overlayOff }"
+          :label="t('Фон под именами')"
+          :description="t('Чем плотнее, тем легче читать на светлых кадрах')"
+        >
+          <template #control>
+            <div class="settings__overlay-slider">
+              <Slider
+                :model-value="overlayNameBackground"
+                :min="OVERLAY_NAME_BACKGROUND_MIN"
+                :max="OVERLAY_NAME_BACKGROUND_MAX"
+                :step="OVERLAY_NAME_BACKGROUND_STEP"
+                :default-value="OVERLAY_NAME_BACKGROUND_DEFAULT"
+                :disabled="overlayOff"
+                :aria-label="t('Фон под именами')"
+                :aria-value-text="`${overlayNameBackground}%`"
+                @value-change="chooseNameBackground"
+              />
+              <output class="settings__sound-value">{{ overlayNameBackground }}%</output>
             </div>
-            <span v-if="overlayForeground.game" class="settings__overlay-window-status">{{ t('Игра') }}</span>
-            <Button
-              v-else
-              variant="ghost"
-              size="sm"
-              class="settings__overlay-add"
-              :disabled="overlaySaving || !overlayEnabled"
-              @click="void addOverlayGame()"
-            >
-              {{ t('Добавить как игру') }}
-            </Button>
           </template>
-          <span v-else class="settings__overlay-window-empty">{{
-            t('Переключитесь в игру и вернитесь сюда — здесь появится её окно.')
-          }}</span>
-        </div>
-        <ul v-if="overlayAllowed.length" class="settings__overlay-allowed" :aria-label="t('Игры, добавленные вручную')">
-          <li v-for="exe in overlayAllowed" :key="exe" class="settings__overlay-allowed-item" :title="exe">
-            <span>{{ executableName(exe) }}</span>
-            <IconButton
-              :label="t('Убрать {p0}', { p0: executableName(exe) })"
-              :disabled="overlaySaving || !overlayEnabled"
-              :size="24"
-              variant="danger"
-              @click="void removeOverlayGame(exe)"
-            >
-              <X aria-hidden="true" />
-            </IconButton>
-          </li>
-        </ul>
+        </SettingRow>
+
+        <SettingRow
+          v-if="overlayShowViewers !== null"
+          class="settings__notification-dependent"
+          :class="{ 'settings__notification-dependent--disabled': overlayOff }"
+          :label="t('Зрители стрима')"
+          :description="t('Глазик рядом с теми, кто смотрит ваш стрим')"
+        >
+          <template #control>
+            <Switch
+              :model-value="overlayShowViewers"
+              v-bind="{ ariaLabel: t('Зрители стрима') }"
+              :disabled="overlayOff"
+              @update:model-value="toggleShowViewers"
+            />
+          </template>
+        </SettingRow>
+
+        <OverlayPreview
+          v-if="showPreview"
+          :me="me"
+          :avatar-size="overlayAvatarSize"
+          :participants="overlayParticipants ?? 'all'"
+          :name-mode="previewNameMode"
+          :name-background="overlayNameBackground ?? OVERLAY_NAME_BACKGROUND_DEFAULT"
+          :show-viewers="overlayShowViewers === true"
+        />
       </SettingsGroup>
     </template>
 
     <SettingsGroup
+      v-if="support.overlay"
+      class="settings__overlay-games"
+      :class="{ 'settings__overlay-games--disabled': overlayOff }"
+      :heading="t('Игры')"
+      :description="t('Игры из Steam, Epic, Riot и Xbox VoiceRoom находит сам. Остальные добавьте вручную.')"
+    >
+      <SettingRow
+        v-if="overlayForeground?.exe"
+        :label="t('Последнее окно: {p0}', { p0: overlayForeground.title || overlayForeground.label })"
+        :description="overlayForeground.label"
+      >
+        <template #control>
+          <span v-if="overlayForeground.game" class="settings__overlay-window-status">{{ t('Игра') }}</span>
+          <Button v-else variant="ghost" size="sm" :disabled="overlayOff" @click="void addOverlayGame()">
+            {{ t('Добавить как игру') }}
+          </Button>
+        </template>
+      </SettingRow>
+      <SettingRow
+        v-else
+        :label="t('Последнее окно')"
+        :description="t('Переключитесь в игру и вернитесь сюда — здесь появится её окно.')"
+      />
+      <ul v-if="overlayAllowed.length" class="settings__overlay-allowed" :aria-label="t('Игры, добавленные вручную')">
+        <li v-for="exe in overlayAllowed" :key="exe" class="settings__overlay-allowed-item" :title="exe">
+          <span>{{ executableName(exe) }}</span>
+          <IconButton
+            :label="t('Убрать {p0}', { p0: executableName(exe) })"
+            :disabled="overlayOff"
+            :size="24"
+            variant="danger"
+            @click="void removeOverlayGame(exe)"
+          >
+            <X aria-hidden="true" />
+          </IconButton>
+        </li>
+      </ul>
+    </SettingsGroup>
+
+    <SettingsGroup
       v-if="support.diagnostics"
       :heading="t('Диагностика')"
-      :description="t('Логи и сведения о системе помогут поддержке разобраться с проблемой.')"
+      :description="t('Логи помогут поддержке разобраться с проблемой.')"
     >
       <div class="settings__diagnostics-actions">
         <Button variant="ghost" size="sm" class="settings__unblock-button" @click="void openLogsFolder()">
           {{ t('Открыть папку логов') }}
         </Button>
         <Button variant="ghost" size="sm" class="settings__unblock-button" @click="void copyDiagnostics()">
-          {{ t('Скопировать информацию о системе') }}
+          {{ t('Скопировать данные о системе') }}
         </Button>
       </div>
     </SettingsGroup>

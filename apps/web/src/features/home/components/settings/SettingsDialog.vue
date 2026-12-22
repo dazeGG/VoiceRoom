@@ -24,6 +24,7 @@ import type { PublicUser } from '@/api/friends';
 import LegalLinks from '@/shared/components/LegalLinks.vue';
 import { useNotificationPreferencesStore } from '@/shared/notifications/preferences.store';
 import { readStorage, writeStorage } from '@/shared/storage';
+import { displayNameOf } from '@/shared/utils/display-name';
 import { usePushNotificationsStore } from '../../model/push-notifications.store';
 import { readSettingsSupport } from '../../model/settings-support';
 import type { ToastOptions } from '../../model/toasts.store';
@@ -32,13 +33,14 @@ import AccountSecuritySettings from '../AccountSecuritySettings.vue';
 import DesktopAppCard from '../DesktopAppCard.vue';
 import AppearanceSettings from './AppearanceSettings.vue';
 import AppSettings from './AppSettings.vue';
+
 import HotkeySettings from './HotkeySettings.vue';
 import NotificationSettings from './NotificationSettings.vue';
 import PrivacySettings from './PrivacySettings.vue';
 import PromoCodeDialog from './PromoCodeDialog.vue';
 import ProfileSettings from './ProfileSettings.vue';
 import SoundSettings from './SoundSettings.vue';
-import type { SettingsTab } from './types';
+import type { OverlayPreviewPerson, SettingsTab } from './types';
 
 const props = defineProps<{
   user: AuthUser | null;
@@ -72,6 +74,18 @@ let promoPresses = 0;
 let firstPromoPress = 0;
 // The dialog remounts for another account, so the first user is the one.
 const profile = reactive(useProfileDraft(props.user, props.guest));
+// Who the overlay preview shows as the user: the account, or the guest's own name and picture.
+const overlayPerson = computed<OverlayPreviewPerson>(() => {
+  const { user } = props;
+  if (user) {
+    return { name: displayNameOf(user), avatarUrl: user.avatarUrl, avatarColorKey: user.avatarColorKey };
+  }
+  return {
+    name: profile.guestProfile?.name ?? '',
+    avatarUrl: profile.guestProfile?.avatarUrl ?? null,
+    avatarColorKey: ''
+  };
+});
 
 const navItems: { id: SettingsTab; label: string; icon: Component }[] = [
   {
@@ -265,7 +279,7 @@ onBeforeUnmount(() => window.removeEventListener('click', resetOnOtherClick, tru
           @toast="toast"
         />
         <template v-else-if="tab === 'app' && appTab">
-          <AppSettings v-if="support.desktopApp" :support="support" @toast="toast" />
+          <AppSettings v-if="support.desktopApp" :support="support" :me="overlayPerson" @toast="toast" />
           <DesktopAppCard v-else :title="t('VoiceRoom для компьютера')" embedded />
         </template>
         <NotificationSettings
