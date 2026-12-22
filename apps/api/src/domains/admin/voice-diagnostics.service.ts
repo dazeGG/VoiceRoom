@@ -1,5 +1,9 @@
 import { ClientKind, CallEventKind } from '@voiceroom/shared/contracts/admin';
-import { NativeVoiceFallbackReason, VoiceReceiveEngine } from '@voiceroom/shared/contracts/admission';
+import {
+  NativeVoiceFallbackReason,
+  NativeVoiceOwnerFallbackCause,
+  VoiceReceiveEngine
+} from '@voiceroom/shared/contracts/admission';
 import { CALL_FEEDBACK_RATINGS, CALL_FEEDBACK_TAGS, type CallFeedbackTag } from '@voiceroom/shared/contracts/feedback';
 import {
   RetainedVoiceMeasurements,
@@ -149,10 +153,7 @@ function reportOf(read: Evidence, asOf: Date): VoiceDiagnosticsReport {
         participant,
         atOffsetMs: offset(event.at),
         kind: event.kind,
-        nativeFallback:
-          event.kind === 'native_fallback' && Value.Check(NativeVoiceFallbackReason, event.native_fallback_reason)
-            ? event.native_fallback_reason
-            : null
+        nativeFallback: event.kind === 'native_fallback' ? exportedReason(event.native_fallback_reason) : null
       }
     ];
   });
@@ -260,6 +261,24 @@ function reportOf(read: Evidence, asOf: Date): VoiceDiagnosticsReport {
       }
     }
   };
+}
+
+// The export's schema is closed and older admin tabs validate it, so an owner cause leaves as the
+// nearest reason they know. The call page shows the precise one.
+const EXPORTED_CAUSES: Record<NativeVoiceOwnerFallbackCause, NativeVoiceFallbackReason> = {
+  capture_failed: 'update_failed',
+  capture_interrupted: 'update_failed',
+  media_failed: 'update_failed',
+  output_lost: 'unsupported_output',
+  ownership_lost: 'admission_revoked',
+  processing_failed: 'update_failed',
+  realtime_disconnected: 'transport_disconnected',
+  renewal_failed: 'admission_refused',
+  snapshot_failed: 'update_failed'
+};
+function exportedReason(stored: string | null): NativeVoiceFallbackReason | null {
+  if (Value.Check(NativeVoiceFallbackReason, stored)) return stored;
+  return Value.Check(NativeVoiceOwnerFallbackCause, stored) ? EXPORTED_CAUSES[stored] : null;
 }
 
 export function createVoiceDiagnosticsService({

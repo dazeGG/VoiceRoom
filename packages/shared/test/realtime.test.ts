@@ -144,6 +144,23 @@ test('native voice preference and lifecycle telemetry extend legacy commands wit
   }
 });
 
+test('a native fallback cause or code this build does not know never refuses the frame', () => {
+  const target = { roomId: 'abcdefghij', peerId: 'peer-0001', sessionToken: 'a'.repeat(32) };
+  const nativeVoice = { fallback: 'update_failed', cause: 'a_later_cause', code: 'later-code' };
+  const leave = { type: 'room.leave', payload: { ...target, nativeVoice } };
+  assert.deepEqual(validateClientCommand(leave), { ok: true, envelope: leave });
+  // A field added later is stripped, which is why the causes travel beside `fallback`.
+  const later = validateClientCommand({
+    ...leave,
+    payload: { ...target, nativeVoice: { ...nativeVoice, somethingNew: 1 } }
+  });
+  assert.deepEqual(later, { ok: true, envelope: leave });
+  for (const refused of [{ cause: 'Free text message' }, { code: 'path\\to\\device' }]) {
+    const payload = { ...target, nativeVoice: { ...nativeVoice, ...refused } };
+    assert.equal(validateClientCommand({ ...leave, payload }).ok, false);
+  }
+});
+
 test('voice polls accept optional Electron memory with a bounded set of process types', () => {
   const payload = {
     roomId: 'abcdefghij',

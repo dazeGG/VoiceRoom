@@ -516,6 +516,8 @@ export function createNativeVoiceService(deps: {
   async function stopOwner(repo: NativeVoiceRepository, owner: VoiceOwner) {
     if (owner.phase === 'retired') return;
     await repo.owners.retireOwner(owner);
+    const active = live.get(owner.id);
+    if (active) active.attempt.retiredAt = Date.now();
     live.delete(owner.id);
     await publishOwners(owner.room_id);
     const identity = nativeVoiceOwnerIdentity(owner.peer_id, owner.id);
@@ -618,13 +620,16 @@ export function createNativeVoiceService(deps: {
       const lease = await repo.owners.lease(owner.id);
       if (!lease || lease.retired_at || +lease.expires_at <= Date.now() || !ownerAllowed(request, caller))
         return { status: 'stale' };
+      const attempt: NativeVoiceAttempt = {};
       live.set(owner.id, {
         ...lease,
         authSessionHash: caller.authSessionHash,
         sliding: true,
         livekitRoom: admission.room,
-        attempt: {}
+        attempt
       });
+      // The seat's polls may now report the native attempt, as a companion's do.
+      deps.noteIssued?.(owner.room_id, owner.peer_id, owner.generation, attempt);
       return {
         status: 'issued',
         admission: {

@@ -1,4 +1,4 @@
-import type { RoomSnapshot, NativeVoiceCompanions, NativeVoiceTelemetry } from '@voiceroom/shared/contracts/realtime';
+import type { RoomSnapshot, NativeVoiceCompanions } from '@voiceroom/shared/contracts/realtime';
 import type { NativeVoiceAdmissionBody, NativeVoiceFallbackReason } from '@voiceroom/shared/contracts/admission';
 import { isLiveKitOnlyIdentity } from '@voiceroom/shared/validation';
 import { mediaOwnerIdentity, mediaPeerId } from '../core/media-owners';
@@ -11,6 +11,13 @@ import {
   getStoredMasterVolume
 } from '../core/settings';
 import { createLogger } from '../diagnostics';
+import {
+  noteNativeVoiceFailure,
+  noteNativeVoiceHandedOff,
+  noteNativeVoiceStarted,
+  resetNativeVoiceTelemetry,
+  safeNativeVoiceCode
+} from '../core/native-voice-telemetry';
 import type { NativeVoiceBridge, NativeVoiceEvent, NativeVoiceStats } from '../desktop-capabilities';
 import { getInstalledCallPorts } from '../ports';
 import { detachMeter } from '../media/meters';
@@ -18,11 +25,27 @@ import { removeAudioElements, setParticipantSpeaking } from '../room/participant
 import { isMicrophonePublication } from './livekit/publication-kinds';
 import { syncLiveKitVoiceSubscriptions } from './livekit/remote-participants';
 import { setBrowserVoiceHandoffMuted } from './audio-bus';
+import { RecoveryHold } from '../media/native-playout-watch';
 import { emptyVoiceDeltas, accumulateVoiceDeltas, type VoiceDeltas } from '../media/native-playout-stats';
 import type { CallTransport } from '../transport';
+import type { RoomOutage } from '../recovery/room-recovery';
 
 const log = createLogger('room:native-receive');
 const TRANSPORT_TIMEOUT_MS = 3001;
+// A helper that is reconnecting hears nothing. This is long enough for the SDK to
+// resume or rejoin, and it is measured from the last time media arrived.
+const RECONNECT_TIMEOUT_MS = 8_000;
+// The shell allows its helper 4 s to shake hands and 12 s to join. Chromium stays
+// audible meanwhile, so wait for the shell's own answer and only then give up.
+const START_TIMEOUT_MS = 17_000;
+// Start failures that mean the helper never reached the media server.
+const NETWORK_JOIN_CODES: ReadonlySet<unknown> = new Set(['join-failed', 'join-timeout']);
+const NETWORK_REASONS: ReadonlySet<NativeVoiceFallbackReason> = new Set([
+  'admission_unreachable',
+  'handoff_disconnected',
+  'renewal_unreachable',
+  'transport_disconnected'
+]);
 const STATS_TIMEOUT_MS = 4001;
 const COMMAND_TIMEOUT_MS = 10_000;
 const OUTPUT_LOSS_GRACE_MS = 1_000;
@@ -33,6 +56,14 @@ const RESTORED_OUTPUT_CONFIRM_MS = HANDOFF_TIMEOUT_MS + 1_000;
 const RENEWAL_MS = 20_000;
 const RENEWAL_RETRY_MS = 2_000;
 const MAX_READMISSIONS = 3;
+// A lost network stops packets before anything reports it, so the playout window
+// often wins. Such a stall counts as the network's if an outage shows around it:
+// shortly before, or within the app socket's worst case for noticing (a 15 s ping
+// with a 30 s timeout, checked every 15 s).
+const STALL_OUTAGE_BEFORE_MS = 10_000;
+const STALL_OUTAGE_AFTER_MS = 60_000;
+// Detection, then the socket's reconnect backoff and connect timeout.
+const STALL_RECOVERY_MS = 120_000;
 const MAX_TRACK_GAINS = 128;
 
 type Capability = NonNullable<RoomSnapshot['nativeVoice']>;
@@ -54,7 +85,10 @@ interface ReceiveSession {
   unavailableOutputId?: string;
   unsubscribe?: () => void;
   startSent: boolean;
+  started: boolean;
   connected: boolean;
+  transport?: 'reconnecting' | 'disconnected';
+  outageSince?: number;
   ready: boolean;
   progressed: boolean;
   phase: 'probe' | 'unmuting' | 'confirming' | 'active';
@@ -64,6 +98,7 @@ interface ReceiveSession {
   dirty: boolean;
   stats?: NativeVoiceStats;
   qualityStats?: NativeVoiceStats;
+  recovery: RecoveryHold;
   deltas: VoiceDeltas;
   outputMissing?: boolean;
   outputLossTimer?: Timer;
@@ -81,16 +116,15 @@ let session: ReceiveSession | undefined;
 let restoring: ReceiveSession | undefined;
 let fallbackReason: NativeVoiceFallbackReason | 'unavailable' | undefined;
 let readmissions = 0;
+let readmissible = false;
+let stalledAt: number | undefined;
+let lastOutage: RoomOutage | undefined;
 let reconnectRequested = false;
 let mediaReplacementPending = false;
-let telemetry: NativeVoiceTelemetry | undefined;
 
+export { nativeVoiceTelemetryForReport } from '../core/native-voice-telemetry';
 export function isNativeVoiceReceiving(): boolean {
   return nativeReceiveRoute.active;
-}
-
-export function nativeVoiceTelemetryForReport(): NativeVoiceTelemetry | undefined {
-  return telemetry;
 }
 
 export function takeNativeVoiceDeltas(): VoiceDeltas | undefined {
@@ -214,6 +248,7 @@ export function syncNativeVoiceReceive({ devicesChanged = false } = {}): void {
     generation: capability.generation,
     settings,
     startSent: false,
+    started: false,
     connected: false,
     ready: false,
     progressed: false,
@@ -222,7 +257,8 @@ export function syncNativeVoiceReceive({ devicesChanged = false } = {}): void {
     unmutePending: false,
     updating: false,
     dirty: false,
-    deltas: emptyVoiceDeltas()
+    deltas: emptyVoiceDeltas(),
+    recovery: new RecoveryHold()
   };
   session = current;
   nativeReceiveRoute.settingsChanged = syncNativeVoiceReceive;
@@ -342,21 +378,25 @@ async function startReceive(
     // Probe while Chromium plays. Receiving and decoding continue with the
     // helper's render gain at zero, so there is only one audible route.
     current.startSent = true;
-    resetStatsTimer(current);
-    const result = await within(() =>
-      bridge
-        .start({ ...settings, muted: true, callId, url: admission.url, token: admission.token })
-        .then((response) => {
-          if (session !== current) void stop(current);
-          return response;
-        })
+    const result = await within(
+      () =>
+        bridge
+          .start({ ...settings, muted: true, callId, url: admission.url, token: admission.token })
+          .then((response) => {
+            if (session !== current) void stop(current);
+            return response;
+          }),
+      START_TIMEOUT_MS
     );
     if (session !== current) return;
     if (!result.ok) {
-      fallback(current, 'start_refused');
+      fallback(current, 'start_refused', result.code);
       return;
     }
-    telemetry = { ...telemetry, started: true };
+    noteNativeVoiceStarted();
+    // Playout can only stall once there is a helper that was told to play.
+    current.started = true;
+    resetStatsTimer(current);
     current.applied = settings;
     await reconcile(current);
   } catch {
@@ -551,7 +591,7 @@ function finishHandoff(current: ReceiveSession): void {
   current.phase = 'active';
   try {
     suspendBrowserVoice();
-    telemetry = { ...telemetry, handedOff: true };
+    noteNativeVoiceHandedOff();
   } catch {
     fallback(current, 'handoff_failed');
   } finally {
@@ -594,8 +634,11 @@ function onEvent(current: ReceiveSession, event: NativeVoiceEvent): void {
       const emitted = event.jitterBufferEmittedCount > (before?.jitterBufferEmittedCount ?? 0);
       const grew = before !== undefined && (received || emitted);
       if (current.phase === 'confirming') current.progressed = grew;
+      // The helper is subscribing again, so missing samples are not yet a stall.
+      if (current.recovery.holds(event) && !grew) resetStatsTimer(current);
       if (grew) {
         current.progressed = true;
+        if (!current.transport) delete current.outageSince;
         resetStatsTimer(current);
         if (current.phase === 'probe') void reconcile(current);
       }
@@ -618,12 +661,7 @@ function onEvent(current: ReceiveSession, event: NativeVoiceEvent): void {
           }
         }
       }
-      if (event.state !== 'disconnected') {
-        clearTimeout(current.transportTimer);
-        delete current.transportTimer;
-      } else if (current.transportTimer === undefined) {
-        armTimer(current, 'transportTimer', TRANSPORT_TIMEOUT_MS, 'transport_disconnected');
-      }
+      watchTransport(current, event.state);
       break;
     }
     case 'fault':
@@ -667,9 +705,35 @@ function armTimer(current: ReceiveSession, key: TimerKey, ms: number, reason: Na
   current[key] = setTimeout(() => fallback(current, reason), ms);
 }
 
+/** While the helper is not connected, its reconnect deadline stands in for the playout one. */
+function watchTransport(current: ReceiveSession, next: 'connected' | 'reconnecting' | 'disconnected'): void {
+  const previous = current.transport;
+  if (next === 'connected') {
+    if (!previous) return;
+    delete current.transport;
+    clearTimeout(current.transportTimer);
+    // With nothing to hear there is no media to prove the recovery by.
+    if (!current.settings.tracks.length) delete current.outageSince;
+    resetStatsTimer(current);
+    return;
+  }
+  // A repeated state must not restart its own deadline.
+  if (next === previous) return;
+  current.transport = next;
+  clearTimeout(current.statsTimer);
+  current.outageSince ??= performance.now();
+  const left = Math.max(0, current.outageSince + RECONNECT_TIMEOUT_MS - performance.now());
+  armTimer(
+    current,
+    'transportTimer',
+    next === 'disconnected' ? Math.min(left, TRANSPORT_TIMEOUT_MS) : left,
+    'transport_disconnected'
+  );
+}
+
 function resetStatsTimer(current: ReceiveSession): void {
   clearTimeout(current.statsTimer);
-  if (current.settings.tracks.length > 0) {
+  if (current.started && !current.transport && current.settings.tracks.length > 0) {
     armTimer(current, 'statsTimer', STATS_TIMEOUT_MS, 'stats_stalled');
   }
 }
@@ -689,8 +753,11 @@ function suspendBrowserVoice(): void {
 
 function noteFallback(reason: NativeVoiceFallbackReason, code?: string): void {
   fallbackReason = reason;
-  telemetry = { ...telemetry, fallback: reason };
-  log.warn('native receive fallback', { reason, ...(code && /^[\w-]{1,64}$/.test(code) ? { code } : {}) });
+  readmissible = NETWORK_REASONS.has(reason) || NETWORK_JOIN_CODES.has(code);
+  stalledAt = reason === 'stats_stalled' ? Date.now() : undefined;
+  noteNativeVoiceFailure(reason, code);
+  const safe = safeNativeVoiceCode(code);
+  log.warn('native receive fallback', { reason, ...(safe && { code: safe }) });
 }
 
 function dispose(current: ReceiveSession): void {
@@ -751,19 +818,26 @@ export function markNativeVoiceMediaReplaced(): void {
   mediaReplacementPending = false;
 }
 
-export function resumeNativeVoiceAfterReconnect(): void {
+function stalledInOutage(): boolean {
+  return (
+    stalledAt !== undefined &&
+    lastOutage !== undefined &&
+    Date.now() - stalledAt <= STALL_RECOVERY_MS &&
+    lastOutage.from <= stalledAt + STALL_OUTAGE_AFTER_MS &&
+    lastOutage.to >= stalledAt - STALL_OUTAGE_BEFORE_MS
+  );
+}
+
+export function resumeNativeVoiceAfterReconnect(outage?: RoomOutage): void {
+  // Kept even if this call cannot act yet: the helper may still be stopping.
+  if (outage) lastOutage = outage;
   const ports = getInstalledCallPorts();
   if (!state.joined || state.voiceConnection !== 'connected' || !ports?.transport.realtime.isConnected()) return;
   reconnectRequested = Boolean(restoring);
   if (restoring || mediaReplacementPending) return;
   if (fallbackReason) {
-    const networkFailure =
-      fallbackReason === 'renewal_unreachable' ||
-      fallbackReason === 'admission_unreachable' ||
-      fallbackReason === 'transport_disconnected' ||
-      fallbackReason === 'handoff_disconnected';
     if (
-      !networkFailure ||
+      !(readmissible || stalledInOutage()) ||
       readmissions >= MAX_READMISSIONS ||
       capability?.stage !== 'receive' ||
       ports.platform.desktop.nativeVoicePreference === 'off'
@@ -780,9 +854,11 @@ export function resetNativeVoiceReceive(): void {
   setNativeVoiceCompanions(undefined);
   fallbackReason = undefined;
   readmissions = 0;
+  stalledAt = undefined;
+  lastOutage = undefined;
   reconnectRequested = false;
   mediaReplacementPending = false;
-  telemetry = undefined;
+  resetNativeVoiceTelemetry();
   restoring = undefined;
   setNativeReceiveRouteActive(false);
   setBrowserVoiceHandoffMuted(false);

@@ -4,7 +4,7 @@
 // ('YYYY-MM-DD'), as the activity marks are.
 
 import { Type, type Static } from 'typebox';
-import { NativeVoiceFallbackReason, VoiceReceiveEngine } from './admission.ts';
+import { NativeVoiceFailureCode, NativeVoiceFailureReason, VoiceReceiveEngine } from './admission.ts';
 import { Nullable, Ok } from './http.ts';
 import { ReportReasonSchema } from './reports.ts';
 import { CpuPressure, NetworkLevel, NetworkPoint, ProcessingRelief, RoomMediaRegion, VoiceCause } from './rooms.ts';
@@ -839,7 +839,8 @@ export const CallEvent = Type.Object({
   /** For a network change, the level it went to. */
   detail: Type.Optional(Type.String()),
   relief: Type.Optional(ProcessingRelief),
-  nativeFallback: Type.Optional(NativeVoiceFallbackReason)
+  nativeFallback: Type.Optional(NativeVoiceFailureReason),
+  nativeFallbackCode: Type.Optional(NativeVoiceFailureCode)
 });
 export type CallEvent = Static<typeof CallEvent>;
 
@@ -849,7 +850,9 @@ export const RoomIdParams = Type.Object({ roomId: Type.String({ minLength: 1, ma
 /** Legacy admin tabs reject event kinds they do not recognize. */
 export const CallDetailQuery = Type.Object({
   relief: Type.Optional(Type.Literal('1')),
-  nativeVoice: Type.Optional(Type.Literal('1'))
+  nativeVoice: Type.Optional(Type.Literal('1')),
+  /** A tab that reads every NativeVoiceFailureReason and its code; older tabs reject values they do not know. */
+  nativeReasons: Type.Optional(Type.Literal('2'))
 });
 
 export const RoomCalls = Ok({
