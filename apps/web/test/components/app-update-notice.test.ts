@@ -75,11 +75,24 @@ test('a desktop shell with a downloaded release restarts into it instead of relo
   const unbind = update.bind();
   await flush();
 
-  expect((await screen.findByRole('status')).textContent).toContain('Новая версия приложения');
+  expect((await screen.findByRole('status')).textContent).toContain('Обновление приложения готово');
   await userEvent.click(screen.getByRole('button', { name: 'Перезапустить' }));
 
   expect(bridge.install).toHaveBeenCalledOnce();
   expect(reload).not.toHaveBeenCalled();
+  unbind();
+});
+
+test('a downloaded release during a call says it waits for the call, with no restart button', async () => {
+  desktopShell({ status: 'ready', version: '1.5.0' });
+  const update = await renderNotice(true, { webUpdated: false });
+  const unbind = update.bind();
+  await flush();
+
+  const notice = await screen.findByRole('status');
+  expect(notice.textContent).toContain('Обновление приложения готово');
+  expect(notice.textContent).toContain('после звонка');
+  expect(screen.queryByRole('button', { name: 'Перезапустить' })).toBeNull();
   unbind();
 });
 

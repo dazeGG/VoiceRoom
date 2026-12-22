@@ -17,12 +17,6 @@
 //   .settings-gate-body             -> .settings__gate-body
 //   .settings-gate-fill             -> .settings__gate-fill
 //   .settings-gate-hint             -> .settings__gate-hint
-//   .settings-section-title         -> .settings__section-title
-//   .settings-hotkeys               -> .settings__hotkeys
-//   .settings-hotkey-row            -> .settings__hotkey-row
-//   .settings-hotkey-label          -> .settings__hotkey-label
-//   .settings-hotkey-description    -> .settings__hotkey-description
-//   .settings-hotkey-window-note    -> .settings__hotkey-window-note
 //   .settings-notification-dependent -> .settings__notification-dependent
 //   .settings-notification-targets  -> .settings__notification-targets
 //   .settings-notification-empty    -> .settings__notification-empty
@@ -38,7 +32,6 @@
 //   .settings-sound-preview         -> .settings__sound-preview
 //   .settings-gate-value            -> .settings__gate-value
 //   .settings-segment               -> .settings__segment
-//   .settings-hotkey-list           -> .settings__hotkey-list
 //   .settings-notification-title    -> .settings__notification-title
 //   .settings-notification-muted    -> .settings__notification-muted
 //   .settings-diagnostics-actions   -> .settings__diagnostics-actions
@@ -48,7 +41,6 @@
 // [data-*] -> aria / modifier class
 //   .settings-gate-body[data-disabled='true']       -> .settings__gate-body--disabled
 //   .settings-gate-fill[data-state='closed']        -> .settings__gate-fill--closed
-//   .settings-hotkey-row[data-disabled='true']      -> .settings__hotkey-row--disabled
 //   .settings-notification-dependent[data-disabled='true'] -> .settings__notification-dependent--disabled
 //     (these wrappers are plain divs/sections with no aria state of their own)
 @use 'pkg:@voiceroom/ui-kit/styles/mixins' as *;
@@ -179,58 +171,6 @@
   line-height: 1.5;
 }
 
-.settings__section-title {
-  display: block;
-  margin-bottom: var(--space-8);
-  color: var(--vr-text);
-  font-family: var(--font-ui);
-  font-size: 0.8125rem;
-  font-weight: 600;
-}
-
-.settings__hotkeys {
-  display: grid;
-  gap: var(--space-16);
-  border-top: 1px solid var(--vr-line);
-  padding-top: var(--space-20);
-}
-
-.settings__content > .settings__hotkeys {
-  border-top: 0;
-  padding-top: 0;
-}
-
-.settings__hotkey-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(180px, 210px);
-  align-items: center;
-  gap: var(--space-16);
-}
-
-// Svelte: [data-disabled='true']
-.settings__hotkey-row--disabled {
-  opacity: 0.62;
-}
-
-.settings__hotkey-label,
-.settings__hotkey-description {
-  display: block;
-}
-
-.settings__hotkey-label {
-  color: var(--vr-text);
-  font-size: 0.8125rem;
-  font-weight: 700;
-}
-
-.settings__hotkey-description,
-.settings__hotkey-window-note {
-  margin-top: var(--space-2);
-  color: var(--vr-text-muted);
-  font-size: 12px;
-  line-height: 1.45;
-}
-
 .settings__privacy-form {
   display: grid;
   gap: var(--space-8);
@@ -276,20 +216,6 @@
   .settings__notification-targets,
   .settings__password-fields {
     grid-template-columns: 1fr;
-  }
-}
-
-.settings__hotkey-window-note {
-  margin-top: 0;
-  border-radius: var(--radius-8);
-  padding: var(--space-8) var(--space-12);
-  background: var(--vr-surface);
-}
-
-@include below($bp-phone) {
-  .settings__hotkey-row {
-    grid-template-columns: 1fr;
-    gap: var(--space-8);
   }
 }
 
@@ -512,11 +438,6 @@
   width: 100%;
 }
 
-.settings__hotkey-list {
-  display: grid;
-  gap: var(--space-12);
-}
-
 // ---- notifications (NotificationSettings) ----
 
 .settings__notification-title {
@@ -535,52 +456,26 @@
 
 // ---- desktop app section (AppSettings) ----
 
+// «после звонка» stands where the restart button would be.
+.settings__version-wait {
+  color: var(--vr-text-muted);
+  font-size: 0.8125rem;
+}
+
+// The slider and its value, one beside the other.
+.settings__overlay-slider {
+  display: grid;
+  grid-template-columns: minmax(0, calc(var(--size-48) * 4)) var(--size-40);
+  align-items: center;
+  gap: var(--space-12);
+  max-inline-size: 100%;
+}
+
 .settings__diagnostics-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-8);
   margin-top: var(--space-8);
-}
-
-.settings__overlay-window {
-  display: flex;
-  align-items: center;
-  gap: var(--space-12);
-  min-height: var(--size-56);
-  padding-block: var(--space-12);
-}
-
-.settings__overlay-window-text {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.settings__overlay-window-name,
-.settings__overlay-window-exe {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.settings__overlay-window-name {
-  color: var(--vr-text);
-  font-size: 0.8125rem;
-  font-weight: 650;
-}
-
-.settings__overlay-window-exe {
-  color: var(--vr-text-muted);
-  font-size: 0.75rem;
-}
-
-.settings__overlay-window-empty {
-  padding: var(--space-6) 0;
-  color: var(--vr-text-muted);
-  font-size: 13px;
-  line-height: 1.45;
 }
 
 .settings__overlay-window-status {
@@ -591,10 +486,6 @@
   background: color-mix(in oklch, var(--vr-online), transparent 86%);
   color: var(--vr-online);
   font: 700 0.75rem var(--font-ui);
-}
-
-.settings__overlay-add {
-  flex: none;
 }
 
 .settings__overlay-allowed {

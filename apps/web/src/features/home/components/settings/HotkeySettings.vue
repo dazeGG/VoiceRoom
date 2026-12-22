@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { SettingsGroup } from '@voiceroom/ui-kit/components';
 import { t } from '@/shared/i18n';
 import type { ToastOptions } from '../../model/toasts.store';
 import HotkeyRow from './HotkeyRow.vue';
@@ -16,46 +17,38 @@ function onPushToTalkOff(): void {
 </script>
 
 <template>
-  <div class="settings__hotkeys">
-    <div>
-      <span class="settings__section-title">{{ t('Горячие клавиши') }}</span>
-      <div class="settings__gate-hint">
-        {{ t('Назначенные сочетания работают глобально в desktop-приложении, пока вы подключены к голосу.') }}
-      </div>
-    </div>
-
-    <div class="settings__hotkey-list">
+  <div class="settings__sound">
+    <SettingsGroup
+      :heading="t('Горячие клавиши')"
+      :description="
+        globalHotkeys
+          ? t(
+              'Работают поверх других окон, пока вы в звонке. На macOS может понадобиться разрешение «Мониторинг ввода».'
+            )
+          : t('Системные сочетания недоступны в этой сборке приложения.')
+      "
+    >
       <HotkeyRow
         action="mic-mute"
-        :label="t('Мьют микрофона')"
-        :description="t('Включить или выключить микрофон')"
-        v-bind="{ ariaLabel: t('Хоткей мьюта микрофона') }"
+        :label="t('Микрофон')"
+        :description="t('Включить или выключить')"
+        v-bind="{ ariaLabel: t('Микрофон') }"
         @push-to-talk-off="onPushToTalkOff"
       />
       <HotkeyRow
         action="output-mute"
-        :label="t('Мьют звука')"
-        :description="t('Заглушить весь вывод и микрофон')"
-        v-bind="{ ariaLabel: t('Хоткей мьюта звука') }"
+        :label="t('Звук')"
+        :description="t('Выключить звук вместе с микрофоном')"
+        v-bind="{ ariaLabel: t('Звук') }"
         @push-to-talk-off="onPushToTalkOff"
       />
       <HotkeyRow
         action="push-to-talk"
-        label="Push-to-talk"
-        :description="t('Удерживайте, чтобы открыть микрофон')"
-        v-bind="{ ariaLabel: t('Клавиша Push-to-talk') }"
+        :label="t('Говорить по кнопке')"
+        :description="t('Микрофон открыт, пока вы держите клавишу')"
+        v-bind="{ ariaLabel: t('Говорить по кнопке') }"
         @push-to-talk-off="onPushToTalkOff"
       />
-    </div>
-    <div class="settings__hotkey-window-note">
-      <template v-if="globalHotkeys">
-        {{
-          t(
-            'В приложении VoiceRoom успешно зарегистрированные сочетания работают поверх других окон, пока вы подключены к голосу. На macOS может потребоваться разрешение «Мониторинг ввода».'
-          )
-        }}
-      </template>
-      <template v-else>{{ t('Системные сочетания недоступны в этой сборке приложения.') }}</template>
-    </div>
+    </SettingsGroup>
   </div>
 </template>

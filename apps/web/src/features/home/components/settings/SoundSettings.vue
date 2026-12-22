@@ -444,25 +444,27 @@ function previewNotificationSound(): void {
       </SettingRow>
     </SettingsGroup>
 
-    <SettingsGroup v-if="desktopApp">
-      <SettingRow v-if="nativeVoicePreference" :label="t('Нативный звук (beta)')">
+    <SettingsGroup v-if="desktopApp && nativeVoicePreference" :heading="t('Звуковой движок')">
+      <SettingRow :label="t('Нативный звук (бета)')">
         <template #description>
           <span :id="nativeVoiceDescriptionId">{{
             t(
-              'Воспроизводит голоса собеседников через системный звуковой движок. Если звук работает неправильно, выключите этот режим. Включение применяется при следующем подключении.'
+              'Голоса идут через системный звуковой движок. Если звук работает неправильно, выключите. Включение сработает при следующем подключении.'
             )
           }}</span>
         </template>
         <template #control>
           <Switch
             :model-value="nativeVoiceEnabled"
-            v-bind="{ ariaLabel: t('Нативный звук (beta)') }"
+            v-bind="{ ariaLabel: t('Нативный звук (бета)') }"
             :aria-describedby="nativeVoiceDescriptionId"
             @update:model-value="toggleNativeVoice"
           />
         </template>
       </SettingRow>
+    </SettingsGroup>
 
+    <SettingsGroup v-if="desktopApp">
       <SettingRow
         :label="t('Режим микрофона')"
         :description="t('В Push-to-talk микрофон открыт, пока вы удерживаете назначенную клавишу.')"
