@@ -6,7 +6,7 @@ const SOCIAL_HOSTS = ['vk.com', 't.me', 'telegram.org', 'discord.com', 'discord.
 /**
  * @typedef {{
  *   document: {body: {dataset: DOMStringMap}, referrer: string, addEventListener: EventTarget['addEventListener']},
- *   location: Pick<Location, 'pathname' | 'hostname'>,
+ *   location: Pick<Location, 'pathname' | 'hostname' | 'origin'>,
  *   sessionStorage: Pick<Storage, 'getItem' | 'setItem'>,
  *   crypto: Pick<Crypto, 'randomUUID'>,
  *   fetch: typeof fetch
@@ -88,7 +88,9 @@ export function startSiteAnalytics(browser, allowed) {
   /** @param {Event} event */
   const trackClick = (event) => {
     const link = event.target instanceof Element ? event.target.closest('a') : null;
-    if (link?.hasAttribute('data-build-link')) send('download');
+    if (link?.origin === location.origin && link.pathname === '/app' && new URLSearchParams(link.search).get('start') === 'room') {
+      send('create_room');
+    } else if (link?.hasAttribute('data-build-link')) send('download');
     else if (link?.hasAttribute('data-browser-cta')) send('open_in_browser');
   };
   document.addEventListener('click', trackClick);

@@ -547,6 +547,9 @@ test('a section made of pages shows them as tabs: each is a link with an address
   expect(site.getAttribute('aria-selected')).toBe('true');
   expect(site.getAttribute('href')).toBe('/acquisition');
   expect(desktop.getAttribute('href')).toBe('/acquisition/desktop');
+  expect(within(tabs).getByRole('tab', { name: 'Создание комнат' }).getAttribute('href')).toBe(
+    '/acquisition/room-creation'
+  );
   expect(within(tabs).getByRole('tab', { name: 'Воронка' }).getAttribute('href')).toBe('/acquisition/funnel');
   // The menu entry stays current on every page of its section.
   expect(

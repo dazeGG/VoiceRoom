@@ -93,12 +93,24 @@ export const RoomProof = Type.Object({
 });
 export type RoomProof = Static<typeof RoomProof>;
 
+export const ROOM_CREATION_BUTTONS = [
+  'site_cta',
+  'guest_home',
+  'permanent_room_offer',
+  'lobby',
+  'mobile_start',
+  'room_start'
+] as const;
+export const RoomCreationButton = Type.Enum(ROOM_CREATION_BUTTONS);
+export type RoomCreationButton = Static<typeof RoomCreationButton>;
+
 export const CreateRoomBody = Type.Object({
   isStatic: Type.Optional(Type.Union([Type.Boolean(), Type.String(), Type.Number()])),
   name: Type.Optional(Type.String()),
   /** Proof of work when the server asks for one (GET /api/pow-challenge). */
   proof: Type.Optional(Nullable(RoomProof)),
-  guestId: Type.Optional(Type.Unknown())
+  guestId: Type.Optional(Type.Unknown()),
+  button: Type.Optional(RoomCreationButton)
 });
 export type CreateRoomBody = Static<typeof CreateRoomBody>;
 

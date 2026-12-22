@@ -6,7 +6,7 @@ import { stubFetch } from '../fixtures/fetch';
 import { stubWindow } from '../helpers/fresh-module';
 import { renderWithApp } from '../helpers/render';
 
-test('a phone starts a temporary guest room and opens it', async () => {
+test.each([false, true])('a phone starts a temporary room with site intent %s', async (startRoom) => {
   const { calls } = stubFetch({
     '/api/pow-challenge': { body: { ok: true, required: false } },
     'POST /api/rooms': {
@@ -26,10 +26,10 @@ test('a phone starts a temporary guest room and opens it', async () => {
   });
   const location = { href: 'https://voiceroom.ru/' };
   stubWindow({ location });
-  await renderWithApp(MobileStartScreen);
-  await userEvent.click(screen.getByRole('button', { name: /Создать комнату/ }));
+  await renderWithApp(MobileStartScreen, { props: { startRoom } });
+  if (!startRoom) await userEvent.click(screen.getByRole('button', { name: /Создать комнату/ }));
   await vi.waitFor(() => expect(location.href).toBe('/r/tmp123'));
-  expect(calls.at(-1)?.body).toMatchObject({ isStatic: false });
+  expect(calls.at(-1)?.body).toMatchObject({ isStatic: false, button: startRoom ? 'site_cta' : 'mobile_start' });
 });
 
 test('a failed create is reported and the button works again', async () => {

@@ -42,6 +42,7 @@ import { registerMetricsReportRoutes } from '../domains/admin/metrics-report.rou
 import { registerVoiceDiagnosticsRoutes } from '../domains/admin/voice-diagnostics.routes.ts';
 import { registerSiteCollectionRoutes } from '../domains/admin/site-collection.routes.ts';
 import { recordRoomCreator } from '../domains/admin/metrics-conversion.repository.ts';
+import { recordRoomCreation } from '../domains/admin/metrics-room-creation.repository.ts';
 import { kyselyOn } from '../platform/db/kysely.ts';
 import { registerAdminRoutes } from '../domains/admin/admin.routes.ts';
 import { registerSupportRoutes } from '../domains/support/support.routes.ts';
@@ -100,6 +101,7 @@ export interface ApiRouteDeps {
     voiceDiagnostics: Parameters<typeof registerVoiceDiagnosticsRoutes>[2]['diagnostics'];
     desktopMetrics: Parameters<typeof registerMetricsReportRoutes>[2]['desktop'];
     siteAcquisition: Parameters<typeof registerMetricsReportRoutes>[2]['acquisition'];
+    roomCreation: Parameters<typeof registerMetricsReportRoutes>[2]['roomCreation'];
     siteCollection: Parameters<typeof registerSiteCollectionRoutes>[2]['collect'];
     people: Parameters<typeof registerMetricsReportRoutes>[2]['people'];
     adminAccounts: Parameters<typeof registerAdminRoutes>[2]['accounts'];
@@ -171,6 +173,10 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
     async recordCreator(roomId, person, at) {
       const db = metricsDatabase();
       if (db) await recordRoomCreator(db, roomId, person, at);
+    },
+    async recordCreation(at, button, creator, room) {
+      const db = metricsDatabase();
+      if (db) await recordRoomCreation(db, at, button, creator, room);
     },
     rooms: deps.domain.rooms,
     store: deps.services.getRoomStore,
@@ -301,6 +307,7 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
     metrics: deps.domain.metricsReport,
     desktop: deps.domain.desktopMetrics,
     acquisition: deps.domain.siteAcquisition,
+    roomCreation: deps.domain.roomCreation,
     people: deps.domain.people,
     staffUserId
   });

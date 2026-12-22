@@ -1,7 +1,7 @@
 import { computed, type Ref } from 'vue';
 import { MAX_METRICS_DAYS, type AcquisitionReport } from '@voiceroom/shared/contracts/metrics';
 import type { DesktopAdoptionReport } from '@voiceroom/shared/contracts/desktop-telemetry';
-import { fetchAcquisition, fetchDesktopAdoption } from '../../api/metrics.ts';
+import { fetchAcquisition, fetchDesktopAdoption, fetchRoomCreation } from '../../api/metrics.ts';
 import { PRODUCT_PRESETS, type DayQuery, type TimeRange } from '../../time-range.ts';
 import { useAdminResource } from '../../use-admin-resource.ts';
 import { metricsQuery, previousMetricsQuery } from '../metric-report.ts';
@@ -38,4 +38,11 @@ export function useDesktopAdoption(range: Ref<TimeRange>) {
     (days) => fetchDesktopAdoption(days),
     'Статистика Desktop недоступна'
   );
+}
+
+export function useRoomCreation(range: Ref<TimeRange>) {
+  return useAdminResource(() => fetchRoomCreation(query(range.value)), [range], {
+    failureText: 'Не удалось загрузить статистику создания комнат',
+    refreshMs: REFRESH_MS
+  });
 }

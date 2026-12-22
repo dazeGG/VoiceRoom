@@ -4,6 +4,7 @@
 
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import type { FastifyInstance } from 'fastify';
+import { Type } from 'typebox';
 import { Done, RoomIdParams } from '@voiceroom/shared/contracts/http';
 import {
   BookmarkRoomBody,
@@ -18,7 +19,8 @@ import {
   RoomPeers,
   RoomStatus,
   RoomUnbookmarked,
-  type RoomMediaRegion
+  type RoomMediaRegion,
+  type RoomCreationButton
 } from '@voiceroom/shared/contracts/rooms';
 import { cleanRoomName, normalizePeerId, normalizeRoomId, normalizeSessionToken } from '@voiceroom/shared/validation';
 import { roomCapabilities } from './room-surface.policy.ts';
@@ -39,6 +41,7 @@ import type { PowVerdict } from '../../lib/pow.ts';
 import type { MetricsPerson } from '../admin/metrics-conversion.repository.ts';
 import { metricsPerson } from '../admin/metrics-conversion.repository.ts';
 import { tryMetricsCapture } from '../admin/metrics-capture.policy.ts';
+import { roomCreationButton } from '../admin/metrics-room-creation.service.ts';
 import type { RateCheck } from '../../lib/rate-limit.ts';
 
 const answers = <Success>(success: Success) => ({ 200: success, '4xx': RoomFailure });
@@ -67,6 +70,12 @@ type RoomListStore = Pick<
 export interface RoomRoutesDeps {
   rooms: RoomsService;
   recordCreator?(roomId: string, person: MetricsPerson | null, at: Date): Promise<unknown>;
+  recordCreation?(
+    at: Date,
+    button: RoomCreationButton | 'unknown',
+    creator: 'account' | 'guest',
+    room: 'permanent' | 'temporary'
+  ): Promise<unknown>;
   store(): RoomListStore;
   getRoom(roomId: string): Promise<LiveRoom | null>;
   findRoomBan(roomId: string, userId: string | null | undefined, ip: string): Promise<unknown>;
@@ -112,7 +121,8 @@ export function registerRoomRoutes(root: FastifyInstance, ctx: ApiContext, deps:
     {
       preValidation: optionalJsonBody,
       schema: {
-        body: CreateRoomBody,
+        // The client uses the enum, but an older server must accept future button values.
+        body: Type.Object({ ...CreateRoomBody.properties, button: Type.Optional(Type.Unknown()) }),
         response: { 201: RoomCreated, '4xx': RoomFailure, 503: RoomFailure }
       }
     },
@@ -156,14 +166,27 @@ export function registerRoomRoutes(root: FastifyInstance, ctx: ApiContext, deps:
 
       const { room } = created;
       const release = deps.recordCreator && tryMetricsCapture();
-      if (release) {
+      if (release || deps.recordCreation) {
+        const at = new Date(room.createdAt);
         const actor = isStatic ? Promise.resolve(ownerId) : sessionUserId(request.raw);
-        void actor
-          .then((account) =>
-            deps.recordCreator?.(room.id, metricsPerson(account, request.body.guestId), new Date(room.createdAt))
-          )
-          .catch(() => ctx.logger.warn('could not record room creator'))
-          .finally(release);
+        if (release) {
+          void actor
+            .then((account) => deps.recordCreator?.(room.id, metricsPerson(account, request.body.guestId), at))
+            .catch(() => ctx.logger.warn('could not record room creator'))
+            .finally(release);
+        }
+        if (deps.recordCreation) {
+          void actor
+            .then((account) =>
+              deps.recordCreation?.(
+                at,
+                roomCreationButton(request.body.button),
+                account ? 'account' : 'guest',
+                room.isStatic ? 'permanent' : 'temporary'
+              )
+            )
+            .catch(() => ctx.logger.warn('could not record room creation button'));
+        }
       }
       return reply.code(201).send({
         ok: true as const,

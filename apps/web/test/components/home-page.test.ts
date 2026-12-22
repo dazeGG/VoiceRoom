@@ -1,7 +1,7 @@
 // The signed-in home: the lobby with its profile card host. The host once read
 // the lobby's context from above the lobby and took the whole page down.
 
-import { screen } from '@testing-library/vue';
+import { fireEvent, screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, expect, test, vi } from 'vitest';
 import { useProfileCardUiStore } from '@/entities/profile-card/profile-card-ui.store';
@@ -16,8 +16,20 @@ import { renderWithApp } from '../helpers/render';
 // The lobby is a chunk the page loads on demand; compiling it here keeps that
 // one-off cost out of the wait for the lobby to render.
 beforeAll(async () => {
+  for (const [name, open] of [
+    ['showModal', true],
+    ['close', false]
+  ] as const) {
+    if (name in HTMLDialogElement.prototype) continue;
+    Object.defineProperty(HTMLDialogElement.prototype, name, {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.open = open;
+      }
+    });
+  }
   await import('@/features/home/LobbyPage.vue');
-});
+}, 30_000);
 
 test('a signed-in visit renders the lobby, and a profile card opens there', async () => {
   const errors: unknown[] = [];
@@ -85,6 +97,35 @@ test('the landing offers the desktop app in a browser', async () => {
   expect(await screen.findByRole('region', { name: 'Десктоп-приложение' }, { timeout: 5000 })).toBeTruthy();
 });
 
+test.each([false, true])('a signed-in site arrival uses the right button after dismissing: %s', async (dismiss) => {
+  installFakeWebSocket();
+  stubMatchMedia();
+  const account = authUser({ id: 'ada', login: 'ada', displayName: 'Ада' });
+  const { calls } = stubFetch({
+    'GET /api/auth/me': { body: { ok: true, user: account } },
+    'GET /api/auth/rooms': { body: { ok: true, rooms: [] } },
+    'GET /api/pow-challenge': { body: { ok: true, required: false } },
+    'POST /api/rooms': { status: 503 }
+  });
+  await renderWithApp(HomePage, { props: { startRoom: true } });
+  const findDialog = () => screen.findByRole('dialog', { name: 'Новая комната' }, { timeout: 5000 });
+  let dialog = await findDialog();
+  if (dismiss) {
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Отмена' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Создать комнату' }));
+    dialog = await findDialog();
+  }
+  const name = within(dialog).getByRole('textbox', { name: 'Название' });
+  await fireEvent.update(name, 'Test room');
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Создать комнату' }));
+  await vi.waitFor(() =>
+    expect(calls.find(({ url }) => url === '/api/rooms')?.body).toMatchObject({
+      button: dismiss ? 'lobby' : 'site_cta',
+      isStatic: true
+    })
+  );
+});
+
 test('failed cross-tab verification renders a working retry instead of an endless loader', async () => {
   installFakeWebSocket();
   stubMatchMedia();
@@ -117,19 +158,6 @@ test('the landing inside the desktop app does not offer to download it', async (
 });
 
 test('a guest on the landing opens the sign-in from the header in place', async () => {
-  // jsdom has no modal dialogs.
-  for (const [name, open] of [
-    ['showModal', true],
-    ['close', false]
-  ] as const) {
-    if (name in HTMLDialogElement.prototype) continue;
-    Object.defineProperty(HTMLDialogElement.prototype, name, {
-      configurable: true,
-      value(this: HTMLDialogElement) {
-        this.open = open;
-      }
-    });
-  }
   installFakeWebSocket();
   stubMatchMedia();
   stubFetch({ 'GET /api/auth/me': { body: { ok: true, user: null } } });

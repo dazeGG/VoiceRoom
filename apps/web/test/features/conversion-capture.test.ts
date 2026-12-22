@@ -6,6 +6,7 @@ import { useLobbyRouting } from '@/features/home/model/use-lobby-routing';
 import { useRoomNavigationStore } from '@/features/home/model/room-navigation.store';
 import { setDesktopWindowVisible } from '@/platform/app-visibility';
 import { shallowPush } from '@/shared/utils/shallow-routing';
+import { takeStartRoomRequest } from '@/features/home/model/start-room-request';
 import { stubFetch } from '../fixtures/fetch';
 
 test('classifies only room links, the CTA marker, the desktop bridge, listed campaigns and bare direct entries', () => {
@@ -14,6 +15,9 @@ test('classifies only room links, the CTA marker, the desktop bridge, listed cam
   expect(guess('/r/room?entry=site', 'room', true)).toBe('invite');
   expect(guess('/app?entry=site', '', true)).toBe('desktop');
   expect(guess('/app?entry=site&raw=secret')).toBe('public_site_cta');
+  expect(guess('/app?start=room')).toBe('public_site_cta');
+  expect(guess('/app?start=room', '', true)).toBe('desktop');
+  expect(guess('/r/room?start=room', 'room')).toBe('invite');
   expect(guess('/app?utm_campaign=community&utm_medium=secret')).toBe('campaign');
   expect(guess('/app?utm_campaign=private')).toBe('unknown');
   expect(guess('/app', '', false, 'https://referrer.example.test/secret')).toBe('unknown');
@@ -30,6 +34,26 @@ function makeRouter() {
     ]
   });
 }
+
+test('a site entry is captured even when the home route consumes it before the app is visible', async () => {
+  const router = makeRouter();
+  const { calls } = stubFetch({ 'POST /api/metrics/conversion': { body: { ok: true } } });
+  window.history.replaceState(null, '', '/app?start=room');
+  setDesktopWindowVisible(false);
+  const stop = startConversionCapture(router);
+  try {
+    await router.push('/app?start=room');
+    expect(takeStartRoomRequest(router.currentRoute.value, router)).toBe(true);
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/app'));
+    window.history.replaceState(null, '', '/app');
+    setDesktopWindowVisible(true);
+    expect(calls[0]?.body).toMatchObject({ kind: 'sighting', source: 'public_site_cta' });
+  } finally {
+    stop();
+    window.history.replaceState(null, '', '/app');
+    setDesktopWindowVisible(true);
+  }
+});
 
 test('one visible sighting per load, another only after thirty hidden minutes, and no referer on intake', async () => {
   const routes = makeRouter();

@@ -70,11 +70,36 @@ test('the explorer shows the site metrics with their change against a fully obse
   );
   renderAsStaff(AcquisitionSitePage);
   const list = await screen.findByRole('radiogroup', { name: 'Показатели сайта' });
-  for (const name of ['Просмотры страниц', 'Нажали «Открыть в браузере»', 'Нажали «Скачать»']) {
+  for (const name of [
+    'Просмотры страниц',
+    'Нажали «Открыть в браузере» на странице загрузки',
+    'Нажали «Скачать» на странице загрузки'
+  ]) {
     expect(within(list).getByRole('radio', { name })).toBeTruthy();
   }
   expect(within(list).getByRole('radio', { name: 'Визиты', checked: true, description: '140 +100%' })).toBeTruthy();
   expect(calls.filter(({ url }) => url.pathname.endsWith('/acquisition'))).toHaveLength(2);
+});
+
+test('create-room clicks appear in the metrics, visit share, and weekly table', async () => {
+  stubSite(
+    {
+      body: {
+        ...available,
+        createRoom: { clicks: 42, visits: 28, rate: 0.2 },
+        days: currentDays.map((value) => ({ ...value, createRoomClicks: 3 }))
+      }
+    },
+    { body: { ok: true, available: false } }
+  );
+  renderAsStaff(AcquisitionSitePage);
+  const list = await screen.findByRole('radiogroup', { name: 'Показатели сайта' });
+  expect(within(list).getByRole('radio', { name: 'Нажали «Создать комнату»', description: '42' })).toBeTruthy();
+  const shares = screen.getByRole('region', { name: 'Доля визитов с нажатием' });
+  expect(shares.textContent).toContain('28 из 140 визитов, 20%');
+  const weeks = screen.getByRole('region', { name: 'Статистика сайта по неделям' });
+  expect(within(weeks).getByRole('columnheader', { name: 'Создать комнату' })).toBeTruthy();
+  expect(within(weeks).getByRole('cell', { name: '21' })).toBeTruthy();
 });
 
 test('a failed or unavailable earlier period only removes the comparison', async () => {
@@ -155,7 +180,12 @@ test('an API without daily series shows the totals as figures and no chart', asy
     within(figures)
       .getAllByRole('listitem')
       .map((item) => item.textContent?.trim())
-  ).toEqual(['Визиты140', 'Просмотры страниц280', 'Нажали «Открыть в браузере»14', 'Нажали «Скачать»28']);
+  ).toEqual([
+    'Визиты140',
+    'Просмотры страниц280',
+    'Нажали «Открыть в браузере» на странице загрузки14',
+    'Нажали «Скачать» на странице загрузки28'
+  ]);
   expect(screen.queryByRole('radiogroup')).toBeNull();
   expect(screen.queryByRole('img')).toBeNull();
   expect(screen.queryByText('По неделям')).toBeNull();

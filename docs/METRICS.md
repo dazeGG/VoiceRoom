@@ -42,10 +42,14 @@ alongside the stay. Attachments do not contribute to historical metrics.
 The web app records a foreground visit when the app first becomes visible and
 again after at least 30 minutes continuously hidden or covered. It sends a
 source category on its first sighting. Detection checks an opened room route
-first, then the desktop bridge, the site's `entry=site` browser CTA marker,
+first, then the desktop bridge, the site's `entry=site` browser CTA marker or
+`start=room` room-creation CTA marker,
 the exact `utm_campaign` values `community`, `partner` and `launch`, a bare
 app address with no referrer, and finally unknown. The API validates the room
 and resolves the person from its session or the existing guest browser key.
+The app snapshots the initial URL before the home route consumes `start=room`.
+Earlier releases classified these room-creation arrivals as unknown. Historical
+source totals keep the classification recorded at the time.
 
 The conversion intake receives only an event kind, an optional random guest
 UUID, a room ID for room events and a coarse category when applicable. It
@@ -242,6 +246,40 @@ For deliberate uninstall, also remove the `metrics_guard_quality_*` and
 `metrics_mark_late_quality_stay` triggers and their functions before dropping
 `metrics_voice_quality_days` or the sample and event tables.
 
+## Product room creation
+
+`GET /api/admin/metrics/room-creation` requires `stats.view` and takes the
+same inclusive Moscow dates as site acquisition, with a 30-day default and
+a 366-day maximum. It returns totals and account, guest, permanent and temporary
+counts overall and for each button, plus one total per Moscow date. Each room
+counts once in its creator category and once in its room type category.
+The first successfully recorded day is `trackingSince`. Before that day,
+daily totals are null and a wholly earlier range has no totals. A covered
+date with no recorded creations has a zero. The first date may be partial,
+and today's total continues to grow.
+
+Only successful product room creations through `POST /api/rooms` enter
+`metrics_room_creation_days`. Its only columns are Moscow date, button,
+creator category, room type, and an aggregate count. The table keeps no person
+or room identifiers and is excluded from retention and erasure. API rollback
+preserves the table. The metrics upsert runs independently of the response.
+If the write fails, the room remains available and that creation is absent
+from the totals.
+
+| Button | Origin |
+| --- | --- |
+| `site_cta` | `start=room` from the public site, including creation through the lobby dialog or permanent-room offer. |
+| `guest_home` | Create from the guest home page without an offer. |
+| `permanent_room_offer` | Continue as a guest or create through the lobby after signing in from the offer opened on the guest home page. |
+| `lobby` | Open the create-room dialog from the lobby. |
+| `mobile_start` | Press create on the mobile start screen. |
+| `room_start` | Press create on the start screen in the room client. |
+| `unknown` | The client omitted the button or sent an unrecognized value. |
+
+Apply the app database migration before starting the API that writes these
+totals. An updated API can count creations from old web clients as `unknown`
+until the updated web bundle is in use.
+
 ## Public-site acquisition
 
 `GET /api/admin/metrics/acquisition` requires `stats.view` and returns only
@@ -257,13 +295,16 @@ Configuration changes take effect when the API restarts. An abrupt shutdown
 does not record a disable. The response includes the number of observed dates. An unreachable
 database or a range without any observed dates produces an unavailable section.
 The optional `days` array holds one entry per Moscow date of the range, in order,
-with `pageviews`, `visits`, `downloadClicks` and `browserClicks`. A date without an
+with `pageviews`, `visits`, `createRoomClicks`, `downloadClicks` and `browserClicks`. A date without an
 observed row, including a date before `trackingSince`, has null values, not zero.
 The non-null values add up to the report totals.
 Today is provisional. Frozen daily totals retain their collection evidence.
 
-The tracker counts platform download-button clicks on `/download` as
-«Скачать», and its browser CTA as «Открыть в браузере». These measure clicks.
+The tracker counts links to `/app?start=room` on tracked pages as `create_room`,
+including «Создать комнату» and «Показать экран». The `createRoom` report metric
+includes the click count, visits with at least one click, and their share of all visits.
+On `/download`, `download` counts platform download clicks («Скачать»), and
+`open_in_browser` counts its browser CTA («Открыть в браузере»). These measure clicks.
 The download click is distinct from the transfer of an installer or the first
 launch. Each rate uses the number of tracked visits with that CTA divided by
 all tracked visits in the same scope. The source of a visit is the first
@@ -273,6 +314,15 @@ Umami's cache token, so a change of Moscow clock hour starts a new visit.
 A tab key also rotates after 30 minutes idle. A tracked visit may contain only
 a click, for example when the pageview failed. Daily counts are additive:
 the version's hour boundary aligns with Moscow midnight.
+
+For an existing installation, reapply `config/umami/acquisition.sql` as
+`umami_owner` using step 3 below. Apply it before releasing the updated tracker
+so retention can include the new event. The migration appends click and visit
+columns, preserves existing frozen rows, and can be reapplied. Existing API
+versions can read the upgraded views. The new API omits `createRoom` and
+`createRoomClicks` until the new columns are available and still reports the
+other site metrics. Frozen dates from before the event shipped have zero recorded
+create-room clicks and visits.
 
 ### Collector and persisted fields
 

@@ -15,11 +15,11 @@ const creating = ref(false);
 // A phone may run the room page, so /app offers the one thing it can start:
 // a temporary room, joined as a guest. Permanent rooms, the lobby, friends
 // and push stay behind the desktop boundary.
-async function createTempRoom(): Promise<void> {
+async function createTempRoom(button: 'site_cta' | 'mobile_start'): Promise<void> {
   if (creating.value) return;
   creating.value = true;
   try {
-    const roomId = await createRoom({ isStatic: false });
+    const roomId = await createRoom({ isStatic: false, button });
     markInAppRoomNavigation('created');
     window.location.href = `/r/${encodeURIComponent(roomId)}`;
   } catch (error) {
@@ -29,7 +29,7 @@ async function createTempRoom(): Promise<void> {
 }
 
 onMounted(() => {
-  if (props.startRoom) void createTempRoom();
+  if (props.startRoom) void createTempRoom('site_cta');
 });
 </script>
 
@@ -43,7 +43,13 @@ onMounted(() => {
         {{ t('Создайте временную комнату и отправьте ссылку друзьям. Имя и регистрация не нужны.') }}
       </p>
 
-      <Button class="mobile-start__create" variant="primary" type="button" :disabled="creating" @click="createTempRoom">
+      <Button
+        class="mobile-start__create"
+        variant="primary"
+        type="button"
+        :disabled="creating"
+        @click="createTempRoom('mobile_start')"
+      >
         <span v-if="creating" class="mobile-start__spinner" aria-hidden="true"></span>
         {{ creating ? t('Создаём…') : t('Создать комнату') }}
         <ArrowRight v-if="!creating" v-bind="iconMd" aria-hidden="true" />
