@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { SITE_ANALYTICS_PAGES } from '@voiceroom/shared/contracts/metrics';
 import { loadSiteAnalytics } from '../public/site-analytics-loader.js';
 import { publicPage, sourceBucket, startSiteAnalytics } from '../public/site-analytics/tracker.js';
-import { SITEMAP_PAGES } from '../src/site.ts';
+import { SITEMAP_PAGES, START_ROOM_HREF } from '../src/site.ts';
 
 test('only canonical public pages and coarse host categories are recognized', () => {
   assert.deepEqual(SITEMAP_PAGES.map(({ path }) => path).sort(), [...SITE_ANALYTICS_PAGES].sort());
@@ -23,8 +23,19 @@ test('only canonical public pages and coarse host categories are recognized', ()
 test('DNT and GPC prevent tracker loading and newly enabled GPC prevents sending a click', async (t) => {
   class Link {
     readonly attribute: string;
-    constructor(attribute: string) {
+    readonly url: URL;
+    constructor(attribute: string, href: string) {
       this.attribute = attribute;
+      this.url = new URL(href, location);
+    }
+    get origin() {
+      return this.url.origin;
+    }
+    get pathname() {
+      return this.url.pathname;
+    }
+    get search() {
+      return this.url.search;
     }
     closest() {
       return this;
@@ -39,9 +50,10 @@ test('DNT and GPC prevent tracker loading and newly enabled GPC prevents sending
     if (originalElement) Object.defineProperty(globalThis, 'Element', originalElement);
     else Reflect.deleteProperty(globalThis, 'Element');
   });
-  const click = (attribute: string) => {
-    const event = new Event('click', { cancelable: true });
-    Object.defineProperty(event, 'target', { value: new Link(attribute) });
+  const click = (attribute: string, href = '/', button = 0) => {
+    const event = new Event(button ? 'auxclick' : 'click', { cancelable: true });
+    Object.defineProperty(event, 'button', { value: button });
+    Object.defineProperty(event, 'target', { value: new Link(attribute, href) });
     assert.equal(document.dispatchEvent(event), true, 'the tracker lets the link navigate');
   };
   const requests: { input: string; options: RequestInit | undefined }[] = [];
@@ -82,11 +94,16 @@ test('DNT and GPC prevent tracker loading and newly enabled GPC prevents sending
   await loadSiteAnalytics(browser, load);
   click('data-build-link');
   click('data-browser-cta');
+  click('', START_ROOM_HREF);
+  click('', `${START_ROOM_HREF}&test=1`, 1);
+  click('', START_ROOM_HREF, 2);
+  click('', '/app');
+  click('', `https://elsewhere.test${START_ROOM_HREF}`);
   click('data-unrelated');
   browser.navigator.globalPrivacyControl = true;
   click('data-build-link');
-  assert.equal(requests.length, 3);
-  for (const [index, event] of ['pageview', 'download', 'open_in_browser'].entries()) {
+  assert.equal(requests.length, 5);
+  for (const [index, event] of ['pageview', 'download', 'open_in_browser', 'create_room', 'create_room'].entries()) {
     const request: (typeof requests)[number] | undefined = requests[index];
     assert.ok(request);
     assert.equal(request.input, '/site-analytics/collect');

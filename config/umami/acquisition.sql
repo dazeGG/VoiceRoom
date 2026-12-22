@@ -28,6 +28,11 @@ CREATE TABLE IF NOT EXISTS voice_room_analytics.frozen_acquisition (
   PRIMARY KEY (day, source)
 );
 
+-- Append these in the same order as live_acquisition for existing installations.
+ALTER TABLE voice_room_analytics.frozen_acquisition
+  ADD COLUMN IF NOT EXISTS create_room_clicks bigint NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS create_room_visits bigint NOT NULL DEFAULT 0;
+
 CREATE OR REPLACE VIEW voice_room_analytics.coverage AS
 SELECT tracking_since::text AS tracking_since FROM voice_room_analytics.site;
 
@@ -46,13 +51,14 @@ WITH events AS (
     END AS source
   FROM public.website_event event
   JOIN voice_room_analytics.site site ON site.website_id = event.website_id
-  WHERE event.event_type = 1 OR (event.event_type = 2 AND event.event_name IN ('download', 'open_in_browser'))
+  WHERE event.event_type = 1 OR (event.event_type = 2 AND event.event_name IN ('download', 'open_in_browser', 'create_room'))
 ), visits AS (
   SELECT day, visit_id,
     (array_agg(source ORDER BY (event_type = 1) DESC, created_at, event_id))[1] AS source,
     count(*) FILTER (WHERE event_type = 1) AS pageviews,
     count(*) FILTER (WHERE event_name = 'download') AS download_clicks,
-    count(*) FILTER (WHERE event_name = 'open_in_browser') AS browser_clicks
+    count(*) FILTER (WHERE event_name = 'open_in_browser') AS browser_clicks,
+    count(*) FILTER (WHERE event_name = 'create_room') AS create_room_clicks
   FROM events GROUP BY day, visit_id
 )
 SELECT day, source,
@@ -61,7 +67,9 @@ SELECT day, source,
   sum(download_clicks)::bigint AS download_clicks,
   count(*) FILTER (WHERE download_clicks > 0) AS download_visits,
   sum(browser_clicks)::bigint AS browser_clicks,
-  count(*) FILTER (WHERE browser_clicks > 0) AS browser_visits
+  count(*) FILTER (WHERE browser_clicks > 0) AS browser_visits,
+  sum(create_room_clicks)::bigint AS create_room_clicks,
+  count(*) FILTER (WHERE create_room_clicks > 0) AS create_room_visits
 FROM visits GROUP BY day, source;
 
 CREATE OR REPLACE VIEW voice_room_analytics.acquisition AS

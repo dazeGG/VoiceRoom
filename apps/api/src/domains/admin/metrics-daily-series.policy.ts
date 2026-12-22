@@ -6,6 +6,7 @@ type AcquisitionDayRow = {
   visits: string | number;
   download_clicks: string | number;
   browser_clicks: string | number;
+  create_room_clicks?: string | number | undefined;
 };
 
 /**
@@ -15,14 +16,21 @@ type AcquisitionDayRow = {
 export function acquisitionSeries(rows: readonly AcquisitionDayRow[], start: number, end: number) {
   const byDate = new Map<
     string,
-    { pageviews: number; visits: number; downloadClicks: number; browserClicks: number }
+    { pageviews: number; visits: number; downloadClicks: number; browserClicks: number; createRoomClicks: number }
   >();
   for (const row of rows) {
-    const day = byDate.get(row.moscow_day) ?? { pageviews: 0, visits: 0, downloadClicks: 0, browserClicks: 0 };
+    const day = byDate.get(row.moscow_day) ?? {
+      pageviews: 0,
+      visits: 0,
+      downloadClicks: 0,
+      browserClicks: 0,
+      createRoomClicks: 0
+    };
     day.pageviews += Number(row.pageviews);
     day.visits += Number(row.visits);
     day.downloadClicks += Number(row.download_clicks);
     day.browserClicks += Number(row.browser_clicks);
+    day.createRoomClicks += Number(row.create_room_clicks ?? 0);
     byDate.set(row.moscow_day, day);
   }
   return Array.from({ length: end - start + 1 }, (_, index) => {
@@ -33,7 +41,8 @@ export function acquisitionSeries(rows: readonly AcquisitionDayRow[], start: num
       pageviews: day?.pageviews ?? null,
       visits: day?.visits ?? null,
       downloadClicks: day?.downloadClicks ?? null,
-      browserClicks: day?.browserClicks ?? null
+      browserClicks: day?.browserClicks ?? null,
+      ...(rows[0]?.create_room_clicks !== undefined && { createRoomClicks: day?.createRoomClicks ?? null })
     };
   });
 }
