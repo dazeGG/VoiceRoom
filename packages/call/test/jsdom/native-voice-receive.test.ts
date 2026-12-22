@@ -1296,3 +1296,219 @@ test.each([true, false])('restored output requires fresh confirmation (new media
   expect(call.bridge.stop).toHaveBeenCalledTimes(progress ? 0 : 1);
   if (!progress) expect(audio.muted).toBe(false);
 });
+
+test('a slow start is judged by its own bound while Chromium stays audible', async () => {
+  const call = await loadReceive();
+  const starting = Promise.withResolvers<{ ok: true }>();
+  call.bridge.start.mockReturnValueOnce(starting.promise);
+  const audio = defined(call.elements.get('browser-mic'), 'browser microphone element');
+  await call.start();
+  // Longer than the playout window and the shell's own join deadline.
+  await vi.advanceTimersByTimeAsync(15_000);
+  expect(call.bridge.stop).not.toHaveBeenCalled();
+  expect(audio.muted).toBe(false);
+  expect(call.microphone.calls.enabled).toEqual([]);
+  starting.resolve({ ok: true });
+  await flush();
+  await call.probe();
+  await call.confirm();
+  expect(call.receiver.isNativeVoiceReceiving()).toBe(true);
+});
+
+test('a hung start still falls back, and the playout window opens only after its acknowledgement', async () => {
+  const call = await loadReceive();
+  call.bridge.start.mockReturnValueOnce(new Promise(() => {}));
+  const audio = defined(call.elements.get('browser-mic'), 'browser microphone element');
+  await call.start();
+  await vi.advanceTimersByTimeAsync(16_999);
+  expect(call.bridge.stop).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(call.receiver.nativeVoiceTelemetryForReport()).toEqual({ fallback: 'start_failed' });
+  expect(audio.muted).toBe(false);
+  expect(call.bridge.stop).toHaveBeenCalledTimes(1);
+});
+
+test('an acknowledged start without playout still stalls in one window', async () => {
+  const call = await loadReceive();
+  await call.start();
+  await vi.advanceTimersByTimeAsync(4_001);
+  expect(call.receiver.nativeVoiceTelemetryForReport()?.fallback).toBe('stats_stalled');
+});
+
+test('a reconnect uses its own deadline and playout gets a fresh window after it', async () => {
+  const call = await loadReceive();
+  await call.activate();
+  await vi.advanceTimersByTimeAsync(3_000);
+  call.emit({ kind: 'transport', state: 'reconnecting' });
+  // Samples that keep arriving without media, or draining the buffer, must not arm the playout window.
+  for (let second = 0; second < 7; second++) {
+    await vi.advanceTimersByTimeAsync(1_000);
+    call.stats(48_000 + Math.min(second, 1));
+  }
+  expect(call.bridge.stop).not.toHaveBeenCalled();
+  call.emit({ kind: 'transport', state: 'connected' });
+  await vi.advanceTimersByTimeAsync(3_500);
+  expect(call.bridge.stop).not.toHaveBeenCalled();
+  call.stats(96_000);
+  await vi.advanceTimersByTimeAsync(3_999);
+  expect(call.bridge.stop).not.toHaveBeenCalled();
+  // Media came back, so a later reconnect has its whole deadline again.
+  call.emit({ kind: 'transport', state: 'reconnecting' });
+  await vi.advanceTimersByTimeAsync(7_999);
+  expect(call.bridge.stop).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(call.receiver.nativeVoiceTelemetryForReport()?.fallback).toBe('transport_disconnected');
+  expect(call.microphone.calls.subscribed).toEqual([true]);
+  expect(call.microphone.calls.enabled).toEqual([false, true]);
+});
+
+test('a flapping transport without media cannot extend the reconnect deadline', async () => {
+  const call = await loadReceive();
+  await call.activate();
+  for (let flap = 0; flap < 3; flap++) {
+    call.emit({ kind: 'transport', state: 'reconnecting' });
+    await vi.advanceTimersByTimeAsync(1_500);
+    call.emit({ kind: 'transport', state: 'connected' });
+    await vi.advanceTimersByTimeAsync(1_500);
+  }
+  expect(call.receiver.isNativeVoiceReceiving()).toBe(true);
+  call.emit({ kind: 'transport', state: 'reconnecting' });
+  await flush();
+  expect(call.receiver.nativeVoiceTelemetryForReport()?.fallback).toBe('transport_disconnected');
+  expect(call.microphone.calls.enabled).toEqual([false, true]);
+});
+
+test('a disconnect during a reconnect shortens the wait and is not restarted by a repeat', async () => {
+  const call = await loadReceive();
+  await call.activate();
+  call.emit({ kind: 'transport', state: 'reconnecting' });
+  await vi.advanceTimersByTimeAsync(1_000);
+  call.emit({ kind: 'transport', state: 'disconnected' });
+  await vi.advanceTimersByTimeAsync(2_000);
+  call.emit({ kind: 'transport', state: 'disconnected' });
+  await vi.advanceTimersByTimeAsync(1_001);
+  expect(call.receiver.nativeVoiceTelemetryForReport()?.fallback).toBe('transport_disconnected');
+});
+
+test.each([
+  ['join-timeout', 'fault'],
+  ['join-failed', 'refusal'],
+  ['device-unavailable', 'refusal']
+] as const)('a start that failed with %s (%s) is readmitted only if the network caused it', async (code, shape) => {
+  const call = await loadReceive();
+  if (shape === 'refusal') call.bridge.start.mockResolvedValueOnce({ ok: false, code });
+  else call.bridge.start.mockReturnValueOnce(new Promise(() => {}));
+  await call.start();
+  if (shape === 'fault') call.emit({ kind: 'fault', code });
+  await flush();
+  const first = call.receiver.nativeVoiceTelemetryForReport();
+  expect(first?.fallback).toBe(shape === 'fault' ? 'helper_fault' : 'start_refused');
+  vi.spyOn(call.ports.transport.realtime, 'isConnected').mockReturnValue(true);
+  call.state.voiceConnection = 'connected';
+  call.receiver.resumeNativeVoiceAfterReconnect();
+  await flush();
+  expect(call.admit).toHaveBeenCalledTimes(code === 'device-unavailable' ? 1 : 2);
+  expect(call.receiver.nativeVoiceTelemetryForReport()?.fallback).toBe(first?.fallback);
+});
+
+/** Plays natively inside a healthy room recovery, then lets the media stop without a word. */
+async function stallNatively() {
+  const call = await loadReceive(2);
+  const room = await recoverRoom(call);
+  await call.activate();
+  const stall = () => vi.advanceTimersByTimeAsync(4_001);
+  const readmitted = async (expected: boolean) => {
+    await flush();
+    expect(call.admit).toHaveBeenCalledTimes(expected ? 2 : 1);
+    expect(call.receiver.nativeVoiceTelemetryForReport()?.fallback).toBe('stats_stalled');
+  };
+  const liveKitOutage = () => {
+    room.recovery.notifyLiveKitReconnecting();
+    room.recovery.notifyLiveKitReconciled();
+  };
+  const appOutage = (epoch: number) => {
+    room.connected.mockReturnValue(false);
+    room.recovery.notifyRoomAppConnection(false, epoch);
+    return () => {
+      room.connected.mockReturnValue(true);
+      room.recovery.notifyRoomAppConnection(true, epoch + 1);
+      room.snapshot(epoch + 1);
+    };
+  };
+  return { ...call, ...room, stall, readmitted, liveKitOutage, appOutage };
+}
+
+test('a stall followed by a LiveKit outage is readmitted once the room recovers', async () => {
+  const call = await stallNatively();
+  await call.stall();
+  await vi.advanceTimersByTimeAsync(15_000);
+  call.liveKitOutage();
+  await call.readmitted(true);
+});
+
+test('a stall followed by a late app socket loss is readmitted after that recovery', async () => {
+  const call = await stallNatively();
+  await call.stall();
+  await vi.advanceTimersByTimeAsync(55_000);
+  const restore = call.appOutage(1);
+  await vi.advanceTimersByTimeAsync(20_000);
+  await call.readmitted(false);
+  restore();
+  await call.readmitted(true);
+});
+
+test('a stall inside an outage already under way is readmitted', async () => {
+  const call = await stallNatively();
+  const restore = call.appOutage(1);
+  await call.stall();
+  restore();
+  await call.readmitted(true);
+});
+
+test('a stall with no outage near it stays on Chromium', async () => {
+  const call = await stallNatively();
+  await call.stall();
+  // Every accepted snapshot of a healthy room reports a recovery.
+  call.snapshot(1);
+  await call.readmitted(false);
+  await vi.advanceTimersByTimeAsync(10 * 60_000);
+  call.liveKitOutage();
+  await call.readmitted(false);
+  const restore = call.appOutage(1);
+  restore();
+  await call.readmitted(false);
+});
+
+test('an outage long before the stall does not excuse it', async () => {
+  const call = await stallNatively();
+  call.liveKitOutage();
+  // Audio carried on for a while after that reconnect.
+  for (let second = 1; second <= 20; second++) {
+    await vi.advanceTimersByTimeAsync(1_000);
+    call.stats(48_000 + second * 48_000);
+  }
+  await call.stall();
+  call.snapshot(1);
+  await call.readmitted(false);
+});
+
+test('a recovery that arrives too long after the stall does not readmit', async () => {
+  const call = await stallNatively();
+  await call.stall();
+  const restore = call.appOutage(1);
+  await vi.advanceTimersByTimeAsync(120_001);
+  restore();
+  await call.readmitted(false);
+});
+
+test('a helper fault is not readmitted by an outage', async () => {
+  const call = await loadReceive(2);
+  const room = await recoverRoom(call);
+  await call.activate();
+  call.emit({ kind: 'fault', code: 'output-not-rendering' });
+  await flush();
+  room.recovery.notifyLiveKitReconnecting();
+  room.recovery.notifyLiveKitReconciled();
+  await flush();
+  expect(call.admit).toHaveBeenCalledTimes(1);
+});
