@@ -75,6 +75,7 @@ export interface AdminView {
 export const TAB_VIEWS: Partial<Record<AdminTab, readonly AdminView[]>> = {
   acquisition: [
     { id: 'site', label: 'Сайт', permission: 'stats.view' },
+    { id: 'room-creation', label: 'Создание комнат', permission: 'stats.view' },
     { id: 'desktop', label: 'Desktop', permission: 'stats.view' },
     { id: 'funnel', label: 'Воронка', permission: 'stats.view' }
   ],

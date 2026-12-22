@@ -528,6 +528,14 @@ export interface MetricsRetentionWeeks {
   week: Timestamp;
 }
 
+export interface MetricsRoomCreationDays {
+  button: string;
+  count: Int8;
+  creator_kind: string;
+  day: Timestamp;
+  room_kind: string;
+}
+
 export interface MetricsRoomCreators {
   at: Timestamp;
   namespace: string | null;
@@ -1294,6 +1302,7 @@ export interface DB {
   metrics_person_milestones: MetricsPersonMilestones;
   metrics_registration_sources: MetricsRegistrationSources;
   metrics_retention_weeks: MetricsRetentionWeeks;
+  metrics_room_creation_days: MetricsRoomCreationDays;
   metrics_room_creators: MetricsRoomCreators;
   metrics_site_collection_transitions: MetricsSiteCollectionTransitions;
   metrics_strong_links: MetricsStrongLinks;

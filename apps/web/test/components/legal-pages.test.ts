@@ -152,7 +152,7 @@ test('the published policy describes the site tracker, privacy controls and eras
   const { container } = await renderWithApp(PrivacyPolicy);
   expect(screen.getByRole('heading', { name: 'Статистика публичного сайта' })).toBeTruthy();
   const text = container.textContent ?? '';
-  expect(text).toContain('нажатия «Скачать» и «Открыть в браузере»');
+  expect(text).toContain('нажатия кнопок создания комнаты, «Скачать» и «Открыть в браузере»');
   expect(text).toContain('Umami работает на нашем сервере в России');
   expect(text).toContain('Для статистики мы не ставим cookies');
   expect(text).toContain('Do Not Track (DNT) или Global Privacy Control (GPC)');

@@ -8,6 +8,9 @@ import { AcquisitionReport } from '@voiceroom/shared/contracts/metrics';
 import { createApiRuntime } from '../../../src/app/api-runtime.ts';
 import { calendarDate, DAY_MS, moscowDay, moscowMidnight } from '../../../src/domains/admin/metrics-calendar.policy.ts';
 import { runMigrations } from '../../../src/lib/migrate.ts';
+import { createSiteAcquisitionService } from '../../../src/domains/admin/site-acquisition.service.ts';
+import type { AcquisitionDatabase } from '../../../src/domains/admin/site-acquisition.repository.ts';
+import { createKysely, kyselyOn } from '../../../src/platform/db/kysely.ts';
 import { createTestDatabase } from '../../db-harness.ts';
 import { registerAccount, request, startApiServer } from '../../fakes/server-process.ts';
 import { rollBackThrough } from '../../migration-steps.ts';
@@ -20,6 +23,107 @@ const retentionUrl = process.env.TEST_UMAMI_RETENTION_DATABASE_URL;
 const skip = !process.env.TEST_DATABASE_URL || !endpoint || !ownerUrl || !readerUrl || !retentionUrl;
 const acquisitionSql = new URL('../../../../../config/umami/acquisition.sql', import.meta.url);
 const retentionSql = new URL('../../../../../config/umami/retain.sql', import.meta.url);
+
+test(
+  'acquisition SQL installs and upgrades in place while preserving a frozen day',
+  {
+    skip: !process.env.TEST_DATABASE_URL || !ownerUrl
+  },
+  async (t) => {
+    for (const upgrading of [false, true]) {
+      const { pool, cleanup } = await createTestDatabase(t, { empty: true });
+      t.after(cleanup);
+      const website = randomUUID();
+      const sql = readFileSync(acquisitionSql, 'utf8');
+      await pool.query(`
+      CREATE TABLE website_event (
+        event_id uuid PRIMARY KEY, website_id uuid NOT NULL, visit_id uuid NOT NULL,
+        created_at timestamptz NOT NULL, event_type int NOT NULL, event_name text, tag text
+      );
+      CREATE TABLE metrics_site_collection_transitions (at timestamptz NOT NULL, enabled boolean NOT NULL);
+    `);
+      const old = '2026-01-01';
+      const date = '2026-01-02';
+      const db = createKysely<AcquisitionDatabase>(pool);
+      const acquisition = createSiteAcquisitionService(
+        { can: async () => true },
+        () => db,
+        () => kyselyOn(pool),
+        () => Date.parse('2026-01-03T00:00:00Z')
+      );
+      if (upgrading) {
+        // The preceding schema's published column order and its frozen table.
+        await pool.query(`
+        CREATE SCHEMA voice_room_analytics;
+        CREATE TABLE voice_room_analytics.site (
+          singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+          website_id uuid NOT NULL UNIQUE,
+          tracking_since date NOT NULL
+        );
+        CREATE TABLE voice_room_analytics.frozen_day (
+          day date PRIMARY KEY, calculated_at timestamptz NOT NULL DEFAULT current_timestamp
+        );
+        CREATE TABLE voice_room_analytics.frozen_acquisition (
+          day date NOT NULL REFERENCES voice_room_analytics.frozen_day (day),
+          source text NOT NULL,
+          pageviews bigint NOT NULL, visits bigint NOT NULL,
+          download_clicks bigint NOT NULL, download_visits bigint NOT NULL,
+          browser_clicks bigint NOT NULL, browser_visits bigint NOT NULL,
+          PRIMARY KEY (day, source)
+        );
+        CREATE VIEW voice_room_analytics.coverage AS
+        SELECT tracking_since::text AS tracking_since FROM voice_room_analytics.site;
+        CREATE VIEW voice_room_analytics.live_acquisition AS
+        SELECT * FROM voice_room_analytics.frozen_acquisition WHERE false;
+        CREATE VIEW voice_room_analytics.acquisition AS
+        SELECT * FROM voice_room_analytics.frozen_acquisition
+        UNION ALL SELECT * FROM voice_room_analytics.live_acquisition;
+        INSERT INTO voice_room_analytics.frozen_day (day) VALUES ('2026-01-01');
+        INSERT INTO voice_room_analytics.frozen_acquisition VALUES ('2026-01-01', 'direct', 4, 3, 2, 1, 0, 0);
+      `);
+        await pool.query('INSERT INTO voice_room_analytics.site (website_id, tracking_since) VALUES ($1, $2)', [
+          website,
+          old
+        ]);
+        const oldReport = await acquisition('staff', { from: old, to: date });
+        assert.ok(oldReport?.available);
+        assert.equal(oldReport.pageviews, 4);
+        assert.equal(oldReport.createRoom, undefined);
+        assert.equal(oldReport.days?.[0]?.createRoomClicks, undefined);
+      }
+      await pool.query(sql);
+      if (!upgrading) {
+        await pool.query('INSERT INTO voice_room_analytics.site (website_id, tracking_since) VALUES ($1, $2)', [
+          website,
+          old
+        ]);
+      }
+      const visit = randomUUID();
+      await pool.query(
+        `
+      INSERT INTO website_event VALUES
+        ($1, $4, $5, '2026-01-01T22:00:00Z', 1, NULL, 'search'),
+        ($2, $4, $5, '2026-01-01T22:01:00Z', 2, 'create_room', 'other'),
+        ($3, $4, $5, '2026-01-01T22:02:00Z', 2, 'create_room', 'other')
+    `,
+        [randomUUID(), randomUUID(), randomUUID(), website, visit]
+      );
+      const liveReport = await acquisition('staff', { from: old, to: date });
+      assert.ok(liveReport?.available);
+      assert.deepEqual(liveReport.createRoom, { clicks: 2, visits: 1, rate: upgrading ? 0.25 : 1 });
+      assert.equal(liveReport.days?.[0]?.createRoomClicks, upgrading ? 0 : null);
+      assert.equal(liveReport.days?.[1]?.createRoomClicks, 2);
+      assert.equal(liveReport.sources.find(({ source }) => source === 'search')?.visits, 1);
+      const frozen = await pool.query<{ frozen: boolean }>(
+        "SELECT voice_room_analytics.retention_batch('2026-12-01T00:00:00Z') AS frozen"
+      );
+      assert.equal(frozen.rows[0]?.frozen, true);
+      await pool.query('DELETE FROM website_event');
+      await pool.query(sql);
+      assert.deepEqual(await acquisition('staff', { from: old, to: date }), liveReport);
+    }
+  }
+);
 
 test(
   'API startup and shutdown persist site collection transitions through rollback',
@@ -141,6 +245,8 @@ test(
       { ...event, event: 'download' },
       { ...event, event: 'download' },
       { ...event, event: 'open_in_browser' },
+      { ...event, page: '/', event: 'create_room' },
+      { ...event, page: '/screen-sharing', event: 'create_room' },
       { ...event, source: 'direct', visit: randomUUID() }
     ]) {
       const result = await collect(payload, {
@@ -212,6 +318,7 @@ test(
     assert.ok(first.days.slice(0, -1).every((day) => day.visits === null));
     assert.deepEqual(first.download, { clicks: 2, visits: 1, rate: 0.5 });
     assert.deepEqual(first.openInBrowser, { clicks: 1, visits: 1, rate: 0.5 });
+    assert.deepEqual(first.createRoom, { clicks: 2, visits: 1, rate: 0.5 });
     assert.deepEqual(
       first.sources.filter(({ visits }) => visits > 0),
       [
