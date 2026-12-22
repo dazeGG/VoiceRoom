@@ -20,6 +20,7 @@ import { createReportGate } from '../domains/admin/metrics-report-gate.service.t
 import { createMetricsReportService } from '../domains/admin/metrics-report.service.ts';
 import { createMetricsDesktopService } from '../domains/admin/metrics-desktop.service.ts';
 import { createSiteAcquisitionService } from '../domains/admin/site-acquisition.service.ts';
+import { createRoomCreationReport } from '../domains/admin/metrics-room-creation.service.ts';
 import { recordCollectionTransition } from '../domains/admin/site-acquisition.repository.ts';
 import { createSiteCollection } from '../domains/admin/site-collection.service.ts';
 import { createPeopleService } from '../domains/admin/people.service.ts';
@@ -508,6 +509,7 @@ export function createDomainServices(deps: DomainServiceDeps) {
       release: desktopReleaseService
     }),
     siteAcquisition,
+    roomCreation: createRoomCreationReport(staff, metricsDatabase),
     siteCollection,
     recordSiteCollectionStatus,
     people,
