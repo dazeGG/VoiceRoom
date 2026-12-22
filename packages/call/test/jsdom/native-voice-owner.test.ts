@@ -111,7 +111,7 @@ async function fixture() {
     setOwnerProcessing: vi.fn<NativeOwnerCommands['setOwnerProcessing']>(accept),
     listOwnerInputs: vi.fn<NativeOwnerCommands['listOwnerInputs']>(async () => []),
     setOwnerMic: vi.fn<NativeOwnerCommands['setOwnerMic']>(accept),
-    renewOwner: vi.fn(accept),
+    renewOwner: vi.fn<NativeOwnerCommands['renewOwner']>(accept),
     readOwnerMedia: vi.fn<NativeOwnerCommands['readOwnerMedia']>(async () => media),
     update: vi.fn<NativeVoiceBridge['update']>(accept),
     listOutputs: async () => [],
@@ -154,6 +154,7 @@ async function fixture() {
   const join = vi.fn();
   const requestResync = vi.fn(() => true);
   const reportPoll = vi.fn<CallTransport['realtime']['reportPoll']>();
+  const leave = vi.fn<CallTransport['realtime']['leave']>();
   let connection = { connected: true, epoch: 1 };
   let connectionChange: Parameters<CallTransport['realtime']['onStateChange']>[0] | undefined;
   ports.transport.realtime = {
@@ -171,7 +172,7 @@ async function fixture() {
     },
     updatePeer: vi.fn(),
     reportPoll,
-    leave: vi.fn(),
+    leave,
     subscribeRoom: (_id, h) => {
       event = h;
       return () => {};
@@ -258,6 +259,7 @@ async function fixture() {
     join,
     requestResync,
     reportPoll,
+    leave,
     ports,
     connectionState(connected: boolean, epoch: number) {
       connection = { connected, epoch };
@@ -586,7 +588,7 @@ test('a late native enable cannot reopen capture after PTT release during handov
   );
   expect(f.controls.beginPushToTalk()).toBe(true);
   f.controls.endPushToTalk({ immediate: true });
-  expect(f.bridge.stop).toHaveBeenCalledOnce();
+  expect(f.bridge.stopWithReason).toHaveBeenCalledOnce();
   confirm();
   await vi.advanceTimersByTimeAsync(0);
   expect(f.browser).toHaveBeenCalledOnce();
@@ -992,7 +994,7 @@ test('a WebSocket interruption cuts off capture and waits for the replacement se
   f.connectionState(false, 1);
   window.dispatchEvent(new Event('offline'));
   await vi.advanceTimersByTimeAsync(0);
-  expect(f.bridge.stop).toHaveBeenCalledWith({ callId: leaseId });
+  expect(f.bridge.stopWithReason).toHaveBeenCalledWith({ callId: leaseId, reason: 'realtime_disconnected' });
   expect(f.api.lease).not.toHaveBeenCalledWith('legacy', expect.anything());
   expect(f.browser).not.toHaveBeenCalled();
 
@@ -1037,7 +1039,7 @@ test('going online on the same socket requires a new roster before Chromium hand
   window.dispatchEvent(new Event('offline'));
   window.dispatchEvent(new Event('online'));
   await vi.advanceTimersByTimeAsync(0);
-  expect(f.bridge.stop).toHaveBeenCalledWith({ callId: leaseId });
+  expect(f.bridge.stopWithReason).toHaveBeenCalledWith({ callId: leaseId, reason: 'realtime_disconnected' });
   expect(f.requestResync).toHaveBeenCalledOnce();
   expect(f.api.lease).not.toHaveBeenCalledWith('legacy', expect.anything());
   f.snapshot('active', false);
@@ -1653,7 +1655,7 @@ test.each(['bus fault', 'seat revocation'] as const)(
           fenced = () => resolve({ ok: true, version: 2, leaseId, expiresAt: Date.now() });
         })
     );
-    f.bridge.stop.mockImplementationOnce(
+    f.bridge.stopWithReason.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           stopped = resolve;
@@ -1662,7 +1664,7 @@ test.each(['bus fault', 'seat revocation'] as const)(
     if (failure === 'bus fault') f.bus.mock.calls[0]?.[1]();
     else f.seat(false);
     expect(f.retire).toHaveBeenCalledOnce();
-    expect(f.bridge.stop).toHaveBeenCalledOnce();
+    expect(f.bridge.stopWithReason).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(0);
     expect(f.api.lease).not.toHaveBeenCalledWith('legacy', { ...member, leaseId });
     retired();
@@ -1698,7 +1700,7 @@ test('a refused first playout block fences the owner without opening the native 
   f.push.mockResolvedValueOnce({ ok: false, code: 'unavailable' });
   await f.startMixed();
   expect(f.bridge.setOwnerMic).not.toHaveBeenCalled();
-  expect(f.bridge.stop).toHaveBeenCalledOnce();
+  expect(f.bridge.stopWithReason).toHaveBeenCalledOnce();
   expect(f.api.lease).toHaveBeenLastCalledWith('legacy', { ...member, leaseId });
   expect(f.browser).toHaveBeenCalledOnce();
 });
@@ -1713,7 +1715,7 @@ test('a bus fault with unconfirmed child retirement and parent fence keeps brows
   f.api.status.mockRejectedValue(Error('Status unavailable'));
   f.bus.mock.calls[0]?.[1]();
   await vi.advanceTimersByTimeAsync(0);
-  expect(f.bridge.stop).toHaveBeenCalledOnce();
+  expect(f.bridge.stopWithReason).toHaveBeenCalledOnce();
   expect(f.api.lease).toHaveBeenLastCalledWith('legacy', { ...member, leaseId });
   expect(f.capture).not.toHaveBeenCalled();
   expect(f.browser).not.toHaveBeenCalled();
@@ -1887,4 +1889,163 @@ test('private calls, default preference and older shells do not negotiate an own
   f.bridge.getCapability.mockResolvedValue({ available: true, protocol: { major: 1, minor: 2 } });
   expect(await f.owner.probeNativeOwner()).toBeUndefined();
   expect(f.api.admit).not.toHaveBeenCalled();
+});
+
+async function report() {
+  return (await import('../../src/engine/services/native-voice-receive')).nativeVoiceTelemetryForReport();
+}
+
+test.each<[string, (f: Awaited<ReturnType<typeof fixture>>) => unknown, object]>([
+  [
+    'helper fault',
+    (f) => f.event({ kind: 'fault', callId: leaseId, code: 'output-not-rendering' }),
+    { fallback: 'helper_fault', code: 'output-not-rendering' }
+  ],
+  ['helper stop', (f) => f.event({ kind: 'stopped', callId: leaseId }), { fallback: 'helper_stopped' }],
+  [
+    'transport loss',
+    (f) => f.event({ kind: 'transport', callId: leaseId, state: 'reconnecting' }),
+    { fallback: 'transport_disconnected' }
+  ],
+  [
+    'lost output',
+    (f) =>
+      f.event({
+        kind: 'device',
+        callId: leaseId,
+        outputDeviceId: null,
+        effectiveOutputDeviceId: null,
+        defaultOutputDeviceId: null,
+        fallback: null,
+        muted: false
+      }),
+    { fallback: 'unsupported_output', cause: 'output_lost' }
+  ],
+  ['stalled playout', () => vi.advanceTimersByTimeAsync(4_500), { fallback: 'stats_stalled' }],
+  [
+    'refused microphone command',
+    (f) => {
+      f.bridge.setOwnerMic.mockResolvedValueOnce({ ok: false, code: 'device-lost' });
+      f.controls.toggleMicrophoneMuted();
+    },
+    { fallback: 'update_failed', cause: 'capture_failed', code: 'device-lost' }
+  ],
+  [
+    'refused processing command',
+    (f) => {
+      f.state.muted = true;
+      f.bridge.setOwnerProcessing.mockResolvedValueOnce({ ok: false, code: 'bad-payload' });
+      f.state.microphoneVolume = 50;
+    },
+    { fallback: 'update_failed', cause: 'processing_failed', code: 'bad-payload' }
+  ],
+  [
+    'unreachable renewal',
+    async (f) => {
+      f.api.lease.mockRejectedValueOnce(Error('offline'));
+      for (let second = 0; second < 20; second++) {
+        f.event(playoutSample(second, second * 50, second * 48_000));
+        await vi.advanceTimersByTimeAsync(1000);
+      }
+    },
+    { fallback: 'renewal_unreachable' }
+  ],
+  [
+    'refused helper renewal',
+    async (f) => {
+      f.bridge.renewOwner.mockResolvedValueOnce({ ok: false, code: 'session-stopped' });
+      for (let second = 0; second < 20; second++) {
+        f.event(playoutSample(second, second * 50, second * 48_000));
+        await vi.advanceTimersByTimeAsync(1000);
+      }
+    },
+    { fallback: 'admission_refused', cause: 'renewal_failed', code: 'session-stopped' }
+  ],
+  ['seat revocation', (f) => f.owner.revokeOwnerSeat(generation), { fallback: 'admission_revoked' }],
+  [
+    'lost realtime connection',
+    (f) => f.connectionState(false, 1),
+    { fallback: 'transport_disconnected', cause: 'realtime_disconnected' }
+  ]
+])('a %s reports why the owner fell back', async (_name, fail, expected) => {
+  const f = await fixture();
+  await f.start();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(await report()).toEqual({ started: true, handedOff: true });
+  await fail(f);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(await report()).toEqual({ started: true, handedOff: true, ...expected });
+});
+
+test.each<[string, (f: Awaited<ReturnType<typeof fixture>>) => unknown]>([
+  ['a settings change', (f) => (f.state.microphoneVolume = 150)],
+  ['video', (f) => f.owner.requireBrowserMedia()],
+  [
+    'turning the preference off',
+    (f) => {
+      f.ports.platform.desktop.nativeVoicePreference = 'off';
+      f.owner.revokeOwnerSeat(generation);
+    }
+  ]
+])('%s moves to the browser without reporting a failure', async (_name, act) => {
+  const f = await fixture();
+  await f.start();
+  await act(f);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.browser).toHaveBeenCalledOnce();
+  expect(await report()).toEqual({ started: true, handedOff: true });
+});
+
+test.each<[string, (f: Awaited<ReturnType<typeof fixture>>) => unknown, object]>([
+  [
+    'refused admission',
+    (f) => {
+      vi.spyOn(f.ports.transport, 'failure').mockReturnValue({
+        code: 'native_voice_capacity',
+        status: 409,
+        message: ''
+      });
+      f.api.admit.mockRejectedValueOnce(Error('refused'));
+      f.api.status.mockResolvedValue({ ok: true, version: 2, phase: 'none', leaseId: null, operationId: null });
+    },
+    { fallback: 'admission_refused', code: 'native_voice_capacity' }
+  ],
+  [
+    'refused helper start',
+    (f) => f.bridge.startOwner.mockResolvedValueOnce({ ok: false, code: 'join-failed' }),
+    { fallback: 'start_refused', code: 'join-failed' }
+  ]
+])('a %s during entry is reported', async (_name, arrange, expected) => {
+  const f = await fixture();
+  arrange(f);
+  await f.start();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(await report()).toEqual(expected);
+});
+
+test('the first cause survives its consequences, is sent with the leave, and ends with the call', async () => {
+  const f = await fixture();
+  await f.start();
+  await vi.advanceTimersByTimeAsync(0);
+  f.event({ kind: 'transport', callId: leaseId, state: 'disconnected' });
+  f.event({ kind: 'fault', callId: leaseId, code: 'helper-exited' });
+  f.connectionState(false, 1);
+  await vi.advanceTimersByTimeAsync(0);
+  expect((await report())?.fallback).toBe('transport_disconnected');
+  expect((await report())?.code).toBeUndefined();
+  f.room.leaveRoom();
+  expect(f.leave.mock.lastCall?.[0].nativeVoice?.fallback).toBe('transport_disconnected');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(await report()).toBeUndefined();
+});
+
+test('a stop that fails with its reason is repeated without it before the browser opens', async () => {
+  const f = await fixture();
+  await f.start();
+  f.bridge.stopWithReason.mockRejectedValueOnce(Error('bad-payload'));
+  f.event({ kind: 'fault', callId: leaseId, code: 'helper-exited' });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.bridge.stopWithReason).toHaveBeenCalledWith({ callId: leaseId, reason: 'helper_fault' });
+  expect(f.bridge.stop).toHaveBeenCalledWith({ callId: leaseId });
+  expect(f.browser).toHaveBeenCalledOnce();
 });

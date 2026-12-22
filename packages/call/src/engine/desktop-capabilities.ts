@@ -1,5 +1,5 @@
 import type { PrivateBridge } from './native-private-api';
-import type { NativeVoiceFallbackReason, NativeVoicePreference } from '@voiceroom/shared/contracts/admission';
+import type { NativeVoiceFailureReason, NativeVoicePreference } from '@voiceroom/shared/contracts/admission';
 import type { HotkeyBinding } from '@voiceroom/ui-kit/hotkey';
 import type { NoiseMode } from './core/config';
 import type { CallE2eeState, DesktopCaptureSource, DesktopPickerSelection } from './core/types';
@@ -145,7 +145,7 @@ export interface NativeVoiceBridge extends Partial<NativeOwnerCommands>, Partial
     masterVolume?: number;
   }): Promise<NativeVoiceResult>;
   stop(input: { callId: string }): Promise<void>;
-  stopWithReason?(input: { callId: string; reason: NativeVoiceFallbackReason }): Promise<void>;
+  stopWithReason?(input: { callId: string; reason: NativeVoiceFailureReason }): Promise<void>;
   onEvent(handler: (event: NativeVoiceEvent) => void): () => void;
 }
 

@@ -1143,6 +1143,7 @@ export interface Users {
 export interface VoiceCallEvents {
   at: Timestamp;
   kind: string;
+  native_fallback_code: string | null;
   native_fallback_reason: string | null;
   relief_kind: string | null;
   relief_outcome: string | null;

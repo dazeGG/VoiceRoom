@@ -70,6 +70,30 @@ export const NativeVoiceFallbackReason = Type.Union([
   Type.Literal('renewal_unreachable')
 ]);
 export type NativeVoiceFallbackReason = Static<typeof NativeVoiceFallbackReason>;
+/**
+ * Owner-mode reasons the reason union above cannot name. An API rejects a whole poll or leave over an
+ * unknown enum value and strips unknown properties, so these travel beside it, in `cause`.
+ */
+export const NativeVoiceOwnerFallbackCause = Type.Union([
+  Type.Literal('capture_failed'),
+  Type.Literal('capture_interrupted'),
+  Type.Literal('media_failed'),
+  Type.Literal('output_lost'),
+  Type.Literal('ownership_lost'),
+  Type.Literal('processing_failed'),
+  Type.Literal('realtime_disconnected'),
+  Type.Literal('renewal_failed'),
+  Type.Literal('snapshot_failed')
+]);
+export type NativeVoiceOwnerFallbackCause = Static<typeof NativeVoiceOwnerFallbackCause>;
+/** What the server stores and staff read. */
+export const NativeVoiceFailureReason = Type.Union([
+  ...NativeVoiceFallbackReason.anyOf,
+  ...NativeVoiceOwnerFallbackCause.anyOf
+]);
+export type NativeVoiceFailureReason = Static<typeof NativeVoiceFailureReason>;
+/** A helper's public code, never its message. */
+export const NativeVoiceFailureCode = Type.String({ pattern: '^[A-Za-z0-9_-]{1,64}$' });
 
 export const NativeVoiceGeneration = Type.String({ pattern: '^[0-9a-f]{32}$' });
 const NativeVoiceLeaseId = Type.String({ pattern: '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' });

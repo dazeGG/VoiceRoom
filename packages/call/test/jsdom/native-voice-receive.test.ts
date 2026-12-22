@@ -846,6 +846,20 @@ test('an unsupported device restores browser forwarding after the helper stops',
   expect(call.logger.warn).toHaveBeenCalledWith('native receive fallback', { reason: 'unsupported_output' });
 });
 
+test('a helper fault is reported with its safe code, and later faults do not replace it', async () => {
+  const call = await loadReceive();
+  await call.activate();
+  call.emit({ kind: 'fault', code: 'output-not-rendering' });
+  await flush();
+  call.receiver.setNativeVoiceCapability({ ...capability, stage: 'off' });
+  expect(call.receiver.nativeVoiceTelemetryForReport()).toEqual({
+    started: true,
+    handedOff: true,
+    fallback: 'helper_fault',
+    code: 'output-not-rendering'
+  });
+});
+
 test('fallback while deafened restores the browser microphone element and meter on undeafen', async () => {
   const call = await loadReceive();
   await call.activate();

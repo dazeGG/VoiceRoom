@@ -499,7 +499,8 @@ test('over HTTP a call is for staff only, and an unknown one is not found', { sk
         { at: start + 1, kind: 'relieved_ns' },
         { at: start + 2, kind: 'relief', reliefKind: 'screen', outcome: 'failed' },
         { at: start + 3, kind: 'native_fallback', reason: 'helper_fault' },
-        { at: start + 4, kind: 'native_fallback', reason: 'renewal_unreachable' }
+        { at: start + 4, kind: 'native_fallback', reason: 'renewal_unreachable' },
+        { at: start + 5, kind: 'native_fallback', reason: 'output_lost', code: 'device-lost' }
       ]
     }
   ]);
@@ -546,7 +547,27 @@ test('over HTTP a call is for staff only, and an unknown one is not found', { sk
     native.body.events?.filter((event) => event.kind === 'native_fallback'),
     [
       { at: start + 3, stayId: callId, kind: 'native_fallback', nativeFallback: 'helper_fault' },
-      { at: start + 4, stayId: callId, kind: 'native_fallback' }
+      { at: start + 4, stayId: callId, kind: 'native_fallback' },
+      { at: start + 5, stayId: callId, kind: 'native_fallback' }
+    ]
+  );
+  const precise = await request(
+    socketPath,
+    { pathname: `${pathname}?relief=1&nativeVoice=1&nativeReasons=2`, cookie: admin },
+    RoomCallDetail
+  );
+  assert.deepEqual(
+    precise.body.events?.filter((event) => event.kind === 'native_fallback'),
+    [
+      { at: start + 3, stayId: callId, kind: 'native_fallback', nativeFallback: 'helper_fault' },
+      { at: start + 4, stayId: callId, kind: 'native_fallback', nativeFallback: 'renewal_unreachable' },
+      {
+        at: start + 5,
+        stayId: callId,
+        kind: 'native_fallback',
+        nativeFallback: 'output_lost',
+        nativeFallbackCode: 'device-lost'
+      }
     ]
   );
 
@@ -566,6 +587,24 @@ test('over HTTP a call is for staff only, and an unknown one is not found', { sk
   assert.equal(rooms.status, 200);
   assert.deepEqual(rooms.body.counts, { all: 0, active: 0, trouble: 0, quiet: 0 });
   assert.equal((await request(socketPath, { pathname: '/api/admin/rooms/static', cookie: alice })).status, 403);
+});
+
+test('native fallback code migration rolls back and forward and keeps the reasons', { skip }, async (t) => {
+  const { cleanup, databaseUrl, pool } = await createTestDatabase(t);
+  t.after(cleanup);
+  await pool.query('INSERT INTO voice_sessions (joined_at, left_at) VALUES ($1, $1)', [new Date(NOW - HOUR)]);
+  await pool.query(`INSERT INTO voice_call_events (stay_id, at, kind, native_fallback_reason, native_fallback_code)
+    SELECT id, joined_at, 'native_fallback', 'capture_failed', 'device-lost' FROM voice_sessions`);
+  await rollBackThrough(databaseUrl, '20261222090000_add_native_fallback_code');
+  assert.deepEqual((await pool.query<object>('SELECT native_fallback_reason FROM voice_call_events')).rows, [
+    { native_fallback_reason: 'capture_failed' }
+  ]);
+  await assert.rejects(pool.query('SELECT native_fallback_code FROM voice_call_events'), /native_fallback_code/);
+  await runMigrations({ databaseUrl, logger: SILENT });
+  assert.deepEqual(
+    (await pool.query<object>('SELECT native_fallback_reason, native_fallback_code FROM voice_call_events')).rows,
+    [{ native_fallback_reason: 'capture_failed', native_fallback_code: null }]
+  );
 });
 
 test(

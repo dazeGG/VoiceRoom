@@ -1,4 +1,4 @@
-import type { RoomSnapshot, NativeVoiceCompanions, NativeVoiceTelemetry } from '@voiceroom/shared/contracts/realtime';
+import type { RoomSnapshot, NativeVoiceCompanions } from '@voiceroom/shared/contracts/realtime';
 import type { NativeVoiceAdmissionBody, NativeVoiceFallbackReason } from '@voiceroom/shared/contracts/admission';
 import { isLiveKitOnlyIdentity } from '@voiceroom/shared/validation';
 import { mediaOwnerIdentity, mediaPeerId } from '../core/media-owners';
@@ -11,6 +11,13 @@ import {
   getStoredMasterVolume
 } from '../core/settings';
 import { createLogger } from '../diagnostics';
+import {
+  noteNativeVoiceFailure,
+  noteNativeVoiceHandedOff,
+  noteNativeVoiceStarted,
+  resetNativeVoiceTelemetry,
+  safeNativeVoiceCode
+} from '../core/native-voice-telemetry';
 import type { NativeVoiceBridge, NativeVoiceEvent, NativeVoiceStats } from '../desktop-capabilities';
 import { getInstalledCallPorts } from '../ports';
 import { detachMeter } from '../media/meters';
@@ -83,14 +90,10 @@ let fallbackReason: NativeVoiceFallbackReason | 'unavailable' | undefined;
 let readmissions = 0;
 let reconnectRequested = false;
 let mediaReplacementPending = false;
-let telemetry: NativeVoiceTelemetry | undefined;
 
+export { nativeVoiceTelemetryForReport } from '../core/native-voice-telemetry';
 export function isNativeVoiceReceiving(): boolean {
   return nativeReceiveRoute.active;
-}
-
-export function nativeVoiceTelemetryForReport(): NativeVoiceTelemetry | undefined {
-  return telemetry;
 }
 
 export function takeNativeVoiceDeltas(): VoiceDeltas | undefined {
@@ -356,7 +359,7 @@ async function startReceive(
       fallback(current, 'start_refused');
       return;
     }
-    telemetry = { ...telemetry, started: true };
+    noteNativeVoiceStarted();
     current.applied = settings;
     await reconcile(current);
   } catch {
@@ -551,7 +554,7 @@ function finishHandoff(current: ReceiveSession): void {
   current.phase = 'active';
   try {
     suspendBrowserVoice();
-    telemetry = { ...telemetry, handedOff: true };
+    noteNativeVoiceHandedOff();
   } catch {
     fallback(current, 'handoff_failed');
   } finally {
@@ -689,8 +692,9 @@ function suspendBrowserVoice(): void {
 
 function noteFallback(reason: NativeVoiceFallbackReason, code?: string): void {
   fallbackReason = reason;
-  telemetry = { ...telemetry, fallback: reason };
-  log.warn('native receive fallback', { reason, ...(code && /^[\w-]{1,64}$/.test(code) ? { code } : {}) });
+  noteNativeVoiceFailure(reason, code);
+  const safe = safeNativeVoiceCode(code);
+  log.warn('native receive fallback', { reason, ...(safe && { code: safe }) });
 }
 
 function dispose(current: ReceiveSession): void {
@@ -782,7 +786,7 @@ export function resetNativeVoiceReceive(): void {
   readmissions = 0;
   reconnectRequested = false;
   mediaReplacementPending = false;
-  telemetry = undefined;
+  resetNativeVoiceTelemetry();
   restoring = undefined;
   setNativeReceiveRouteActive(false);
   setBrowserVoiceHandoffMuted(false);

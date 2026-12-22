@@ -4,7 +4,7 @@ import {
   resetNativePrivateCall,
   requirePrivateBrowserMedia
 } from './native-private-call';
-import type { NativeVoiceOwnerStatusRequest, NativeVoiceFallbackReason } from '@voiceroom/shared/contracts/admission';
+import type { NativeVoiceOwnerStatusRequest, NativeVoiceFailureReason } from '@voiceroom/shared/contracts/admission';
 import type { Room } from 'livekit-client';
 import type { NativeOwnerMedia, OwnerMediaSource } from './native-owner-media';
 import { NativeOwnerRawVideo, supportsRawVideoCapture } from './native-owner-raw-video';
@@ -41,12 +41,21 @@ import type {
   OwnerMediaSnapshot
 } from '../desktop-capabilities';
 import { getInstalledCallPorts } from '../ports';
+import {
+  noteNativeVoiceFailure,
+  noteNativeVoiceHandedOff,
+  noteNativeVoiceStarted,
+  safeNativeVoiceCode
+} from '../core/native-voice-telemetry';
+import { createLogger } from '../diagnostics';
 import { setParticipantSpeaking } from '../room/participants';
 import { ExclusivePlayoutWatch } from '../media/native-playout-watch';
 import { beginOwnerPlayout, observeOwnerPlayout, endOwnerPlayout } from '../media/native-playout-stats';
 import type { CallTransport, RunNativeHandoff } from '../transport';
 
 export type OwnerHandoffReason = 'profile' | 'media' | 'connection';
+const log = createLogger('room:native-owner');
+type Failure = { reason: NativeVoiceFailureReason; code?: unknown };
 type Capability = RoomSnapshot['nativeVoice'];
 type Bridge = NativeVoiceBridge & NativeOwnerCommands;
 type Api = NonNullable<CallTransport['nativeOwner']>;
@@ -120,6 +129,33 @@ let latestSeat: Capability;
 let seatListener: ((cap: Capability) => void) | undefined;
 let browserOnly = false;
 
+/** A seat the server took back is a failure, unless the user turned native voice off. */
+function seatLost(): Failure | undefined {
+  return getInstalledCallPorts()?.platform.desktop.nativeVoicePreference === 'off'
+    ? undefined
+    : { reason: 'admission_revoked' };
+}
+
+function errorCode(error: unknown): unknown {
+  return typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
+}
+
+/** A refused command, keeping the helper's code for the report. */
+function refused(message: string, result: unknown): Error {
+  return Object.assign(Error(message), { code: errorCode(result) });
+}
+
+/** The server said no, or could not be heard. */
+function admissionFailure(error: unknown): Failure {
+  try {
+    const failure = getInstalledCallPorts()?.transport.failure(error);
+    if (failure && failure.status >= 400 && failure.code) return { reason: 'admission_refused', code: failure.code };
+  } catch {
+    // Classifying must not stop the fallback that asked for it.
+  }
+  return { reason: 'admission_unreachable' };
+}
+
 export function hasNativeOwner(): boolean {
   return !!owner || hasNativePrivateCall();
 }
@@ -155,12 +191,12 @@ export function applyOwnerSeat(cap: Capability): void {
       cap.generation !== owner.seat.generation ||
       (owner.mixed && !cap.mixedV1))
   )
-    void owner.fallback();
+    void owner.fallback('connection', seatLost());
 }
 
 export function revokeOwnerSeat(generation: string): void {
   if (latestSeat?.generation === generation) latestSeat = undefined;
-  if (owner?.seat.generation === generation) void owner.fallback();
+  if (owner?.seat.generation === generation) void owner.fallback('connection', seatLost());
 }
 
 export function resetNativeOwner(): void {
@@ -214,7 +250,10 @@ export function stopOwnerRawVideo(source: NativeRawVideoProfile['source']): Prom
 }
 
 export function requireBrowserMedia(reason: OwnerHandoffReason = 'media'): Promise<boolean> | undefined {
-  return owner?.fallback(reason) ?? requirePrivateBrowserMedia();
+  return (
+    owner?.fallback(reason, reason === 'connection' ? { reason: 'realtime_disconnected' } : undefined) ??
+    requirePrivateBrowserMedia()
+  );
 }
 
 export function connectNativeOwner(
@@ -297,8 +336,10 @@ class OwnerSession {
   private browserPlayout?: Promise<Awaited<ReturnType<typeof beginOwnerBrowserPlayout>>>;
   private mediaRetired?: Promise<boolean>;
   private readonly playout = new ExclusivePlayoutWatch(() => {
-    void this.fallback('connection', 'stats_stalled');
+    void this.fallback('connection', { reason: 'stats_stalled' });
   });
+  /** What a failure of the running start step means; API steps are classified by their error. */
+  private startStep: NativeVoiceFailureReason | 'admission' = 'start_failed';
   private readonly noiseMode = resolveNoiseMode(state.noiseMode, state.autoNoiseRelieved);
   private appliedProcessing = '';
   private lastClosedSequence = 0;
@@ -401,7 +442,8 @@ class OwnerSession {
     const target = demand ? JSON.stringify(sources) : 'idle';
     if (this.mediaTransition?.target !== target) {
       const result = demand ? this.companion.ensure(sources) : this.companion.idle();
-      this.mediaTransition = { target, done: result.then((ok) => (ok ? this.current : this.fallback('media'))) };
+      const done = result.then((ok) => (ok ? this.current : this.fallback('media', { reason: 'media_failed' })));
+      this.mediaTransition = { target, done };
     }
     return this.mediaTransition;
   }
@@ -435,8 +477,12 @@ class OwnerSession {
     this.init = this.start();
     try {
       await this.init;
-    } catch {
-      if (owner === this) return this.fallback();
+    } catch (error) {
+      if (owner === this)
+        return this.fallback(
+          'connection',
+          this.startStep === 'admission' ? admissionFailure(error) : { reason: this.startStep, code: errorCode(error) }
+        );
     }
     return this.switching ?? this.current;
   }
@@ -470,6 +516,7 @@ class OwnerSession {
       return;
     }
     this.requested = true;
+    this.startStep = 'admission';
     const grant = await api
       .admit({
         ...this.seat,
@@ -486,6 +533,7 @@ class OwnerSession {
             (failure.status === 429 && failure.code === 'rate_limited'));
         throw error;
       });
+    this.startStep = 'admission_refused';
     if (
       grant.operationId !== this.operationId ||
       grant.generation !== this.seat.generation ||
@@ -494,6 +542,7 @@ class OwnerSession {
       throw Error('Invalid owner admission');
     this.leaseId = grant.leaseId;
     if (!this.current) return;
+    this.startStep = 'admission_expired';
     if (grant.expiresAt <= Date.now()) throw Error('Owner lease expired');
     if (!this.compatible()) return;
     this.detach = bridge.onEvent((event) => {
@@ -505,16 +554,19 @@ class OwnerSession {
       }
       if (event.kind === 'fault' || event.kind === 'stopped') {
         this.hardMute();
-        void this.fallback();
+        void this.fallback(
+          'connection',
+          event.kind === 'fault' ? { reason: 'helper_fault', code: event.code } : { reason: 'helper_stopped' }
+        );
         return;
       }
-      if (
-        (event.kind === 'transport' && event.state !== 'connected') ||
-        (event.kind === 'device' && !state.outputMuted && !event.effectiveOutputDeviceId)
-      )
-        void this.fallback();
+      if (event.kind === 'transport' && event.state !== 'connected')
+        void this.fallback('connection', { reason: 'transport_disconnected' });
+      if (event.kind === 'device' && !state.outputMuted && !event.effectiveOutputDeviceId)
+        void this.fallback('connection', { reason: 'output_lost' });
     });
     this.started = true;
+    this.startStep = 'start_failed';
     const joined = await bridge.startOwner({
       ...this.call,
       token: grant.token,
@@ -531,7 +583,10 @@ class OwnerSession {
       await bridge.stop({ callId: this.leaseId });
       return;
     }
-    if (!joined.ok) throw Error('Owner start refused');
+    this.startStep = 'start_refused';
+    if (!joined.ok) throw refused('Owner start refused', joined);
+    noteNativeVoiceStarted();
+    this.startStep = 'start_failed';
     if (label !== null) {
       const inputs = await bridge.listOwnerInputs(this.call);
       if (!this.current) return;
@@ -547,24 +602,31 @@ class OwnerSession {
       }
       this.endpoint = matches[0].id;
     }
+    this.startStep = 'snapshot_failed';
     await this.read();
     if (!this.current) return;
+    this.startStep = 'admission';
     const ack = await api.lease('activate', { ...this.seat, leaseId: this.leaseId });
     if (!this.current) return;
+    this.startStep = 'admission_refused';
     if (ack.leaseId !== this.leaseId || ack.expiresAt <= Date.now()) throw Error('Owner activation refused');
     if (!this.compatible()) return;
     const settings = processing(this.candidate.modes ? this.noiseMode : undefined);
+    this.startStep = 'processing_failed';
     const configured = await bridge.setOwnerProcessing({ ...this.call, ...settings }).catch(() => undefined);
     if (!this.current) return;
     if (!configured?.ok) {
       this.hardMute();
-      throw Error('Owner processing refused');
+      throw refused('Owner processing refused', configured);
     }
     this.appliedProcessing = JSON.stringify(settings);
     if (!this.compatible()) return;
+    this.startStep = 'start_failed';
     const armed = await bridge.armOwner({ ...this.call, expiresAt: ack.expiresAt });
     if (!this.current) return;
-    if (!armed.ok) throw Error('Owner arm refused');
+    this.startStep = 'start_refused';
+    if (!armed.ok) throw refused('Owner arm refused', armed);
+    this.startStep = 'media_failed';
     if (this.mixed) {
       if (!bridge.pushOwnerPlayout || !api.media) throw Error('Mixed media unavailable');
       // The helper is armed but physical input remains closed until the render
@@ -577,7 +639,7 @@ class OwnerSession {
           return this.current && result.ok;
         },
         () => {
-          if (this.current) void this.fallback('media');
+          if (this.current) void this.fallback('media', { reason: 'media_failed' });
         }
       );
       await this.browserPlayout;
@@ -597,13 +659,15 @@ class OwnerSession {
         },
         () => this.current,
         () => {
-          if (this.current) void this.fallback('media');
+          if (this.current) void this.fallback('media', { reason: 'media_failed' });
         },
         api.media,
         { bind: bindMixedMediaReceiver, sync: syncLiveKitParticipants }
       );
     }
     this.armed = true;
+    noteNativeVoiceHandedOff();
+    this.startStep = 'start_failed';
     const send = bridge.ownerRawVideo?.bind(bridge);
     const authorize = api.rawVideo?.bind(api);
     if (this.mixed && this.candidate.rawVideo && joined.rawVideoVersion === 1 && send && authorize) {
@@ -622,11 +686,11 @@ class OwnerSession {
             const status = getInstalledCallPorts()?.transport.failure(error)?.status;
             if (source && (status === 403 || status === 404 || status === 409)) return false;
           }
-          if (this.current) void this.fallback('media');
+          if (this.current) void this.fallback('media', { reason: 'media_failed' });
           return false;
         },
         () => {
-          if (this.current) void this.fallback('media');
+          if (this.current) void this.fallback('media', { reason: 'media_failed' });
         },
         joined.rawVideoDemandVersion === 1
       );
@@ -660,25 +724,44 @@ class OwnerSession {
 
   private schedule(expiry: number) {
     clearTimeout(this.expires);
-    this.expires = setTimeout(() => void this.fallback(), Math.max(0, expiry - Date.now()));
-    this.timer = setTimeout(() => void this.renew().catch(() => this.fallback()), 20_000);
+    this.expires = setTimeout(
+      () => void this.fallback('connection', { reason: 'admission_expired' }),
+      Math.max(0, expiry - Date.now())
+    );
+    this.timer = setTimeout(() => void this.renew(), 20_000);
   }
 
   private async renew() {
-    const ack = await this.candidate.api.lease('renew', { ...this.seat, leaseId: this.leaseId });
-    if (!this.current) return;
-    if (ack.leaseId !== this.leaseId || ack.expiresAt <= Date.now()) throw Error('Owner lease expired');
-    const result = await this.candidate.bridge.renewOwner({ ...this.call, expiresAt: ack.expiresAt });
-    if (!this.current) return;
-    if (!result.ok) throw Error('Owner renewal refused');
-    this.schedule(ack.expiresAt);
+    let step: 'server' | 'lease' | 'helper' = 'server';
+    try {
+      const ack = await this.candidate.api.lease('renew', { ...this.seat, leaseId: this.leaseId });
+      if (!this.current) return;
+      step = 'lease';
+      if (ack.leaseId !== this.leaseId || ack.expiresAt <= Date.now()) throw Error('Owner lease expired');
+      step = 'helper';
+      const result = await this.candidate.bridge.renewOwner({ ...this.call, expiresAt: ack.expiresAt });
+      if (!this.current) return;
+      if (!result.ok) throw refused('Owner renewal refused', result);
+      this.schedule(ack.expiresAt);
+    } catch (error) {
+      const server = step === 'server' ? admissionFailure(error) : undefined;
+      void this.fallback(
+        'connection',
+        server
+          ? { ...server, reason: server.reason === 'admission_unreachable' ? 'renewal_unreachable' : server.reason }
+          : step === 'lease'
+            ? { reason: 'admission_refused' }
+            : { reason: 'renewal_failed', code: errorCode(error) }
+      );
+    }
   }
 
   private receive(snapshot: OwnerMediaSnapshot) {
     if (snapshot.generation !== this.seat.generation || snapshot.sequence <= (this.media?.sequence ?? 0)) return;
     if (!this.media || this.reading || snapshot.sequence !== this.media.sequence + 1) {
       if (!this.buffered || snapshot.sequence > this.buffered.sequence) this.buffered = snapshot;
-      if (this.media && !this.reading) void this.read().catch(() => this.fallback());
+      if (this.media && !this.reading)
+        void this.read().catch(() => this.fallback('connection', { reason: 'snapshot_failed' }));
       return;
     }
     this.media = snapshot;
@@ -712,7 +795,7 @@ class OwnerSession {
     const canonical = mediaOwnerIdentity(this.seat.peerId);
     if (canonical === nativeVoiceOwnerIdentity(this.seat.peerId, this.leaseId)) this.mapped = true;
     else if (this.mapped || canonical !== this.seat.peerId) {
-      void this.fallback();
+      void this.fallback('connection', { reason: 'ownership_lost' });
       return;
     }
     const tracks: string[] = [];
@@ -775,9 +858,9 @@ class OwnerSession {
       void this.candidate.bridge
         .update({ callId: this.leaseId, ...settings })
         .then((r) => {
-          if (!r.ok && this.current) void this.fallback();
+          if (!r.ok && this.current) void this.fallback('connection', { reason: 'update_refused', code: errorCode(r) });
         })
-        .catch(() => this.fallback());
+        .catch(() => this.fallback('connection', { reason: 'update_failed' }));
     }
     this.syncCapture();
   }
@@ -799,7 +882,7 @@ class OwnerSession {
     this.showLocalLevel(enabled && this.mic === true && !this.micPending);
     if (this.configuring) return;
     if (this.micPending) {
-      if (this.mic && !enabled) void this.fallback();
+      if (this.mic && !enabled) void this.fallback('connection', { reason: 'capture_interrupted' });
       return;
     }
     const configure = needsProcessing && this.mic !== true;
@@ -826,7 +909,7 @@ class OwnerSession {
         });
     this.micAcknowledged = receipt
       .then((result) => {
-        if (!result.ok) throw Error('Owner capture command refused');
+        if (!result.ok) throw refused('Owner capture command refused', result);
         this.configuring = false;
         this.micPending = false;
         this.micAcknowledged = undefined;
@@ -838,10 +921,11 @@ class OwnerSession {
         }
         if (this.current) this.syncCapture();
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (!this.current) return;
         this.hardMute();
-        void this.fallback();
+        const reason = configure ? 'processing_failed' : 'capture_failed';
+        void this.fallback('connection', { reason, code: errorCode(error) });
       });
   }
 
@@ -852,7 +936,7 @@ class OwnerSession {
     state.micMutedBeforeOutputMute = true;
   }
 
-  stop(reason?: NativeVoiceFallbackReason): void {
+  stop(reason?: NativeVoiceFailureReason): void {
     this.closed = true;
     this.rawVideo?.close();
     this.playout.stop();
@@ -869,24 +953,39 @@ class OwnerSession {
       this.started = false;
       const { bridge } = this.candidate;
       this.stopped = recordNativeCaptureCutoff(async () => {
-        if (reason && bridge.stopWithReason) await bridge.stopWithReason({ callId: this.leaseId, reason });
-        else await bridge.stop({ callId: this.leaseId });
+        const call = { callId: this.leaseId };
+        // The reason only reaches the desktop log: a stop that carries it and fails is repeated without it.
+        if (reason && bridge.stopWithReason)
+          await bridge.stopWithReason({ ...call, reason }).catch(() => bridge.stop(call));
+        else await bridge.stop(call);
         const playout = await this.browserPlayout?.catch(() => undefined);
         await playout?.stop();
       });
     }
   }
 
-  fallback(reason: OwnerHandoffReason = 'connection', stopReason?: NativeVoiceFallbackReason): Promise<boolean> {
+  /** `failure` is absent for a deliberate switch. It only describes the fallback, never decides it. */
+  fallback(reason: OwnerHandoffReason = 'connection', failure?: Failure): Promise<boolean> {
     if (this.switching) return this.switching;
     if (owner !== this) return Promise.resolve(false);
-    this.stop(stopReason);
+    if (failure) this.report(failure);
+    this.stop(failure?.reason);
     browserOnly = true;
     this.switching = this.switchToBrowser(reason).catch(() => {
       if (owner === this) this.failed();
       return false;
     });
     return this.switching;
+  }
+
+  private report({ reason, code }: Failure): void {
+    try {
+      noteNativeVoiceFailure(reason, code);
+      const safe = safeNativeVoiceCode(code);
+      log.warn('native owner fallback', { reason, ...(safe && { code: safe }) });
+    } catch {
+      // Diagnostics must not interrupt the teardown that follows.
+    }
   }
 
   private async switchToBrowser(reason: OwnerHandoffReason): Promise<boolean> {

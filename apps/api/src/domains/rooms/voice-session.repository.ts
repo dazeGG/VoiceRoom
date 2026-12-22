@@ -11,7 +11,7 @@ import crypto from 'node:crypto';
 import { sql } from 'kysely';
 import type pg from 'pg';
 import type { ClientKind } from '@voiceroom/shared/contracts/admin';
-import type { NativeVoiceFallbackReason } from '@voiceroom/shared/contracts/admission';
+import type { NativeVoiceFailureReason } from '@voiceroom/shared/contracts/admission';
 import type { DesktopProcessType } from '@voiceroom/shared/contracts/desktop-telemetry';
 import type { CpuPressure, ProcessingRelief, RoomMediaRegion, VoiceCause } from '@voiceroom/shared/contracts/rooms';
 import type {
@@ -85,7 +85,7 @@ export type StayEventKind = 'screen_on' | 'screen_off' | 'camera_on' | 'camera_o
 export type StayEvent = { at: number } & (
   | { kind: StayEventKind }
   | { kind: 'relief'; reliefKind: ProcessingRelief['kind']; outcome: ProcessingRelief['outcome'] }
-  | { kind: 'native_fallback'; reason: NativeVoiceFallbackReason }
+  | { kind: 'native_fallback'; reason: NativeVoiceFailureReason; code?: string }
 );
 
 export type FinishedVoiceSession = {
@@ -212,7 +212,8 @@ export function createVoiceSessionRepository({
           kind: event.kind,
           relief_kind: event.kind === 'relief' ? event.reliefKind : null,
           relief_outcome: event.kind === 'relief' ? event.outcome : null,
-          native_fallback_reason: event.kind === 'native_fallback' ? event.reason : null
+          native_fallback_reason: event.kind === 'native_fallback' ? event.reason : null,
+          native_fallback_code: event.kind === 'native_fallback' ? (event.code ?? null) : null
         }))
       );
       for (let start = 0; start < events.length; start += SAMPLE_BATCH) {

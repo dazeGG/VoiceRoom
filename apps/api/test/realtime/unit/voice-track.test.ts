@@ -7,6 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { CpuPressure } from '@voiceroom/shared/contracts/rooms';
 import {
+  noteStayNativeVoice,
   noteMicChange,
   noteStayEvent,
   noteVoiceReport,
@@ -631,4 +632,17 @@ test('a stay keeps only its latest events', () => {
   for (let n = 0; n <= VOICE_EVENTS_MAX; n += 1) noteStayEvent(seat, 'screen_on', T + n);
   assert.equal(seat.voice?.events.length, VOICE_EVENTS_MAX);
   assert.equal(seat.voice?.events[0]?.at, T + 1);
+});
+
+test('a fallback cause this API does not know leaves the reason an older one would keep', () => {
+  const later: Peer = { id: 'later' };
+  const known: Peer = { id: 'known' };
+  noteStayNativeVoice(later, { fallback: 'update_failed', cause: 'a_later_cause' }, T);
+  noteStayNativeVoice(known, { fallback: 'update_failed', cause: 'capture_failed', code: 'device-lost' }, T);
+  // What follows the first failure of a stay is not kept.
+  noteStayNativeVoice(known, { fallback: 'helper_stopped' }, T + 1);
+  assert.deepEqual(later.voice?.events, [{ at: T, kind: 'native_fallback', reason: 'update_failed' }]);
+  assert.deepEqual(known.voice?.events, [
+    { at: T, kind: 'native_fallback', reason: 'capture_failed', code: 'device-lost' }
+  ]);
 });

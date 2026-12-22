@@ -175,7 +175,8 @@ export function registerAdminRoutes(root: FastifyInstance, ctx: ApiContext, deps
         userId,
         request.params.callId,
         request.query.relief === '1',
-        request.query.nativeVoice === '1'
+        request.query.nativeVoice === '1',
+        request.query.nativeReasons === '2'
       );
       if (detail === null) return reply.code(403).send(ADMIN_REQUIRED);
       if (detail === undefined) return reply.code(404).send(CALL_NOT_FOUND);
@@ -195,7 +196,8 @@ export function registerAdminRoutes(root: FastifyInstance, ctx: ApiContext, deps
         userId,
         request.params.roomId,
         request.query.relief === '1',
-        request.query.nativeVoice === '1'
+        request.query.nativeVoice === '1',
+        request.query.nativeReasons === '2'
       );
       if (detail === null) return reply.code(403).send(ADMIN_REQUIRED);
       if (detail === undefined) return reply.code(404).send(CALL_NOT_FOUND);
