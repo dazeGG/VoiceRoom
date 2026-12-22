@@ -5,6 +5,23 @@ const STALL_MS = 4_000;
 // The helper polls once per second. Allow its fourth sample to arrive on the boundary.
 const STATS_TIMEOUT_MS = STALL_MS + 1;
 const ACTIVE_PACKETS_PER_SECOND = 12;
+// The helper gives up on a lost subscription after about 9 s and reports it
+// under its own code. Wait a little longer, and no longer.
+const RECOVERY_HOLD_MS = 12_000;
+
+/** How long a stall may be excused while the helper subscribes again. */
+export class RecoveryHold {
+  private since: number | undefined;
+
+  holds(sample: NativeVoiceStats): boolean {
+    if (!sample.recoveringTracks) {
+      this.since = undefined;
+      return false;
+    }
+    this.since ??= performance.now();
+    return performance.now() - this.since < RECOVERY_HOLD_MS;
+  }
+}
 
 /** Watch a selected, audible native stream while its control connection is still alive. */
 export class ExclusivePlayoutWatch {
@@ -13,6 +30,7 @@ export class ExclusivePlayoutWatch {
   private tracks = 1;
   private previous: { sample: NativeVoiceStats; time: number } | undefined;
   private stalledSince: number | undefined;
+  private recovery = new RecoveryHold();
   private deadline?: ReturnType<typeof setTimeout>;
 
   constructor(private readonly fallback: () => void) {}
@@ -35,6 +53,10 @@ export class ExclusivePlayoutWatch {
     const time = performance.now();
     const before = this.previous;
     this.previous = { sample, time };
+    if (this.recovery.holds(sample)) {
+      this.stalledSince = undefined;
+      return;
+    }
     if (!before) return;
 
     const deltaMs = time - before.time;
@@ -61,6 +83,7 @@ export class ExclusivePlayoutWatch {
     this.expected = false;
     this.previous = undefined;
     this.stalledSince = undefined;
+    this.recovery = new RecoveryHold();
   }
 
   private waitForStats(): void {

@@ -6,6 +6,7 @@
 // panel shows live, and every stay sums its polls into minutes, written with
 // the stay when it ends (voice_session_samples).
 
+import { NativeVoiceOwnerFallbackCause } from '@voiceroom/shared/contracts/admission';
 import { DESKTOP_PROCESS_TYPES, type DesktopMemory } from '@voiceroom/shared/contracts/desktop-telemetry';
 import type {
   ClientCommands,
@@ -32,6 +33,7 @@ import type {
   VoiceMinuteSample,
   WorstWindow
 } from '../domains/rooms/voice-session.repository.ts';
+import { Value } from 'typebox/value';
 import { recordNativeVoice } from '../lib/metrics.ts';
 import { createVoiceShadow, newShadowMinute } from '@voiceroom/shared/voice-shadow';
 import { collectVoiceMinuteDiagnostics } from './voice-diagnostics.ts';
@@ -193,13 +195,15 @@ export function noteStayNativeVoice(peer: VoicePeer, report: NativeVoiceTelemetr
   const started = !seen.started && (report.started || report.handedOff);
   const handedOff = !seen.handedOff && report.handedOff;
   const fallback = seen.fallback ? undefined : report.fallback;
+  // A cause this build does not know leaves the approximate reason.
+  const reason = fallback && (Value.Check(NativeVoiceOwnerFallbackCause, report.cause) ? report.cause : fallback);
   if (started) seen.started = true;
   if (handedOff) seen.handedOff = true;
-  if (fallback) {
+  if (fallback && reason) {
     seen.fallback = fallback;
-    pushEvent(voice, { at, kind: 'native_fallback', reason: fallback });
+    pushEvent(voice, { at, kind: 'native_fallback', reason, ...(report.code && { code: report.code }) });
   }
-  recordNativeVoice({ ...(started && { started }), ...(handedOff && { handedOff }), ...(fallback && { fallback }) });
+  recordNativeVoice({ ...(started && { started }), ...(handedOff && { handedOff }), ...(reason && { reason }) });
 }
 
 const sameVerdict = (a: VoiceVerdict | null | undefined, b: VoiceVerdict | null) =>

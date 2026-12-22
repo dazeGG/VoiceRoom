@@ -1028,6 +1028,9 @@ export const english = {
   'Для выбранных настроек звука используется браузер': 'Using browser voice for the selected audio settings',
   'Для видео и демонстрации экрана используется браузер': 'Using browser voice for video and screen sharing',
   'Нативный звук недоступен. Голос переключён на браузер': 'Native audio is unavailable. Switched to browser voice',
+  'Микрофон выключен: включите его кнопкой микрофона': 'Microphone is off: turn it on with the microphone button',
+  'Микрофон выключен: отпустите клавишу Push-to-talk и нажмите снова':
+    'Microphone is off: release the Push-to-talk key and press it again',
   Микрофон: 'Microphone',
   'Громкость микрофона': 'Microphone volume',
   'Усиление после шумодава и гейта. Выше 100% работает лимитер.':
@@ -3227,6 +3230,9 @@ export const french: Record<MessageKey, string> = {
     'Le navigateur prend en charge la vidéo et le partage d’écran',
   'Нативный звук недоступен. Голос переключён на браузер':
     'L’audio natif est indisponible. Le navigateur prend le relais',
+  'Микрофон выключен: включите его кнопкой микрофона': 'Le micro est coupé : activez-le avec le bouton microphone',
+  'Микрофон выключен: отпустите клавишу Push-to-talk и нажмите снова':
+    'Le micro est coupé : relâchez la touche Push-to-talk et appuyez à nouveau',
   Микрофон: 'Micro',
   'Громкость микрофона': 'Volume du microphone',
   'Усиление после шумодава и гейта. Выше 100% работает лимитер.':

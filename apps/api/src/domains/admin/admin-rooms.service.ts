@@ -253,7 +253,8 @@ export function createAdminRoomsService(deps: AdminRoomsServiceDeps) {
     live: ReadonlySet<string>,
     feedbackUntil: number,
     includeRelief: boolean,
-    includeNativeVoice: boolean
+    includeNativeVoice: boolean,
+    allReasons: boolean
   ): Promise<Payload<RoomCallDetail>> {
     const [origin, readsFeedback, rooms] = await Promise.all([
       seesOrigin(userId),
@@ -268,7 +269,8 @@ export function createAdminRoomsService(deps: AdminRoomsServiceDeps) {
         minutes: stay.minutes ?? [],
         network: stay.network ?? []
       })),
-      kept
+      kept,
+      allReasons
     );
     const feedback =
       readsFeedback && deps.feedbackInRoom
@@ -291,7 +293,8 @@ export function createAdminRoomsService(deps: AdminRoomsServiceDeps) {
     userId: string,
     callId: string,
     includeRelief = false,
-    includeNativeVoice = false
+    includeNativeVoice = false,
+    allReasons = false
   ): Promise<Payload<RoomCallDetail> | null | undefined> {
     if (!(await allowed(userId))) return null;
     const stored = (await deps.repository().calls({ callId })).calls[0];
@@ -305,7 +308,8 @@ export function createAdminRoomsService(deps: AdminRoomsServiceDeps) {
       new Set(),
       feedbackUntil ?? found.endedAt + FEEDBACK_AFTER_CALL_MS,
       includeRelief,
-      includeNativeVoice
+      includeNativeVoice,
+      allReasons
     );
   }
 
@@ -314,7 +318,8 @@ export function createAdminRoomsService(deps: AdminRoomsServiceDeps) {
     userId: string,
     roomId: string,
     includeRelief = false,
-    includeNativeVoice = false
+    includeNativeVoice = false,
+    allReasons = false
   ): Promise<Payload<RoomCallDetail> | null | undefined> {
     if (!(await allowed(userId))) return null;
     const room = [...deps.presenceRooms()].find((candidate) => candidate.id === roomId);
@@ -378,7 +383,8 @@ export function createAdminRoomsService(deps: AdminRoomsServiceDeps) {
       new Set(peers.map((peer) => peer.id)),
       at + 1,
       includeRelief,
-      includeNativeVoice
+      includeNativeVoice,
+      allReasons
     );
   }
 

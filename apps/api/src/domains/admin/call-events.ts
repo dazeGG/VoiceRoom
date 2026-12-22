@@ -3,7 +3,7 @@
 // computer's overload are what the stays kept (voice_call_events).
 
 import type { CallEvent, VoiceMinute } from '@voiceroom/shared/contracts/admin';
-import { NativeVoiceFallbackReasonV1 } from '@voiceroom/shared/contracts/admission';
+import { NativeVoiceFailureReason, NativeVoiceFallbackReasonV1 } from '@voiceroom/shared/contracts/admission';
 import type { NetworkLevel, NetworkPoint } from '@voiceroom/shared/contracts/rooms';
 import { Value } from 'typebox/value';
 import type { StayEvent } from '../rooms/voice-session.repository.ts';
@@ -33,7 +33,8 @@ function levelChanges({ minutes, network = [] }: EventfulStay): { at: number; le
 
 export function callEvents(
   stays: readonly EventfulStay[],
-  kept: ReadonlyMap<string, readonly StayEvent[]>
+  kept: ReadonlyMap<string, readonly StayEvent[]>,
+  allReasons = false
 ): CallEvent[] {
   const events: CallEvent[] = [];
   for (const stay of stays) {
@@ -49,11 +50,12 @@ export function callEvents(
         kind,
         stayId: stay.id,
         ...(event.kind === 'relief' && { relief: { kind: event.reliefKind, outcome: event.outcome } }),
-        // Version 1 admin tabs can show the event without a reason while the expanded contract ships.
+        // An older admin tab shows the event without a reason it does not know.
         ...(event.kind === 'native_fallback' &&
-          Value.Check(NativeVoiceFallbackReasonV1, event.reason) && {
+          Value.Check(allReasons ? NativeVoiceFailureReason : NativeVoiceFallbackReasonV1, event.reason) && {
             nativeFallback: event.reason
-          })
+          }),
+        ...(allReasons && event.kind === 'native_fallback' && event.code && { nativeFallbackCode: event.code })
       });
     }
   }

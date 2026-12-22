@@ -9,6 +9,7 @@
 import { Type, type Static, type TSchema } from 'typebox';
 import { LoginAlert } from './account.ts';
 import {
+  NativeVoiceFailureCode,
   NativeVoiceFallbackReason,
   NativeVoiceGeneration,
   NativeVoiceMediaSources,
@@ -143,7 +144,13 @@ export { VoiceReceiveEngine } from './admission.ts';
 export const NativeVoiceTelemetry = Type.Object({
   started: Type.Optional(Type.Literal(true)),
   handedOff: Type.Optional(Type.Literal(true)),
-  fallback: Type.Optional(NativeVoiceFallbackReason)
+  fallback: Type.Optional(NativeVoiceFallbackReason),
+  /**
+   * The precise reason, when `fallback` only approximates it (NativeVoiceOwnerFallbackCause). A pattern, not
+   * an enum: a newer client's value must not refuse the frame.
+   */
+  cause: Type.Optional(Type.String({ pattern: '^[a-z_]{1,40}$' })),
+  code: Type.Optional(NativeVoiceFailureCode)
 });
 export type NativeVoiceTelemetry = Static<typeof NativeVoiceTelemetry>;
 

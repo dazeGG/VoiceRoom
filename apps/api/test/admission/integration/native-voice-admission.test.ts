@@ -1082,6 +1082,38 @@ test(
   }
 );
 
+test("an owner seat's polls are accepted, and its precise cause and helper code are stored", { skip }, async (t) => {
+  const h = await harness(t);
+  h.env.NATIVE_VOICE_STAGE = 'receive';
+  h.env.NATIVE_VOICE_OWNER_V2 = '1';
+  h.env.NATIVE_VOICE_ACCOUNT_IDS = '';
+  const { body, session } = await h.join(h.account.cookie, TARGET, true, 'on', true);
+  const bootstrap = await h.post(
+    '/api/native-voice/owner',
+    { ...body, version: 2, operationId: randomUUID(), target: 'native', previousLeaseId: null },
+    h.account.cookie
+  );
+  assert.equal(bootstrap.statusCode, 200, bootstrap.body);
+  // `fallback` is what an older API would keep; `cause` is what this one stores.
+  const nativeVoice = {
+    started: true,
+    fallback: 'update_failed',
+    cause: 'capture_failed',
+    code: 'device-lost'
+  } as const;
+  sendWs(session.ws, 'room.voice.report', { ...voicePoll, nativeVoice });
+  sendWs(session.ws, 'room.leave', { ...TARGET, nativeVoice });
+  const events = () =>
+    h.database.pool.query<{ native_fallback_reason: string; native_fallback_code: string }>(
+      "SELECT native_fallback_reason, native_fallback_code FROM voice_call_events WHERE kind = 'native_fallback'"
+    );
+  await until(async () => (await events()).rows.length > 0, 'owner fallback stored');
+  assert.deepEqual((await events()).rows, [
+    { native_fallback_reason: 'capture_failed', native_fallback_code: 'device-lost' }
+  ]);
+  assert.match(await h.metrics(), /^voice_room_api_native_voice_fallbacks_total\{reason="capture_failed"\} 1$/m);
+});
+
 for (const end of ['leave', 'kick', 'ban', 'disconnect', 'room switch', 'shutdown'] as const) {
   test(`terminal fallback survives event churn and is flushed on ${end}`, { skip }, async (t) => {
     const h = await harness(t, { reconnectLeaseMs: end === 'disconnect' ? 1_000 : 30_000 });

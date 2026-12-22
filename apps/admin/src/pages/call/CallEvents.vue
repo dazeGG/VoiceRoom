@@ -53,7 +53,7 @@ function eventText(event: CallEvent, name: string): string {
     case 'network':
       return `${name} — ${NETWORK_EVENT_TEXT[event.detail ?? ''] ?? 'связь изменилась'}`;
     case 'native_fallback':
-      return `${name} — нативный звук переключился на Chromium${event.nativeFallback ? ` (${event.nativeFallback})` : ''}`;
+      return `${name} — нативный звук переключился на Chromium${event.nativeFallback ? ` (${[event.nativeFallback, event.nativeFallbackCode].filter(Boolean).join(': ')})` : ''}`;
   }
 }
 
