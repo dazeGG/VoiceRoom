@@ -3,6 +3,7 @@ import { Button, Callout, MascotIcon, Snowfall } from '@voiceroom/ui-kit/compone
 import { t } from '@/shared/i18n';
 import LanguageControl from '@/shared/i18n/LanguageControl.vue';
 import { ArrowRight } from '@lucide/vue';
+import type { RoomCreationButton } from '@voiceroom/shared/contracts/rooms';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { createRoom } from '@/api/rooms';
@@ -55,7 +56,9 @@ const permanentRoomOfferOpen = ref(false);
 // The sign-in dialog opened from the offer; it is not the one in the URL,
 // because it ends in the lobby's new-room dialog, not on the bare lobby.
 const offerAuthMode = ref<AuthMode | null>(null);
-const createRoomInLobby = ref(false);
+const createRoomInLobby = ref<RoomCreationButton | undefined>(props.startRoom ? 'site_cta' : undefined);
+const offerButton = ref<RoomCreationButton>('permanent_room_offer');
+let pendingSiteStart = props.startRoom;
 
 const user = computed(() => session.user);
 const authMode = computed<AuthMode | null>(() => {
@@ -74,24 +77,26 @@ watch(
 
 // The new-room dialog greets only the sign-in made from the offer; after a
 // sign-out the page stays, and a later plain sign-in opens the bare lobby.
-watch(
-  user,
-  (current) => {
-    if (!current) createRoomInLobby.value = false;
-  },
-  { immediate: true }
-);
+watch(user, (current) => {
+  if (!current) createRoomInLobby.value = undefined;
+});
 
-onMounted(() => {
-  page.screen = 'start';
-  void session.loadSession().then(
+function loadInitialSession(force = false): void {
+  void session.loadSession(force).then(
     (account) => {
-      if (!props.startRoom) return;
-      if (account) createRoomInLobby.value = true;
-      else handleCreateTemp();
+      if (!pendingSiteStart) return;
+      pendingSiteStart = false;
+      if (account) return;
+      createRoomInLobby.value = undefined;
+      handleCreateTemp('site_cta');
     },
     () => {} // The session store exposes the retryable failure below.
   );
+}
+
+onMounted(() => {
+  page.screen = 'start';
+  loadInitialSession();
 });
 
 onBeforeUnmount(() => {
@@ -101,22 +106,23 @@ onBeforeUnmount(() => {
 function retrySessionLoad(): void {
   if (!session.loaded) return;
   session.loaded = false;
-  void session.loadSession(true).catch(() => {});
+  loadInitialSession(true);
 }
 
-function handleCreateTemp(): void {
+function handleCreateTemp(button: 'guest_home' | 'site_cta'): void {
   if (creatingTemp.value) return;
   if (shouldOfferPermanentRoom()) {
+    offerButton.value = button === 'site_cta' ? button : 'permanent_room_offer';
     permanentRoomOfferOpen.value = true;
     return;
   }
-  void createTempRoom();
+  void createTempRoom(button);
 }
 
 function continueAsGuest(): void {
   permanentRoomOfferOpen.value = false;
   dismissPermanentRoomOffer();
-  void createTempRoom();
+  void createTempRoom(offerButton.value);
 }
 
 function registerFromOffer(): void {
@@ -128,15 +134,15 @@ function registerFromOffer(): void {
 // new-room dialog, permanent by default.
 function afterOfferAuthenticated(account: AuthUser): void {
   offerAuthMode.value = null;
-  createRoomInLobby.value = true;
+  createRoomInLobby.value = offerButton.value;
   session.setUser(account);
 }
 
-async function createTempRoom(): Promise<void> {
+async function createTempRoom(button: RoomCreationButton): Promise<void> {
   if (creatingTemp.value) return;
   creatingTemp.value = true;
   try {
-    const roomId = await createRoom({ isStatic: false });
+    const roomId = await createRoom({ isStatic: false, button });
     rememberGuestRoomCreated();
     openRoom(roomId, 'created');
   } catch (error) {
@@ -250,7 +256,7 @@ function switchAuthMode(mode: AuthMode): void {
         v-model:room-code="roomCode"
         :creating-temp="creatingTemp"
         :joining="joining"
-        @create-temp="handleCreateTemp"
+        @create-temp="handleCreateTemp('guest_home')"
         @join="handleJoinRoom"
       />
       <DesktopAppCard v-if="!desktopApp" />

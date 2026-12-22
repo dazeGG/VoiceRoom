@@ -4,6 +4,7 @@ import { PanelLeftClose, PanelLeftOpen } from '@lucide/vue';
 import { OFFICIAL_ACCOUNT_ID } from '@voiceroom/shared/official-account';
 import { t } from '@/shared/i18n';
 import type { InboxItem } from '@voiceroom/shared/contracts/notifications';
+import type { RoomCreationButton } from '@voiceroom/shared/contracts/rooms';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watchEffect } from 'vue';
 import type { AuthUser, OwnedRoom } from '@/api/auth';
 import { getAppRealtime } from '@/api/realtime';
@@ -68,15 +69,12 @@ function writeDeveloper(): void {
 // Rooms shown inside the lobby see the account's friends through this.
 provideRoomSocial(lobby.roomSocial);
 
-const props = withDefaults(
-  defineProps<{
-    user: AuthUser;
-    loggingOut: boolean;
-    /** The account was just made for a permanent room: open the new-room dialog. */
-    createRoomOnOpen?: boolean;
-  }>(),
-  { createRoomOnOpen: false }
-);
+const props = defineProps<{
+  user: AuthUser;
+  loggingOut: boolean;
+  /** Open the new-room dialog for an entry action outside the lobby. */
+  createRoomOnOpen?: RoomCreationButton;
+}>();
 
 const emit = defineEmits<{
   logout: [];
@@ -151,7 +149,7 @@ provideRoomShell({
 
 const roomLabel = (roomId: string): string => rooms.label(roomId);
 const creating = ref(false);
-const createDialogOpen = ref(false);
+const createButton = ref(props.createRoomOnOpen);
 const previewSettingsRoomId = ref('');
 const selectedRoomId = computed(() => navigation.viewedRoomId);
 const embeddedRoomId = computed(() => navigation.mountedRoomId());
@@ -163,7 +161,7 @@ const prompts = useAccountPrompts({
   voiceActive: () =>
     Boolean(calls.voice || calls.incoming.length || connectedVoiceRoomId.value || autoJoinRoomId.value),
   lobbyDialogOpen: () =>
-    createDialogOpen.value ||
+    Boolean(createButton.value) ||
     newChatOpen.value ||
     Boolean(previewSettingsRoomId.value || pendingRoomSwitchId.value || openInAppRoomId.value),
   onToast: (message, options) => toast(message, options)
@@ -220,7 +218,6 @@ onMounted(() => {
     toast(t('Сеанс на этом устройстве завершён. Войдите снова'));
   });
   void rooms.refresh();
-  if (props.createRoomOnOpen) createDialogOpen.value = true;
   const teardownNotifications = notifications.start();
   const teardownFriends = lobby.init(props.user.id, props.user.doNotDisturb, props.user.presenceStatus);
   const teardownRooms = rooms.follow();
@@ -280,11 +277,11 @@ function handleJoin(code: string): void {
 }
 
 async function handleCreate(payload: { name: string; isStatic: boolean }): Promise<void> {
-  if (creating.value) return;
+  if (creating.value || !createButton.value) return;
   creating.value = true;
   try {
-    const roomId = await createRoom(payload);
-    createDialogOpen.value = false;
+    const roomId = await createRoom({ ...payload, button: createButton.value });
+    createButton.value = undefined;
     routing.requestEnterRoom(roomId, 'created');
     if (payload.isStatic) void rooms.refresh();
     toast(t('Комната создана'));
@@ -462,7 +459,7 @@ function roomDeleted(): void {
         :recovery-codes-reminder="recoveryCodesReminder"
         @header-resize="pageHeaderHeight = $event"
         @open-room="routing.previewRoom"
-        @create-room="createDialogOpen = true"
+        @create-room="createButton = 'lobby'"
         @join-code="handleJoin"
         @rooms-changed="rooms.refresh"
         @open-room-settings="(roomId: string) => (previewSettingsRoomId = roomId)"
@@ -484,9 +481,9 @@ function roomDeleted(): void {
   <NewChatDialog v-if="newChatOpen" @close="newChatOpen = false" @open="openNewChat" />
 
   <CreateRoomDialog
-    :open="createDialogOpen"
+    :open="Boolean(createButton)"
     :creating="creating"
-    @close="createDialogOpen = false"
+    @close="createButton = undefined"
     @create="handleCreate"
   />
   <LobbyAccountDialogs

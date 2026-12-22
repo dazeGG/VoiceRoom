@@ -84,7 +84,7 @@ test('a first room opens at once and is remembered', async () => {
 
   await vi.waitFor(() => expect(location.href).toBe('/r/tmp123'));
   expect(screen.queryByRole('dialog', { name: 'Снова нужна комната?' })).toBeNull();
-  expect(calls.at(-1)?.body).toMatchObject({ isStatic: false });
+  expect(calls.at(-1)?.body).toMatchObject({ isStatic: false, button: 'guest_home' });
   expect(Number(localStorage.getItem(GUEST_ROOM_CREATED_KEY))).toBeGreaterThan(0);
 });
 
@@ -107,6 +107,7 @@ test('a guest back on another day is asked first and can go on without an accoun
 
   await userEvent.click(screen.getByRole('button', { name: 'Продолжить без аккаунта' }));
   await vi.waitFor(() => expect(location.href).toBe('/r/tmp123'));
+  expect(calls.at(-1)?.body).toMatchObject({ button: 'permanent_room_offer' });
   expect(Number(localStorage.getItem(PERMANENT_ROOM_OFFER_DISMISSED_KEY))).toBeGreaterThan(0);
 });
 
@@ -121,7 +122,7 @@ test('closing the offer makes no room', async () => {
   expect(location.href).toBe('https://voiceroom.ru/');
 });
 
-test('an account made from the offer lands on the new-room dialog, permanent by default', async () => {
+test.each([false, true])('offer registration retains the origin when opened from the site: %s', async (startRoom) => {
   installFakeWebSocket();
   stubMatchMedia();
   localStorage.setItem(GUEST_ROOM_CREATED_KEY, String(Date.now() - 2 * DAY_MS));
@@ -131,9 +132,13 @@ test('an account made from the offer lands on the new-room dialog, permanent by 
     'POST /api/auth/register': { status: 201, body: { ok: true, user } },
     'GET /api/auth/rooms': { body: { ok: true, rooms: [] } },
     'GET /api/friends': { body: { ok: true, incomingRequestCount: 0, friends: [] } },
-    'GET /api/friends/requests': { body: { ok: true, incoming: [], outgoing: [] } }
+    'GET /api/friends/requests': { body: { ok: true, incoming: [], outgoing: [] } },
+    '/api/pow-challenge': createRoute['/api/pow-challenge'],
+    'POST /api/rooms': { status: 503, body: { ok: false } }
   });
-  const session = await clickCreate();
+  const session = startRoom
+    ? useSessionStore((await renderWithApp(HomePage, { props: { startRoom } })).pinia)
+    : await clickCreate();
 
   await userEvent.click(await screen.findByRole('button', { name: 'Создать аккаунт' }));
   await userEvent.type(screen.getByLabelText('Логин'), 'ada');
@@ -146,6 +151,14 @@ test('an account made from the offer lands on the new-room dialog, permanent by 
   expect(screen.getByRole('tab', { name: /Постоянная/ }).getAttribute('aria-selected')).toBe('true');
   expect(calls.find((call) => call.url === '/api/auth/register')?.body).toMatchObject({ login: 'ada' });
   expect(roomCalls(calls)).toEqual([]);
+  await userEvent.type(within(dialog).getByRole('textbox', { name: 'Название' }), 'Моя комната');
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Создать комнату' }));
+  await vi.waitFor(() =>
+    expect(calls.find(({ url }) => url === '/api/rooms')?.body).toMatchObject({
+      button: startRoom ? 'site_cta' : 'permanent_room_offer',
+      isStatic: true
+    })
+  );
 
   // Signed out and back in without the offer: the lobby opens bare.
   session.setUser(null);
@@ -153,4 +166,13 @@ test('an account made from the offer lands on the new-room dialog, permanent by 
   session.setUser(user);
   await screen.findByRole('button', { name: 'Создать комнату' }, { timeout: 5000 });
   expect(screen.queryByRole('dialog', { name: 'Новая комната' })).toBeNull();
+});
+
+test.each([false, true])('a guest starts from the site with a permanent-room offer: %s', async (offer) => {
+  if (offer) localStorage.setItem(GUEST_ROOM_CREATED_KEY, String(Date.now() - 2 * DAY_MS));
+  const { calls } = stubFetch(createRoute);
+  await renderWithApp(HomePage, { props: { startRoom: true } });
+  if (offer) await userEvent.click(await screen.findByRole('button', { name: 'Продолжить без аккаунта' }));
+  await vi.waitFor(() => expect(location.href).toBe('/r/tmp123'));
+  expect(calls.at(-1)?.body).toMatchObject({ isStatic: false, button: 'site_cta' });
 });
