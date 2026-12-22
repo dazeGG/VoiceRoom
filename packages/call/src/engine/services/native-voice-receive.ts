@@ -25,6 +25,7 @@ import { removeAudioElements, setParticipantSpeaking } from '../room/participant
 import { isMicrophonePublication } from './livekit/publication-kinds';
 import { syncLiveKitVoiceSubscriptions } from './livekit/remote-participants';
 import { setBrowserVoiceHandoffMuted } from './audio-bus';
+import { RecoveryHold } from '../media/native-playout-watch';
 import { emptyVoiceDeltas, accumulateVoiceDeltas, type VoiceDeltas } from '../media/native-playout-stats';
 import type { CallTransport } from '../transport';
 
@@ -71,6 +72,7 @@ interface ReceiveSession {
   dirty: boolean;
   stats?: NativeVoiceStats;
   qualityStats?: NativeVoiceStats;
+  recovery: RecoveryHold;
   deltas: VoiceDeltas;
   outputMissing?: boolean;
   outputLossTimer?: Timer;
@@ -225,7 +227,8 @@ export function syncNativeVoiceReceive({ devicesChanged = false } = {}): void {
     unmutePending: false,
     updating: false,
     dirty: false,
-    deltas: emptyVoiceDeltas()
+    deltas: emptyVoiceDeltas(),
+    recovery: new RecoveryHold()
   };
   session = current;
   nativeReceiveRoute.settingsChanged = syncNativeVoiceReceive;
@@ -597,6 +600,8 @@ function onEvent(current: ReceiveSession, event: NativeVoiceEvent): void {
       const emitted = event.jitterBufferEmittedCount > (before?.jitterBufferEmittedCount ?? 0);
       const grew = before !== undefined && (received || emitted);
       if (current.phase === 'confirming') current.progressed = grew;
+      // The helper is subscribing again, so missing samples are not yet a stall.
+      if (current.recovery.holds(event) && !grew) resetStatsTimer(current);
       if (grew) {
         current.progressed = true;
         resetStatsTimer(current);

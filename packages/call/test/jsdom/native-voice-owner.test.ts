@@ -364,6 +364,22 @@ test('real room polls report playout only from the armed lease and drop it at ha
   );
 });
 
+test('a helper subscribing again holds the playout watch, within a bound', async () => {
+  const f = await fixture();
+  await f.start();
+  f.emit({ generation, sequence: 2, peers: [{ identity: mapped, speaking: true, tracks: [micTrack] }] });
+  async function run(from: number, seconds: number, recoveringTracks: number) {
+    for (let second = from; second < from + seconds; second++) {
+      f.event({ ...playoutSample(second, 0, 0), recoveringTracks });
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+  }
+  await run(0, 9, 1);
+  expect(f.bridge.stopWithReason).not.toHaveBeenCalled();
+  await run(9, 10, 1);
+  expect(f.bridge.stopWithReason).toHaveBeenCalledWith({ callId: leaseId, reason: 'stats_stalled' });
+});
+
 test.each(['missing', 'decoder', 'speaking'] as const)(
   'unhealthy native playout %s fences the seat before Chromium returns',
   async (mode) => {

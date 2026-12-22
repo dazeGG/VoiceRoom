@@ -566,6 +566,38 @@ test.each(fallbackCases)('%s restores only browser voices and remains sticky', a
   expect(call.admit).toHaveBeenCalledTimes(1);
 });
 
+test('a helper that is subscribing again holds the stall watchdog, within a bound', async () => {
+  const call = await loadReceive();
+  await call.activate();
+  // Silence while the subscription is recovered, then audio again.
+  for (let second = 0; second < 8; second++) {
+    await vi.advanceTimersByTimeAsync(1_000);
+    call.stats(48_000, { recoveringTracks: 1 });
+  }
+  await vi.advanceTimersByTimeAsync(1_000);
+  call.stats(96_000);
+  expect(call.bridge.stop).not.toHaveBeenCalled();
+  // A helper that never finishes cannot hold it for ever.
+  for (let second = 0; second < 17; second++) {
+    await vi.advanceTimersByTimeAsync(1_000);
+    call.stats(96_000, { recoveringTracks: 1 });
+  }
+  await flush();
+  expect(call.bridge.stop).toHaveBeenCalledOnce();
+  expect(call.receiver.nativeVoiceTelemetryForReport()).toMatchObject({ fallback: 'stats_stalled' });
+});
+
+test('a lost subscription is reported under the helper code', async () => {
+  const call = await loadReceive();
+  await call.activate();
+  call.emit({ kind: 'fault', code: 'subscription-lost' });
+  await flush();
+  expect(call.receiver.nativeVoiceTelemetryForReport()).toMatchObject({
+    fallback: 'helper_fault',
+    code: 'subscription-lost'
+  });
+});
+
 test('expiry keeps the same call and restores browser audio even with healthy media', async () => {
   const call = await loadReceive();
   call.admit.mockResolvedValue({ ...call.admission, expiresAt: Date.now() + 2_000 });

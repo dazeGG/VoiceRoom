@@ -13,6 +13,8 @@ export interface NativeVoiceStats {
   totalSamplesReceived?: number;
   packetsLost: number;
   packetsReceived?: number;
+  /** Requested tracks the helper is still subscribing again. Absent from older Desktops. */
+  recoveringTracks?: number;
   rttSeconds: number | null;
   at: number;
 }
