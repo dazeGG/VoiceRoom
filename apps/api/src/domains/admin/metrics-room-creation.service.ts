@@ -17,14 +17,14 @@ export function createRoomCreationReport(staff: StaffCheck, database: () => Data
     const { from, to, start, end } = reportDays(query, new Date(now()), 30, MAX_METRICS_DAYS);
     const db = database();
     const trackingSince = await roomCreationTrackingSince(db);
-    const covered = trackingSince !== null && trackingSince <= to;
-    const counts = covered ? emptyCounts() : null;
+    let counts: RoomCreationReport['counts'] = null;
     const buttons = new Map(
       [...ROOM_CREATION_BUTTONS, 'unknown' as const].map((button) => [button, { button, ...emptyCounts() }])
     );
     const byDate = new Map<string, number>();
-    if (counts) {
-      for (const row of await readRoomCreations(db, from, to)) {
+    if (trackingSince !== null && trackingSince <= to) {
+      counts = emptyCounts();
+      for (const row of await readRoomCreations(db, from < trackingSince ? trackingSince : from, to)) {
         const count = Number(row.count);
         const creator = row.creator_kind === 'account' ? 'account' : 'guest';
         const room = row.room_kind === 'permanent' ? 'permanent' : 'temporary';
