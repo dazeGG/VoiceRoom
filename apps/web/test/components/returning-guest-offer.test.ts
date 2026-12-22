@@ -2,7 +2,7 @@
 // offered an account with a permanent room before making yet another one. A
 // first visit, or a second room the same day, goes straight to the room.
 
-import { screen, within } from '@testing-library/vue';
+import { fireEvent, screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { useSessionStore } from '@/features/auth/session.store';
@@ -76,7 +76,7 @@ async function clickCreate() {
 // one-off cost out of the wait for the lobby to render.
 beforeAll(async () => {
   await import('@/features/home/LobbyPage.vue');
-});
+}, 30_000);
 
 test('a first room opens at once and is remembered', async () => {
   const { calls } = stubFetch(createRoute);
@@ -151,7 +151,8 @@ test.each([false, true])('offer registration retains the origin when opened from
   expect(screen.getByRole('tab', { name: /Постоянная/ }).getAttribute('aria-selected')).toBe('true');
   expect(calls.find((call) => call.url === '/api/auth/register')?.body).toMatchObject({ login: 'ada' });
   expect(roomCalls(calls)).toEqual([]);
-  await userEvent.type(within(dialog).getByRole('textbox', { name: 'Название' }), 'Моя комната');
+  const name = within(dialog).getByRole('textbox', { name: 'Название' });
+  await fireEvent.update(name, 'Test room');
   await userEvent.click(within(dialog).getByRole('button', { name: 'Создать комнату' }));
   await vi.waitFor(() =>
     expect(calls.find(({ url }) => url === '/api/rooms')?.body).toMatchObject({

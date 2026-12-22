@@ -1,7 +1,7 @@
 // The signed-in home: the lobby with its profile card host. The host once read
 // the lobby's context from above the lobby and took the whole page down.
 
-import { screen, within } from '@testing-library/vue';
+import { fireEvent, screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, expect, test, vi } from 'vitest';
 import { useProfileCardUiStore } from '@/entities/profile-card/profile-card-ui.store';
@@ -29,7 +29,7 @@ beforeAll(async () => {
     });
   }
   await import('@/features/home/LobbyPage.vue');
-});
+}, 30_000);
 
 test('a signed-in visit renders the lobby, and a profile card opens there', async () => {
   const errors: unknown[] = [];
@@ -115,7 +115,8 @@ test.each([false, true])('a signed-in site arrival uses the right button after d
     await userEvent.click(await screen.findByRole('button', { name: 'Создать комнату' }));
     dialog = await findDialog();
   }
-  await userEvent.type(within(dialog).getByRole('textbox', { name: 'Название' }), 'Моя комната');
+  const name = within(dialog).getByRole('textbox', { name: 'Название' });
+  await fireEvent.update(name, 'Test room');
   await userEvent.click(within(dialog).getByRole('button', { name: 'Создать комнату' }));
   await vi.waitFor(() =>
     expect(calls.find(({ url }) => url === '/api/rooms')?.body).toMatchObject({

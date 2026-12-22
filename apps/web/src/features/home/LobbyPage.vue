@@ -73,7 +73,7 @@ const props = defineProps<{
   user: AuthUser;
   loggingOut: boolean;
   /** Open the new-room dialog for an entry action outside the lobby. */
-  createRoomOnOpen?: RoomCreationButton;
+  createRoomOnOpen?: RoomCreationButton | undefined;
 }>();
 
 const emit = defineEmits<{
