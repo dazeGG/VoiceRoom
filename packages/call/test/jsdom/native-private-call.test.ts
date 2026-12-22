@@ -169,7 +169,11 @@ async function fixture() {
   function status(s: CallE2eeState) {
     listener?.({ kind: 'private-status', callId: generation, ...s });
   }
-  return { api, bridge, ports, state, controller, browser, failure, connect, call, status, capable };
+  function fault() {
+    listener?.({ kind: 'fault', callId: generation, code: 'helper-exited' });
+  }
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+  return { api, bridge, ports, state, controller, browser, failure, connect, call, status, capable, fault, settled };
 }
 
 test('only the profile-capable shell receives bounded preset intents and actual screen sources', async () => {
@@ -523,3 +527,25 @@ test('an unanswered outgoing ring expires with both media paths closed', async (
     vi.useRealTimers();
   }
 });
+
+test.each([
+  ['open', true, 'Микрофон выключен: включите его кнопкой микрофона'],
+  ['push-to-talk', true, 'Микрофон выключен: отпустите клавишу Push-to-talk и нажмите снова'],
+  ['push-to-talk', false, undefined]
+] as const)(
+  'a private helper fault in %s mode (key held: %s) reports a lost microphone once',
+  async (mode, held, hint) => {
+    const f = await fixture();
+    Object.assign(f.state, { microphoneMode: mode, pushToTalkActive: mode === 'push-to-talk' && held });
+    const { useToastUiStore } = await import('../../src/engine/core/toast-ui.store');
+    expect(await f.connect()).toBe(true);
+    f.status(confirmed);
+    await vi.waitFor(() => expect(f.call).toHaveBeenCalledWith('owner-arm', {}));
+    f.fault();
+    f.fault();
+    await vi.waitFor(() => expect(f.browser).toHaveBeenCalled());
+    await f.settled();
+    expect(useToastUiStore().items.map((item) => item.description)).toEqual(hint ? [hint] : []);
+    expect(f.state.muted).toBe(true);
+  }
+);

@@ -271,7 +271,7 @@ export function requireBrowserMedia(reason: OwnerHandoffReason = 'media'): Promi
 export function connectNativeOwner(
   candidate: Candidate,
   generation: string,
-  browser: (reason: OwnerHandoffReason) => Promise<boolean>,
+  browser: (reason: OwnerHandoffReason, microphoneCut: boolean) => Promise<boolean>,
   onFailure: () => void,
   runHandoff: RunNativeHandoff
 ): Promise<boolean> {
@@ -379,6 +379,8 @@ class OwnerSession {
   private stopped: Promise<boolean> = Promise.resolve(true);
   private mapped = false;
   private lastSettings = '';
+  /** A failure turned off a microphone the user meant to have open. */
+  private microphoneCut = false;
   private readonly settingsChanged = (options?: { devicesChanged?: boolean }) => {
     if (options?.devicesChanged && this.endpoint) {
       void this.fallback('profile');
@@ -390,7 +392,7 @@ class OwnerSession {
   constructor(
     private readonly candidate: Candidate,
     readonly seat: NativeVoiceOwnerStatusRequest,
-    private readonly browser: (reason: OwnerHandoffReason) => Promise<boolean>,
+    private readonly browser: (reason: OwnerHandoffReason, microphoneCut: boolean) => Promise<boolean>,
     private readonly failed: () => void,
     readonly mixed: boolean,
     private readonly runHandoff: RunNativeHandoff
@@ -568,7 +570,7 @@ class OwnerSession {
         this.playout.observe(event);
       }
       if (event.kind === 'fault' || event.kind === 'stopped') {
-        this.hardMute();
+        this.cutMicrophone();
         void this.fallback(
           'connection',
           event.kind === 'fault' ? { reason: 'helper_fault', code: event.code } : { reason: 'helper_stopped' }
@@ -631,7 +633,7 @@ class OwnerSession {
     const configured = await bridge.setOwnerProcessing({ ...this.call, ...settings }).catch(() => undefined);
     if (!this.current) return;
     if (!configured?.ok) {
-      this.hardMute();
+      this.cutMicrophone();
       throw refused('Owner processing refused', configured);
     }
     this.appliedProcessing = JSON.stringify(settings);
@@ -970,8 +972,14 @@ class OwnerSession {
 
   private captureFailed(reason: NativeVoiceFailureReason, error: unknown): void {
     if (!this.current) return;
-    this.hardMute();
+    this.cutMicrophone();
     void this.fallback('connection', { reason, code: errorCode(error) });
+  }
+
+  /** `hardMute` after a failure: the intent it clears is what the user has to be told about. */
+  private cutMicrophone(): void {
+    this.microphoneCut ||= hasMicrophoneCaptureIntent();
+    this.hardMute();
   }
 
   hardMute(): void {
@@ -1044,7 +1052,7 @@ class OwnerSession {
     if (!(await this.stopped)) throw Error('Native microphone cutoff unresolved');
     if (owner !== this) return false;
     releaseNativeCapture();
-    const ok = await this.runHandoff(() => this.browser(reason));
+    const ok = await this.runHandoff(() => this.browser(reason, this.microphoneCut));
     if (owner !== this) return false;
     if (!ok) throw Error('Browser connection failed');
     owner = undefined;

@@ -90,6 +90,8 @@ async function fixture() {
   vi.useFakeTimers();
   setActivePinia(createPinia());
   await installWebCallPortsForTest();
+  const toast = vi.mocked((await import('../../src/engine/ui/toast')).showToast);
+  toast.mockClear();
   const ports = (await import('../../src/engine/ports')).getCallPorts();
   vi.spyOn(ports.identity, 'current').mockReturnValue({ kind: 'account', profile: null });
   const media: OwnerMediaSnapshot = {
@@ -245,6 +247,7 @@ async function fixture() {
     expect(state.joined).toBe(true);
   }
   return {
+    toast,
     state,
     room,
     api,
@@ -2339,4 +2342,128 @@ test('a stop that fails with its reason is repeated without it before the browse
   expect(f.bridge.stopWithReason).toHaveBeenCalledWith({ callId: leaseId, reason: 'helper_fault' });
   expect(f.bridge.stop).toHaveBeenCalledWith({ callId: leaseId });
   expect(f.browser).toHaveBeenCalledOnce();
+});
+
+const switched = 'Нативный звук недоступен. Голос переключён на браузер';
+const openHint = 'Микрофон выключен: включите его кнопкой микрофона';
+const pttHint = 'Микрофон выключен: отпустите клавишу Push-to-talk и нажмите снова';
+const fault = (f: Awaited<ReturnType<typeof fixture>>) =>
+  f.event({ kind: 'fault', callId: leaseId, code: 'helper-exited' });
+function expectNotice(f: Awaited<ReturnType<typeof fixture>>, description?: string) {
+  expect(f.toast.mock.calls).toEqual([[switched, description ? { description, duration: 8000 } : {}]]);
+}
+
+test.each<[string, (f: Awaited<ReturnType<typeof fixture>>) => unknown]>([
+  ['a helper fault', fault],
+  ['a helper stop', (f) => f.event({ kind: 'stopped', callId: leaseId })],
+  [
+    'a refused processing command',
+    (f) => {
+      f.bridge.setOwnerProcessing.mockResolvedValueOnce({ ok: false, code: 'bad-payload' });
+      f.state.microphoneVolume = 50;
+    }
+  ]
+])('%s that turns an open microphone off says so and how to turn it on', async (_name, fail) => {
+  const f = await fixture();
+  await f.start();
+  await fail(f);
+  await vi.advanceTimersByTimeAsync(0);
+  expectNotice(f, openHint);
+  expect(f.state.muted).toBe(true);
+  expect(f.capture).not.toHaveBeenCalled();
+});
+
+test('processing refused during entry says the microphone was turned off', async () => {
+  const f = await fixture();
+  f.bridge.setOwnerProcessing.mockResolvedValueOnce({ ok: false, code: 'bad-payload' });
+  await f.start();
+  await vi.advanceTimersByTimeAsync(0);
+  expectNotice(f, openHint);
+});
+
+test('a fault, a stop and a refused command arriving together make one notice', async () => {
+  const f = await fixture();
+  f.state.muted = true;
+  await f.start();
+  const mic = holdMic(f);
+  f.controls.toggleMicrophoneMuted();
+  fault(f);
+  f.event({ kind: 'stopped', callId: leaseId });
+  await mic.at(0).answer({ ok: false, code: 'device-lost' });
+  await vi.advanceTimersByTimeAsync(0);
+  expectNotice(f, openHint);
+});
+
+test.each(['muted', 'deafened', 'server muted', 'PTT up'] as const)(
+  'a failure while %s does not claim to have turned the microphone off',
+  async (mode) => {
+    const f = await fixture();
+    if (mode === 'PTT up') f.state.microphoneMode = 'push-to-talk';
+    await f.start();
+    if (mode === 'muted') f.controls.toggleMicrophoneMuted();
+    if (mode === 'deafened') f.controls.toggleOutputMute();
+    if (mode === 'server muted') f.snapshot('active', true, peerId, true);
+    await vi.advanceTimersByTimeAsync(0);
+    fault(f);
+    await vi.advanceTimersByTimeAsync(0);
+    expectNotice(f);
+  }
+);
+
+test('a failure under a held PTT key asks for a new press, and that press opens the browser microphone', async () => {
+  const f = await fixture();
+  const { getUserMedia, publish, output } = installBrowserMedia(f);
+  f.state.microphoneMode = 'push-to-talk';
+  await f.start();
+  expect(f.controls.beginPushToTalk(1)).toBe(true);
+  await vi.advanceTimersByTimeAsync(0);
+  fault(f);
+  await vi.advanceTimersByTimeAsync(0);
+  expectNotice(f, pttHint);
+  expect(getUserMedia).not.toHaveBeenCalled();
+  f.controls.endPushToTalk({ pressId: 1 });
+  expect(f.controls.beginPushToTalk(2)).toBe(true);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(publish).toHaveBeenCalledOnce();
+  expect(output.enabled).toBe(true);
+});
+
+test.each<[string, (f: Awaited<ReturnType<typeof fixture>>) => unknown]>([
+  ['turned the microphone back on', (f) => f.controls.toggleMicrophoneMuted()],
+  ['deafened', (f) => f.controls.toggleOutputMute()],
+  ['been server muted', (f) => f.snapshot('active', true, peerId, true)]
+])('no hint is given once the user has %s during the handover', async (_name, act) => {
+  const f = await fixture();
+  await f.start();
+  let release = () => {};
+  f.api.lease.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = () => resolve({ ok: true, version: 2, leaseId, expiresAt: Date.now() });
+      })
+  );
+  fault(f);
+  await vi.advanceTimersByTimeAsync(0);
+  await act(f);
+  release();
+  await vi.advanceTimersByTimeAsync(0);
+  expectNotice(f);
+});
+
+test('leaving before the handover finishes says nothing', async () => {
+  const f = await fixture();
+  await f.start();
+  fault(f);
+  f.room.leaveRoom();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.toast).not.toHaveBeenCalled();
+});
+
+test('a transport loss leaves the microphone as it was and gives no hint', async () => {
+  const f = await fixture();
+  await f.start();
+  f.event({ kind: 'transport', callId: leaseId, state: 'disconnected' });
+  await vi.advanceTimersByTimeAsync(0);
+  expectNotice(f);
+  expect(f.state.muted).toBe(false);
 });
