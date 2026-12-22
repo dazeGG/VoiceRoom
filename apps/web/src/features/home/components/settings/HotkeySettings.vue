@@ -44,9 +44,9 @@ function onPushToTalkOff(): void {
       />
       <HotkeyRow
         action="push-to-talk"
-        :label="t('Говорить по кнопке')"
+        :label="t('Говорить по кнопке (Push-to-talk)')"
         :description="t('Микрофон открыт, пока вы держите клавишу')"
-        v-bind="{ ariaLabel: t('Говорить по кнопке') }"
+        v-bind="{ ariaLabel: t('Говорить по кнопке (Push-to-talk)') }"
         @push-to-talk-off="onPushToTalkOff"
       />
     </SettingsGroup>
