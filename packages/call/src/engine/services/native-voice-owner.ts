@@ -152,6 +152,19 @@ function errorCode(error: unknown): unknown {
   return typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
 }
 
+/**
+ * Codes the shell answers with once the helper is gone. Any command can meet
+ * them before the helper's own fault event arrives.
+ */
+const HELPER_LOST: ReadonlySet<unknown> = new Set([
+  'pipe-error',
+  'helper-exited',
+  'helper-unavailable',
+  'heartbeat-lost',
+  'request-timeout',
+  'session-stopped'
+]);
+
 /** A refused command, keeping the helper's code for the report. */
 function refused(message: string, result: unknown): Error {
   return Object.assign(Error(message), { code: errorCode(result) });
@@ -653,6 +666,9 @@ class OwnerSession {
         async (sequence, pcm) => {
           if (!this.current) return false;
           const result = await push({ ...this.call, generation: this.seat.generation, sequence, pcm });
+          // Before arming, the start itself reports the refusal.
+          if (!result.ok && this.current && this.armed)
+            void this.fallback('media', { reason: 'media_failed', code: errorCode(result) });
           return this.current && result.ok;
         },
         () => {
@@ -1022,6 +1038,11 @@ class OwnerSession {
   fallback(reason: OwnerHandoffReason = 'connection', failure?: Failure): Promise<boolean> {
     if (this.switching) return this.switching;
     if (owner !== this) return Promise.resolve(false);
+    if (this.armed && failure && HELPER_LOST.has(failure.code)) {
+      // The same as a fault event: the user has to open the microphone again.
+      this.cutMicrophone();
+      reason = 'connection';
+    }
     if (failure) this.report(failure);
     this.stop(failure?.reason);
     browserOnly = true;
