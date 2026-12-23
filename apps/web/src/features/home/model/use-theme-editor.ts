@@ -121,6 +121,8 @@ export function useThemeEditor(source: Theme | undefined) {
     if (cssProblem.value === 'too-large') return 'css';
     const draft = { name: name.value.trim() || t('Моя тема'), seed: seed.value, css: css.value };
     const stored = source ? store.update(source.id, draft) : store.add(draft);
+    // A saved theme is meant to be seen, even when safe mode was hiding the broken one.
+    store.leaveSafeMode();
     return stored ? 'saved' : 'unstored';
   }
 

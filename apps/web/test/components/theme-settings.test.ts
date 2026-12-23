@@ -439,7 +439,7 @@ test('in safe mode the stored CSS can still be fixed and saved', async () => {
     await fireEvent.update(field, 'body {}');
     await press('Сохранить');
     expect(store.active.css).toBe('body {}');
-    expect(store.safeMode).toBe(true);
+    expect(store.safeMode).toBe(false);
   } finally {
     stop();
     sessionStorage.clear();
