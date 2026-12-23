@@ -118,10 +118,15 @@
   touch-action: pan-y;
   cursor: default;
 
-  &:focus-visible:not(.stories__stage--initial-focus) {
+  &:focus-visible {
     outline: var(--space-2) solid var(--vr-accent);
     outline-offset: var(--space-2);
   }
+}
+
+// The dialog put the focus here itself: no ring, the browser's own included.
+.stories__stage--initial-focus:focus-visible {
+  outline: none;
 }
 
 .stories__slide {

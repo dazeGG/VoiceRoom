@@ -11,18 +11,17 @@ import {
   SettingRow,
   Slider,
   Switch,
-  TextField,
-  Textarea
+  TextField
 } from '@voiceroom/ui-kit/components';
 import { ACCENT_RANGE, BACKGROUND_RANGE } from '@voiceroom/ui-kit/theme-colors';
 import { computed, onMounted, ref, useTemplateRef } from 'vue';
 import { accentPresets, backgroundPresets } from '@/features/home/model/theme-presets';
 import { useThemeEditor } from '@/features/home/model/use-theme-editor';
-import { docsUrl } from '@/shared/docs-url';
 import { t } from '@/shared/i18n';
 import { standardClass } from '@/shared/theme/theme-match';
 import type { Theme } from '@/shared/theme/theme.store';
 import ThemePreview from '@/shared/theme/ThemePreview.vue';
+import CustomCssField from './CustomCssField.vue';
 import ThemeColorRows from './ThemeColorRows.vue';
 
 /** Without a theme the editor adds a new one. */
@@ -66,17 +65,11 @@ const cssError = computed(() => {
   if (cssProblem.value === 'unsupported') return t('Не удалось применить CSS, обновите браузер');
   return undefined;
 });
-// The sentence around the link, so that a translation can put it anywhere.
-const cssHelp = computed(() =>
-  t('Переменные, части интерфейса и готовые примеры есть {link}. CSS остаётся у вас и в код темы не входит.', {
-    link: '{link}'
-  }).split('{link}')
-);
 const cssOpen = ref(false);
 
 const heading = useTemplateRef<HTMLElement>('heading');
 const codeField = useTemplateRef<{ input: HTMLInputElement | null }>('codeField');
-const cssField = useTemplateRef<{ textarea: HTMLTextAreaElement | null }>('cssField');
+const cssField = useTemplateRef<{ focus(): void }>('cssField');
 
 onMounted(() => heading.value?.focus());
 
@@ -90,10 +83,9 @@ function showCss(): void {
 }
 
 function focusAwaitedCss(): void {
-  const field = cssField.value?.textarea;
-  if (!cssAwaited || !field) return;
+  if (!cssAwaited || !cssField.value) return;
   cssAwaited = false;
-  field.focus();
+  cssField.value.focus();
 }
 
 function submit(): void {
@@ -215,29 +207,20 @@ function submit(): void {
         <ThemeColorRows :colors="colors" :overrides="seed.overrides" @set="setColor" @reset="resetColor" />
       </Disclosure>
       <Disclosure v-model:open="cssOpen" :title="t('Свой CSS')">
-        <div class="theme-editor__css">
-          <Field :label="t('Свой CSS')" visually-hidden-label :error="cssError">
-            <Textarea
-              ref="cssField"
-              variant="mono"
-              spellcheck="false"
-              :model-value="css"
-              @update:model-value="setCss"
-              @vue:mounted="focusAwaitedCss"
-            />
-          </Field>
-          <p class="theme-editor__css-help">
-            {{ cssHelp[0]
-            }}<Button
-              variant="plain"
-              size="inline"
-              :href="docsUrl('/appearance/custom-css/')"
-              target="_blank"
-              rel="noreferrer"
-              >{{ t('в справке') }}</Button
-            >{{ cssHelp[1] }}
-          </p>
-        </div>
+        <CustomCssField
+          ref="cssField"
+          :label="t('Свой CSS')"
+          :error="cssError"
+          :help="
+            t(
+              'Переменные, части интерфейса и готовые примеры есть {link}. CSS остаётся у вас и в код темы не входит.',
+              { link: '{link}' }
+            )
+          "
+          :model-value="css"
+          @update:model-value="setCss"
+          @vue:mounted="focusAwaitedCss"
+        />
       </Disclosure>
     </div>
 

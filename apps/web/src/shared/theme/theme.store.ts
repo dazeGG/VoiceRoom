@@ -6,6 +6,7 @@ import { reportDesktopAppIconTheme } from '@/platform/desktop-app-icon';
 import { newId } from '@/shared/new-id';
 import { applyTheme } from './apply-theme';
 import { loadCustomCssCompiler } from './custom-css-sheets';
+import { customCssFits } from './custom-css-support';
 import {
   DEFAULT_THEME,
   THEMES,
@@ -25,15 +26,17 @@ export { DEFAULT_THEME, THEMES, isThemeId, type Theme, type ThemeDraft, type The
 
 export const THEME_STORAGE_KEY = 'voiceroom.theme';
 export const THEMES_STORAGE_KEY = 'voiceroom.themes';
+/** The CSS that stays on whichever theme is chosen. */
+export const GLOBAL_CSS_STORAGE_KEY = 'voiceroom.css';
 const SAFE_MODE_KEY = 'voiceroom.theme.safe';
 const PREVIEW_CSS_DELAY = 250;
 
-/** For the start of the app: a saved theme with CSS is painted with it at once, not a moment later. */
+/** For the start of the app: saved CSS is on screen at once, not a moment later. */
 export async function preloadThemeCss(): Promise<void> {
   const id = readStorage(THEME_STORAGE_KEY);
   const themes = readableThemes(parseEntries(readStorage(THEMES_STORAGE_KEY)));
   const theme = themes.find((candidate) => candidate.id === id);
-  if (theme?.css) await loadCustomCssCompiler();
+  if (theme?.css || readStorage(GLOBAL_CSS_STORAGE_KEY)) await loadCustomCssCompiler();
 }
 
 const untouched = THEMES.map(standardTheme);
@@ -49,12 +52,14 @@ export const useThemeStore = defineStore('theme', () => {
   const themes = shallowRef(allThemes([]));
   const activeId = ref<string>(DEFAULT_THEME);
   const draft = shallowRef<ThemeSeed>();
+  const globalCss = ref('');
   const safeMode = ref(false);
   let onSafeModeChange: ((enabled: boolean) => void) | undefined;
   let previewTimer: ReturnType<typeof setTimeout> | undefined;
   let previewCss = '';
   const active = computed(() => themes.value.find(({ id }) => id === activeId.value) ?? standardTheme(THEMES[0]));
   let selectionDirty = false;
+  let globalCssDirty = false;
   // The stored text the list was built from, what it holds with this tab's
   // changes on top, and the changes the device has not taken yet.
   let seen: string | null = null;
@@ -93,16 +98,18 @@ export const useThemeStore = defineStore('theme', () => {
   }
 
   // The seed alone decides between a standard class and generated colours, so
-  // a new name or CSS never shifts them. CSS goes on top of either.
-  function applySeed(seed: ThemeSeed, css: string): void {
+  // a new name or CSS never shifts them. CSS goes on top of either, and the
+  // global CSS on top of the theme's: it must look the same with every theme.
+  function applySeed(seed: ThemeSeed, themeCss: string): void {
     const preset = standardPreset(seed);
-    if (!preset) applyTheme(DEFAULT_THEME, seed, css);
-    else if (css) applyTheme(preset.id, undefined, css);
+    const css = safeMode.value ? [] : [themeCss, globalCss.value].filter(Boolean);
+    if (!preset) applyTheme(DEFAULT_THEME, seed, ...css);
+    else if (css.length) applyTheme(preset.id, undefined, ...css);
     else applyTheme(preset.id);
   }
 
   function paint(): void {
-    if (draft.value) applySeed(draft.value, safeMode.value ? '' : previewCss);
+    if (draft.value) applySeed(draft.value, previewCss);
     else if (safeMode.value) applyTheme(DEFAULT_THEME);
     else applySeed(active.value.seed, active.value.css);
   }
@@ -149,15 +156,17 @@ export const useThemeStore = defineStore('theme', () => {
       const id = readStorage(THEME_STORAGE_KEY);
       activeId.value = themes.value.find((theme) => theme.id === id)?.id ?? DEFAULT_THEME;
     }
+    if (!globalCssDirty) globalCss.value = readStorage(GLOBAL_CSS_STORAGE_KEY) ?? '';
     // Choosing one of the other themes with CSS should not wait for the compiler.
-    if (themes.value.some((theme) => theme.css)) void loadCustomCssCompiler();
+    if (globalCss.value || themes.value.some((theme) => theme.css)) void loadCustomCssCompiler();
     paint();
     reportIcon();
   }
 
   function onStorage(event: StorageEvent): void {
     if (event.storageArea !== localStorage) return;
-    if (event.key === null || event.key === THEMES_STORAGE_KEY || event.key === THEME_STORAGE_KEY) load();
+    const { key } = event;
+    if (key === null || [THEMES_STORAGE_KEY, THEME_STORAGE_KEY, GLOBAL_CSS_STORAGE_KEY].includes(key)) load();
   }
 
   function initTheme(notify?: (enabled: boolean) => void): () => void {
@@ -207,6 +216,21 @@ export const useThemeStore = defineStore('theme', () => {
     } catch {
       return false;
     }
+  }
+
+  /** Applies the CSS to every theme; `false` when the device did not keep it. */
+  function setGlobalCss(css: string): boolean {
+    if (!customCssFits(css)) return false;
+    globalCss.value = css;
+    paint();
+    try {
+      if (css) localStorage.setItem(GLOBAL_CSS_STORAGE_KEY, css);
+      else localStorage.removeItem(GLOBAL_CSS_STORAGE_KEY);
+      globalCssDirty = false;
+    } catch {
+      globalCssDirty = true;
+    }
+    return !globalCssDirty;
   }
 
   function commit(id: string): boolean {
@@ -295,6 +319,8 @@ export const useThemeStore = defineStore('theme', () => {
     has,
     themes,
     active,
+    globalCss,
+    setGlobalCss,
     initTheme,
     safeMode,
     leaveSafeMode,

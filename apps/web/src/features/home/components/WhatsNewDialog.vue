@@ -16,7 +16,7 @@ import { WHATS_NEW_SLIDE_MS, shouldShowWhatsNew, type WhatsNewAction, type Whats
 const props = withDefaults(defineProps<{ slides: WhatsNewSlides; paused?: boolean }>(), { paused: false });
 
 const emit = defineEmits<{
-  /** A slide's extra button: open the hat section of the profile settings. */
+  /** A slide's extra button: open what the slide is about. */
   act: [action: WhatsNewAction];
   /** Lets the lobby hold back other prompts while the story is on screen. */
   openChange: [open: boolean];
@@ -30,7 +30,8 @@ watch(open, (isOpen) => emit('openChange', isOpen), { immediate: true });
 
 const { slides } = props;
 const actionLabels: Record<WhatsNewAction, () => string> = {
-  hats: () => t('Выбрать шапку')
+  hats: () => t('Выбрать шапку'),
+  themes: () => t('Выбрать тему')
 };
 const selectedPoster = ref<string>();
 const slide = computed(() => slides.find((item) => item.poster === selectedPoster.value) ?? slides[0]);

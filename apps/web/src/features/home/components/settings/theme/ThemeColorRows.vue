@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // «Все цвета»: every colour of the theme, each either worked out from the
-// accent and background or set by hand.
+// accent and background or set by hand, dark ones among dark colours and light
+// ones among light.
 import { Button, ColorPicker, SettingRow } from '@voiceroom/ui-kit/components';
-import { FULL_RANGE, THEME_COLOR_KEYS, type ThemeColorKey, type ThemeSeed } from '@voiceroom/ui-kit/theme-colors';
+import { OVERRIDE_RANGES, THEME_COLOR_KEYS, type ThemeColorKey, type ThemeSeed } from '@voiceroom/ui-kit/theme-colors';
 import { nextTick } from 'vue';
 import { t } from '@/shared/i18n';
 import { themeColorLabel } from '@/shared/theme/theme-changes';
@@ -31,7 +32,7 @@ async function reset(key: ThemeColorKey, event: MouseEvent): Promise<void> {
           <ColorPicker
             :model-value="colors[key]"
             :label="themeColorLabel(key)"
-            :range="FULL_RANGE"
+            :range="OVERRIDE_RANGES[key]"
             @update:model-value="emit('set', key, $event)"
           />
         </template>

@@ -4,7 +4,7 @@ import { THEMES } from './theme-data';
 
 let sheet: CSSStyleSheet | undefined;
 let style: HTMLStyleElement | undefined;
-let lastPaint: { classId: string; declarations: string; css: string } | undefined;
+let lastPaint: { classId: string; declarations: string; css: readonly string[] } | undefined;
 
 function writeThemeSheet(css: string): void {
   if ('adoptedStyleSheets' in document && typeof CSSStyleSheet.prototype.replaceSync === 'function') {
@@ -34,7 +34,8 @@ function removeThemeSheet(): void {
   style = undefined;
 }
 
-export function applyTheme(classId: string, seed?: ThemeSeed, css = ''): void {
+/** Later custom CSS wins over earlier. */
+export function applyTheme(classId: string, seed?: ThemeSeed, ...css: readonly string[]): void {
   if (typeof document === 'undefined') return;
   const variables = seed && themeVariables(seed);
   const declarations = variables
@@ -47,7 +48,8 @@ export function applyTheme(classId: string, seed?: ThemeSeed, css = ''): void {
   if (
     lastPaint?.classId === classId &&
     lastPaint.declarations === declarations &&
-    lastPaint.css === css &&
+    lastPaint.css.length === css.length &&
+    lastPaint.css.every((text, index) => text === css[index]) &&
     document.documentElement.classList.contains(`theme--${classId}`)
   )
     return;

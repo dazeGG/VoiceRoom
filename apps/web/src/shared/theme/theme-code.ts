@@ -1,10 +1,4 @@
-import {
-  ACCENT_RANGE,
-  BACKGROUND_RANGE,
-  THEME_COLOR_KEYS,
-  fitColor,
-  type ThemeSeed
-} from '@voiceroom/ui-kit/theme-colors';
+import { THEME_COLOR_KEYS, fitSeed, type ThemeSeed } from '@voiceroom/ui-kit/theme-colors';
 
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const VERSION = 1;
@@ -94,12 +88,12 @@ export function decodeTheme(text: string): ThemeDecodeResult {
   }
   return {
     ok: true,
-    seed: {
+    seed: fitSeed({
       radius: number(body.slice(0, 4)),
-      accent: fitColor(hexColor(body.slice(5, 29)), ACCENT_RANGE),
-      background: fitColor(hexColor(body.slice(29, BASE_BODY_BITS)), BACKGROUND_RANGE),
+      accent: hexColor(body.slice(5, 29)),
+      background: hexColor(body.slice(29, BASE_BODY_BITS)),
       overrides
-    }
+    })
   };
 }
 

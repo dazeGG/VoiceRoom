@@ -116,6 +116,9 @@ test('settings open on a tab, and security opens with what to highlight', () => 
     expect(prompts.settingsTab.value).toBe('profile');
     prompts.openPrivacySettings();
     expect([prompts.settingsOpen.value, prompts.settingsTab.value]).toEqual([true, 'privacy']);
+    prompts.closeSettings();
+    prompts.openAppearanceSettings();
+    expect([prompts.settingsOpen.value, prompts.settingsTab.value]).toEqual([true, 'appearance']);
   } finally {
     scope.stop();
   }

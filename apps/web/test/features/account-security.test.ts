@@ -75,5 +75,7 @@ test('what is new appears once per release', () => {
   expect(shouldShowWhatsNew({ lastSeen: '2.8.0' })).toBe(true);
   expect(shouldShowWhatsNew({ lastSeen: 'web/1.5.0' })).toBe(true);
   expect(shouldShowWhatsNew({ lastSeen: WHATS_NEW_RELEASE })).toBe(false);
-  expect(shouldShowWhatsNew({ lastSeen: 'web/1.10.0' })).toBe(false);
+  // Compared as versions: 1.8 is older, a later release already seen is not.
+  expect(shouldShowWhatsNew({ lastSeen: 'web/1.8.0' })).toBe(true);
+  expect(shouldShowWhatsNew({ lastSeen: 'web/999.0.0' })).toBe(false);
 });

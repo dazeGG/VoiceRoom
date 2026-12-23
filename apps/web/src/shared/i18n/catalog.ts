@@ -1,6 +1,6 @@
 /** Static app-owned whole-phrase catalogs. User data is only interpolated, never translated. */
 export const english = {
-  'Своя тема отключена до следующего запуска': 'Custom theme disabled until the next launch',
+  'Своя тема и CSS отключены до следующего запуска': 'Custom theme and CSS are off until the next launch',
   Включить: 'Enable',
   'Медиасервер комнаты': 'Room media server',
   'Медиасервер комнаты: {p0}': 'Room media server: {p0}',
@@ -909,6 +909,26 @@ export const english = {
   'Хорошо, что встречаете его вместе.': 'Good that you are seeing it in together.',
   'Новогодние шапки': 'New Year hats',
   'Наденьте шапку — её увидят друзья в звонках и чатах.': 'Put on a hat: friends will see it in calls and chats.',
+  'Настройки, «Внешний вид»: в новой теме меняют акцент, фон и скругление, приложение перекрашивается':
+    'Settings, Appearance: the accent, background and corner radius of a new theme change and the app repaints',
+  'Свои темы': 'Your own themes',
+  'Выберите акцент, фон и скругление, и VoiceRoom сразу перекрасится. Тем можно сделать сколько угодно.':
+    'Pick an accent, a background and a corner radius, and VoiceRoom repaints at once. Make as many themes as you like.',
+  'Выбрать тему': 'Choose a theme',
+  'Чат: карточка темы от друга, окно «Применить тему?» с границей между старым и новым видом':
+    'Chat: a theme card from a friend and the “Apply this theme?” window with a divider between the old and the new look',
+  'Темы от друзей': 'Themes from friends',
+  'Скопируйте код темы и отправьте в чат. Друг сравнит, как было и как станет, и включит её себе.':
+    'Copy a theme code and send it in a chat. Your friend compares before and after and turns the theme on.',
+  'Настройки, «Внешний вид»: в поле «Свой CSS для всех тем» вставляют стиль, скругления пропадают':
+    'Settings, Appearance: a style is pasted into “Custom CSS for all themes” and the rounded corners disappear',
+  'Меняйте форму, шрифты и расположение частей. CSS можно добавить к одной теме или сразу ко всем.':
+    'Change shapes, fonts and layout. Add CSS to one theme or to all of them at once.',
+  'Экран «Звонок открыт в другом месте»: кнопка «Продолжить здесь» возвращает в звонок':
+    'The “This call is open elsewhere” screen: the “Move the call here” button returns to the call',
+  'Звонок переходит за вами': 'The call follows you',
+  'Зайдите в ту же комнату с другого устройства или вкладки, и звонок перейдёт туда. Вернуть его тоже легко.':
+    'Join the same room from another device or tab and the call moves there. Bringing it back is just as easy.',
   'Выбрать шапку': 'Choose a hat',
   'Новый 2027 год в VoiceRoom': 'New Year 2027 in VoiceRoom',
   'Праздник идёт до 14 января.': 'The holiday runs until 14 January.',
@@ -2272,6 +2292,12 @@ export const english = {
   'Не удалось применить CSS, обновите браузер': 'Could not apply the CSS, update your browser',
   'Переменные, части интерфейса и готовые примеры есть {link}. CSS остаётся у вас и в код темы не входит.':
     'Variables, interface parts and ready-made examples are {link}. CSS stays with you and is not part of the theme code.',
+  'Свой CSS для всех тем': 'Custom CSS for all themes',
+  Отключён: 'Off',
+  'Не удалось сохранить CSS, он больше 1 МБ': 'Could not save the CSS, it is over 1 MB',
+  'Не удалось сохранить CSS на устройстве': 'Could not save the CSS on this device',
+  'Действует с любой темой и важнее её CSS. Переменные, части интерфейса и готовые примеры есть {link}. Хранится только на этом устройстве.':
+    'Works with any theme and wins over its CSS. Variables, interface parts and ready-made examples are {link}. Stored only on this device.',
   'в справке': 'in the help',
   'Вернуть авто': 'Back to auto',
   'Вернуть авто: {label}': 'Back to auto: {label}',
@@ -2290,7 +2316,8 @@ export const english = {
 export type MessageKey = keyof typeof english;
 
 export const french: Record<MessageKey, string> = {
-  'Своя тема отключена до следующего запуска': 'Thème personnalisé désactivé jusqu’au prochain lancement',
+  'Своя тема и CSS отключены до следующего запуска':
+    'Thème et CSS personnalisés désactivés jusqu’au prochain lancement',
   Включить: 'Activer',
   'Медиасервер комнаты': 'Serveur média du salon',
   'Медиасервер комнаты: {p0}': 'Serveur média du salon : {p0}',
@@ -3215,6 +3242,26 @@ export const french: Record<MessageKey, string> = {
   'Новогодние шапки': 'Bonnets du Nouvel An',
   'Наденьте шапку — её увидят друзья в звонках и чатах.':
     'Mettez un bonnet : vos amis le verront dans les appels et les discussions.',
+  'Настройки, «Внешний вид»: в новой теме меняют акцент, фон и скругление, приложение перекрашивается':
+    'Paramètres, Apparence : l’accent, le fond et l’arrondi d’un nouveau thème changent et l’application se recolore',
+  'Свои темы': 'Vos propres thèmes',
+  'Выберите акцент, фон и скругление, и VoiceRoom сразу перекрасится. Тем можно сделать сколько угодно.':
+    'Choisissez l’accent, le fond et l’arrondi : VoiceRoom se recolore aussitôt. Créez autant de thèmes que vous voulez.',
+  'Выбрать тему': 'Choisir un thème',
+  'Чат: карточка темы от друга, окно «Применить тему?» с границей между старым и новым видом':
+    'Chat : la carte d’un thème envoyé par un ami et la fenêtre « Appliquer ce thème ? » avec la limite entre l’ancien et le nouveau',
+  'Темы от друзей': 'Les thèmes de vos amis',
+  'Скопируйте код темы и отправьте в чат. Друг сравнит, как было и как станет, и включит её себе.':
+    'Copiez le code d’un thème et envoyez-le dans un chat. Votre ami compare avant et après, puis l’active chez lui.',
+  'Настройки, «Внешний вид»: в поле «Свой CSS для всех тем» вставляют стиль, скругления пропадают':
+    'Paramètres, Apparence : un style est collé dans « CSS personnalisé pour tous les thèmes » et les arrondis disparaissent',
+  'Меняйте форму, шрифты и расположение частей. CSS можно добавить к одной теме или сразу ко всем.':
+    'Changez les formes, les polices et la disposition. Ajoutez du CSS à un thème ou à tous à la fois.',
+  'Экран «Звонок открыт в другом месте»: кнопка «Продолжить здесь» возвращает в звонок':
+    'L’écran « Cet appel est ouvert ailleurs » : le bouton « Reprendre l’appel ici » ramène dans l’appel',
+  'Звонок переходит за вами': 'L’appel vous suit',
+  'Зайдите в ту же комнату с другого устройства или вкладки, и звонок перейдёт туда. Вернуть его тоже легко.':
+    'Rejoignez le même salon depuis un autre appareil ou onglet : l’appel s’y déplace. Le ramener est tout aussi simple.',
   'Выбрать шапку': 'Choisir un bonnet',
   'Новый 2027 год в VoiceRoom': 'Le Nouvel An 2027 dans VoiceRoom',
   'Праздник идёт до 14 января.': 'La fête dure jusqu’au 14 janvier.',
@@ -4603,6 +4650,12 @@ export const french: Record<MessageKey, string> = {
   'Не удалось применить CSS, обновите браузер': 'Impossible d’appliquer le CSS, mettez à jour votre navigateur',
   'Переменные, части интерфейса и готовые примеры есть {link}. CSS остаётся у вас и в код темы не входит.':
     'Les variables, les parties de l’interface et des exemples prêts à l’emploi sont {link}. Le CSS reste chez vous et ne fait pas partie du code du thème.',
+  'Свой CSS для всех тем': 'CSS personnalisé pour tous les thèmes',
+  Отключён: 'Désactivé',
+  'Не удалось сохранить CSS, он больше 1 МБ': 'Impossible d’enregistrer le CSS, il dépasse 1 Mo',
+  'Не удалось сохранить CSS на устройстве': 'Impossible d’enregistrer le CSS sur cet appareil',
+  'Действует с любой темой и важнее её CSS. Переменные, части интерфейса и готовые примеры есть {link}. Хранится только на этом устройстве.':
+    'Fonctionne avec tous les thèmes et l’emporte sur leur CSS. Les variables, les parties de l’interface et des exemples prêts à l’emploi sont {link}. Stocké uniquement sur cet appareil.',
   'в справке': 'dans l’aide',
   'Вернуть авто': 'Revenir à auto',
   'Вернуть авто: {label}': 'Revenir à auto : {label}',

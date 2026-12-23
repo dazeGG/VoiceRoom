@@ -4,6 +4,8 @@ import {
   BACKGROUND_RANGE,
   FULL_RANGE,
   GRAPHITE_BACKGROUND,
+  OVERRIDE_RANGES,
+  THEME_COLOR_KEYS,
   colorDistance,
   fitColor,
   fromOklch,
@@ -12,6 +14,7 @@ import {
   themeVariables,
   tintBackground,
   toOklch,
+  type ColorRange,
   type ThemeSeed
 } from '../../src/theme-colors';
 
@@ -68,12 +71,12 @@ test('theme overrides and radius apply to the generated variables', () => {
   const vars = themeVariables({
     ...ice,
     radius: 15,
-    overrides: { bg: '#1d1222', line: '#668899', speaking: '#ff00ff', danger: '#ee4040' }
+    overrides: { bg: '#1d1222', line: '#445566', speaking: '#ff00ff', danger: '#ee4040' }
   });
   expect(vars).toMatchObject({
     '--vr-bg': '#1d1222',
-    '--vr-line': '#668899',
-    '--vr-speaking': '#ff00ff',
+    '--vr-line': '#445566',
+    '--vr-speaking': fitColor('#ff00ff', ACCENT_RANGE),
     '--vr-danger': '#ee4040',
     '--vr-danger-soft': '#ee404024',
     '--vr-danger-off': '#ee40402e',
@@ -94,7 +97,7 @@ test('fits arbitrary RGB colors into the ranges and keeps already valid colors',
     for (let g = 0; g <= 255; g += 17) {
       for (let b = 0; b <= 255; b += 17) {
         const input = '#' + [r, g, b].map((channel) => channel.toString(16).padStart(2, '0')).join('');
-        for (const range of [ACCENT_RANGE, BACKGROUND_RANGE, FULL_RANGE]) {
+        for (const range of [ACCENT_RANGE, BACKGROUND_RANGE, FULL_RANGE, ...Object.values(OVERRIDE_RANGES)]) {
           const color = fitColor(input, range);
           const { l, c } = toOklch(color);
           expect(l).toBeGreaterThanOrEqual(range.minLightness);
@@ -139,6 +142,62 @@ test('generated text and accents meet 4.5:1 contrast on graphite and tinted surf
           expect(contrast(colors.ink, colors.accent), sample).toBeGreaterThanOrEqual(4.5);
           expect(contrast(colors.accent, colors.surface3), sample).toBeGreaterThanOrEqual(4.5);
         }
+      }
+    }
+  }
+});
+
+/** Every eighth hue at both ends of a range, grey and as vivid as it gets. */
+function extremes({ minLightness, maxLightness, maxChroma: chroma }: ColorRange): string[] {
+  const colors: string[] = [];
+  for (let hue = 0; hue < 360; hue += 8) {
+    for (const l of [minLightness, maxLightness]) {
+      for (const c of [0, chroma / 2, chroma]) {
+        colors.push(fitColor(fromOklch(l, c, hue), { minLightness, maxLightness, maxChroma: chroma }));
+      }
+    }
+  }
+  return [...new Set(colors)];
+}
+
+/** The hardest pair to tell apart: contrast depends on luminance alone. */
+function worstContrast(light: string[], dark: string[]): number {
+  const darkest = Math.min(...light.map(luminance));
+  const lightest = Math.max(...dark.map(luminance));
+  return (darkest + 0.05) / (lightest + 0.05);
+}
+
+test('no colours set by hand make the interface unreadable', () => {
+  const surfaces = (['bg', 'surface', 'surface2', 'surface3'] as const).flatMap((key) =>
+    extremes(OVERRIDE_RANGES[key])
+  );
+  expect(worstContrast(extremes(OVERRIDE_RANGES.text), surfaces)).toBeGreaterThanOrEqual(7);
+  for (const key of ['text2', 'speaking', 'online', 'warning'] as const) {
+    expect(worstContrast(extremes(OVERRIDE_RANGES[key]), surfaces), key).toBeGreaterThanOrEqual(4.5);
+  }
+  expect(worstContrast(extremes(ACCENT_RANGE), extremes(OVERRIDE_RANGES.ink))).toBeGreaterThanOrEqual(4.5);
+  expect(worstContrast(['#ffffff'], extremes(OVERRIDE_RANGES.danger))).toBeGreaterThanOrEqual(3);
+});
+
+test('a theme with colours out of range is painted with the nearest allowed ones', () => {
+  const overrides = Object.fromEntries(
+    THEME_COLOR_KEYS.map((key) => [key, OVERRIDE_RANGES[key].maxLightness < 0.7 ? '#ffffff' : '#000000'])
+  );
+  const colors = themeColors({ ...ice, overrides });
+  for (const key of THEME_COLOR_KEYS) {
+    const { l } = toOklch(colors[key]);
+    expect(l, key).toBeGreaterThanOrEqual(OVERRIDE_RANGES[key].minLightness);
+    expect(l, key).toBeLessThanOrEqual(OVERRIDE_RANGES[key].maxLightness);
+  }
+});
+
+test('what a theme works out by itself is always within what can be picked', () => {
+  for (let hue = 0; hue < 360; hue += 15) {
+    for (const l of [0.121, 0.17, 0.219]) {
+      const colors = themeColors({ ...ice, background: fromOklch(l, 0.044, hue) });
+      for (const key of THEME_COLOR_KEYS) {
+        // The default line is translucent white; its picker shows the colour it gives.
+        if (key !== 'line') expect(fitColor(colors[key], OVERRIDE_RANGES[key]), key).toBe(colors[key]);
       }
     }
   }

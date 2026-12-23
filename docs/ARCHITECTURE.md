@@ -388,11 +388,15 @@ rules for design work are in `../DESIGN.md`, "Themes".
 - `localStorage` `voiceroom.theme` is the active id; `voiceroom.themes` is a
   JSON list of own themes and changed standard ones (`id`, `name`, `seed`,
   `css`). A seed is `{ accent, background, radius, overrides }`.
-- Each entry is validated on read and fitted to the colour ranges. An entry this
+- Each entry is validated on read and every colour in it is fitted to its range
+  (`fitSeed`); painting fits once more. An entry this
   build cannot read (a newer shape) is not listed and is written back as it was.
   An unknown key in `overrides`, and unknown fields, are ignored on read and kept
   on write. A stored value that is not a JSON list is left alone until a theme is
   saved over it: keeping it would make saving impossible.
+- `voiceroom.css` is the CSS for all themes, plain text. It belongs to no theme:
+  choosing, adding or deleting one leaves it as it is. It is kept as it is typed
+  in the settings, without a save button, and follows other tabs.
 - The list is shared between tabs. A tab keeps the changes it has not managed to
   write by theme id (added, changed, removed) and replays them over what is
   stored, both when the `storage` event arrives and before it writes. So a write
@@ -402,8 +406,9 @@ rules for design work are in `../DESIGN.md`, "Themes".
   closed, and the UI says so.
 - The seed alone picks the painting: the colours and radius of a standard theme
   are its `theme--*` class, anything else is the default class plus a generated
-  `:root` sheet. A name or CSS changes neither; CSS goes on top of either. The
-  same holds for drafts and for the theme pictures.
+  `:root` sheet. A name or CSS changes neither; CSS goes on top of either, first
+  the theme's, then the one for all themes, each in a sheet of its own. The same
+  holds for drafts and for the theme pictures.
 - The editor's draft is dropped silently only by «Отмена», the back button, a
   reload and signing out. Closing the settings or leaving the section asks first
   (`features/home/model/use-leave-guard.ts`).
@@ -432,7 +437,7 @@ Reference vectors: accent `#66d5f7`, background `#0c0d0f`, radius 10 is
 
 - The compiler and its selector parser are a chunk of their own, outside the
   startup scripts. It is fetched before the first paint when the active theme has
-  CSS, in the background when any saved theme has, and when the editor opens.
+  CSS or there is CSS for all themes, in the background when any saved theme has, and when the editor opens.
   Until it arrives the theme paints without the CSS; only the latest paint adds
   its CSS then, and a failed fetch is tried again by a later paint.
 - The browser parses the text (`CSSStyleSheet.replaceSync`). `:root` and `html`
@@ -460,9 +465,10 @@ Reference vectors: accent `#66d5f7`, background `#0c0d0f`, radius 10 is
 ### Safe mode
 
 `?safe=1` (removed from the address at once) or Ctrl+Alt+Shift+T paints the
-default theme without the custom theme and CSS. It lasts for the tab or the
+default theme without the custom theme and any CSS, the one for all themes
+included. It lasts for the tab or the
 desktop app run (`sessionStorage` `voiceroom.theme.safe`), and ends with the
-toast button, another theme chosen in settings, a theme saved in the editor or
+toast button, the button beside the CSS for all themes, another theme chosen in settings, a theme saved in the editor or
 applied from a chat, or the shortcut.
 
 ### Known limits

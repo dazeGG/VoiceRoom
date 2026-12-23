@@ -299,12 +299,12 @@ test('keeps what it cannot read through every change of the list', () => {
   const junk = 'not a theme';
   const extended = saved('custom-a', 'Extended', {
     tag: 'kept',
-    seed: { ...sunset.seed, glow: 1, overrides: { line: '#cfd4e0', sparkle: '#ffffff' } }
+    seed: { ...sunset.seed, glow: 1, overrides: { line: '#445566', sparkle: '#ffffff' } }
   });
   otherTabWrites(newer, junk, extended);
   const store = startStore();
   expect(store.themes.slice(3).map(({ name, seed }) => [name, seed.overrides])).toEqual([
-    ['Extended', { line: '#cfd4e0' }]
+    ['Extended', { line: '#445566' }]
   ]);
 
   store.add(sunset);
@@ -316,7 +316,7 @@ test('keeps what it cannot read through every change of the list', () => {
       ...extended,
       name: 'Renamed',
       standard: false,
-      seed: { ...sunset.seed, glow: 1, overrides: { line: '#cfd4e0', sparkle: '#ffffff' } }
+      seed: { ...sunset.seed, glow: 1, overrides: { line: '#445566', sparkle: '#ffffff' } }
     },
     expect.objectContaining({ name: 'Sunset' })
   ]);

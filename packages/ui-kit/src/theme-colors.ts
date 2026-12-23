@@ -30,6 +30,28 @@ export interface ColorRange {
 
 export const ACCENT_RANGE: ColorRange = { minLightness: 0.722, maxLightness: 1, maxChroma: 0.4 };
 export const BACKGROUND_RANGE: ColorRange = { minLightness: 0.121, maxLightness: 0.219, maxChroma: 0.044 };
+/** Panels, cards and the ink on an accent. The lightest one still leaves 4.5:1 to every light colour. */
+const DARK_RANGE: ColorRange = { minLightness: 0, maxLightness: 0.305, maxChroma: 0.08 };
+
+/**
+ * What each colour may be set to by hand. The interface is always dark: what is
+ * drawn dark stays dark, what is read on it stays light.
+ */
+export const OVERRIDE_RANGES: Readonly<Record<ThemeColorKey, ColorRange>> = {
+  bg: { ...BACKGROUND_RANGE, minLightness: 0 },
+  surface: DARK_RANGE,
+  surface2: DARK_RANGE,
+  surface3: DARK_RANGE,
+  line: { minLightness: 0.17, maxLightness: 0.5, maxChroma: 0.4 },
+  text: { minLightness: 0.85, maxLightness: 1, maxChroma: 0.1 },
+  text2: { minLightness: 0.715, maxLightness: 1, maxChroma: 0.1 },
+  ink: DARK_RANGE,
+  speaking: ACCENT_RANGE,
+  online: ACCENT_RANGE,
+  // White text sits on it, and it is text itself: only the middle works for both.
+  danger: { minLightness: 0.58, maxLightness: 0.64, maxChroma: 0.4 },
+  warning: ACCENT_RANGE
+};
 export const FULL_RANGE: ColorRange = { minLightness: 0, maxLightness: 1, maxChroma: 0.4 };
 export const GRAPHITE_BACKGROUND = '#0c0d0f';
 
@@ -125,12 +147,26 @@ export function tintBackground(accent: string): string {
   return fitColor(fromOklch(0.17, Math.min(0.036, c * 0.3), h), BACKGROUND_RANGE);
 }
 
+/** The seed with every colour inside its range, wherever it came from. */
+export function fitSeed(seed: ThemeSeed): ThemeSeed {
+  const overrides: ThemeSeed['overrides'] = {};
+  for (const key of THEME_COLOR_KEYS) {
+    const color = seed.overrides[key];
+    if (color) overrides[key] = fitColor(color, OVERRIDE_RANGES[key]);
+  }
+  return {
+    accent: fitColor(seed.accent, ACCENT_RANGE),
+    background: fitColor(seed.background, BACKGROUND_RANGE),
+    radius: seed.radius,
+    overrides
+  };
+}
+
 const graphite = toOklch(GRAPHITE_BACKGROUND);
 
 function palette(seed: ThemeSeed) {
-  const background = fitColor(seed.background, BACKGROUND_RANGE);
+  const { accent, background, overrides } = fitSeed(seed);
   const { l, c, h } = toOklch(background);
-  const accent = fitColor(seed.accent, ACCENT_RANGE);
   const accentLch = toOklch(accent);
   const shift = l - graphite.l;
   const surface = (lightness: number, chroma = 0.006) => fromOklch(lightness + shift, (c * chroma) / graphite.c, h);
@@ -149,12 +185,9 @@ function palette(seed: ThemeSeed) {
     speaking: accent,
     online: fromOklch(0.78, 0.14, 155),
     danger: fromOklch(0.6, 0.19, 25),
-    warning: fromOklch(0.8, 0.14, 83)
+    warning: fromOklch(0.8, 0.14, 83),
+    ...overrides
   };
-  for (const key of THEME_COLOR_KEYS) {
-    const color = seed.overrides[key];
-    if (color) colors[key] = color.toLowerCase();
-  }
   return { colors, surface, text, accentLch };
 }
 
