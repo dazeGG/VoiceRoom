@@ -13,6 +13,7 @@ import { loadCustomCssCompiler } from '@/shared/theme/custom-css-sheets';
 import { customCssFits, customCssSupported } from '@/shared/theme/custom-css-support';
 import { seenColors } from '@/shared/theme/theme-changes';
 import { decodeTheme, encodeTheme } from '@/shared/theme/theme-code';
+import { hasCode } from '@/shared/theme/theme-match';
 import { useThemeStore, type Theme } from '@/shared/theme/theme.store';
 import { useUnsavedDraft } from './use-leave-guard';
 
@@ -62,7 +63,11 @@ export function useThemeEditor(source: Theme | undefined) {
   const release = useUnsavedDraft(() => changed.value);
 
   function paint(): void {
-    store.preview(seed.value, css.value);
+    // An untouched draft is the theme as it is on screen. In safe mode that is the
+    // standard look, which must stay until something is changed: the theme's own
+    // colours may be what needs repair.
+    if (source && css.value === source.css && hasCode(source, seed.value)) store.clearPreview();
+    else store.preview(seed.value, css.value);
   }
 
   function setSeed(patch: Partial<ThemeSeed>): void {

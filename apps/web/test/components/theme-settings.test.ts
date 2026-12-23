@@ -612,3 +612,19 @@ test('the small picture in the editor shows standard colours by their class', as
   await pickAccent('Фиолетовый');
   expect(picture()?.getAttribute('style')).toContain('--vr-bg');
 });
+
+test('in safe mode opening the editor keeps the standard look until something changes', async () => {
+  const { store } = await show();
+  addOwn();
+  sessionStorage.setItem('voiceroom.theme.safe', '1');
+  const stop = store.initTheme();
+  try {
+    await settle();
+    await press('Настроить');
+    expect(painted('--vr-bg')).toBe('');
+  } finally {
+    stop();
+    sessionStorage.clear();
+    store.leaveSafeMode();
+  }
+});
