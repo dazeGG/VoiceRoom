@@ -85,7 +85,7 @@ test('toggles with the physical shortcut from a focused input and ignores key re
     input.dispatchEvent(
       new KeyboardEvent('keydown', {
         code: 'KeyT',
-        key: 'е',
+        key: 'Unidentified',
         ctrlKey: true,
         altKey: true,
         shiftKey: true,
