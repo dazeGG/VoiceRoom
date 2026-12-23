@@ -163,7 +163,7 @@ test('applying adds a theme named after the card, and the toast takes it back', 
 
   expect(store.themes).toHaveLength(4);
   expect(store.active).toMatchObject({ name: 'Тема: Марк', standard: false, seed: sunset, css: '' });
-  expect(screen.getByText('Тема добавлена. Прежняя осталась в настройках.')).toBeTruthy();
+  expect(screen.getByText('Тема применена')).toBeTruthy();
   expect(within(card()).getByText('Включена')).toBeTruthy();
   expect(screen.queryByRole('dialog')).toBeNull();
   await settle();
@@ -229,7 +229,7 @@ test('a full storage is reported instead of a success', async () => {
   });
   await user.click(await screen.findByRole('button', { name: 'Применить' }));
   expect(screen.getByText('Не удалось сохранить тему на устройстве')).toBeTruthy();
-  expect(screen.queryByText(/Тема добавлена/)).toBeNull();
+  expect(screen.queryByText(/Тема применена/)).toBeNull();
 });
 
 test('the keyboard opens the dialog, and closing it returns to «Примерить»', async () => {

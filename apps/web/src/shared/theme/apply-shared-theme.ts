@@ -22,7 +22,7 @@ export function applySharedTheme(seed: ThemeSeed, name: string): void {
     return;
   }
   const added = existing ? null : store.active.id;
-  toasts.showToastUi(t('Тема добавлена. Прежняя осталась в настройках.'), {
+  toasts.showToastUi(t('Тема применена'), {
     duration: 8000,
     actionLabel: t('Вернуть прежнюю'),
     action: () => {
