@@ -21,6 +21,12 @@ const mobileCall = useMobileCallUiStore();
 
 const callControls = computed(() => getCallControlsView());
 const cameraControls = computed(() => getCameraControlsView());
+// Public hook for user CSS.
+const microphoneState = computed(() => {
+  const { stateName } = callControls.value;
+  if (stateName === 'live') return 'on';
+  return stateName === 'muted' || stateName === 'ptt' ? 'muted' : undefined;
+});
 // iOS routes the sound itself and lets no page choose; the button is then left out.
 const canPickOutput = supportsAudioOutputSelection();
 const outputs = computed(() =>
@@ -56,9 +62,11 @@ function pickOutput(value: string): void {
 </script>
 
 <template>
-  <div class="mobile-call-dock" role="group" :aria-label="t('Управление звонком')">
+  <div class="mobile-call-dock" data-vr-part="dock" role="group" :aria-label="t('Управление звонком')">
     <IconButton
       class="mobile-call-dock__button mobile-call-dock__button--mic"
+      data-vr-part="dock-button"
+      :data-vr-state="microphoneState"
       :label="callControls.label"
       :aria-pressed="callControls.ariaPressed"
       :disabled="callControls.disabled"
@@ -80,6 +88,7 @@ function pickOutput(value: string): void {
       <template #trigger>
         <IconButton
           class="mobile-call-dock__button mobile-call-dock__button--output"
+          data-vr-part="dock-button"
           :label="t('Куда выводить звук')"
           :size="44"
           variant="filled"
@@ -118,6 +127,8 @@ function pickOutput(value: string): void {
         'mobile-call-dock__button',
         { 'mobile-call-dock__button--camera-on': cameraControls.stateName === 'on' }
       ]"
+      data-vr-part="dock-button"
+      :data-vr-state="cameraControls.stateName === 'on' ? 'on' : 'muted'"
       :label="cameraControls.label"
       :aria-pressed="cameraControls.ariaPressed"
       :disabled="cameraControls.disabled"
@@ -133,6 +144,7 @@ function pickOutput(value: string): void {
     </IconButton>
     <IconButton
       class="mobile-call-dock__button mobile-call-dock__button--leave"
+      data-vr-part="dock-leave"
       :label="t('Покинуть звонок')"
       :size="44"
       variant="filled"

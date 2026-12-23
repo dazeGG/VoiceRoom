@@ -96,7 +96,7 @@ onUnmounted(() => {
       </div>
     </template>
 
-    <div class="mobile-call__content">
+    <div class="mobile-call__content" data-vr-part="stage">
       <MobileCallPip v-if="scene.kind === 'duo'" :key="scene.pip.id" :scene="scene" :corner="mobileCall.pipCorner" />
       <MobileCallFocus v-else-if="scene.kind === 'focus'" :big="scene.big" :self="scene.self" :strip="scene.strip" />
       <MobileCallGrid v-else :pages="scene.pages" :voice-only="scene.voiceOnly" />

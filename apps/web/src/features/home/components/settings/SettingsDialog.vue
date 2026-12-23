@@ -195,6 +195,7 @@ onBeforeUnmount(() => window.removeEventListener('click', resetOnOtherClick, tru
   <!-- Escape, the click beside the card, focus and the stack of dialogs opened from here belong to Dialog. -->
   <Dialog
     open
+    locked
     size="xxl"
     trim="flush"
     :title="t('Настройки')"

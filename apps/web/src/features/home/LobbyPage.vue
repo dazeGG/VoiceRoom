@@ -331,6 +331,7 @@ function roomDeleted(): void {
     v-model:collapsed="sidebarLayoutCollapsed"
     side-class="lobby-shell__side"
     class="lobby-shell"
+    data-vr-part="app"
     :class="{
       'lobby-shell--sidebar-collapsed': sidebarLayoutCollapsed,
       'lobby-shell--sidebar-peeking': sidebarPeeking,

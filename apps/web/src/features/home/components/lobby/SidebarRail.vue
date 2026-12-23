@@ -33,11 +33,15 @@ const chats = computed(() =>
     presence: effectivePresenceStatus(isFriend && lobby.isFriendOnline(peer.id), peer.presenceStatus, peer.doNotDisturb)
   }))
 );
+
+function chatState(current: boolean, unread: boolean): string | undefined {
+  return [current && 'current', unread && 'unread'].filter(Boolean).join(' ') || undefined;
+}
 </script>
 
 <template>
-  <div class="sidebar-rail">
-    <div class="sidebar-rail__brand">
+  <div class="sidebar-rail" data-vr-part="sidebar">
+    <div class="sidebar-rail__brand" data-vr-part="sidebar-head">
       <MascotIcon v-if="appearance.festiveDecor" variant="still" festive :size="24" />
       <span v-else class="sidebar__brand-mark"></span>
     </div>
@@ -61,6 +65,13 @@ const chats = computed(() =>
         v-for="{ peer, unreadCount, muted, missedCount, presence } in chats"
         :key="peer.id"
         :label="displayNameOf(peer)"
+        data-vr-part="sidebar-chat"
+        :data-vr-state="
+          chatState(
+            lobby.mode === 'friends' && lobby.view === 'dm' && lobby.selectedFriendId === peer.id,
+            missedCount > 0 || unreadCount > 0
+          )
+        "
         :size="40"
         :aria-current="
           lobby.mode === 'friends' && lobby.view === 'dm' && lobby.selectedFriendId === peer.id ? 'true' : undefined
@@ -93,7 +104,7 @@ const chats = computed(() =>
     </div>
     <SidebarPromo :user="user" compact />
     <VoiceCallWidget v-if="activeVoice" :voice="activeVoice" compact />
-    <div class="sidebar-rail__account">
+    <div class="sidebar-rail__account" data-vr-part="sidebar-profile">
       <Avatar
         :name="displayNameOf(user)"
         :speaking="Boolean(activeVoice && isLocalSpeaking())"

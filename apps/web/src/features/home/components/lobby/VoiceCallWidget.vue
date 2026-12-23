@@ -39,10 +39,22 @@ const status = computed(() => {
 </script>
 
 <template>
-  <IconButton v-if="compact" :label="openLabel" :size="40" variant="soft" @click="voice.open">
+  <IconButton
+    v-if="compact"
+    data-vr-part="sidebar-call"
+    :label="openLabel"
+    :size="40"
+    variant="soft"
+    @click="voice.open"
+  >
     <Phone aria-hidden="true" />
   </IconButton>
-  <section v-else class="voice-call-widget" :aria-label="voice.friendCall ? t('Активный звонок') : t('Активный голос')">
+  <section
+    v-else
+    class="voice-call-widget"
+    data-vr-part="sidebar-call"
+    :aria-label="voice.friendCall ? t('Активный звонок') : t('Активный голос')"
+  >
     <Tooltip :text="openLabel"
       ><Pressable
         class="voice-call-widget__head"

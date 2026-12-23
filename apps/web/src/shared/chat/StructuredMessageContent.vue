@@ -45,7 +45,7 @@ function renderInline(node: MarkdownInline): VNode {
       const onmention = props.onmention;
       const { userId, label } = node;
       const text = label.startsWith('@') ? label : `@${label}`;
-      const attributes = { class: 'structured-message__mention', 'data-user-id': userId };
+      const attributes = { class: 'structured-message__mention', 'data-user-id': userId, 'data-vr-part': 'mention' };
       if (!onmention || !userId) return h('span', attributes, text);
       return h(
         Pressable,
