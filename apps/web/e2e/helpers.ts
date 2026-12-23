@@ -122,6 +122,7 @@ function authDialog(page: Page, name: 'Вход' | 'Создать аккаун�
 export async function registerViaUi(page: Page, login: string): Promise<void> {
   await page.goto('/register');
   await page.evaluate(() => localStorage.setItem('voiceroom.eventSeen.new-year-2027', '1'));
+  await page.evaluate(() => localStorage.setItem('voiceroom.animationsNoticeHidden', 'true'));
   const dialog = authDialog(page, 'Создать аккаунт');
   await expect(dialog).toBeVisible({ timeout: 30_000 });
   await dialog.getByLabel('Логин').fill(login);
@@ -140,6 +141,7 @@ export async function registerViaUi(page: Page, login: string): Promise<void> {
 export async function loginViaUi(page: Page, login: string): Promise<void> {
   await page.goto('/login');
   await page.evaluate(() => localStorage.setItem('voiceroom.eventSeen.new-year-2027', '1'));
+  await page.evaluate(() => localStorage.setItem('voiceroom.animationsNoticeHidden', 'true'));
   const dialog = authDialog(page, 'Вход');
   await expect(dialog).toBeVisible({ timeout: 30_000 });
   await dialog.getByLabel('Логин').fill(login);

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 
+import { decorMotionEnabled, paceDecorMotion } from '../../decor-motion';
 import type { SnowfallProps } from './types';
 
 const props = withDefaults(defineProps<SnowfallProps>(), { count: 34, crystals: true });
@@ -61,7 +62,11 @@ const crystalItems = computed(() =>
 </script>
 
 <template>
-  <div class="ui-snowfall" aria-hidden="true">
+  <div
+    :class="['ui-snowfall', { 'ui-snowfall--still': !decorMotionEnabled }]"
+    aria-hidden="true"
+    @animationstart="paceDecorMotion"
+  >
     <div class="ui-snowfall__gust">
       <span v-for="(dot, index) in dots" :key="`dot-${index}`" class="ui-snowfall__flake" :style="dot.style"></span>
       <svg

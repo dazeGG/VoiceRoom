@@ -867,6 +867,13 @@ export const english = {
   'Панель управления появляется, когда вы наводите курсор на звонок':
     'Call controls appear when you hover over the call',
   'Новый год': 'New Year',
+  'Новогодние анимации': 'New Year animations',
+  'Шапки, снег и огоньки двигаются. Выключите, если VoiceRoom тормозит или нагружает процессор.':
+    'Hats, snow and lights move. Turn this off if VoiceRoom is slow or loads the CPU.',
+  'VoiceRoom тормозит?': 'Is VoiceRoom slow?',
+  'Новогодние анимации сильно нагружали процессор. Мы это исправили, но на слабом компьютере их лучше выключить. Вернуть можно в настройках, раздел «Внешний вид».':
+    'New Year animations put a heavy load on the CPU. We fixed that, but on a slow computer it is better to turn them off. You can bring them back in Settings, under Appearance.',
+  'Выключить анимации': 'Turn off animations',
   'Новогоднее оформление': 'New Year decor',
   'Новогодняя шапка': 'New Year hat',
   Бесплатная: 'Free',
@@ -3063,6 +3070,13 @@ export const french: Record<MessageKey, string> = {
   'Панель управления появляется, когда вы наводите курсор на звонок':
     'Les commandes apparaissent lorsque vous survolez l’appel',
   'Новый год': 'Nouvel An',
+  'Новогодние анимации': 'Animations du Nouvel An',
+  'Шапки, снег и огоньки двигаются. Выключите, если VoiceRoom тормозит или нагружает процессор.':
+    'Les bonnets, la neige et les lumières bougent. Désactivez si VoiceRoom ralentit ou sollicite trop le processeur.',
+  'VoiceRoom тормозит?': 'VoiceRoom ralentit ?',
+  'Новогодние анимации сильно нагружали процессор. Мы это исправили, но на слабом компьютере их лучше выключить. Вернуть можно в настройках, раздел «Внешний вид».':
+    'Les animations du Nouvel An sollicitaient beaucoup le processeur. C’est corrigé, mais mieux vaut les désactiver sur un ordinateur peu puissant. Pour les réactiver : Paramètres, section Apparence.',
+  'Выключить анимации': 'Désactiver les animations',
   'Новогоднее оформление': 'Décor du Nouvel An',
   'Новогодняя шапка': 'Bonnet du Nouvel An',
   Бесплатная: 'Gratuit',
