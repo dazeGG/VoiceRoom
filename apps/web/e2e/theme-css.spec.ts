@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
@@ -8,12 +11,16 @@ const themeModule = '/src/shared/theme/apply-theme.ts';
 
 let server: ViteDevServer;
 let origin: string;
+let cacheDir: string;
 
 test.use({ storageState: { cookies: [], origins: [] }, launchOptions: {} });
 
 test.beforeAll(async () => {
+  // CI runs the specs as a user who cannot write to node_modules, where Vite keeps its cache.
+  cacheDir = await mkdtemp(join(tmpdir(), 'theme-css-'));
   server = await createServer({
     root,
+    cacheDir,
     configFile: root + 'vite.config.ts',
     optimizeDeps: { noDiscovery: true, include: ['postcss-selector-parser'] },
     server: { host: '127.0.0.1', port: 0, hmr: false }
@@ -26,6 +33,7 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   await server?.close();
+  await rm(cacheDir, { recursive: true, force: true });
 });
 
 async function loadFixture(page: Page): Promise<void> {
