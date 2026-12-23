@@ -60,8 +60,8 @@ function apply(): void {
               role="img"
               :aria-label="t('Было {before}, станет {after}', { before: change.before, after: change.after })"
             >
-              <span :style="{ background: change.before }"></span>
-              <span :style="{ background: change.after }"></span>
+              <span :style="{ '--theme-compare-color': change.before }"></span>
+              <span :style="{ '--theme-compare-color': change.after }"></span>
             </span>
           </li>
           <li v-if="before.seed.radius !== seed.radius" class="theme-compare__change">
