@@ -33,20 +33,25 @@ function start(element: Element | null, ...started: FakeAnimation[]): void {
   element.dispatchEvent(new Event('animationstart', { bubbles: true }));
 }
 
+const windowFocus = (focused: boolean) => vi.spyOn(document, 'hasFocus').mockReturnValue(focused);
+
 beforeEach(() => {
   vi.useFakeTimers();
+  windowFocus(true);
 });
 
 afterEach(() => {
   // Ended animations let the shared timer stop before the fake clock goes away.
   vi.restoreAllMocks();
+  windowFocus(true);
   for (const animation of animations.splice(0)) animation.playState = 'idle';
   vi.advanceTimersByTime(200);
   setDecorMotion(true);
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
-test('an endless hat animation leaves the display rate and advances about 12 times a second', () => {
+test('an endless hat animation leaves the display rate and advances about 24 times a second', () => {
   const { container } = render(Avatar, { props: { name: 'Анна', hat: 'party' } });
   const sway = fakeAnimation(Infinity);
   start(container.querySelector('.ui-avatar-hat__img--sway'), sway);
@@ -57,8 +62,8 @@ test('an endless hat animation leaves the display rate and advances about 12 tim
     vi.advanceTimersByTime(1);
     seen.add(sway.currentTime);
   }
-  expect(seen.size).toBeGreaterThanOrEqual(11);
-  expect(seen.size).toBeLessThanOrEqual(14);
+  expect(seen.size).toBeGreaterThanOrEqual(23);
+  expect(seen.size).toBeLessThanOrEqual(26);
   expect(sway.currentTime).toBeGreaterThan(1000);
   expect(sway.currentTime).toBeLessThanOrEqual(1100);
 });
@@ -108,6 +113,21 @@ test('a hidden page does not move its decor and does not jump when it returns', 
   hidden.mockReturnValue(false);
   vi.advanceTimersByTime(100);
   expect(fall.currentTime).toBeLessThan(400);
+});
+
+test('decor rests while another window has the focus and goes on from the same place', () => {
+  const { container } = render(Avatar, { props: { name: 'Анна', hat: 'party' } });
+  const sway = fakeAnimation(Infinity);
+  start(container.querySelector('.ui-avatar-hat__img--sway'), sway);
+  windowFocus(false);
+
+  vi.advanceTimersByTime(5000);
+  expect(sway.currentTime).toBe(100);
+
+  windowFocus(true);
+  vi.advanceTimersByTime(100);
+  expect(sway.currentTime).toBeGreaterThan(100);
+  expect(sway.currentTime).toBeLessThan(300);
 });
 
 test('switching decor motion off stills every decoration on screen, and on brings it back', async () => {
