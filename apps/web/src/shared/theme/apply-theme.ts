@@ -1,8 +1,10 @@
 import { themeVariables, type ThemeSeed } from '@voiceroom/ui-kit/theme-colors';
+import { attachCustomCss, detachCustomCss } from './custom-css-sheets';
 import { THEMES } from './theme-data';
 
 let sheet: CSSStyleSheet | undefined;
 let style: HTMLStyleElement | undefined;
+let lastPaint: { classId: string; declarations: string; css: string } | undefined;
 
 function writeThemeSheet(css: string): void {
   if ('adoptedStyleSheets' in document && typeof CSSStyleSheet.prototype.replaceSync === 'function') {
@@ -32,20 +34,33 @@ function removeThemeSheet(): void {
   style = undefined;
 }
 
-export function applyTheme(classId: string, seed?: ThemeSeed): void {
+export function applyTheme(classId: string, seed?: ThemeSeed, css = ''): void {
   if (typeof document === 'undefined') return;
+  const variables = seed && themeVariables(seed);
+  const declarations = variables
+    ? Object.entries(variables)
+        .map(([name, value]) => `  ${name}: ${value};`)
+        .join('\n')
+    : '';
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (meta) meta.content = variables?.['--vr-bg'] ?? seed?.background ?? '#131416';
+  if (
+    lastPaint?.classId === classId &&
+    lastPaint.declarations === declarations &&
+    lastPaint.css === css &&
+    document.documentElement.classList.contains(`theme--${classId}`)
+  )
+    return;
+  lastPaint = { classId, declarations, css };
+  detachCustomCss();
   const root = document.documentElement;
   for (const { id } of THEMES) root.classList.remove(`theme--${id}`);
   root.classList.add(`theme--${classId}`);
 
-  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-  if (seed) {
-    const variables = themeVariables(seed);
-    const declarations = Object.entries(variables).map(([name, value]) => `  ${name}: ${value};`);
-    writeThemeSheet(`:root {\n${declarations.join('\n')}\n}`);
-    if (meta) meta.content = variables['--vr-bg'] ?? seed.background;
+  if (variables) {
+    writeThemeSheet(`:root {\n${declarations}\n}`);
   } else {
     removeThemeSheet();
-    if (meta) meta.content = '#131416';
   }
+  attachCustomCss(css);
 }
