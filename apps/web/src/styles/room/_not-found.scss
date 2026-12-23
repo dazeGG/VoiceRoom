@@ -1,7 +1,7 @@
-// NotFoundScreen, RoomEntryErrorScreen and RoomModerationScreen
+// NotFoundScreen, RoomEntryErrorScreen, RoomModerationScreen and RoomElsewhereScreen
 // (features/room/components/): a full-bleed editorial surface per the Claude Design
 // handoff: warm-dark backdrop with a giant bleeding "404" watermark, a left-aligned
-// headline, a mono code chip and a single home CTA, no card. One block for the three
+// headline, a mono code chip and a single home CTA, no card. One block for the four
 // screens, which share the layout. Svelte: room/layout.css and the :global rules of
 // NotFoundScreen.svelte.
 //
@@ -32,6 +32,11 @@ body.screen--not-found {
   min-height: min(760px, calc(100dvh - 116px));
   margin-inline: auto;
   padding-bottom: clamp(var(--space-40), 9vh, 90px);
+}
+
+// Inside the lobby the room fills its column edge to edge.
+.room-embedded-shell .not-found {
+  padding-inline: var(--space-24);
 }
 
 // Bleeds off the bottom-right of the viewport, behind everything (z-index -1
@@ -106,6 +111,9 @@ body.screen--not-found {
 }
 
 .not-found__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-12);
   margin-top: var(--space-32);
 }
 

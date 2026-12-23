@@ -5,7 +5,7 @@ import { OFFICIAL_ACCOUNT_ID } from '@voiceroom/shared/official-account';
 import { t } from '@/shared/i18n';
 import type { InboxItem } from '@voiceroom/shared/contracts/notifications';
 import type { RoomCreationButton } from '@voiceroom/shared/contracts/rooms';
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watchEffect } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import type { AuthUser, OwnedRoom } from '@/api/auth';
 import { getAppRealtime } from '@/api/realtime';
 import { createRoom } from '@/api/rooms';
@@ -239,17 +239,20 @@ onBeforeUnmount(() => {
   teardown?.();
 });
 
-watchEffect(() => {
-  if (!embeddedRoomId.value) {
-    page.lobbyEmbedded = false;
-    return;
-  }
-  syncEmbeddedRoomDocument({
+// Not an effect: the sync reads the page's screen, and a screen change alone must not run it.
+watch(
+  () => ({
+    mounted: Boolean(embeddedRoomId.value),
     visible: embeddedRoomVisible.value,
     chatOpen: roomUi.chatOpen,
     streamOnStage: screenUi.stageVisible
-  });
-});
+  }),
+  ({ mounted, ...room }) => {
+    if (mounted) syncEmbeddedRoomDocument(room);
+    else page.lobbyEmbedded = false;
+  },
+  { immediate: true }
+);
 
 syncLobbyWithDesktop({
   get userId() {

@@ -80,6 +80,7 @@ export function mapWebCallEvent(event: RealtimeEvent): CallRealtimeEvent | undef
     case 'room.not_found':
     case 'room.kicked':
     case 'room.banned':
+    case 'room.left':
     case 'room.peer.joined':
     case 'room.peer.left':
     case 'room.peer.updated':

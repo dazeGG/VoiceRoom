@@ -21,7 +21,7 @@ const voiceFeatureSpecs = {
   'voice-reactions': ['reactions'],
   'voice-room-delete': ['room-delete'],
   'voice-room-edit': ['room-edit'],
-  'voice-room-realtime': ['room-realtime'],
+  'voice-room-realtime': ['room-realtime', 'one-seat-per-person'],
   'voice-localization': ['localization'],
   'voice-desktop-root-boundary': ['desktop-root-boundary'],
   'voice-mic-stall': ['mic-stall'],
