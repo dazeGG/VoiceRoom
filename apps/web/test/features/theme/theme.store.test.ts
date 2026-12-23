@@ -204,7 +204,7 @@ test('previews repeatedly in one sheet without persisting or reporting to the de
 
 test('updates and removes only its own constructable stylesheet', () => {
   class ConstructableSheet extends CSSStyleSheet {
-    replaceSync(css: string): void {
+    override replaceSync(css: string): void {
       while (this.cssRules.length) this.deleteRule(0);
       this.insertRule(css);
     }
