@@ -1,0 +1,30 @@
+// The theme cards and the tile that adds one, in one grid: at most four in a
+// row, two on a phone.
+@use 'pkg:@voiceroom/ui-kit/styles/mixins' as *;
+
+.theme-list {
+  display: grid;
+  grid-auto-rows: 1fr;
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(max(calc(var(--space-48) * 3), calc((100% - var(--space-8) * 3) / 4)), 1fr)
+  );
+  gap: var(--space-8);
+}
+
+// The radios sit in the grid next to the tile, which is not one of them.
+.theme-list .theme-list__radios {
+  display: contents;
+}
+
+.theme-list__name {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@include below($bp-phone) {
+  .theme-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

@@ -1,0 +1,44 @@
+// The theme that is on: its name and code, and the icon buttons beside them.
+.theme-selected {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-12) var(--space-16);
+}
+
+.theme-selected__text {
+  display: grid;
+  flex: 1 1 calc(var(--space-64) * 3);
+  min-width: 0;
+}
+
+.theme-selected__name {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.theme-selected__code {
+  color: var(--vr-text-2);
+  font: 500 0.8125rem / 1.5 var(--font-mono);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.theme-selected__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  margin-inline-start: auto;
+}
+
+.theme-selected__hint,
+.theme-selected__note {
+  color: var(--vr-text-muted);
+  font-size: 0.8125rem;
+}
+
+.theme-selected__note {
+  flex-basis: 100%;
+  margin: 0;
+}
