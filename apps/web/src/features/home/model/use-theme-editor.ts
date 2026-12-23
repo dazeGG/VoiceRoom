@@ -9,7 +9,8 @@ import {
 } from '@voiceroom/ui-kit/theme-colors';
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue';
 import { t } from '@/shared/i18n';
-import { compileCustomCss, customCssFits } from '@/shared/theme/custom-css';
+import { loadCustomCssCompiler } from '@/shared/theme/custom-css-sheets';
+import { customCssFits, customCssSupported } from '@/shared/theme/custom-css-support';
 import { seenColors } from '@/shared/theme/theme-changes';
 import { decodeTheme, encodeTheme } from '@/shared/theme/theme-code';
 import { hasCode } from '@/shared/theme/theme-match';
@@ -43,7 +44,7 @@ export function useThemeEditor(source: Theme | undefined) {
   );
   const colors = computed(() => seenColors(seed.value));
   // Whether this browser can apply custom CSS at all; it does not depend on the text.
-  const cssSupported = compileCustomCss('').ok;
+  const cssSupported = customCssSupported();
   /** Too large blocks saving; an unsupported browser keeps the text without applying it. */
   const cssProblem = computed<'too-large' | 'unsupported' | undefined>(() => {
     if (!customCssFits(css.value)) return 'too-large';
@@ -126,6 +127,8 @@ export function useThemeEditor(source: Theme | undefined) {
     return stored ? 'saved' : 'unstored';
   }
 
+  // Ready before anything is typed, so the preview never waits for it.
+  if (cssSupported) void loadCustomCssCompiler();
   paint();
   onBeforeUnmount(() => store.clearPreview());
 

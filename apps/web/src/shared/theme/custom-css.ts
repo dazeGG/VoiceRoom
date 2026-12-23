@@ -1,14 +1,8 @@
+// Loaded on demand by custom-css-sheets.ts; nothing else may import it statically.
 import selectorParser from 'postcss-selector-parser';
+import { CUSTOM_CSS_SCOPE, customCssFits, customCssSupported, LOCKED_SELECTOR } from './custom-css-support';
 
-export const MAX_CUSTOM_CSS_BYTES = 1_000_000;
-
-export function customCssFits(text: string): boolean {
-  return text.length <= MAX_CUSTOM_CSS_BYTES && new TextEncoder().encode(text).length <= MAX_CUSTOM_CSS_BYTES;
-}
-
-const boundary = '[data-vr-locked]';
-const scope = `@scope (:root) to (${boundary})`;
-const outsideLock = selectorParser().astSync(`:where(:not(${boundary}, ${boundary} *))`).first.first;
+const outsideLock = selectorParser().astSync(`:where(:not(${LOCKED_SELECTOR}, ${LOCKED_SELECTOR} *))`).first.first;
 
 export function rewriteRootSelectors(selector: string): string {
   return selectorParser((root) => {
@@ -137,21 +131,12 @@ export type CustomCssResult = { ok: true; sheet: CSSStyleSheet } | { ok: false; 
 
 export function compileCustomCss(text: string, names?: AppNames): CustomCssResult {
   if (!customCssFits(text)) return { ok: false, reason: 'too-large' };
-  if (
-    typeof CSSStyleSheet === 'undefined' ||
-    !('adoptedStyleSheets' in document) ||
-    typeof CSSStyleSheet.prototype.replaceSync !== 'function'
-  )
-    return { ok: false, reason: 'unsupported' };
+  if (!customCssSupported()) return { ok: false, reason: 'unsupported' };
   const sheet = new CSSStyleSheet();
-  sheet.replaceSync(`${scope} { :scope { color: red } }`);
-  if (!(sheet.cssRules[0] instanceof CSSGroupingRule) || sheet.cssRules[0].cssRules.length !== 1) {
-    return { ok: false, reason: 'unsupported' };
-  }
   const parsed = new CSSStyleSheet();
   parsed.replaceSync(text);
   const globals = prepareRules(parsed, names ?? readAppCssNames(), true);
   const rules = Array.from(parsed.cssRules, (rule) => rule.cssText);
-  sheet.replaceSync(`${globals.join('\n')}\n${scope} {\n${rules.join('\n')}\n}`);
+  sheet.replaceSync(`${globals.join('\n')}\n${CUSTOM_CSS_SCOPE} {\n${rules.join('\n')}\n}`);
   return { ok: true, sheet };
 }

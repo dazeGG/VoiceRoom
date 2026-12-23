@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { compileCustomCss, customCssFits, MAX_CUSTOM_CSS_BYTES, rewriteRootSelectors } from '@/shared/theme/custom-css';
+import { compileCustomCss, rewriteRootSelectors } from '@/shared/theme/custom-css';
+import { customCssFits, MAX_CUSTOM_CSS_BYTES } from '@/shared/theme/custom-css-support';
 
 test('rewrites root selectors while preserving other names, nesting and quoted values', () => {
   expect(rewriteRootSelectors('html[lang="html"], :root.theme, htmlfoo, .html, &[data-value=":root"]')).toBe(

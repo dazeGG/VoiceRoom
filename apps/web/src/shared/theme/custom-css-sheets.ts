@@ -1,4 +1,26 @@
-import { compileCustomCss, readAppCssNames } from './custom-css';
+import { createLogger, errorContext } from '@/shared/log';
+import type * as CustomCss from './custom-css';
+
+type Compiler = typeof CustomCss;
+
+const log = createLogger('theme');
+let compiler: Compiler | undefined;
+let loading: Promise<Compiler | undefined> | undefined;
+/** The paint whose CSS belongs on screen. */
+let latest = 0;
+
+/** The compiler is loaded once; nothing is kept of a failed load, so the next call tries again. */
+export function loadCustomCssCompiler(): Promise<Compiler | undefined> {
+  loading ??= import('./custom-css').then(
+    (loaded) => (compiler = loaded),
+    (error: unknown) => {
+      loading = undefined;
+      log.warn('custom CSS was not loaded', errorContext(error));
+      return undefined;
+    }
+  );
+  return loading;
+}
 
 // Snapshot the page defaults at the portal boundary. Zero specificity leaves
 // the locked component's own declarations in charge of its typography and layout.
@@ -60,7 +82,13 @@ export function detachCustomCss(): void {
   );
 }
 
-export function attachCustomCss(css: string): void {
+/**
+ * Adds the CSS over the current theme: at once when the compiler is here,
+ * otherwise when it arrives, unless another paint came first. `failed` tells the
+ * caller that the CSS of this paint is still missing.
+ */
+export function attachCustomCss(css: string, failed: () => void): void {
+  const request = ++latest;
   if (!css) {
     text = '';
     userSheet = undefined;
@@ -68,6 +96,18 @@ export function attachCustomCss(css: string): void {
     guardSheet = undefined;
     return;
   }
+  if (compiler) {
+    attach(compiler, css);
+    return;
+  }
+  void loadCustomCssCompiler().then((loaded) => {
+    if (request !== latest) return;
+    if (loaded) attach(loaded, css);
+    else failed();
+  });
+}
+
+function attach({ compileCustomCss, readAppCssNames }: Compiler, css: string): void {
   if (css !== text) {
     text = css;
     const result = compileCustomCss(css);

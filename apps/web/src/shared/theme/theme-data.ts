@@ -9,7 +9,7 @@ import {
   type ThemeSeed
 } from '@voiceroom/ui-kit/theme-colors';
 
-import { customCssFits } from './custom-css';
+import { customCssFits } from './custom-css-support';
 
 export const THEMES = [
   { id: 'graphite-volt', label: 'Graphite Volt', accent: '#c9f558' },

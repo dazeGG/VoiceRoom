@@ -6,6 +6,7 @@ import type { ThemeSeed } from '@voiceroom/ui-kit/theme-colors';
 import { reportDesktopAppIconTheme } from '@/platform/desktop-app-icon';
 import { newId } from '@/shared/new-id';
 import { applyTheme } from './apply-theme';
+import { loadCustomCssCompiler } from './custom-css-sheets';
 import {
   DEFAULT_THEME,
   THEMES,
@@ -40,6 +41,13 @@ function readStoredThemes(raw: string | null): Theme[] {
   } catch {
     return [];
   }
+}
+
+/** For the start of the app: a saved theme with CSS is painted with it at once, not a moment later. */
+export async function preloadThemeCss(): Promise<void> {
+  const id = readStorage(THEME_STORAGE_KEY);
+  const theme = readStoredThemes(readStorage(THEMES_STORAGE_KEY)).find((candidate) => candidate.id === id);
+  if (theme?.css) await loadCustomCssCompiler();
 }
 
 function allThemes(saved: Theme[]): Theme[] {
@@ -116,6 +124,8 @@ export const useThemeStore = defineStore('theme', () => {
       const id = readStorage(THEME_STORAGE_KEY);
       activeId.value = themes.value.find((theme) => theme.id === id)?.id ?? DEFAULT_THEME;
     }
+    // Choosing one of the other themes with CSS should not wait for the compiler.
+    if (themes.value.some((theme) => theme.css)) void loadCustomCssCompiler();
     paint();
     reportIcon();
   }
