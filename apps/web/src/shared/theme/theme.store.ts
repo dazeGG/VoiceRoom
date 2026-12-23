@@ -23,6 +23,8 @@ export { DEFAULT_THEME, THEMES, isThemeId, type Theme, type ThemeDraft, type The
 
 export const THEME_STORAGE_KEY = 'voiceroom.theme';
 export const THEMES_STORAGE_KEY = 'voiceroom.themes';
+const SAFE_MODE_KEY = 'voiceroom.theme.safe';
+const PREVIEW_CSS_DELAY = 250;
 
 function readStoredThemes(raw: string | null): Theme[] {
   try {
@@ -50,7 +52,11 @@ function allThemes(saved: Theme[]): Theme[] {
 export const useThemeStore = defineStore('theme', () => {
   const themes = shallowRef(allThemes([]));
   const activeId = ref<string>(DEFAULT_THEME);
-  const draft = shallowRef<Pick<ThemeDraft, 'seed' | 'css'>>();
+  const draft = shallowRef<ThemeSeed>();
+  const safeMode = ref(false);
+  let onSafeModeChange: ((enabled: boolean) => void) | undefined;
+  let previewTimer: ReturnType<typeof setTimeout> | undefined;
+  let previewCss = '';
   const active = computed(() => themes.value.find(({ id }) => id === activeId.value) ?? standardTheme(THEMES[0]));
   let themesDirty = false;
   let selectionDirty = false;
@@ -62,9 +68,46 @@ export const useThemeStore = defineStore('theme', () => {
 
   function paint(): void {
     const current = active.value;
-    if (draft.value) applyTheme(DEFAULT_THEME, draft.value.seed);
-    else if (!current.standard || isChangedStandard(current)) applyTheme(DEFAULT_THEME, current.seed);
+    if (draft.value) applyTheme(DEFAULT_THEME, draft.value, safeMode.value ? '' : previewCss);
+    else if (safeMode.value) applyTheme(DEFAULT_THEME);
+    else if (!current.standard || isChangedStandard(current)) applyTheme(DEFAULT_THEME, current.seed, current.css);
     else applyTheme(current.id);
+  }
+
+  function reportIcon(): void {
+    void reportDesktopAppIconTheme(safeMode.value ? DEFAULT_THEME : nearestIconTheme(active.value));
+  }
+
+  function rememberSafeMode(enabled: boolean): void {
+    safeMode.value = enabled;
+    try {
+      if (enabled) sessionStorage.setItem(SAFE_MODE_KEY, '1');
+      else sessionStorage.removeItem(SAFE_MODE_KEY);
+    } catch {
+      // The in-memory escape hatch also works when storage is disabled.
+    }
+  }
+
+  function setSafeMode(enabled: boolean): void {
+    if (enabled === safeMode.value) return;
+    rememberSafeMode(enabled);
+    paint();
+    reportIcon();
+    onSafeModeChange?.(enabled);
+  }
+
+  function leaveSafeMode(): void {
+    setSafeMode(false);
+  }
+
+  function onShortcut(event: KeyboardEvent): void {
+    if (event.code !== 'KeyT' || !event.ctrlKey || !event.altKey || !event.shiftKey || event.metaKey) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat) {
+      if (!safeMode.value) resetPreview();
+      setSafeMode(!safeMode.value);
+    }
   }
 
   function load(): void {
@@ -74,7 +117,7 @@ export const useThemeStore = defineStore('theme', () => {
       activeId.value = themes.value.find((theme) => theme.id === id)?.id ?? DEFAULT_THEME;
     }
     paint();
-    void reportDesktopAppIconTheme(nearestIconTheme(active.value));
+    reportIcon();
   }
 
   function onStorage(event: StorageEvent): void {
@@ -82,10 +125,34 @@ export const useThemeStore = defineStore('theme', () => {
     if (event.key === null || event.key === THEMES_STORAGE_KEY || event.key === THEME_STORAGE_KEY) load();
   }
 
-  function initTheme(): () => void {
+  function initTheme(notify?: (enabled: boolean) => void): () => void {
+    onSafeModeChange = notify;
+    const browser = globalThis.window;
+    if (browser) {
+      const url = new URL(browser.location.href);
+      let storedSafeMode = false;
+      try {
+        storedSafeMode = sessionStorage.getItem(SAFE_MODE_KEY) === '1';
+      } catch {
+        // The URL remains available when session storage is disabled.
+      }
+      const requested = url.searchParams.get('safe') === '1';
+      if (url.searchParams.has('safe')) {
+        url.searchParams.delete('safe');
+        browser.history.replaceState(browser.history.state, '', url);
+      }
+      if (requested || storedSafeMode) rememberSafeMode(true);
+    }
     load();
-    globalThis.window?.addEventListener('storage', onStorage);
-    return () => globalThis.window?.removeEventListener('storage', onStorage);
+    if (safeMode.value) notify?.(true);
+    browser?.addEventListener('storage', onStorage);
+    browser?.addEventListener('keydown', onShortcut, true);
+    return () => {
+      browser?.removeEventListener('storage', onStorage);
+      browser?.removeEventListener('keydown', onShortcut, true);
+      resetPreview();
+      onSafeModeChange = undefined;
+    };
   }
 
   function persist(): boolean {
@@ -114,25 +181,42 @@ export const useThemeStore = defineStore('theme', () => {
     }
     activeId.value = id;
     selectionDirty = true;
-    draft.value = undefined;
+    resetPreview();
     paint();
-    void reportDesktopAppIconTheme(nearestIconTheme(active.value));
+    reportIcon();
     return persist();
   }
 
   function select(id: string): boolean {
-    return themes.value.some((theme) => theme.id === id) && commit(id);
+    if (!themes.value.some((theme) => theme.id === id)) return false;
+    const saved = commit(id);
+    leaveSafeMode();
+    return saved;
   }
 
   function preview(seed: ThemeSeed, css = ''): void {
     const validSeed = readSeed(seed);
     if (!validSeed) return;
-    draft.value = { seed: validSeed, css };
+    draft.value = validSeed;
+    clearTimeout(previewTimer);
+    if (!css) previewCss = '';
+    else if (css !== previewCss) {
+      previewTimer = setTimeout(() => {
+        previewCss = css;
+        if (!safeMode.value) paint();
+      }, PREVIEW_CSS_DELAY);
+    }
     paint();
   }
 
-  function clearPreview(): void {
+  function resetPreview(): void {
+    clearTimeout(previewTimer);
     draft.value = undefined;
+    previewCss = '';
+  }
+
+  function clearPreview(): void {
+    resetPreview();
     paint();
   }
 
@@ -184,6 +268,8 @@ export const useThemeStore = defineStore('theme', () => {
     themes,
     active,
     initTheme,
+    safeMode,
+    leaveSafeMode,
     preview,
     clearPreview,
     select,
