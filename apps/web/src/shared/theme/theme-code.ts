@@ -118,7 +118,8 @@ function* themeCodes(text: string): Generator<ThemeCodeMatch> {
 
 /** The first well-formed code: a readable one, or one made by a newer version. */
 export function matchThemeCode(text: string): ThemeCodeMatch | null {
-  return themeCodes(text).next().value ?? null;
+  for (const match of themeCodes(text)) return match;
+  return null;
 }
 
 /** The first code this version can read. */
