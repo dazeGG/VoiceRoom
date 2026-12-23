@@ -60,6 +60,7 @@ watch(
   <div
     id="screenStage"
     ref="stageEl"
+    data-vr-part="screen"
     :class="['screen-stage', { 'screen-stage--active': uiActive }]"
     :hidden="!stageVisible"
     role="button"

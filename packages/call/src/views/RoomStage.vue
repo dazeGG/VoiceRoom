@@ -13,7 +13,7 @@ defineSlots<{
 
 <template>
   <main id="roomScreen" class="room-layout" :hidden="hidden">
-    <section class="stage" :aria-label="t('Голосовая комната')">
+    <section class="stage" data-vr-part="stage" :aria-label="t('Голосовая комната')">
       <slot name="screen" />
       <slot name="tiles" />
       <slot name="dock" />

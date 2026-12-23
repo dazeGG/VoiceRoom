@@ -66,6 +66,7 @@ watch(
       }
     ]"
     :data-peer-id="participant.id"
+    data-vr-part="screen-tile"
     :role="isCollapsed ? 'group' : undefined"
     :type="isCollapsed ? undefined : 'button'"
     :aria-pressed="isCollapsed ? undefined : isActive"
