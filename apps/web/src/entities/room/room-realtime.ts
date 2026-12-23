@@ -143,10 +143,21 @@ function dispatchRoomDetail(roomId: string, event: RealtimeEvent): void {
 let detailDispatchUnsub: (() => void) | null = null;
 let detailDispatchRefs = 0;
 
+function noteVoiceSeated(event: RealtimeEvent): void {
+  if (
+    event.type === 'room.snapshot' &&
+    event.payload.mode === 'active' &&
+    event.payload.roomId === activeVoiceJoin?.target.roomId
+  ) {
+    activeVoiceJoin.seated = true;
+  }
+}
+
 function retainDetailDispatch(): void {
   detailDispatchRefs += 1;
   if (detailDispatchUnsub) return;
   detailDispatchUnsub = getAppRealtime().subscribe((event) => {
+    noteVoiceSeated(event);
     acknowledgeActiveVoiceResync(event);
     acknowledgeCallVoiceJoin(event);
     acknowledgePreview(event);
@@ -179,7 +190,8 @@ function releaseDetailDispatch(): void {
   }
 }
 
-type VoiceJoin = { target: ClientCommands['room.join']; callId?: string; guest?: boolean };
+/** `seated` once the server has answered it with the active room: joins after that only come back to the seat. */
+type VoiceJoin = { target: ClientCommands['room.join']; callId?: string; guest?: boolean; seated?: boolean };
 let activeVoiceJoin: VoiceJoin | null = null;
 let stopCallJoinOnOpen: (() => void) | undefined;
 let activeCallJoin: {
@@ -471,6 +483,7 @@ function sendVoiceJoin(join: VoiceJoin, requestId?: string, explicit?: boolean):
     {
       ...join.target,
       ...(explicit && { explicit }),
+      ...(join.seated && { resume: true }),
       ...(guestAvatar && { guestAvatar }),
       ...(guestAvatarAccent && { guestAvatarAccent }),
       ...(nativeVoicePreference && { nativeVoicePreference })

@@ -188,12 +188,32 @@ function createRoomRealtimeRuntime(
       requireRawVideoCompatibility: nativeVoice?.requireRawVideoCompatibility,
       requireLegacyRoom: nativeVoice?.requireLegacyRoom,
       buildRoomSnapshot,
+      revokeSeat,
+      removeLiveKitParticipant,
       leaveVoiceRoom: (connection, payload, options) => leaveVoiceRoom(connection, payload, options)
     },
     conversion,
     hats
   );
   const { cancelConnectionVoiceJoin, joinVoiceRoom } = voiceJoin;
+
+  async function revokeSeat(roomId: string, peer: Peer): Promise<void> {
+    if (credentialBoundary) {
+      await credentialBoundary.revokePeer({
+        roomId,
+        accountUserId: peer.accountUserId || null,
+        guestPrincipalId: peer.gateGuestPrincipalId || ''
+      });
+    } else {
+      await getRoomStore().revokeLiveKitGatePeer({
+        roomId,
+        peerId: peer.id,
+        accountUserId: peer.accountUserId || null,
+        guestPrincipalId: peer.gateGuestPrincipalId || '',
+        now: now()
+      });
+    }
+  }
 
   async function defaultFinalizeLeasePeer({
     record,
@@ -208,21 +228,10 @@ function createRoomRealtimeRuntime(
       closePeer(record.roomId, record.peerId, record.transportId, leaveReasonOf(reason));
       return { finalized: true };
     }
-    if (credentialBoundary) {
-      await credentialBoundary.revokePeer({
-        roomId: record.roomId,
-        accountUserId: peer.accountUserId || null,
-        guestPrincipalId: peer.gateGuestPrincipalId || ''
-      });
-    } else {
-      await getRoomStore().revokeLiveKitGatePeer({
-        roomId: record.roomId,
-        peerId: record.peerId,
-        accountUserId: peer.accountUserId || null,
-        guestPrincipalId: peer.gateGuestPrincipalId || '',
-        now: now()
-      });
+    if (reason === 'lost') {
+      voiceJoin.parkSeat(record.roomId, record.peerId, record.sessionToken, voiceJoin.sequence());
     }
+    await revokeSeat(record.roomId, peer);
 
     closePeer(record.roomId, record.peerId, record.transportId, leaveReasonOf(reason));
     try {

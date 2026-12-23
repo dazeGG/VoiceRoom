@@ -14,6 +14,7 @@ import LeaveScreen from './components/LeaveScreen.vue';
 import MidnightBanner from './components/MidnightBanner.vue';
 import MobileCallStage from './components/MobileCallStage.vue';
 import NotFoundScreen from './components/NotFoundScreen.vue';
+import RoomElsewhereScreen from './components/RoomElsewhereScreen.vue';
 import RoomEntryErrorScreen from './components/RoomEntryErrorScreen.vue';
 import RoomModerationScreen from './components/RoomModerationScreen.vue';
 import RoomOverlays from './components/RoomOverlays.vue';
@@ -109,6 +110,7 @@ onBeforeUnmount(() => {
     <MobileCallStage :on-open-settings="settingsAction" :settings-open="showSettings" />
     <RoomEntryErrorScreen />
     <RoomModerationScreen />
+    <RoomElsewhereScreen />
     <NotFoundScreen />
     <RoomOverlays />
     <RoomSettingsDialog />

@@ -1,12 +1,14 @@
 // Taking a voice seat: the ordering of join requests (a later request from
 // the same socket or for the same seat supersedes an earlier one), ban and
 // capacity checks, reclaiming a reconnect lease, attaching the socket as the
-// peer's transport, and the snapshot and roster events that follow.
+// peer's transport, and the snapshot and roster events that follow. A person
+// holds one seat per room: joining from another tab or device moves them there.
 
 import { resumeClock } from './call-clocks.ts';
 import crypto from 'node:crypto';
 import { resolveGuestAvatar } from '../domains/rooms/guest-avatar.policy.ts';
 import { roomAllowsSurface } from '../domains/rooms/room-surface.policy.ts';
+import { isSamePerson, type SeatHolder } from '../domains/rooms/voice-seat.policy.ts';
 import type { PublicPeer } from '@voiceroom/shared/contracts/rooms';
 import { DEFAULT_HAT_TIME_ZONE } from '@voiceroom/shared/contracts/hats';
 import type { ErrorCode } from '@voiceroom/shared/contracts/errors';
@@ -15,6 +17,7 @@ import type { ServerEnvelope } from '@voiceroom/shared/realtime';
 import { cleanGuestName, cleanName, isReservedPeerId, normalizeGuestId } from '@voiceroom/shared/validation';
 import { metricsPerson, type MetricsPerson } from '../domains/admin/metrics-conversion.repository.ts';
 import { avatarUrl } from '../lib/avatar-url.ts';
+import { BoundedMap } from '../lib/bounded-map.ts';
 import { LOG_EVENTS } from '../lib/log-events.ts';
 import type { SessionUser } from '../app/context.ts';
 import type { ActiveBanRecord } from '../domains/moderation/active-ban.repository.ts';
@@ -37,6 +40,8 @@ export type JoinResult = { ok: true; reconnecting: boolean } | { ok: false; code
 const SESSION_TERMINATED = 'Peer session was terminated';
 const INVALID_PEER_SESSION = 'Invalid peer session';
 const CLEANUP_INCOMPLETE = 'Previous transport cleanup is incomplete';
+// Seats that ended while their tab may still think it is in the call.
+const MAX_PARKED_SEATS = 10_000;
 type LeavePayload = { roomId: string; peerId: string; sessionToken?: string } | null;
 
 export interface VoiceConversionCapture {
@@ -70,6 +75,9 @@ export interface VoiceJoinDeps {
   requireMixedCompatibility?: ((roomId: string) => Promise<void>) | undefined;
   requireRawVideoCompatibility?: ((roomId: string) => Promise<void>) | undefined;
   requireLegacyRoom?: ((roomId: string) => Promise<void>) | undefined;
+  /** Ends the media credentials of a seat about to be displaced. */
+  revokeSeat: (roomId: string, peer: Peer) => Promise<unknown>;
+  removeLiveKitParticipant: (roomId: string, peerId: string) => Promise<unknown>;
   leaveVoiceRoom: (
     connection: WsConnection,
     payload: LeavePayload,
@@ -109,6 +117,8 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
     summaries,
     buildRoomSnapshot,
     nativeVoiceCapability,
+    revokeSeat,
+    removeLiveKitParticipant,
     leaveVoiceRoom
   } = deps;
 
@@ -119,6 +129,86 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
   }
   const voiceJoinStates = new Map<string, { latestAuthorized: number; pending: number }>();
   let joinRequestSequenceCounter = 0;
+  // Seats that were moved to another tab or lost with their socket, by the
+  // latest join request at that moment. Such a tab rejoins by itself when it
+  // wakes, which must not take the call from where the person is now.
+  const parkedSeats = new BoundedMap<string, number>(MAX_PARKED_SEATS);
+  /** The join request by which the person last chose this seat; 0 for one that only came back. */
+  const chosenAt = new WeakMap<Peer, number>();
+  /** Media removals still under way: a seat coming back waits, or it would be removed instead. */
+  const removals = new Map<string, Promise<unknown>>();
+
+  function seatKey(roomId: string, peerId: string, sessionToken: string | undefined): string {
+    return JSON.stringify([roomId, peerId, sessionToken]);
+  }
+
+  function parkSeat(roomId: string, peerId: string, sessionToken: string | undefined, sequence: number): void {
+    parkedSeats.set(seatKey(roomId, peerId, sessionToken), sequence);
+  }
+
+  /** Whether the join came by itself: a reconnect, or a tab whose seat had ended. */
+  function isReturning(key: string, { explicit, resume }: Pick<ClientCommands['room.join'], 'explicit' | 'resume'>) {
+    return !explicit && (resume === true || parkedSeats.has(key));
+  }
+
+  // The person's latest choice keeps the call.
+  function yieldsTo(others: Peer[], key: string, payload: ClientCommands['room.join'], sequence: number): boolean {
+    if (others.length === 0) return false;
+    return isReturning(key, payload) || others.some((other) => (chosenAt.get(other) ?? 0) > sequence);
+  }
+
+  function refuseParkedSeat(
+    connection: WsConnection,
+    { roomId, peerId }: { roomId: string; peerId: string },
+    requestId: string
+  ): JoinResult {
+    wsRegistry.sendToConnection(
+      connection,
+      buildServerEnvelope('room.left', { roomId, peerId, reason: 'replaced' }, requestId)
+    );
+    return { ok: false, code: 'superseded_join' };
+  }
+
+  function otherSeats(roomId: string, peerId: string, holder: SeatHolder): Peer[] {
+    const peers = presenceRooms.get(roomId)?.peers.values() ?? [];
+    return [...peers].filter((peer) => peer.id !== peerId && isSamePerson(peer, holder));
+  }
+
+  // Tells a tab that its seat continues elsewhere. Its room preview, if any, stays.
+  function dismissTransport(roomId: string, peerId: string, transport: Peer['transport']): void {
+    const connection = transport?.connection;
+    if (!connection) return;
+    if (connection.activeVoice?.transportId === transport.id) {
+      connection.activeVoice = null;
+      if (!connection.previewRoomIds.has(roomId)) wsRegistry.unregisterConnectionForRoom(connection, roomId);
+    }
+    wsRegistry.sendToConnection(connection, buildServerEnvelope('room.left', { roomId, peerId, reason: 'replaced' }));
+  }
+
+  // Closed only once the new seat is on the roster, so a call of one person
+  // never looks empty while they switch tabs.
+  function closeDisplaced(roomId: string, displaced: Set<Peer>): void {
+    for (const peer of displaced) {
+      // Another join may have closed it first, or its tab may have left.
+      if (presenceRooms.get(roomId)?.peers.get(peer.id) !== peer) continue;
+      const { transport } = peer;
+      closePeer(roomId, peer.id, transport?.id, 'replaced');
+      dismissTransport(roomId, peer.id, transport);
+      const removalKey = JSON.stringify([roomId, peer.id]);
+      const removal = removeLiveKitParticipant(roomId, peer.id)
+        .catch((error: unknown) => {
+          logger.error(
+            { evt: LOG_EVENTS.LIVEKIT_PARTICIPANT_REMOVE_FAILED, err: error },
+            'failed to remove a displaced participant'
+          );
+        })
+        .finally(() => {
+          if (removals.get(removalKey) === removal) removals.delete(removalKey);
+        });
+      removals.set(removalKey, removal);
+    }
+    displaced.clear();
+  }
 
   function attachVoiceTransport(connection: WsConnection, roomId: string, peerId: string, sessionToken: string) {
     const transport = { id: crypto.randomBytes(16).toString('hex'), connection };
@@ -239,6 +329,16 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
     if (currentPeer && !tokensMatch(currentPeer.sessionToken, sessionToken)) {
       return { ok: false, code: 'invalid_session', message: INVALID_PEER_SESSION };
     }
+    const holder: SeatHolder = {
+      accountUserId: sessionUser?.id,
+      clientId: normalizeGuestId(payload.clientId) || normalizeGuestId(payload.guestId)
+    };
+    const key = seatKey(roomId, peerId, sessionToken);
+    if (scope === 'room' && yieldsTo(otherSeats(roomId, peerId, holder), key, payload, joinRequestSequence)) {
+      return refuseParkedSeat(connection, payload, requestId);
+    }
+    // The person chose this tab: its own reconnects count from now on.
+    if (payload.explicit) parkedSeats.delete(key);
     let leaseClaim = leases.claim(roomId, peerId, sessionToken, joinRequestSequence);
     if (leaseClaim.state === 'busy') {
       return { ok: false, code: 'superseded_join', message: 'Another replacement already owns recovery' };
@@ -274,6 +374,7 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
     const connectionJoinIntent = beginConnectionVoiceJoin(connection, roomId, peerId);
     let claimCompleted = false;
     let terminalClaimFailure = false;
+    const displaced = new Set<Peer>();
     const claimedSessionWasTerminated = () =>
       leaseClaim.state === 'claimed' &&
       (!leases.isCurrent(leaseClaim.record) || leaseClaim.record.state !== 'claimed-by-replacement');
@@ -359,6 +460,7 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
           message: 'Не удалось проверить ограничения микрофона. Попробуйте ещё раз.'
         };
       }
+      await removals.get(JSON.stringify([roomId, peerId]));
       if (!authorizeVoiceJoin(joinState, joinRequestSequence)) {
         return supersededVoiceJoin(connection, roomId);
       }
@@ -376,13 +478,48 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
         await leaveVoiceRoom(connection, connection.activeVoice, { cancelPendingJoin: false });
       }
 
-      if (
+      // Private calls admit one seat per account on their own. Everything is
+      // read again after each await: another tab may have joined meanwhile.
+      const superseded = () =>
         !isCurrentConnectionVoiceJoin(connection, connectionJoinIntent) ||
         joinState.latestAuthorized !== joinRequestSequence ||
-        claimedSessionWasTerminated()
-      ) {
-        return supersededVoiceJoin(connection, roomId);
+        claimedSessionWasTerminated();
+      while (scope === 'room') {
+        if (superseded()) return supersededVoiceJoin(connection, roomId);
+        const others = otherSeats(roomId, peerId, holder).filter((other) => !displaced.has(other));
+        const [seat] = others;
+        if (!seat) break;
+        if (yieldsTo(others, key, payload, joinRequestSequence))
+          return refuseParkedSeat(connection, payload, requestId);
+        let revoked = false;
+        try {
+          await leases.finalize({
+            roomId,
+            peerId: seat.id,
+            reason: 'replaced',
+            finalizePeer: async ({ ownershipFinalized }) => {
+              if (!ownershipFinalized) await revokeSeat(roomId, seat);
+              revoked = true;
+              return { finalized: true };
+            }
+          });
+        } catch {
+          // An earlier cleanup of the same seat may have failed where ours then succeeded.
+          if (!revoked && room.peers.get(seat.id) === seat) {
+            return { ok: false, code: 'reconnect_finalize_failed', message: CLEANUP_INCOMPLETE };
+          }
+        }
+        // A ban or a leave under way may have released the seat itself.
+        if (room.peers.get(seat.id) !== seat) continue;
+        seat.closed = true;
+        displaced.add(seat);
+        parkSeat(roomId, seat.id, seat.sessionToken, joinRequestSequence);
       }
+      for (const seat of displaced) {
+        if (room.peers.get(seat.id) !== seat) displaced.delete(seat);
+      }
+
+      if (superseded()) return supersededVoiceJoin(connection, roomId);
 
       // Re-read after every asynchronous authorization step. Concurrent joins for
       // the same peer must replace the latest live transport, not a stale snapshot.
@@ -393,7 +530,7 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
       const reconnecting = Boolean(previous);
 
       const maxRoomPeers = scope === 'call' ? 2 : MAX_ROOM_PEERS;
-      if (!reconnecting && room.peers.size >= maxRoomPeers) {
+      if (!reconnecting && room.peers.size - displaced.size >= maxRoomPeers) {
         wsRegistry.sendToConnection(connection, buildServerEnvelope('room.full', { roomId, maxRoomPeers }));
         return { ok: false, code: 'room_full' };
       }
@@ -401,7 +538,7 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
       // The SFU shares one host with the API and the database: past its
       // memory and CPU budget it takes the whole server down, so new people
       // wait while those already in voice (and reconnecting) keep their seat.
-      if (!reconnecting && MAX_VOICE_PEERS > 0 && countVoicePeers() >= MAX_VOICE_PEERS) {
+      if (!reconnecting && MAX_VOICE_PEERS > 0 && countVoicePeers() - displaced.size >= MAX_VOICE_PEERS) {
         wsRegistry.sendToConnection(
           connection,
           buildServerEnvelope('server.full', { roomId, maxVoicePeers: MAX_VOICE_PEERS })
@@ -412,6 +549,9 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
       if (previous) {
         previous.closed = true;
         previous.replaced = true;
+        // A duplicated tab carries the same seat, so its original is told as well.
+        if (scope === 'room' && previous.transport?.connection !== connection)
+          dismissTransport(roomId, peerId, previous.transport);
       }
 
       const transport = attachVoiceTransport(connection, roomId, peerId, sessionToken);
@@ -468,7 +608,7 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
         os: connection.device?.os ?? '',
         browser: connection.device?.browser ?? '',
         guestId: sessionUser ? '' : normalizeGuestId(payload.guestId),
-        clientId: normalizeGuestId(payload.clientId) || normalizeGuestId(payload.guestId),
+        clientId: holder.clientId,
         ip: clientIp || '',
         joinedAt: previous?.joinedAt ?? Date.now(),
         ...(previous?.hatTimeZone !== undefined &&
@@ -502,6 +642,11 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
           previous.name !== peer.name)
       );
       room.peers.set(peerId, peer);
+      if (payload.explicit) chosenAt.set(peer, joinRequestSequence);
+      else if (previous) chosenAt.set(peer, chosenAt.get(previous) ?? 0);
+      else chosenAt.set(peer, isReturning(key, payload) ? 0 : joinRequestSequence);
+      parkedSeats.delete(key);
+      closeDisplaced(roomId, displaced);
       if (leaseClaim.state === 'claimed') {
         claimCompleted = leases.completeClaimed(leaseClaim.record, transport.id);
       }
@@ -641,6 +786,7 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
 
       return { ok: true, reconnecting };
     } finally {
+      closeDisplaced(roomId, displaced);
       if (leaseClaim.state === 'claimed' && !claimCompleted) {
         if (terminalClaimFailure) leases.terminate(leaseClaim.record, 'join-rejected');
         else leases.restoreClaimed(leaseClaim.record);
@@ -653,6 +799,7 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
   return {
     /** The latest join request's sequence number. */
     sequence: () => joinRequestSequenceCounter,
+    parkSeat,
     joinVoiceRoom: (
       connection: WsConnection,
       payload: ClientCommands['room.join'],

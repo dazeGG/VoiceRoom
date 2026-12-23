@@ -1715,6 +1715,13 @@ export const english = {
   'Мы не смогли проверить аккаунт или подготовить гостевой вход. Попробуйте ещё раз — комната останется открытой.':
     'We were unable to verify your account or prepare a guest login. Try again - the room will remain open.',
   'Повторить проверку': 'Repeat check',
+  'Звонок продолжается в другом месте · VoiceRoom': 'The call continues elsewhere · VoiceRoom',
+  'Вы подключились к звонку в другой вкладке или на другом устройстве':
+    'You joined the call in another tab or on another device',
+  'Звонок открыт в другом месте': 'This call is open elsewhere',
+  'Вы зашли с другой вкладки или устройства, и звонок перешёл туда.':
+    'You joined from another tab or device, so the call moved there.',
+  'Продолжить здесь': 'Move the call here',
   'Вас исключили из комнаты': 'You have been excluded from the room',
   'Владелец комнаты закрыл для вас доступ.': 'The owner of the room has blocked your access.',
   'Соединение остановлено владельцем комнаты. Вы можете вернуться на главный экран.':
@@ -3939,6 +3946,13 @@ export const french: Record<MessageKey, string> = {
   'Мы не смогли проверить аккаунт или подготовить гостевой вход. Попробуйте ещё раз — комната останется открытой.':
     "Nous n'avons pas pu vérifier votre compte ou préparer une connexion invité. Réessayez, le salon restera ouverte.",
   'Повторить проверку': 'Répéter la vérification',
+  'Звонок продолжается в другом месте · VoiceRoom': 'L’appel continue ailleurs · VoiceRoom',
+  'Вы подключились к звонку в другой вкладке или на другом устройстве':
+    'Vous avez rejoint l’appel dans un autre onglet ou sur un autre appareil',
+  'Звонок открыт в другом месте': 'Cet appel est ouvert ailleurs',
+  'Вы зашли с другой вкладки или устройства, и звонок перешёл туда.':
+    'Vous avez rejoint l’appel depuis un autre onglet ou appareil, il s’y poursuit.',
+  'Продолжить здесь': 'Reprendre l’appel ici',
   'Вас исключили из комнаты': 'Vous avez été exclu du salon',
   'Владелец комнаты закрыл для вас доступ.': 'Le propriétaire du salon a bloqué votre accès.',
   'Соединение остановлено владельцем комнаты. Вы можете вернуться на главный экран.':

@@ -31,6 +31,13 @@ test('coming back to a room with a stream on its stage brings the stream layout 
   expect(page).toMatchObject({ screen: 'room', lobbyEmbedded: true, screenView: true });
 });
 
+test('a call that ended here keeps its screen when the stage changes under it', () => {
+  const page = usePageStore();
+  page.screen = 'elsewhere';
+  syncEmbeddedRoomDocument({ visible: true, chatOpen: false, streamOnStage: false });
+  expect(page).toMatchObject({ screen: 'elsewhere', lobbyEmbedded: true });
+});
+
 test('a room without a stream comes back without the stream layout, its chat as it was', () => {
   const page = usePageStore();
   syncEmbeddedRoomDocument({ visible: true, chatOpen: true, streamOnStage: false });

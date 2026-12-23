@@ -244,7 +244,8 @@ export function createReconnectLeases(deps: ReconnectLeaseDeps) {
       return { state: 'failed-finalizer', record };
     }
     // Every other state is handled above: the record is terminal.
-    const permitsNewJoinIntent = record.terminalReason === 'left';
+    // A replaced seat may come back too: voice-join decides who moves the call.
+    const permitsNewJoinIntent = record.terminalReason === 'left' || record.terminalReason === 'replaced';
     if (permitsNewJoinIntent && joinRequestSequence > record.terminalAtJoinSequence) {
       if (record.timer) cancelTimeout(record.timer);
       reconnectLeases.delete(record.key);

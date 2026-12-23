@@ -33,6 +33,7 @@ import {
 export function createVoiceEventHandler(room: {
   leaveRoom: () => void;
   showModeration: (reason: 'banned' | 'kicked') => void;
+  showElsewhere: () => void;
   showNotFound: () => void;
 }): (event: CallRealtimeEvent) => Promise<void> {
   const { leaveRoom } = room;
@@ -144,6 +145,12 @@ export function createVoiceEventHandler(room: {
       if (event.payload.roomId === state.roomId && (!event.payload.peerId || event.payload.peerId === state.peerId)) {
         room.showModeration(event.type === 'room.banned' ? 'banned' : 'kicked');
       }
+      return;
+    }
+
+    if (event.type === 'room.left') {
+      const { roomId, peerId, reason } = event.payload;
+      if (reason === 'replaced' && roomId === state.roomId && peerId === state.peerId) room.showElsewhere();
       return;
     }
 
