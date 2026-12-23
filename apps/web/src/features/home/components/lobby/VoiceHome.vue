@@ -147,7 +147,7 @@ function closeRoomContextMenu(): void {
     <Snowfall />
     <span class="voice-home__tree"><LightTree :size="240" /></span>
   </div>
-  <div class="voice-home" :class="{ 'voice-home--festive': appearance.festiveDecor }">
+  <div class="voice-home" data-vr-part="home" :class="{ 'voice-home--festive': appearance.festiveDecor }">
     <div ref="festiveHeader" class="voice-home__head">
       <h1 class="voice-home__title">{{ t('Комнаты') }}</h1>
       <div class="voice-home__actions">
@@ -239,6 +239,8 @@ function closeRoomContextMenu(): void {
             :key="room.roomId"
             inset
             :class="['voice-home__card', { 'voice-home__card--context': contextRoomId === room.roomId }]"
+            data-vr-part="room-card"
+            :data-vr-state="roomUnreadCount(room) > 0 ? 'unread live' : 'live'"
             aria-haspopup="menu"
             @click="emit('openRoom', room.roomId)"
             @contextmenu="openRoomContextMenu($event, room.roomId)"
@@ -296,6 +298,8 @@ function closeRoomContextMenu(): void {
               'voice-home__card--quiet',
               { 'voice-home__card--context': contextRoomId === room.roomId }
             ]"
+            data-vr-part="room-card"
+            :data-vr-state="roomUnreadCount(room) > 0 ? 'unread' : undefined"
             aria-haspopup="menu"
             @click="emit('openRoom', room.roomId)"
             @contextmenu="openRoomContextMenu($event, room.roomId)"

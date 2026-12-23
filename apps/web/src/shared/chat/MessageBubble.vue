@@ -87,6 +87,8 @@ function downloadHandler(file: Attachment): (() => void) | undefined {
       'message-bubble--context': menuOpen,
       'message-bubble--mentions-me': mentionsMe
     }"
+    data-vr-part="message"
+    :data-vr-state="mentionsMe ? 'mention' : undefined"
     :data-message-id="message.id"
     @contextmenu="emit('menu', $event)"
   >
@@ -112,6 +114,7 @@ function downloadHandler(file: Attachment): (() => void) | undefined {
           <FileAttachment
             v-if="file.kind === 'file' || (file.name && file.bytes !== null)"
             class="message-bubble__file"
+            data-vr-part="attachment"
             preserve-extension
             :kind="file.kind === 'file' ? 'file' : 'diagnostics'"
             :name="file.name || t('Файл')"

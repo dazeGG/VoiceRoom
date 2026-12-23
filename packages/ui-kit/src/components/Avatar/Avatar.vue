@@ -34,6 +34,13 @@ const shownHatMotion = computed(() => {
 
 const presence = computed(() => (props.dnd ? 'dnd' : props.afk ? 'afk' : props.online ? 'online' : 'offline'));
 const palette = computed(() => getAvatarColor(props.colorKey));
+// Public hook for user CSS. It reports who the person is, with or without the presence dot.
+const vrState = computed(
+  () =>
+    [props.speaking && 'speaking', presence.value !== 'offline' && (presence.value === 'afk' ? 'away' : presence.value)]
+      .filter(Boolean)
+      .join(' ') || undefined
+);
 
 defineSlots<{ fallback?(): unknown }>();
 </script>
@@ -42,6 +49,8 @@ defineSlots<{ fallback?(): unknown }>();
   <AvatarRoot
     :key="src ?? ''"
     as="span"
+    data-vr-part="avatar"
+    :data-vr-state="vrState"
     :class="[
       'ui-avatar',
       {

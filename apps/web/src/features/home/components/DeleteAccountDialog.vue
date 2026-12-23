@@ -93,6 +93,7 @@ async function confirmDeletion(): Promise<void> {
 <template>
   <Dialog
     layer="nested"
+    locked
     :open="open"
     :title="t('Удалить аккаунт')"
     :on-close="() => emit('close')"

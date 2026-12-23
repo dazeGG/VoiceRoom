@@ -24,6 +24,7 @@ function clear(): void {
 <template>
   <div
     class="ui-input"
+    data-vr-part="input"
     :class="[
       `ui-input--${size}`,
       {

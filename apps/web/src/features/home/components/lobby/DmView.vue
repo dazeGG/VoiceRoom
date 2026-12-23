@@ -193,11 +193,12 @@ const drop = new AttachmentDrop({
     @drop="chatVisible && canCompose && drop.drop($event)"
   >
     <AttachmentDropOverlay v-if="chatVisible && canCompose && drop.active" />
-    <div class="dm-view__col">
+    <div class="dm-view__col" data-vr-part="chat">
       <div
         v-if="headerPeer"
         v-show="!mobileStage"
         class="dm-view__header"
+        data-vr-part="chat-header"
         :class="{ 'dm-view__header--festive': appearance.festiveDecor }"
       >
         <IconButton v-if="portrait" :label="t('Назад')" :size="44" @click="back">

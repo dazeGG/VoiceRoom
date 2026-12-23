@@ -102,7 +102,7 @@ function updateQuery(next: string): void {
       @update:model-value="select"
       @highlight="updateHighlight"
     >
-      <ComboboxAnchor class="ui-input" :class="`ui-input--${size}`">
+      <ComboboxAnchor class="ui-input" :class="`ui-input--${size}`" data-vr-part="input">
         <span class="ui-input__icon" aria-hidden="true"><Search /></span>
         <ComboboxInput
           v-bind="{
@@ -120,6 +120,7 @@ function updateQuery(next: string): void {
       </ComboboxAnchor>
       <ComboboxContent
         class="ui-combobox__panel"
+        :data-vr-part="inline ? undefined : 'menu'"
         :class="{ 'ui-menu': !inline, 'ui-combobox__panel--overlay': overlay && !inline }"
         :aria-label="resultsLabel"
         :aria-busy="loading || undefined"
@@ -131,6 +132,7 @@ function updateQuery(next: string): void {
               v-for="option in items"
               :key="option.value"
               class="ui-menu__item"
+              data-vr-part="menu-item"
               :class="{
                 'ui-menu__item--two-line': option.description || $slots.avatar,
                 'ui-combobox__option--highlighted': highlighted === option.value

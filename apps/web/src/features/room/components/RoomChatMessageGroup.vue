@@ -44,7 +44,7 @@ const profileLabel = computed(() =>
 </script>
 
 <template>
-  <div class="room-chat-group">
+  <div class="room-chat-group" data-vr-part="message-group" :data-vr-state="group.self ? 'self' : undefined">
     <Pressable
       v-if="canOpenProfile"
       display="inline-flex"
@@ -65,6 +65,7 @@ const profileLabel = computed(() =>
       >
         <Avatar
           class="room-chat-group__avatar"
+          data-vr-part="message-avatar"
           :name="group.name"
           :src="group.avatarUrl"
           :background="group.avatarBackground"
@@ -87,6 +88,7 @@ const profileLabel = computed(() =>
     >
       <Avatar
         class="room-chat-group__avatar"
+        data-vr-part="message-avatar"
         :name="group.name"
         :src="group.avatarUrl"
         :background="group.avatarBackground"
@@ -102,6 +104,7 @@ const profileLabel = computed(() =>
           v-if="canOpenProfile"
           display="inline-flex"
           class="room-chat-group__author room-chat-group__trigger"
+          data-vr-part="message-author"
           aria-haspopup="dialog"
           :aria-label="profileLabel"
           @click="emit('openProfile', $event)"
@@ -109,12 +112,15 @@ const profileLabel = computed(() =>
         >
           <EmojiText :text="group.name" /><AccountBadge :badge="badgeOf(group.authorUserId)" />
         </Pressable>
-        <span v-else class="room-chat-group__author">
+        <span v-else class="room-chat-group__author" data-vr-part="message-author">
           <EmojiText :text="group.name" /><AccountBadge :badge="badgeOf(group.authorUserId)" />
         </span>
-        <time class="room-chat-group__time" :datetime="new Date(group.messages[0].createdAt).toISOString()">{{
-          clockTime(group.createdAt)
-        }}</time>
+        <time
+          class="room-chat-group__time"
+          data-vr-part="message-time"
+          :datetime="new Date(group.messages[0].createdAt).toISOString()"
+          >{{ clockTime(group.createdAt) }}</time
+        >
       </div>
       <MessageBubble
         v-for="message in group.messages"

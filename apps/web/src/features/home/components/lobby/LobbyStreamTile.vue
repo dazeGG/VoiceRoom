@@ -26,6 +26,7 @@ const avatar = computed(() =>
   <Pressable
     inset
     class="stream-tile stream-tile--preview lobby-stream-tile"
+    data-vr-part="screen-tile"
     :aria-label="t('Войти и смотреть стрим {p0}', { p0: peer.name })"
     @click="$emit('enter')"
   >

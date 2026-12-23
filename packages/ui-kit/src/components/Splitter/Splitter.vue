@@ -122,6 +122,7 @@ function onKeydown(event: KeyboardEvent): void {
     <SplitterResizeHandle
       v-show="!singlePane && (!collapsed || dragging)"
       :id="handleId ?? id"
+      data-vr-part="splitter"
       class="ui-splitter__handle"
       :class="{ 'ui-splitter__handle--dragging': dragging }"
       :aria-label="label"

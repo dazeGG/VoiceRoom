@@ -31,6 +31,7 @@ async function redeem(): Promise<void> {
 
 <template>
   <Dialog
+    locked
     open
     size="sm"
     layer="nested"

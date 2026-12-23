@@ -57,11 +57,21 @@ const preview = computed(() => {
   else if (lastMessage.kind === 'attachment') text = t('Вложение');
   return lastMessage.fromMe ? t('Вы: {p0}', { p0: text }) : text;
 });
+
+// Public hook for user CSS. A muted chat still counts as unread.
+const vrState = computed(
+  () =>
+    [selected && 'current', (conversation.unreadCount > 0 || manualUnread || missedCount.value > 0) && 'unread']
+      .filter(Boolean)
+      .join(' ') || undefined
+);
 </script>
 
 <template>
   <ListItem
     class="chat-row"
+    data-vr-part="sidebar-chat"
+    :data-vr-state="vrState"
     interactive
     :aria-label="name"
     :aria-current="selected ? 'true' : undefined"

@@ -29,6 +29,7 @@ const pickerOpen = ref(false);
 <template>
   <Toolbar
     class="message-hover-actions"
+    data-vr-part="message-actions"
     :class="{ 'message-hover-actions--overlay-open': pickerOpen }"
     :label="t('Действия с сообщением')"
   >

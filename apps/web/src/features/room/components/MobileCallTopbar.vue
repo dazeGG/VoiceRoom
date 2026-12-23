@@ -68,7 +68,7 @@ function handleInviteClick(): void {
 </script>
 
 <template>
-  <header v-if="friendCall" class="mobile-call-topbar mobile-call-topbar--friend">
+  <header v-if="friendCall" class="mobile-call-topbar mobile-call-topbar--friend" data-vr-part="topbar">
     <IconButton :label="t('Назад')" :size="44" @click="emit('back')">
       <ChevronLeft aria-hidden="true" />
     </IconButton>
@@ -90,7 +90,7 @@ function handleInviteClick(): void {
       <MessageSquare aria-hidden="true" />
     </IconButton>
   </header>
-  <header v-else :class="['mobile-call-topbar', { 'mobile-call-topbar--duo': duo }]">
+  <header v-else :class="['mobile-call-topbar', { 'mobile-call-topbar--duo': duo }]" data-vr-part="topbar">
     <component
       :is="guest ? 'div' : Pressable"
       class="mobile-call-topbar__room"

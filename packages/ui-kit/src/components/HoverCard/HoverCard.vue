@@ -91,7 +91,7 @@ function keepTriggerClick(event: CustomEvent<{ originalEvent: PointerEvent }>): 
     </HoverCardTrigger>
     <HoverCardPortal v-if="!interactive" :to="portalTarget">
       <HoverCardContent
-        v-bind="{ ...$attrs, ...(anchor ? { reference: anchor } : {}) }"
+        v-bind="{ 'data-vr-part': 'popover', ...$attrs, ...(anchor ? { reference: anchor } : {}) }"
         class="ui-hovercard"
         :side="side"
         :align="align"
@@ -108,7 +108,7 @@ function keepTriggerClick(event: CustomEvent<{ originalEvent: PointerEvent }>): 
   <PopoverRoot v-if="interactive" :open="open" :modal="false" @update:open="changeInteractive">
     <PopoverPortal :to="portalTarget">
       <PopoverContent
-        v-bind="{ ...$attrs, ...(reference ? { reference } : {}) }"
+        v-bind="{ 'data-vr-part': 'popover', ...$attrs, ...(reference ? { reference } : {}) }"
         class="ui-hovercard"
         :side="side"
         :align="align"

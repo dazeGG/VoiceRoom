@@ -170,7 +170,7 @@ function selectPanel(panel: Panel): void {
 <template>
   <div class="room-preview room-preview--browse" :aria-label="t('Комната {p0}', { p0: name })">
     <div class="room-preview__header" :class="{ 'room-preview__header--festive': appearance.festiveDecor }">
-      <header ref="festiveHeader" class="room-preview__top room-preview__top--browse">
+      <header ref="festiveHeader" class="room-preview__top room-preview__top--browse" data-vr-part="topbar">
         <RoomViewHeader
           :room="room"
           :present-user-ids="presentUserIds"
@@ -216,7 +216,7 @@ function selectPanel(panel: Panel): void {
         class="room-preview__stage-pane room-preview__stage-pane--browse"
         :aria-label="t('Просмотр комнаты без подключения к голосу')"
       >
-        <section class="stage room-preview__stage" :aria-label="t('Участники комнаты')">
+        <section class="stage room-preview__stage" data-vr-part="stage" :aria-label="t('Участники комнаты')">
           <div class="stage-strip" :aria-label="t('Плитки комнаты')">
             <div
               ref="grid"
@@ -237,10 +237,14 @@ function selectPanel(panel: Panel): void {
                   { 'participant--muted': peer.muted, 'participant--screen': peer.screen }
                 ]"
                 :data-peer-id="peer.id"
+                data-vr-part="participant"
+                :data-vr-state="
+                  [peer.muted && 'muted', peer.screen && 'sharing'].filter(Boolean).join(' ') || undefined
+                "
                 :style="{ '--participant-pastel': avatar.background, '--participant-avatar-fg': avatar.foreground }"
               >
                 <div class="participant__ring" aria-hidden="true">
-                  <span class="participant__avatar"
+                  <span class="participant__avatar" data-vr-part="participant-avatar"
                     >{{ avatar.initials
                     }}<img
                       v-if="avatar.src && !failedAvatarUrls.has(avatar.src)"
@@ -249,7 +253,7 @@ function selectPanel(panel: Panel): void {
                       @error="failedAvatarUrls.add(avatar.src)"
                   /></span>
                 </div>
-                <div class="participant__copy">
+                <div class="participant__copy" data-vr-part="participant-name">
                   <h2 class="participant__heading">
                     <span class="participant__name"><EmojiText :text="peerLabel" /></span>
                     <span
