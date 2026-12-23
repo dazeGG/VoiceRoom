@@ -422,3 +422,27 @@ test('the grid and the editor work from the keyboard', async () => {
   await userEvent.keyboard(' ');
   expect(toggle().getAttribute('aria-checked')).toBe('true');
 });
+
+test('in safe mode the stored CSS can still be fixed and saved', async () => {
+  const { store } = await show();
+  store.add({ name: 'Закат', seed: sunset, css: 'body { display: none }' });
+  sessionStorage.setItem('voiceroom.theme.safe', '1');
+  const stop = store.initTheme();
+  try {
+    await settle();
+    expect(store.safeMode).toBe(true);
+    await press('Настроить');
+    await press('Свой CSS');
+    const field = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Свой CSS' });
+    expect(field.value).toBe('body { display: none }');
+
+    await fireEvent.update(field, 'body {}');
+    await press('Сохранить');
+    expect(store.active.css).toBe('body {}');
+    expect(store.safeMode).toBe(true);
+  } finally {
+    stop();
+    sessionStorage.clear();
+    store.leaveSafeMode();
+  }
+});

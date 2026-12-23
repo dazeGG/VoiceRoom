@@ -11,7 +11,7 @@ const emit = defineEmits<{ select: [id: string]; add: [] }>();
 
 const theme = useThemeStore();
 const root = useTemplateRef<HTMLElement>('root');
-const addTile = useTemplateRef<InstanceType<typeof Button>>('addTile');
+const addTile = useTemplateRef<{ button: HTMLElement | null }>('addTile');
 
 /** A standard theme nobody has edited is painted by its own class. */
 function previewClass({ id, standard }: Theme): string | undefined {

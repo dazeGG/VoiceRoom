@@ -36,9 +36,9 @@ const editing = shallowRef<{ theme?: Theme }>();
 const removed = shallowRef<{ theme: Theme; index: number }>();
 const openedFrom = ref<'add' | 'edit'>('add');
 
-const list = useTemplateRef<InstanceType<typeof ThemeList>>('list');
-const selected = useTemplateRef<InstanceType<typeof ThemeSelected>>('selected');
-const restoreButton = useTemplateRef<InstanceType<typeof Button>>('restoreButton');
+const list = useTemplateRef<{ focusSelected(): void; focusAdd(): void }>('list');
+const selected = useTemplateRef<{ focusCopy(): void; focusEdit(): void }>('selected');
+const restoreButton = useTemplateRef<{ button: HTMLElement | null }>('restoreButton');
 
 // The choice holds until the app is closed even when the device refuses to keep it.
 function report(stored: boolean): void {

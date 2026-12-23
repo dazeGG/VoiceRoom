@@ -10,11 +10,9 @@ import {
 } from '@voiceroom/ui-kit/theme-colors';
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue';
 import { t } from '@/shared/i18n';
+import { compileCustomCss, customCssFits } from '@/shared/theme/custom-css';
 import { decodeTheme, encodeTheme } from '@/shared/theme/theme-code';
 import { useThemeStore, type Theme } from '@/shared/theme/theme.store';
-
-/** The largest custom CSS a theme can keep, in bytes. */
-export const CSS_LIMIT = 1_000_000;
 
 export type CodeState = 'idle' | 'applied' | 'invalid' | 'newer';
 /** `code` and `css` name the field that blocks saving; `unstored` themes live until the app closes. */
@@ -57,14 +55,20 @@ export function useThemeEditor(source: Theme | undefined) {
     const all = themeColors(seed.value);
     return seed.value.overrides.line ? all : { ...all, line: lineSwatch(all.surface) };
   });
-  const cssTooLarge = computed(() => new TextEncoder().encode(css.value).length > CSS_LIMIT);
+  // Whether this browser can apply custom CSS at all; it does not depend on the text.
+  const cssSupported = compileCustomCss('').ok;
+  /** Too large blocks saving; an unsupported browser keeps the text without applying it. */
+  const cssProblem = computed<'too-large' | 'unsupported' | undefined>(() => {
+    if (!customCssFits(css.value)) return 'too-large';
+    return css.value && !cssSupported ? 'unsupported' : undefined;
+  });
 
   function paint(): void {
     // An untouched theme keeps its own look: a standard one is painted by its
     // class, which differs slightly from colours generated from the same seed.
     if (source && css.value === source.css && encodeTheme(seed.value) === encodeTheme(source.seed))
       store.clearPreview();
-    else store.preview(seed.value, cssTooLarge.value ? '' : css.value);
+    else store.preview(seed.value, css.value);
   }
 
   function setSeed(patch: Partial<ThemeSeed>): void {
@@ -91,8 +95,11 @@ export function useThemeEditor(source: Theme | undefined) {
   }
 
   function resetColor(key: ThemeColorKey): void {
-    const overrides = { ...seed.value.overrides };
-    delete overrides[key];
+    const overrides: ThemeSeed['overrides'] = {};
+    for (const other of THEME_COLOR_KEYS) {
+      const color = seed.value.overrides[other];
+      if (color && other !== key) overrides[other] = color;
+    }
     setSeed({ overrides });
   }
 
@@ -125,7 +132,7 @@ export function useThemeEditor(source: Theme | undefined) {
   function save(): SaveResult {
     // A code that was typed and not applied is what the user means to save.
     if (codeState.value !== 'applied' && !applyCode()) return 'code';
-    if (cssTooLarge.value) return 'css';
+    if (cssProblem.value === 'too-large') return 'css';
     const draft = { name: name.value.trim() || t('Моя тема'), seed: seed.value, css: css.value };
     const stored = source ? store.update(source.id, draft) : store.add(draft);
     return stored ? 'saved' : 'unstored';
@@ -143,7 +150,7 @@ export function useThemeEditor(source: Theme | undefined) {
     colors,
     tinted,
     changedColors,
-    cssTooLarge,
+    cssProblem,
     setSeed,
     setAccent,
     setTinted,

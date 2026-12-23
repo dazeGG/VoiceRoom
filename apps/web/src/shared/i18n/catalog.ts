@@ -2237,6 +2237,7 @@ export const english = {
   'Изменено: {count}': 'Changed: {count}',
   'Свой CSS': 'Custom CSS',
   'Не удалось сохранить тему, CSS больше 1 МБ': 'Could not save the theme, the CSS is over 1 MB',
+  'Не удалось применить CSS, обновите браузер': 'Could not apply the CSS, update your browser',
   'Переменные, части интерфейса и готовые примеры есть {link}. CSS остаётся у вас и в код темы не входит.':
     'Variables, interface parts and ready-made examples are {link}. CSS stays with you and is not part of the theme code.',
   'в справке': 'in the help',
@@ -4545,6 +4546,7 @@ export const french: Record<MessageKey, string> = {
   'Изменено: {count}': 'Modifiées : {count}',
   'Свой CSS': 'CSS personnalisé',
   'Не удалось сохранить тему, CSS больше 1 МБ': 'Impossible d’enregistrer le thème, le CSS dépasse 1 Mo',
+  'Не удалось применить CSS, обновите браузер': 'Impossible d’appliquer le CSS, mettez à jour votre navigateur',
   'Переменные, части интерфейса и готовые примеры есть {link}. CSS остаётся у вас и в код темы не входит.':
     'Les variables, les parties de l’interface et des exemples prêts à l’emploi sont {link}. Le CSS reste chez vous et ne fait pas partie du code du thème.',
   'в справке': 'dans l’aide',

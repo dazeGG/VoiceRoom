@@ -23,8 +23,8 @@ const copied = computed(() => copiedCode.value === code.value);
 let timer: ReturnType<typeof setTimeout> | undefined;
 
 const codeElement = useTemplateRef<HTMLElement>('codeElement');
-const copyButton = useTemplateRef<InstanceType<typeof IconButton>>('copyButton');
-const editButton = useTemplateRef<InstanceType<typeof IconButton>>('editButton');
+const copyButton = useTemplateRef<{ control: HTMLElement | null }>('copyButton');
+const editButton = useTemplateRef<{ control: HTMLElement | null }>('editButton');
 
 async function copy(): Promise<void> {
   const text = code.value;

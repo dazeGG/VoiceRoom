@@ -37,7 +37,7 @@ const {
   colors,
   tinted,
   changedColors,
-  cssTooLarge,
+  cssProblem,
   setSeed,
   setAccent,
   setTinted,
@@ -60,7 +60,11 @@ const codeError = computed(() => {
   if (codeState.value === 'newer') return t('Не удалось прочитать код, обновите VoiceRoom');
   return undefined;
 });
-const cssError = computed(() => (cssTooLarge.value ? t('Не удалось сохранить тему, CSS больше 1 МБ') : undefined));
+const cssError = computed(() => {
+  if (cssProblem.value === 'too-large') return t('Не удалось сохранить тему, CSS больше 1 МБ');
+  if (cssProblem.value === 'unsupported') return t('Не удалось применить CSS, обновите браузер');
+  return undefined;
+});
 // The sentence around the link, so that a translation can put it anywhere.
 const cssHelp = computed(() =>
   t('Переменные, части интерфейса и готовые примеры есть {link}. CSS остаётся у вас и в код темы не входит.', {
@@ -70,8 +74,8 @@ const cssHelp = computed(() =>
 const cssOpen = ref(false);
 
 const heading = useTemplateRef<HTMLElement>('heading');
-const codeField = useTemplateRef<InstanceType<typeof TextField>>('codeField');
-const cssField = useTemplateRef<InstanceType<typeof Textarea>>('cssField');
+const codeField = useTemplateRef<{ input: HTMLInputElement | null }>('codeField');
+const cssField = useTemplateRef<{ textarea: HTMLTextAreaElement | null }>('cssField');
 
 onMounted(() => heading.value?.focus());
 
@@ -93,9 +97,9 @@ function focusAwaitedCss(): void {
 
 function submit(): void {
   const result = save();
-  if (result === 'code') return codeField.value?.input?.focus();
-  if (result === 'css') return showCss();
-  emit('close', props.theme ? 'updated' : 'added', result === 'saved');
+  if (result === 'code') codeField.value?.input?.focus();
+  else if (result === 'css') showCss();
+  else emit('close', props.theme ? 'updated' : 'added', result === 'saved');
 }
 </script>
 
@@ -214,11 +218,11 @@ function submit(): void {
           <Field :label="t('Свой CSS')" visually-hidden-label :error="cssError">
             <Textarea
               ref="cssField"
-              @vue:mounted="focusAwaitedCss"
               variant="mono"
               spellcheck="false"
               :model-value="css"
               @update:model-value="setCss"
+              @vue:mounted="focusAwaitedCss"
             />
           </Field>
           <p class="theme-editor__css-help">

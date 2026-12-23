@@ -373,6 +373,8 @@
 // A narrow room as tall as its content: the stage with the chat under it.
 .theme-preview--compact {
   aspect-ratio: auto;
+  // The room has its own rounded corners; nothing is painted outside them.
+  background: transparent;
 
   .theme-preview__scene {
     --preview-u: calc(100cqw / 340);
@@ -382,6 +384,7 @@
     overflow: hidden;
     border: 1px solid var(--vr-line);
     border-radius: radius(16);
+    background: var(--vr-bg);
     font-size: u(14);
   }
 

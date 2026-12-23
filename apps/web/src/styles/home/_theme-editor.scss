@@ -62,10 +62,10 @@
   min-width: 0;
 }
 
+// Level with the field label of the column beside it.
 .theme-editor__preview-title {
   margin: 0;
-  font-size: 0.875rem;
-  font-weight: 500;
+  font: 500 0.8125rem / 1.3 var(--font-ui);
 }
 
 .theme-editor__more {
