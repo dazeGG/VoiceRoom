@@ -232,3 +232,65 @@ test('updates and removes only its own constructable stylesheet', () => {
   store.clearPreview();
   expect(document.adoptedStyleSheets).toEqual([other]);
 });
+
+const saved = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  name,
+  css: '',
+  seed: sunset.seed,
+  ...extra
+});
+const storedNames = () => {
+  const stored: unknown = JSON.parse(localStorage.getItem(THEMES_STORAGE_KEY) ?? 'null');
+  return Array.isArray(stored)
+    ? stored.map((entry: unknown) => (typeof entry === 'object' && entry && 'name' in entry ? entry.name : entry))
+    : stored;
+};
+/** Another tab writes the list; no `storage` event has arrived here yet. */
+const otherTabWrites = (...themes: unknown[]) => localStorage.setItem(THEMES_STORAGE_KEY, JSON.stringify(themes));
+const readThemes = (): unknown => JSON.parse(localStorage.getItem(THEMES_STORAGE_KEY) ?? '[]');
+const refuseWrites = () =>
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('Quota unavailable', 'QuotaExceededError');
+  });
+
+test('adds to the themes another tab saved instead of overwriting them', () => {
+  const store = startStore();
+  store.add({ ...sunset, name: 'Mine' });
+  otherTabWrites(...[readThemes()].flat(), saved('custom-other', 'Theirs'));
+  expect(store.add({ ...sunset, name: 'Second' })).toBe(true);
+  expect(storedNames()).toEqual(['Mine', 'Theirs', 'Second']);
+  expect(store.themes.slice(3).map(({ name }) => name)).toEqual(['Mine', 'Theirs', 'Second']);
+});
+
+test('after a failed write still sees other tabs, and writes only its own changes over theirs', () => {
+  otherTabWrites(saved('custom-a', 'Changed here'), saved('custom-b', 'Removed here'), saved('custom-c', 'Theirs'));
+  const store = startStore();
+  const denied = refuseWrites();
+  expect(store.add({ ...sunset, name: 'Added here' })).toBe(false);
+  expect(store.update('custom-a', { name: 'Renamed here' })).toBe(false);
+  expect(store.remove('custom-b')).toBe(false);
+  denied.mockRestore();
+
+  otherTabWrites(
+    saved('custom-a', 'Changed here'),
+    saved('custom-b', 'Removed here'),
+    saved('custom-c', 'Renamed there'),
+    saved('custom-d', 'Added there')
+  );
+  window.dispatchEvent(new StorageEvent('storage', { storageArea: localStorage, key: THEMES_STORAGE_KEY }));
+  const names = ['Renamed here', 'Renamed there', 'Added there', 'Added here'];
+  expect(store.themes.slice(3).map(({ name }) => name)).toEqual(names);
+
+  expect(store.select('graphite-ice')).toBe(true);
+  expect(storedNames()).toEqual(names);
+});
+
+test('a theme deleted in another tab is not brought back by an unrelated save', () => {
+  otherTabWrites(saved('custom-a', 'Deleted there'));
+  const store = startStore();
+  otherTabWrites();
+  expect(store.update('custom-a', { name: 'Back' })).toBe(false);
+  store.add(sunset);
+  expect(storedNames()).toEqual(['Sunset']);
+});

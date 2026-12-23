@@ -133,8 +133,7 @@ export function useThemeEditor(source: Theme | undefined) {
     if (cssProblem.value === 'too-large') return 'css';
     const draft = { name: name.value.trim() || t('Моя тема'), seed: seed.value, css: css.value };
     // Another tab may have deleted the theme meanwhile: the draft is then kept as a new one.
-    const current = store.themes.find(({ id }) => id === source?.id);
-    const stored = current ? store.update(current.id, draft) : store.add(draft);
+    const stored = source && store.has(source.id) ? store.update(source.id, draft) : store.add(draft);
     // A saved theme is meant to be seen, even when safe mode was hiding the broken one.
     store.leaveSafeMode();
     return stored ? 'saved' : 'unstored';
