@@ -1,0 +1,124 @@
+// ColorPicker: a 44 swatch that opens a popover with presets, a saturation and
+// lightness area, the hue slider and the hex field.
+.ui-color-picker__trigger {
+  box-sizing: border-box;
+  display: grid;
+  width: var(--size-44);
+  height: var(--size-44);
+  padding: var(--space-4);
+  border: calc(var(--space-2) / 2) solid var(--vr-line-strong);
+  border-radius: var(--radius-12);
+  background: var(--vr-surface-2);
+  cursor: pointer;
+  transition: border-color 150ms ease;
+
+  &:hover:not(:disabled) {
+    border-color: color-mix(in oklch, var(--vr-text), transparent 80%);
+  }
+
+  &:focus-visible {
+    outline: var(--space-2) solid var(--vr-accent);
+    outline-offset: var(--space-2);
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+
+.ui-color-picker__swatch {
+  border-radius: var(--radius-8);
+  background: var(--color-picker-color);
+}
+
+// A short screen scrolls the panel instead of cutting it off.
+.ui-color-picker__panel {
+  max-height: var(--popover-available-height);
+  overflow: hidden auto;
+}
+
+.ui-color-picker__presets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.ui-color-picker__preset {
+  display: grid;
+  height: var(--size-48);
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-12);
+  background: transparent;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: var(--space-2) solid var(--vr-accent);
+    outline-offset: calc(-1 * var(--space-2));
+  }
+
+  &[aria-pressed='true'] .ui-color-picker__preset-swatch {
+    box-shadow:
+      0 0 0 var(--space-2) var(--vr-surface-2),
+      0 0 0 var(--space-4) var(--vr-text);
+  }
+}
+
+// The border keeps a dark preset visible on the panel.
+.ui-color-picker__preset-swatch {
+  box-sizing: border-box;
+  display: grid;
+  width: var(--size-36);
+  height: var(--size-36);
+  place-items: center;
+  border: calc(var(--space-2) / 2) solid var(--vr-line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-picker-color);
+
+  svg {
+    width: var(--icon-16);
+    height: var(--icon-16);
+    stroke-width: 3;
+  }
+}
+
+.ui-color-picker__area {
+  position: relative;
+  height: var(--size-128);
+  border-radius: var(--radius-8);
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+
+  &:focus-visible {
+    outline: var(--space-2) solid var(--vr-accent);
+    outline-offset: var(--space-2);
+  }
+}
+
+// A light ring with a dark rim reads on every colour of the area.
+.ui-color-picker__thumb {
+  position: absolute;
+  box-sizing: border-box;
+  width: var(--size-20);
+  height: var(--size-20);
+  border: var(--space-2) solid var(--vr-text);
+  border-radius: var(--radius-pill);
+  background: var(--color-picker-color);
+  box-shadow: 0 0 0 calc(var(--space-2) / 2) var(--vr-backdrop);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+.ui-color-picker__hues {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+}

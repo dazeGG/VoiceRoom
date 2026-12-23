@@ -150,6 +150,8 @@ Run `npm run storybook` (port 6006) to read the Introduction and the component s
 - `Components/<Group>/<Name>` contains the kit and call component specifications.
 - `Apps/Meet/*` and `Apps/Widget/*` show the entry and call screens on fake data.
 
+Two components pick a colour. `ColorPicker` is for colours that must stay inside a range or start from presets (the theme editor); `ColorField` opens the platform picker for any colour (the widget page).
+
 Build Storybook with `npm --workspace @voiceroom/ui-kit run build-storybook`. The output is `packages/ui-kit/storybook-static`. The toolbar theme switch sets `theme--graphite-*` on `<html>`.
 
 ## Implementation constraints
