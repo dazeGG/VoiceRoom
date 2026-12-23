@@ -1,6 +1,8 @@
 import { shallowRef, watch } from 'vue';
 import { t } from '@voiceroom/ui-kit/i18n';
 import { showToast } from '../ui/toast';
+import { showNativeFallbackNotice } from '../ui/native-fallback-notice';
+import { hasMicrophoneCaptureIntent } from '../core/microphone-mute';
 import { parseIntent, type PrivateMediaIntent } from '../media/private-media-profiles';
 import { getScreenModeForProfile, getScreenProfile } from '../media/profiles';
 import type { NativeVoiceMediaSource } from '@voiceroom/shared/contracts/admission';
@@ -161,6 +163,8 @@ class PrivateSession {
   private reserved = false;
   private started = false;
   private safeRefusal = false;
+  /** A failure turned off a microphone the user meant to have open. */
+  private microphoneCut = false;
   private agreed = false;
   private armed = false;
   private activated = false;
@@ -589,6 +593,7 @@ class PrivateSession {
   }
   private captureFailed() {
     if (!this.current) return;
+    this.microphoneCut = hasMicrophoneCaptureIntent();
     // Retire before mutating reactive inputs; a synchronous watcher cannot reopen capture.
     void this.fallback();
     state.muted = true;
@@ -789,6 +794,8 @@ class PrivateSession {
       if (session !== this) return false;
       if (!connected) throw Error('Private browser admission failed');
       session = undefined;
+      // Only a capture failure is announced here; other handovers leave the microphone as it was.
+      if (this.microphoneCut) showNativeFallbackNotice(true);
       return true;
     } catch {
       if (session === this) {

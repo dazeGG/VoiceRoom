@@ -13,6 +13,17 @@ import { createLogger, reportClientLogs, type LogContext } from '../diagnostics'
 
 const log = createLogger('room:recovery');
 
+/** First and latest sign, in wall-clock time, that one outage was seen by. */
+export type RoomOutage = { from: number; to: number };
+// A recovery also runs for reasons of our own, and every accepted snapshot of a
+// healthy room completes one. Only these say that the network was lost.
+const OUTAGE_TRIGGERS: ReadonlySet<string> = new Set([
+  'app_ws_lost',
+  'livekit_disconnected',
+  'livekit_reconnecting',
+  'network_offline'
+]);
+
 export type RoomRecoveryLiveKitAdapter = {
   attemptFreshReplacement: (context: { epoch: number; attempt: number }) => Promise<ReplacementOutcome>;
 };
@@ -81,9 +92,14 @@ export function setRoomRecoveryLiveKitAdapter(adapter: RoomRecoveryLiveKitAdapte
   liveKitAdapter = adapter;
 }
 
-export function startRoomRecovery(appEpoch: number, appConnected: boolean, onReconnected?: () => void): number {
+export function startRoomRecovery(
+  appEpoch: number,
+  appConnected: boolean,
+  onReconnected?: (outage?: RoomOutage) => void
+): number {
   controller?.cancel();
   let reportedFailedEpoch = 0;
+  let outage: RoomOutage | undefined;
   controller = new RealtimeRecoveryController({
     attemptReplacement: async (context: { epoch: number; attempt: number }) => {
       if (!liveKitAdapter) return { retryable: false, code: 'unknown_error' };
@@ -100,7 +116,15 @@ export function startRoomRecovery(appEpoch: number, appConnected: boolean, onRec
       const enteredFailed = event.trigger === 'recovery_failed' && event.epoch !== reportedFailedEpoch;
       if (enteredFailed) reportedFailedEpoch = event.epoch;
       logTransition(event, enteredFailed);
-      if (event.phase === 'healthy' && event.result === 'succeeded') onReconnected?.();
+      if (OUTAGE_TRIGGERS.has(event.trigger)) {
+        const now = Date.now();
+        outage = { from: outage?.from ?? now, to: now };
+      }
+      if (event.phase === 'healthy' && event.result === 'succeeded') {
+        const ended = outage;
+        outage = undefined;
+        onReconnected?.(ended);
+      }
     }
   });
   getCallPorts().transport.realtime.setResyncFailureHandler(({ code }) =>

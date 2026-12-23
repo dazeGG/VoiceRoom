@@ -40,7 +40,7 @@ async function selectFocusedOption(event: KeyboardEvent): Promise<void> {
     :name="name ?? ''"
     :required="required"
     class="ui-choices"
-    :class="{ 'ui-choices--cards': variant === 'card' }"
+    :class="{ 'ui-choices--cards': variant === 'card', 'ui-choices--corners': variant === 'corner' }"
     @update:model-value="choose"
     @keydown="selectFocusedOption"
   >

@@ -46,9 +46,9 @@ export function createSiteAcquisitionService(
             enabled && +at <= midnight && +(transitions[index + 1]?.at ?? through) >= nextMidnight
         );
       }).length;
-      const count = (
-        key: 'pageviews' | 'visits' | 'download_clicks' | 'download_visits' | 'browser_clicks' | 'browser_visits'
-      ) => rows.reduce((total, row) => total + Number(row[key]), 0);
+      const count = (key: Exclude<keyof (typeof rows)[number], 'source' | 'day' | 'moscow_day'>) =>
+        rows.reduce((total, row) => total + Number(row[key] ?? 0), 0);
+      const hasCreateRoom = rows[0]?.create_room_clicks !== undefined;
       const visits = count('visits');
       const click = (clicks: number, clickedVisits: number) => ({
         clicks,
@@ -72,7 +72,8 @@ export function createSiteAcquisitionService(
           visits: rows.reduce((total, row) => total + (row.source === source ? Number(row.visits) : 0), 0)
         })),
         download: click(count('download_clicks'), count('download_visits')),
-        openInBrowser: click(count('browser_clicks'), count('browser_visits'))
+        openInBrowser: click(count('browser_clicks'), count('browser_visits')),
+        ...(hasCreateRoom && { createRoom: click(count('create_room_clicks'), count('create_room_visits')) })
       };
     } catch {
       return unavailable;

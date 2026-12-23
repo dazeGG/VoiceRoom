@@ -70,6 +70,11 @@ declare global {
       getSettings: () => Promise<unknown>;
       preview: () => Promise<unknown>;
       removeGame: (exe: string) => Promise<unknown>;
+      /**
+       * Besides enabled, anchor, avatarSize, allowedExecutables and showNames, a newer shell takes `nameMode`
+       * ('always' | 'speaking' | 'never'), `participants` ('all' | 'speaking'), `nameBackground` (integer
+       * 20..80) and `showViewers` (boolean). An older one ignores them and does not return them.
+       */
       setSettings: (settings: Record<string, unknown>) => Promise<unknown>;
       setSnapshot: (snapshot: { participants?: unknown[] }) => Promise<unknown>;
       setSuspended: (suspended: boolean) => Promise<unknown>;
@@ -80,6 +85,8 @@ declare global {
       onWake: (handler: (payload: unknown) => void) => () => void;
     };
     voiceRoomDesktopUpdate?: {
+      /** Absent on older shells. `ok: false`: the check failed or this build cannot check. */
+      check?: () => Promise<{ status: 'none' | 'downloading' | 'ready'; version: string; ok: boolean }>;
       getState: () => Promise<unknown>;
       onState: (handler: (payload: unknown) => void) => () => void;
       install: () => Promise<unknown>;

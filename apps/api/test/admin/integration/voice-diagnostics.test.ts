@@ -242,8 +242,9 @@ test('staff voice diagnostics bounds evidence, checks permissions and refuses un
   );
   await db.query(
     `insert into voice_call_events (stay_id, at, kind, native_fallback_reason)
-     values ($1,$2,'native_fallback','admission_unreachable'), ($1,$3,'cpu_critical',null)`,
-    [detailed, from(40_000), from(50_000)]
+     values ($1,$2,'native_fallback','admission_unreachable'), ($1,$3,'cpu_critical',null),
+       ($1,$4,'native_fallback','output_lost')`,
+    [detailed, from(40_000), from(50_000), from(55_000)]
   );
   await db.query('insert into system_snapshots (at, voice_rooms, event_loop_p99_ms, sfu_cpu_pct) values ($1,1,5,37)', [
     from(30_000)
@@ -268,7 +269,9 @@ test('staff voice diagnostics bounds evidence, checks permissions and refuses un
     detailedReport.body.sections.events.map(({ kind, nativeFallback }) => [kind, nativeFallback]),
     [
       ['native_fallback', 'admission_unreachable'],
-      ['cpu_critical', null]
+      ['cpu_critical', null],
+      // An owner cause leaves the export as the nearest reason an older admin tab accepts.
+      ['native_fallback', 'unsupported_output']
     ]
   );
   assert.ok(detailedReport.body.sections.server.some(({ maxReportedMediaCpuPct }) => maxReportedMediaCpuPct === 37));

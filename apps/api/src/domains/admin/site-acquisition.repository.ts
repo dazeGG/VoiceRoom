@@ -13,6 +13,8 @@ export interface AcquisitionDatabase {
     download_visits: string;
     browser_clicks: string;
     browser_visits: string;
+    create_room_clicks?: string;
+    create_room_visits?: string;
   };
 }
 
@@ -21,13 +23,16 @@ export function readAcquisitionCoverage(db: Kysely<AcquisitionDatabase>) {
 }
 
 export function readAcquisition(db: Kysely<AcquisitionDatabase>, from: string, to: string) {
-  return db
-    .selectFrom('voice_room_analytics.acquisition')
-    .select((eb) => eb.cast<string>('day', 'text').as('moscow_day'))
-    .select(['source', 'pageviews', 'visits', 'download_clicks', 'download_visits', 'browser_clicks', 'browser_visits'])
-    .where('day', '>=', from)
-    .where('day', '<=', to)
-    .execute();
+  return (
+    db
+      .selectFrom('voice_room_analytics.acquisition')
+      // The independently installed view may still have the previous set of columns.
+      .selectAll()
+      .select((eb) => eb.cast<string>('day', 'text').as('moscow_day'))
+      .where('day', '>=', from)
+      .where('day', '<=', to)
+      .execute()
+  );
 }
 
 export async function recordCollectionTransition(db: Database, enabled: boolean) {

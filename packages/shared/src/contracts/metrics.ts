@@ -1,5 +1,6 @@
 import { Type, type Static } from 'typebox';
 import { Nullable, Ok } from './http.ts';
+import { ROOM_CREATION_BUTTONS } from './rooms.ts';
 
 export const ENTRY_SOURCES = ['invite', 'public_site_cta', 'desktop', 'direct', 'campaign', 'unknown'] as const;
 export const EntrySource = Type.Enum(ENTRY_SOURCES);
@@ -41,7 +42,7 @@ export const SITE_ANALYTICS_PAGES = [
 export const SITE_ANALYTICS_SOURCES = ['direct', 'internal', 'search', 'social', 'other'] as const;
 export const SiteAnalyticsSource = Type.Enum(SITE_ANALYTICS_SOURCES);
 export type SiteAnalyticsSource = Static<typeof SiteAnalyticsSource>;
-export const SiteAnalyticsEvent = Type.Enum(['pageview', 'download', 'open_in_browser']);
+export const SiteAnalyticsEvent = Type.Enum(['pageview', 'download', 'open_in_browser', 'create_room']);
 export const SiteAnalyticsIntake = Type.Object(
   {
     page: Type.Enum(SITE_ANALYTICS_PAGES),
@@ -59,7 +60,8 @@ const AcquisitionDay = Type.Object({
   pageviews: Nullable(Count),
   visits: Nullable(Count),
   downloadClicks: Nullable(Count),
-  browserClicks: Nullable(Count)
+  browserClicks: Nullable(Count),
+  createRoomClicks: Type.Optional(Nullable(Count))
 });
 const AcquisitionClick = Type.Object({
   clicks: Count,
@@ -82,11 +84,34 @@ export const AcquisitionReport = Type.Union([
     /** Every Moscow date from `from` to `to`, in order. Their non-null values add up to the totals. Optional for an API a release behind. */
     days: Type.Optional(Type.Array(AcquisitionDay)),
     sources: Type.Array(Type.Object({ source: SiteAnalyticsSource, visits: Count })),
+    createRoom: Type.Optional(AcquisitionClick),
     download: AcquisitionClick,
     openInBrowser: AcquisitionClick
   })
 ]);
 export type AcquisitionReport = Static<typeof AcquisitionReport>;
+
+const RoomCreationCounts = Type.Object({
+  total: Count,
+  account: Count,
+  guest: Count,
+  permanent: Count,
+  temporary: Count
+});
+export const RoomCreationReport = Ok({
+  from: DateKey,
+  to: DateKey,
+  trackingSince: Nullable(DateKey),
+  counts: Nullable(RoomCreationCounts),
+  buttons: Type.Array(
+    Type.Object({
+      button: Type.Enum([...ROOM_CREATION_BUTTONS, 'unknown']),
+      ...RoomCreationCounts.properties
+    })
+  ),
+  days: Type.Array(Type.Object({ date: DateKey, total: Nullable(Count) }))
+});
+export type RoomCreationReport = Static<typeof RoomCreationReport>;
 
 export const MEANINGFUL_ACTIONS = [
   'voice',

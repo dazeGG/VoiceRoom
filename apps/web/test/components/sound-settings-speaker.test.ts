@@ -119,10 +119,10 @@ test('a saved speaker that is still there shows by its name', async () => {
 test('native audio is hidden without the desktop bridge', async () => {
   stubDevices([]);
   await renderWithApp(SoundSettings, { props: { desktopApp: true } });
-  expect(screen.queryByRole('switch', { name: 'Нативный звук (beta)' })).toBeNull();
+  expect(screen.queryByRole('switch', { name: 'Нативный звук (бета)' })).toBeNull();
 });
 
-const nativeVoiceSwitch = () => screen.getByRole('switch', { name: 'Нативный звук (beta)' });
+const nativeVoiceSwitch = () => screen.getByRole('switch', { name: 'Нативный звук (бета)' });
 
 test.each([undefined, false, true])('untouched native audio reflects server default %s', async (enabled) => {
   stubDevices([]);
@@ -136,7 +136,7 @@ test('native audio persists explicit choices and turns off the active connection
   stubDevices([]);
   vi.stubGlobal('voiceRoomDesktopNativeVoice', {});
   const browser = await renderWithApp(SoundSettings, { props: { desktopApp: false } });
-  expect(screen.queryByRole('switch', { name: 'Нативный звук (beta)' })).toBeNull();
+  expect(screen.queryByRole('switch', { name: 'Нативный звук (бета)' })).toBeNull();
   browser.unmount();
 
   beginDesktopNativeVoiceConnection();

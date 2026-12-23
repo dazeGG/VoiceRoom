@@ -92,7 +92,7 @@ export function createWebCallPorts(pinia: Pinia, router?: Router): CallPorts {
       }
     },
     host: {
-      createRoom,
+      createRoom: () => createRoom({ button: 'room_start' }),
       isDeletingRoom: () => {
         const settings: unknown = pinia.state.value['room-settings'];
         return isRecord(settings) && settings.deleting === true;

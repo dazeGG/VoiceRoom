@@ -7,7 +7,7 @@ import { sql } from 'kysely';
 import type pg from 'pg';
 import { Type } from 'typebox';
 import { Value } from 'typebox/value';
-import { NativeVoiceFallbackReason, VoiceReceiveEngine } from '@voiceroom/shared/contracts/admission';
+import { NativeVoiceFailureReason, VoiceReceiveEngine } from '@voiceroom/shared/contracts/admission';
 import {
   ROOM_CALLS_PAGE_SIZE,
   ROOM_HISTORY_PAGE_SIZE,
@@ -767,7 +767,15 @@ export function createAdminRoomsRepository({ pool }: { pool: pg.Pool }) {
     if (stayIds.length === 0) return byStay;
     const rows = await db
       .selectFrom('voice_call_events')
-      .select(['stay_id', 'at', 'kind', 'relief_kind', 'relief_outcome', 'native_fallback_reason'])
+      .select([
+        'stay_id',
+        'at',
+        'kind',
+        'relief_kind',
+        'relief_outcome',
+        'native_fallback_reason',
+        'native_fallback_code'
+      ])
       .where('stay_id', 'in', [...stayIds])
       .orderBy('at')
       .execute();
@@ -780,8 +788,9 @@ export function createAdminRoomsRepository({ pool }: { pool: pg.Pool }) {
         event = { at, kind: 'relief', reliefKind: relief.kind, outcome: relief.outcome };
       } else if (row.kind === 'native_fallback') {
         const reason = row.native_fallback_reason;
-        if (!Value.Check(NativeVoiceFallbackReason, reason)) continue;
-        event = { at, kind: 'native_fallback', reason };
+        if (!Value.Check(NativeVoiceFailureReason, reason)) continue;
+        const code = row.native_fallback_code;
+        event = { at, kind: 'native_fallback', reason, ...(code && { code }) };
       } else {
         const kind = stayEventKind(row.kind);
         if (!kind) continue;

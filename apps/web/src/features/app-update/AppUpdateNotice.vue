@@ -8,7 +8,7 @@ defineProps<{ inCall: boolean }>();
 
 const update = useAppUpdateStore();
 
-const title = computed(() => (update.pending === 'app' ? t('Новая версия приложения') : t('Доступно обновление')));
+const title = computed(() => (update.pending === 'app' ? t('Обновление приложения готово') : t('Доступно обновление')));
 const action = computed(() => (update.pending === 'app' ? t('Перезапустить') : t('Обновить')));
 </script>
 

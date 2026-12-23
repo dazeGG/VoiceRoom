@@ -12,7 +12,14 @@ import { endsToday } from '../day-series.ts';
 import { formatSpan, periodWords } from './acquisition-days.ts';
 import SiteOff from './SiteOff.vue';
 import SiteWeeks from './SiteWeeks.vue';
-import { clickShare, siteMetrics, type SiteReport } from './site-metrics.ts';
+import {
+  clickShare,
+  siteMetrics,
+  SITE_CREATE_ROOM,
+  SITE_DOWNLOAD,
+  SITE_OPEN_BROWSER,
+  type SiteReport
+} from './site-metrics.ts';
 import { REFRESH_MS, useAcquisition } from './use-acquisition.ts';
 
 const SOURCE_LABELS: Record<SiteAnalyticsSource, string> = {
@@ -75,8 +82,9 @@ const note = computed(() => {
       <Stats label="Показатели сайта">
         <Stat label="Визиты">{{ formatCount(report.visits) }}</Stat>
         <Stat label="Просмотры страниц">{{ formatCount(report.pageviews) }}</Stat>
-        <Stat label="Нажали «Открыть в браузере»">{{ formatCount(report.openInBrowser.clicks) }}</Stat>
-        <Stat label="Нажали «Скачать»">{{ formatCount(report.download.clicks) }}</Stat>
+        <Stat v-if="report.createRoom" :label="SITE_CREATE_ROOM">{{ formatCount(report.createRoom.clicks) }}</Stat>
+        <Stat :label="SITE_OPEN_BROWSER">{{ formatCount(report.openInBrowser.clicks) }}</Stat>
+        <Stat :label="SITE_DOWNLOAD">{{ formatCount(report.download.clicks) }}</Stat>
       </Stats>
     </PageSection>
 
@@ -88,13 +96,18 @@ const note = computed(() => {
         </PageSection>
         <PageSection title="Доля визитов с нажатием">
           <FactList label="Доля визитов с нажатием">
-            <FactRow label="Нажали «Открыть в браузере»" :value="clickShare(report.openInBrowser, report.visits)" />
-            <FactRow label="Нажали «Скачать»" :value="clickShare(report.download, report.visits)" />
+            <FactRow
+              v-if="report.createRoom"
+              :label="SITE_CREATE_ROOM"
+              :value="clickShare(report.createRoom, report.visits)"
+            />
+            <FactRow :label="SITE_OPEN_BROWSER" :value="clickShare(report.openInBrowser, report.visits)" />
+            <FactRow :label="SITE_DOWNLOAD" :value="clickShare(report.download, report.visits)" />
           </FactList>
         </PageSection>
       </div>
       <PageSection v-if="report.days" title="По неделям">
-        <SiteWeeks :days="report.days" />
+        <SiteWeeks :days="report.days" :show-create-room="Boolean(report.createRoom)" />
       </PageSection>
     </div>
     <p v-if="note" class="admin-metric-note">{{ note }}</p>

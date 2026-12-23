@@ -2,7 +2,7 @@
 import { ref } from 'vue';
 import { getDefaultHotkeyBinding, readHotkeyBinding, setDesktopGlobalHotkeysSuspended } from '@voiceroom/call/engine';
 import type { HotkeyAction } from '@voiceroom/call/engine';
-import { HotkeyField } from '@voiceroom/ui-kit/components';
+import { HotkeyField, SettingRow } from '@voiceroom/ui-kit/components';
 import type { HotkeyBinding } from '@voiceroom/ui-kit/hotkey';
 import { saveHotkey } from '../../model/hotkey-settings';
 
@@ -30,18 +30,21 @@ function change(binding: HotkeyBinding | null): void {
 </script>
 
 <template>
-  <div class="settings__hotkey-row" :class="{ 'settings__hotkey-row--disabled': disabled }">
-    <div>
-      <span class="settings__hotkey-label">{{ label }}</span>
-      <span class="settings__hotkey-description">{{ description }}</span>
-    </div>
-    <HotkeyField
-      v-model="value"
-      :default-value="getDefaultHotkeyBinding(action)"
-      :disabled="disabled"
-      :aria-label="ariaLabel"
-      @recording-change="(recording: boolean) => void setDesktopGlobalHotkeysSuspended(recording)"
-      @value-change="change"
-    />
-  </div>
+  <SettingRow
+    class="settings__notification-dependent"
+    :class="{ 'settings__notification-dependent--disabled': disabled }"
+    :label="label"
+    :description="description"
+  >
+    <template #control>
+      <HotkeyField
+        v-model="value"
+        :default-value="getDefaultHotkeyBinding(action)"
+        :disabled="disabled"
+        :aria-label="ariaLabel"
+        @recording-change="(recording: boolean) => void setDesktopGlobalHotkeysSuspended(recording)"
+        @value-change="change"
+      />
+    </template>
+  </SettingRow>
 </template>

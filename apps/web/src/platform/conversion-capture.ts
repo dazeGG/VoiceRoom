@@ -2,7 +2,7 @@ import type { Router } from 'vue-router';
 import { SITE_CTA_QUERY, type EntrySource } from '@voiceroom/shared/contracts/metrics';
 import { normalizeRoomId } from '@voiceroom/shared/validation';
 import { reportConversion } from '@/api/metrics-conversion';
-import { APP_HOME, LEGACY_APP_HOME } from '@/shared/app-home';
+import { APP_HOME, LEGACY_APP_HOME, START_ROOM_QUERY } from '@/shared/app-home';
 import { isShallowNavigation } from '@/shared/utils/shallow-routing';
 import { isAppVisible, onAppVisibilityChange } from './app-visibility';
 import { isDesktopBoundaryAllowed } from './desktop-boundary';
@@ -20,7 +20,11 @@ export function captureDesktopRoomLink(roomId: string): void {
 export function foregroundEntrySource(url: URL, referrer: string, desktop: boolean, roomId: string): EntrySource {
   if (roomId) return 'invite';
   if (desktop) return 'desktop';
-  if (url.searchParams.get(SITE_CTA_QUERY.key) === SITE_CTA_QUERY.value) return 'public_site_cta';
+  if (
+    url.searchParams.get(SITE_CTA_QUERY.key) === SITE_CTA_QUERY.value ||
+    url.searchParams.get('start') === START_ROOM_QUERY.start
+  )
+    return 'public_site_cta';
   if (CAMPAIGNS.has(url.searchParams.get('utm_campaign') ?? '')) return 'campaign';
   if (!referrer && !url.search && !url.hash && (url.pathname === APP_HOME || url.pathname === LEGACY_APP_HOME)) {
     return 'direct';

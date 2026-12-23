@@ -13,6 +13,7 @@ import OverviewPage from './pages/OverviewPage.vue';
 import PeoplePage from './pages/PeoplePage.vue';
 import AcquisitionDesktopPage from './pages/acquisition/AcquisitionDesktopPage.vue';
 import AcquisitionFunnelPage from './pages/acquisition/AcquisitionFunnelPage.vue';
+import AcquisitionRoomCreationPage from './pages/acquisition/AcquisitionRoomCreationPage.vue';
 import AcquisitionSitePage from './pages/acquisition/AcquisitionSitePage.vue';
 import AudienceActivityPage from './pages/audience/AudienceActivityPage.vue';
 import AudienceRetentionPage from './pages/audience/AudienceRetentionPage.vue';
@@ -247,6 +248,7 @@ watch([tab, view, () => location.value.accountId, call], () => main.value?.scrol
           <template v-else-if="tab === 'acquisition'">
             <AcquisitionDesktopPage v-if="view === 'desktop'" />
             <AcquisitionFunnelPage v-else-if="view === 'funnel'" />
+            <AcquisitionRoomCreationPage v-else-if="view === 'room-creation'" />
             <AcquisitionSitePage v-else />
           </template>
           <template v-else-if="tab === 'audience'">

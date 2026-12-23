@@ -7,7 +7,7 @@ import { watchEffect } from 'vue';
 import type { OwnedRoom } from '@/api/auth';
 import type { Friend } from '@/api/friends';
 import { useRoomPresenceStore } from '@/entities/room/room-presence.store';
-import { useParticipantsUiStore } from '@voiceroom/call/engine';
+import { useParticipantsUiStore, useScreenUiStore } from '@voiceroom/call/engine';
 import { useVoiceSessionStore } from '@voiceroom/call/engine';
 import { countUnreadForBadge, syncDesktopBadgeCount } from '@/platform/desktop-attention';
 import { bindDesktopCallActions } from '@/platform/desktop-call';
@@ -27,6 +27,7 @@ export interface DesktopSyncSource {
 export function syncLobbyWithDesktop(source: DesktopSyncSource): void {
   const voiceSession = useVoiceSessionStore();
   const { getSortedParticipants } = useParticipantsUiStore();
+  const { getScreenViewers } = useScreenUiStore();
   const roomPresence = useRoomPresenceStore();
   const { notificationPreferences } = useNotificationPreferencesStore();
 
@@ -47,8 +48,12 @@ export function syncLobbyWithDesktop(source: DesktopSyncSource): void {
       syncDesktopOverlaySnapshot([]);
       return;
     }
+    const participants = getSortedParticipants();
+    // Who is watching MY share: nobody unless I am sharing, and never myself.
+    const me = participants.find((participant) => participant.isLocal);
+    const watchers = new Set(me?.screen ? getScreenViewers(me.id).map((viewer) => viewer.id) : []);
     syncDesktopOverlaySnapshot(
-      getSortedParticipants().map((participant) => ({
+      participants.map((participant) => ({
         avatarAccent: participant.avatarAccent || '',
         avatarColorKey: participant.avatarColorKey || '',
         avatarUrl: participant.avatarUrl || '',
@@ -58,7 +63,8 @@ export function syncLobbyWithDesktop(source: DesktopSyncSource): void {
         outputMuted: participant.deafened,
         self: participant.isLocal,
         speaking: participant.speaking,
-        streaming: participant.screen
+        streaming: participant.screen,
+        watching: !participant.isLocal && watchers.has(participant.id)
       }))
     );
   });

@@ -53,3 +53,35 @@ test('the item slot can provide a radio without an options array', async () => {
   expect(radio.getAttribute('aria-checked')).toBe('true');
   expect(screen.getByText('Предпросмотр')).toBeTruthy();
 });
+
+const CORNERS = [
+  { value: 'top-left', label: 'Слева сверху' },
+  { value: 'top-right', label: 'Справа сверху' },
+  { value: 'bottom-left', label: 'Слева снизу' },
+  { value: 'bottom-right', label: 'Справа снизу' }
+];
+
+test('corner frames are radios named by their label and report a click', async () => {
+  const view = render(RadioGroup, {
+    props: { modelValue: 'top-left', variant: 'corner', options: CORNERS },
+    attrs: { 'aria-label': 'Угол экрана' }
+  });
+  expect(screen.getByRole('radiogroup', { name: 'Угол экрана' })).toBeTruthy();
+  const topLeft = screen.getByRole('radio', { name: 'Слева сверху', checked: true });
+  expect(topLeft.getAttribute('title')).toBe('Слева сверху');
+  expect(screen.getAllByRole('radio')).toHaveLength(4);
+
+  await userEvent.click(screen.getByRole('radio', { name: 'Справа снизу' }));
+  expect(view.emitted('update:modelValue')).toEqual([['bottom-right']]);
+});
+
+test('an arrow key moves between corner frames', async () => {
+  const view = render(RadioGroup, {
+    props: { modelValue: 'top-left', variant: 'corner', options: CORNERS },
+    attrs: { 'aria-label': 'Угол экрана' }
+  });
+  await userEvent.tab();
+  expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Слева сверху' }));
+  await userEvent.keyboard('{ArrowRight}');
+  await waitFor(() => expect(view.emitted('update:modelValue')?.at(-1)).toEqual(['top-right']));
+});

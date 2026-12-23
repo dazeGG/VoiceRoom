@@ -14,6 +14,7 @@ import { useStartUiStore } from '../core/start-ui.store';
 import { useVoiceSessionStore } from '../core/voice-session.store';
 import { state } from '../core/room-runtime.store';
 import { showToast } from '../ui/toast';
+import { showNativeFallbackNotice } from '../ui/native-fallback-notice';
 import { checkRoomExists, roomCheckIsFresh } from '../net/api';
 import { finishJoinTiming, lastJoinStage, markJoinStage, startJoinTiming } from './join-timing';
 import { postState } from './presence';
@@ -563,14 +564,14 @@ async function performJoinRoom(
       connected = await connectNativeOwner(
         candidate,
         seat.generation,
-        (reason) => {
-          showToast(
-            reason === 'profile'
-              ? t('Для выбранных настроек звука используется браузер')
-              : reason === 'media'
-                ? t('Для видео и демонстрации экрана используется браузер')
-                : t('Нативный звук недоступен. Голос переключён на браузер')
-          );
+        (reason, microphoneCut) => {
+          if (reason === 'connection') showNativeFallbackNotice(microphoneCut);
+          else
+            showToast(
+              reason === 'profile'
+                ? t('Для выбранных настроек звука используется браузер')
+                : t('Для видео и демонстрации экрана используется браузер')
+            );
           return openBrowser();
         },
         failVoice,

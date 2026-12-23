@@ -124,6 +124,7 @@ export async function createRoom(options: Omit<CreateRoomBody, 'proof'> = {}): P
       isStatic: Boolean(options.isStatic),
       name: options.name ?? '',
       proof,
+      ...(options.button && { button: options.button }),
       ...(guestId && { guestId })
     },
     { bodySchema: CreateRoomBody }

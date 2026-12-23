@@ -29,6 +29,29 @@ export function normalizeDesktopUpdate(value: unknown): DesktopUpdateState {
   return { status, version: typeof record.version === 'string' ? record.version : '' };
 }
 
+/** What a manual check answered. `ok` false: the check failed, or this build cannot check. */
+export interface DesktopUpdateCheck extends DesktopUpdateState {
+  ok: boolean;
+}
+
+/** Older shells have no manual check; the page then offers none. */
+export function desktopUpdateCheckAvailable(): boolean {
+  return typeof getBridge()?.check === 'function';
+}
+
+/** Asks the shell to look for a release now. Null when the shell cannot check at all. */
+export async function checkDesktopUpdate(): Promise<DesktopUpdateCheck | null> {
+  const bridge = getBridge();
+  if (typeof bridge?.check !== 'function') return null;
+  try {
+    const answer: unknown = await bridge.check();
+    return { ...normalizeDesktopUpdate(answer), ok: isRecord(answer) && answer.ok === true };
+  } catch (error) {
+    log.warn('desktop update check failed', errorContext(error));
+    return { status: 'none', version: '', ok: false };
+  }
+}
+
 /** Follows the shell's update; answers the unsubscribe. */
 export function bindDesktopUpdate(onState: (state: DesktopUpdateState) => void): () => void {
   const bridge = getBridge();

@@ -19,6 +19,7 @@ const meta = {
           '- Use a radio of 20, and a card row from 44.',
           '- Use a list (`ui-choice`) for reasons, modes and presets.',
           '- Use cards with a preview (`ui-choice--card`) for theme and layout.',
+          '- Use corners (`ui-choice--corner`) to choose which corner of the screen a panel sits in; the option values are `top-left`, `top-right`, `bottom-left` and `bottom-right`.',
           '- Offer from 2 to 6 options. Beyond that, use Select.'
         ].join('\n')
       }
@@ -84,3 +85,21 @@ export const CustomItems: Story = {
 };
 
 export const Tiles: Story = { args: { variant: 'tile' } };
+
+export const Corners: Story = {
+  args: {
+    variant: 'corner',
+    modelValue: 'top-left',
+    options: [
+      { value: 'top-left', label: 'Слева сверху' },
+      { value: 'top-right', label: 'Справа сверху' },
+      { value: 'bottom-left', label: 'Слева снизу' },
+      { value: 'bottom-right', label: 'Справа снизу' }
+    ]
+  },
+  render: (args: Args) => ({
+    components: { RadioGroup },
+    setup: () => ({ args, value: ref(args.modelValue) }),
+    template: '<RadioGroup v-bind="args" v-model="value" aria-label="Угол экрана" />'
+  })
+};
