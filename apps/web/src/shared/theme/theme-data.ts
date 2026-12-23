@@ -9,6 +9,8 @@ import {
   type ThemeSeed
 } from '@voiceroom/ui-kit/theme-colors';
 
+import { customCssFits } from './custom-css';
+
 export const THEMES = [
   { id: 'graphite-volt', label: 'Graphite Volt', accent: '#c9f558' },
   { id: 'graphite-ice', label: 'Graphite Ice', accent: '#66d5f7' },
@@ -97,7 +99,7 @@ export function readTheme(value: unknown): Theme | undefined {
     typeof name !== 'string' ||
     !name.trim() ||
     typeof css !== 'string' ||
-    new TextEncoder().encode(css).length > 1_000_000
+    !customCssFits(css)
   )
     return undefined;
   const seed = readSeed(value.seed);
