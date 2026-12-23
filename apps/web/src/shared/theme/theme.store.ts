@@ -139,7 +139,8 @@ export const useThemeStore = defineStore('theme', () => {
       const requested = url.searchParams.get('safe') === '1';
       if (url.searchParams.has('safe')) {
         url.searchParams.delete('safe');
-        browser.history.replaceState(browser.history.state, '', url);
+        const historyState: unknown = browser.history.state;
+        browser.history.replaceState(historyState, '', url);
       }
       if (requested || storedSafeMode) rememberSafeMode(true);
     }

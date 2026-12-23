@@ -55,7 +55,8 @@ test('consumes safe=1, remembers the mode on reload and enables CSS on explicit 
   expect(safe.safeMode).toBe(true);
   expect(notify).toHaveBeenCalledWith(true);
   expect(location.pathname + location.search + location.hash).toBe('/app?keep=2#where');
-  expect(history.state).toEqual({ position: 2 });
+  const historyState: unknown = history.state;
+  expect(historyState).toEqual({ position: 2 });
   expect(applyTheme).toHaveBeenLastCalledWith(DEFAULT_THEME);
   expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe(selected);
 
