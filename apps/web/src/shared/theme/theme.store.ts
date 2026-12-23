@@ -31,8 +31,8 @@ function readStoredThemes(raw: string | null): Theme[] {
     const themes = new Map<string, Theme>();
     for (const value of data) {
       const theme = readTheme(value);
-      if (!theme || themes.has(theme.id)) return [];
-      themes.set(theme.id, theme);
+      // One unreadable entry must not take the other themes with it.
+      if (theme && !themes.has(theme.id)) themes.set(theme.id, theme);
     }
     return [...themes.values()];
   } catch {

@@ -2,6 +2,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
   DEFAULT_THEME,
+  THEMES,
   THEMES_STORAGE_KEY,
   THEME_STORAGE_KEY,
   useThemeStore,
@@ -92,6 +93,12 @@ test.each([
   const store = startStore();
   expect(store.themes).toHaveLength(3);
   expect(store.active.id).toBe(DEFAULT_THEME);
+});
+
+test('keeps the readable themes when one saved entry is broken', () => {
+  const own = { id: 'custom-1', name: 'Sunset', css: '', seed: sunset.seed };
+  localStorage.setItem(THEMES_STORAGE_KEY, JSON.stringify([{ ...own, id: 'broken', seed: {} }, own]));
+  expect(startStore().themes.map(({ id }) => id)).toEqual([...THEMES.map(({ id }) => id), 'custom-1']);
 });
 
 test('keeps edits and selections usable when localStorage refuses writes', () => {
