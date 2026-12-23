@@ -102,3 +102,56 @@ test('matching tells a readable code from a well-formed newer one, and a typo is
   expect(findThemeCode(newer + ' и ' + readable)).toBe(readable);
   expect(matchThemeCode(readable + ' и ' + newer)?.result.ok).toBe(true);
 });
+
+/** A well-formed code of a later version with `length` symbols. */
+function newerCode(length: number): string {
+  const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+  const body = Array.from({ length: length - 4 }, (_, index) => (index * 7) % 32);
+  const bits = '0010' + body.map((value) => value.toString(2).padStart(5, '0')).join('');
+  let crc = 0xffff;
+  for (const bit of bits) {
+    const feedback = (crc >>> 15) ^ Number(bit);
+    crc = (crc << 1) & 0xffff;
+    if (feedback) crc ^= 0x1021;
+  }
+  const header = (2 << 16) | crc;
+  const symbols = [15, 10, 5, 0].map((shift) => (header >>> shift) & 31).concat(body);
+  return 'VR' + symbols.map((value) => alphabet.charAt(value)).join('');
+}
+
+test.each([15, 75, 76, 150])('recognises a newer code of %i symbols, written in groups', (length) => {
+  const plain = newerCode(length);
+  const groups = plain.slice(2).match(/.{1,5}/g) ?? [];
+  for (const code of [plain, 'vr - ' + groups.join(' - ').toLowerCase(), 'VR\n' + groups.join('\n')]) {
+    expect(matchThemeCode('тема ' + code + ' вот'), code).toEqual({
+      code,
+      result: { ok: false, reason: 'newer' }
+    });
+  }
+});
+
+test('looks past the word VR in prose but gives up after eight things that could be codes', () => {
+  const code = encodeTheme(ice);
+  const junk = 'VR-ZZZZZ-ZZZZZ-ZZZZZ. ';
+  expect(findThemeCode('VR, VR и ещё раз VR шлем. '.repeat(40) + code)).toBe(code);
+  expect(findThemeCode(junk.repeat(7) + code)).toBe(code);
+  expect(findThemeCode(junk.repeat(8) + code)).toBeNull();
+});
+
+// The bound is far above what a linear search needs and far below the seconds a
+// search that decodes every possible end of every prefix takes.
+test.each([
+  ['repeated prefixes', 'v r '.repeat(1000)],
+  ['glued prefixes', 'vr-'.repeat(1333)],
+  ['prefixes over lines', 'VR\n'.repeat(1333)],
+  ['prefixes of a newer version', 'vr zzzz '.repeat(500)],
+  ['one long run of symbols', 'VR' + 'Z'.repeat(3998)],
+  ['single symbols', 'VR ' + 'z '.repeat(2000)],
+  ['separators after a letter', 'v' + ' -'.repeat(2000)],
+  ['separators between symbols', ('VR' + ' '.repeat(8) + 'Z'.repeat(20)).repeat(134)],
+  ['a run of the letters themselves', 'vr'.repeat(2000)]
+])('searches hostile text quickly: %s', (_name, text) => {
+  const started = performance.now();
+  for (let round = 0; round < 5; round++) expect(matchThemeCode(text.slice(0, 4000))).toBeNull();
+  expect(performance.now() - started).toBeLessThan(500);
+});

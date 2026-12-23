@@ -62,5 +62,8 @@ export function applyTheme(classId: string, seed?: ThemeSeed, css = ''): void {
   } else {
     removeThemeSheet();
   }
-  attachCustomCss(css);
+  attachCustomCss(css, () => {
+    // The same theme painted again has to try again.
+    lastPaint = undefined;
+  });
 }

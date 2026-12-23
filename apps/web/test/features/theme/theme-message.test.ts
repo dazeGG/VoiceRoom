@@ -64,3 +64,54 @@ test('a code inside a link label leaves the link whole', () => {
   expect(result.content).toEqual(content);
   expect(result.codeOnly).toBe(false);
 });
+
+// Far longer than a message may be, so that a quadratic walk around the code
+// would take minutes and a linear one takes milliseconds.
+test.each([
+  ['a long word before it', 'a'.repeat(200_000) + ' '],
+  ['a long run of code marks', '`'.repeat(200_000) + 'x '],
+  ['a long run of spaces', 'a' + ' '.repeat(200_000) + 'b ']
+])('cuts the code out of hostile text quickly: %s', (_name, before) => {
+  const started = performance.now();
+  expect(themeMessage(before + code, null).match?.code).toBe(code);
+  expect(performance.now() - started).toBeLessThan(1000);
+});
+
+test.each([
+  `**${code}**`,
+  `__${code}__`,
+  `*${code}*`,
+  `_${code}_`,
+  `~~${code}~~`,
+  `||${code}||`,
+  `***${code}***`,
+  `**(${code})**`,
+  `~~~\n${code}\n~~~`,
+  `> ${code}`,
+  `- ${code}`,
+  `* ${code}`,
+  `1. ${code}`,
+  `> **${code}**`
+])('nothing is left around %j', (text) => {
+  expect(themeMessage(text, null)).toMatchObject({ match: { code }, codeOnly: true });
+  expect(shown(text)).toBe('');
+});
+
+test.each([
+  [`вот **${code}** тут`, 'вот тут'],
+  [`раз\n> ${code}\nдва`, 'раз\nдва'],
+  [`список:\n- ${code}`, 'список:']
+])('the wrapper goes and the words of %j stay', (text, expected) => {
+  expect(shown(text)).toBe(expected);
+});
+
+test.each([
+  [`> ${code} и ещё`, '> и ещё'],
+  [`2 * ${code} * 3`, '2 * * 3'],
+  [`~${code}~`, '~ ~'],
+  [`|${code}|`, '| |'],
+  [`a_${code}_b`, 'a_ _b'],
+  [`**${code}`, '**']
+])('marks that do not wrap only the code stay in %j', (text, expected) => {
+  expect(shown(text)).toBe(expected);
+});

@@ -1,3 +1,4 @@
+import { isArray, isRecord } from '@voiceroom/shared/guards';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
@@ -86,7 +87,7 @@ test.each([
   '{"themes":[]}',
   '[{"id":"foreign","name":"Foreign","css":"","seed":{"accent":"red"}}]',
   '[{"id":"foreign","name":"Foreign","css":"","seed":{"accent":"#ff9e6d","background":"#1d1222","radius":16,"overrides":{}}}]',
-  '[{"id":"foreign","name":"Foreign","css":"","seed":{"accent":"#ff9e6d","background":"#1d1222","radius":10,"overrides":{"extra":"#ffffff"}}}]'
+  '[{"id":"foreign","name":"Foreign","css":"","seed":{"accent":"#ff9e6d","background":"#1d1222","radius":10,"overrides":{"line":"red"}}}]'
 ])('falls back to the standard themes when saved data is invalid', (data) => {
   localStorage.setItem(THEMES_STORAGE_KEY, data);
   localStorage.setItem(THEME_STORAGE_KEY, 'foreign');
@@ -231,4 +232,135 @@ test('updates and removes only its own constructable stylesheet', () => {
   expect(own?.cssRules[0]?.cssText).toContain('--vr-bg: #050314');
   store.clearPreview();
   expect(document.adoptedStyleSheets).toEqual([other]);
+});
+
+const saved = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  name,
+  css: '',
+  seed: sunset.seed,
+  ...extra
+});
+const storedNames = () => {
+  const stored: unknown = JSON.parse(localStorage.getItem(THEMES_STORAGE_KEY) ?? 'null');
+  return isArray(stored) ? stored.map((entry) => (isRecord(entry) ? entry.name : entry)) : stored;
+};
+/** Another tab writes the list; no `storage` event has arrived here yet. */
+const otherTabWrites = (...themes: unknown[]) => localStorage.setItem(THEMES_STORAGE_KEY, JSON.stringify(themes));
+const readThemes = (): unknown => JSON.parse(localStorage.getItem(THEMES_STORAGE_KEY) ?? '[]');
+const refuseWrites = () =>
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('Quota unavailable', 'QuotaExceededError');
+  });
+
+test('adds to the themes another tab saved instead of overwriting them', () => {
+  const store = startStore();
+  store.add({ ...sunset, name: 'Mine' });
+  otherTabWrites(...[readThemes()].flat(), saved('custom-other', 'Theirs'));
+  expect(store.add({ ...sunset, name: 'Second' })).toBe(true);
+  expect(storedNames()).toEqual(['Mine', 'Theirs', 'Second']);
+  expect(store.themes.slice(3).map(({ name }) => name)).toEqual(['Mine', 'Theirs', 'Second']);
+});
+
+test('after a failed write still sees other tabs, and writes only its own changes over theirs', () => {
+  otherTabWrites(saved('custom-a', 'Changed here'), saved('custom-b', 'Removed here'), saved('custom-c', 'Theirs'));
+  const store = startStore();
+  const denied = refuseWrites();
+  expect(store.add({ ...sunset, name: 'Added here' })).toBe(false);
+  expect(store.update('custom-a', { name: 'Renamed here' })).toBe(false);
+  expect(store.remove('custom-b')).toBe(false);
+  denied.mockRestore();
+
+  otherTabWrites(
+    saved('custom-a', 'Changed here'),
+    saved('custom-b', 'Removed here'),
+    saved('custom-c', 'Renamed there'),
+    saved('custom-d', 'Added there')
+  );
+  window.dispatchEvent(new StorageEvent('storage', { storageArea: localStorage, key: THEMES_STORAGE_KEY }));
+  const names = ['Renamed here', 'Renamed there', 'Added there', 'Added here'];
+  expect(store.themes.slice(3).map(({ name }) => name)).toEqual(names);
+
+  expect(store.select('graphite-ice')).toBe(true);
+  expect(storedNames()).toEqual(names);
+});
+
+test('a theme deleted in another tab is not brought back by an unrelated save', () => {
+  otherTabWrites(saved('custom-a', 'Deleted there'));
+  const store = startStore();
+  otherTabWrites();
+  expect(store.update('custom-a', { name: 'Back' })).toBe(false);
+  store.add(sunset);
+  expect(storedNames()).toEqual(['Sunset']);
+});
+
+test('keeps what it cannot read through every change of the list', () => {
+  const newer = saved('custom-newer', 'Newer', { seed: { ...sunset.seed, radius: 40 }, shape: 2 });
+  const junk = 'not a theme';
+  const extended = saved('custom-a', 'Extended', {
+    tag: 'kept',
+    seed: { ...sunset.seed, glow: 1, overrides: { line: '#cfd4e0', sparkle: '#ffffff' } }
+  });
+  otherTabWrites(newer, junk, extended);
+  const store = startStore();
+  expect(store.themes.slice(3).map(({ name, seed }) => [name, seed.overrides])).toEqual([
+    ['Extended', { line: '#cfd4e0' }]
+  ]);
+
+  store.add(sunset);
+  store.update('custom-a', { name: 'Renamed' });
+  expect(readThemes()).toEqual([
+    newer,
+    junk,
+    {
+      ...extended,
+      name: 'Renamed',
+      standard: false,
+      seed: { ...sunset.seed, glow: 1, overrides: { line: '#cfd4e0', sparkle: '#ffffff' } }
+    },
+    expect.objectContaining({ name: 'Sunset' })
+  ]);
+
+  store.remove('custom-a');
+  expect(readThemes()).toEqual([newer, junk, expect.objectContaining({ name: 'Sunset' })]);
+});
+
+// Leaving such a value would mean no theme could ever be saved on the device.
+test.each(['{', '{"themes":[]}'])('leaves %s alone until a theme is saved over it', (value) => {
+  localStorage.setItem(THEMES_STORAGE_KEY, value);
+  const store = startStore();
+  store.select('graphite-ice');
+  expect(localStorage.getItem(THEMES_STORAGE_KEY)).toBe(value);
+  expect(store.add(sunset)).toBe(true);
+  expect(storedNames()).toEqual(['Sunset']);
+});
+
+const standardIce = { accent: '#66d5f7', background: '#0c0d0f', radius: 10, overrides: {} };
+
+test.each([
+  ['a renamed standard theme', 'graphite-ice', { name: 'Ночь' }],
+  ['a standard theme with only CSS added', 'graphite-ice', { css: 'body {}' }],
+  ['a standard theme given the colours of another', 'graphite-volt', { seed: standardIce }]
+])('%s keeps the colours of the class', (_name, id, patch) => {
+  const store = startStore();
+  const meta = themeMeta();
+  store.select(id);
+  const before = document.styleSheets.length;
+  expect(store.update(id, patch)).toBe(true);
+  expect(root.classList.contains('theme--graphite-ice')).toBe(true);
+  expect(document.styleSheets).toHaveLength(before);
+  expect(meta.content).toBe('#131416');
+});
+
+test('standard colours are painted by their class in an own theme and in a preview', () => {
+  const store = startStore();
+  const before = document.styleSheets.length;
+  store.add({ name: 'Copy', seed: standardIce, css: '' });
+  expect(root.classList.contains('theme--graphite-ice')).toBe(true);
+  expect(document.styleSheets).toHaveLength(before);
+
+  store.select('graphite-volt');
+  store.preview(standardIce, 'body {}');
+  expect(root.classList.contains('theme--graphite-ice')).toBe(true);
+  expect(document.styleSheets).toHaveLength(before);
 });

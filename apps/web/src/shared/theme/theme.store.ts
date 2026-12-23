@@ -1,11 +1,11 @@
 import { defineStore } from 'pinia';
 import { computed, ref, shallowRef } from 'vue';
-import { isArray } from '@voiceroom/shared/guards';
 import { readStorage } from '@voiceroom/ui/storage';
 import type { ThemeSeed } from '@voiceroom/ui-kit/theme-colors';
 import { reportDesktopAppIconTheme } from '@/platform/desktop-app-icon';
 import { newId } from '@/shared/new-id';
 import { applyTheme } from './apply-theme';
+import { loadCustomCssCompiler } from './custom-css-sheets';
 import {
   DEFAULT_THEME,
   THEMES,
@@ -18,6 +18,8 @@ import {
   type Theme,
   type ThemeDraft
 } from './theme-data';
+import { standardPreset } from './theme-match';
+import { applyChanges, parseEntries, readableThemes, type Change, type Entry } from './theme-storage';
 
 export { DEFAULT_THEME, THEMES, isThemeId, type Theme, type ThemeDraft, type ThemeId } from './theme-data';
 
@@ -26,25 +28,19 @@ export const THEMES_STORAGE_KEY = 'voiceroom.themes';
 const SAFE_MODE_KEY = 'voiceroom.theme.safe';
 const PREVIEW_CSS_DELAY = 250;
 
-function readStoredThemes(raw: string | null): Theme[] {
-  try {
-    const data: unknown = JSON.parse(raw ?? '[]');
-    if (!isArray(data)) return [];
-    const themes = new Map<string, Theme>();
-    for (const value of data) {
-      const theme = readTheme(value);
-      // One unreadable entry must not take the other themes with it.
-      if (theme && !themes.has(theme.id)) themes.set(theme.id, theme);
-    }
-    return [...themes.values()];
-  } catch {
-    return [];
-  }
+/** For the start of the app: a saved theme with CSS is painted with it at once, not a moment later. */
+export async function preloadThemeCss(): Promise<void> {
+  const id = readStorage(THEME_STORAGE_KEY);
+  const themes = readableThemes(parseEntries(readStorage(THEMES_STORAGE_KEY)));
+  const theme = themes.find((candidate) => candidate.id === id);
+  if (theme?.css) await loadCustomCssCompiler();
 }
+
+const untouched = THEMES.map(standardTheme);
 
 function allThemes(saved: Theme[]): Theme[] {
   return [
-    ...THEMES.map((preset) => saved.find(({ id }) => id === preset.id) ?? standardTheme(preset)),
+    ...untouched.map((standard) => saved.find(({ id }) => id === standard.id) ?? standard),
     ...saved.filter((theme) => !theme.standard)
   ];
 }
@@ -58,20 +54,57 @@ export const useThemeStore = defineStore('theme', () => {
   let previewTimer: ReturnType<typeof setTimeout> | undefined;
   let previewCss = '';
   const active = computed(() => themes.value.find(({ id }) => id === activeId.value) ?? standardTheme(THEMES[0]));
-  let themesDirty = false;
   let selectionDirty = false;
+  // The stored text the list was built from, what it holds with this tab's
+  // changes on top, and the changes the device has not taken yet.
+  let seen: string | null = null;
+  let entries: Entry[] = [];
+  const changes = new Map<string, Change>();
+
+  function show(next: Entry[]): void {
+    entries = next;
+    themes.value = allThemes(readableThemes(entries));
+  }
+
+  /** Takes in what another tab wrote since; this tab's changes stay on top of it. */
+  function merge(): void {
+    const stored = readStorage(THEMES_STORAGE_KEY);
+    if (stored === seen) return;
+    seen = stored;
+    show(applyChanges(parseEntries(stored), changes));
+  }
+
+  function change(id: string, next: Change): void {
+    // A later change of a theme that was never written keeps its place.
+    const combined = { before: changes.get(id)?.before, ...next };
+    changes.set(id, combined);
+    show(applyChanges(entries, new Map([[id, combined]])));
+  }
+
+  /** Whether the theme is still there, another tab's changes included. */
+  function has(id: string): boolean {
+    merge();
+    return themes.value.some((theme) => theme.id === id);
+  }
 
   function isChanged(id: string): boolean {
     const theme = themes.value.find((candidate) => candidate.id === id);
     return theme !== undefined && isChangedStandard(theme);
   }
 
+  // The seed alone decides between a standard class and generated colours, so
+  // a new name or CSS never shifts them. CSS goes on top of either.
+  function applySeed(seed: ThemeSeed, css: string): void {
+    const preset = standardPreset(seed);
+    if (!preset) applyTheme(DEFAULT_THEME, seed, css);
+    else if (css) applyTheme(preset.id, undefined, css);
+    else applyTheme(preset.id);
+  }
+
   function paint(): void {
-    const current = active.value;
-    if (draft.value) applyTheme(DEFAULT_THEME, draft.value, safeMode.value ? '' : previewCss);
+    if (draft.value) applySeed(draft.value, safeMode.value ? '' : previewCss);
     else if (safeMode.value) applyTheme(DEFAULT_THEME);
-    else if (!current.standard || isChangedStandard(current)) applyTheme(DEFAULT_THEME, current.seed, current.css);
-    else applyTheme(current.id);
+    else applySeed(active.value.seed, active.value.css);
   }
 
   function reportIcon(): void {
@@ -111,11 +144,13 @@ export const useThemeStore = defineStore('theme', () => {
   }
 
   function load(): void {
-    if (!themesDirty) themes.value = allThemes(readStoredThemes(readStorage(THEMES_STORAGE_KEY)));
+    merge();
     if (!selectionDirty) {
       const id = readStorage(THEME_STORAGE_KEY);
       activeId.value = themes.value.find((theme) => theme.id === id)?.id ?? DEFAULT_THEME;
     }
+    // Choosing one of the other themes with CSS should not wait for the compiler.
+    if (themes.value.some((theme) => theme.css)) void loadCustomCssCompiler();
     paint();
     reportIcon();
   }
@@ -158,12 +193,11 @@ export const useThemeStore = defineStore('theme', () => {
 
   function persist(): boolean {
     try {
-      if (themesDirty) {
-        localStorage.setItem(
-          THEMES_STORAGE_KEY,
-          JSON.stringify(themes.value.filter((theme) => !theme.standard || isChangedStandard(theme)))
-        );
-        themesDirty = false;
+      if (changes.size) {
+        const stored = JSON.stringify(entries.map(({ raw }) => raw));
+        localStorage.setItem(THEMES_STORAGE_KEY, stored);
+        seen = stored;
+        changes.clear();
       }
       if (selectionDirty) {
         localStorage.setItem(THEME_STORAGE_KEY, activeId.value);
@@ -175,11 +209,7 @@ export const useThemeStore = defineStore('theme', () => {
     }
   }
 
-  function commit(id: string, nextThemes?: Theme[]): boolean {
-    if (nextThemes) {
-      themes.value = nextThemes;
-      themesDirty = true;
-    }
+  function commit(id: string): boolean {
     activeId.value = id;
     selectionDirty = true;
     resetPreview();
@@ -189,7 +219,7 @@ export const useThemeStore = defineStore('theme', () => {
   }
 
   function select(id: string): boolean {
-    if (!themes.value.some((theme) => theme.id === id)) return false;
+    if (!has(id)) return false;
     const saved = commit(id);
     leaveSafeMode();
     return saved;
@@ -225,49 +255,44 @@ export const useThemeStore = defineStore('theme', () => {
 
   function add(input: ThemeDraft): boolean {
     const theme = readTheme({ ...input, id: `custom-${newId()}` });
-    return theme !== undefined && commit(theme.id, [...themes.value, theme]);
+    if (!theme) return false;
+    merge();
+    change(theme.id, { theme });
+    return commit(theme.id);
   }
 
   function update(id: string, patch: Partial<ThemeDraft>): boolean {
+    merge();
     const current = themes.value.find((theme) => theme.id === id);
     if (!current) return false;
     const updated = readTheme({ ...current, ...patch, id });
-    return (
-      updated !== undefined &&
-      commit(
-        id,
-        themes.value.map((theme) => (theme.id === id ? updated : theme))
-      )
-    );
+    if (!updated) return false;
+    change(id, { theme: updated.standard && !isChangedStandard(updated) ? null : updated });
+    return commit(id);
   }
 
   function remove(id: string): boolean {
-    if (isThemeId(id) || !themes.value.some((theme) => theme.id === id)) return false;
-    return commit(
-      activeId.value === id ? DEFAULT_THEME : activeId.value,
-      themes.value.filter((theme) => theme.id !== id)
-    );
+    if (isThemeId(id) || !has(id)) return false;
+    change(id, { theme: null });
+    return commit(activeId.value === id ? DEFAULT_THEME : activeId.value);
   }
 
   function restore(input: Theme, index: number): boolean {
     const theme = readTheme(input);
-    if (!theme || theme.standard || !Number.isInteger(index) || themes.value.some(({ id }) => id === theme.id))
-      return false;
-    const next = [...themes.value];
-    next.splice(Math.max(THEMES.length, index), 0, theme);
-    return commit(theme.id, next);
+    if (!theme || theme.standard || !Number.isInteger(index) || has(theme.id)) return false;
+    change(theme.id, { theme, before: themes.value[Math.max(THEMES.length, index)]?.id });
+    return commit(theme.id);
   }
 
   function reset(id: string): boolean {
-    const preset = THEMES.find((theme) => theme.id === id);
-    if (!preset) return false;
-    return commit(
-      activeId.value,
-      themes.value.map((theme) => (theme.id === id ? standardTheme(preset) : theme))
-    );
+    if (!isThemeId(id)) return false;
+    merge();
+    change(id, { theme: null });
+    return commit(activeId.value);
   }
 
   return {
+    has,
     themes,
     active,
     initTheme,

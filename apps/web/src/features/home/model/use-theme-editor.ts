@@ -9,11 +9,13 @@ import {
 } from '@voiceroom/ui-kit/theme-colors';
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue';
 import { t } from '@/shared/i18n';
-import { compileCustomCss, customCssFits } from '@/shared/theme/custom-css';
+import { loadCustomCssCompiler } from '@/shared/theme/custom-css-sheets';
+import { customCssFits, customCssSupported } from '@/shared/theme/custom-css-support';
 import { seenColors } from '@/shared/theme/theme-changes';
 import { decodeTheme, encodeTheme } from '@/shared/theme/theme-code';
 import { hasCode } from '@/shared/theme/theme-match';
 import { useThemeStore, type Theme } from '@/shared/theme/theme.store';
+import { useUnsavedDraft } from './use-leave-guard';
 
 export type CodeState = 'idle' | 'applied' | 'invalid' | 'newer';
 /** `code` and `css` name the field that blocks saving; `unstored` themes live until the app closes. */
@@ -43,16 +45,27 @@ export function useThemeEditor(source: Theme | undefined) {
   );
   const colors = computed(() => seenColors(seed.value));
   // Whether this browser can apply custom CSS at all; it does not depend on the text.
-  const cssSupported = compileCustomCss('').ok;
+  const cssSupported = customCssSupported();
   /** Too large blocks saving; an unsupported browser keeps the text without applying it. */
   const cssProblem = computed<'too-large' | 'unsupported' | undefined>(() => {
     if (!customCssFits(css.value)) return 'too-large';
     return css.value && !cssSupported ? 'unsupported' : undefined;
   });
 
+  /** Whether closing now would lose something the user did. */
+  const changed = computed(
+    () =>
+      name.value.trim() !== (source?.name ?? '') ||
+      css.value !== (source?.css ?? '') ||
+      encodeTheme(seed.value) !== encodeTheme(initial) ||
+      (code.value.trim() !== '' && codeState.value !== 'applied')
+  );
+  const release = useUnsavedDraft(() => changed.value);
+
   function paint(): void {
-    // An untouched theme keeps its own look: a standard one is painted by its
-    // class, which differs slightly from colours generated from the same seed.
+    // An untouched draft is the theme as it is on screen. In safe mode that is the
+    // standard look, which must stay until something is changed: the theme's own
+    // colours may be what needs repair.
     if (source && css.value === source.css && hasCode(source, seed.value)) store.clearPreview();
     else store.preview(seed.value, css.value);
   }
@@ -120,14 +133,20 @@ export function useThemeEditor(source: Theme | undefined) {
     if (codeState.value !== 'applied' && !applyCode()) return 'code';
     if (cssProblem.value === 'too-large') return 'css';
     const draft = { name: name.value.trim() || t('Моя тема'), seed: seed.value, css: css.value };
-    const stored = source ? store.update(source.id, draft) : store.add(draft);
+    // Another tab may have deleted the theme meanwhile: the draft is then kept as a new one.
+    const stored = source && store.has(source.id) ? store.update(source.id, draft) : store.add(draft);
     // A saved theme is meant to be seen, even when safe mode was hiding the broken one.
     store.leaveSafeMode();
     return stored ? 'saved' : 'unstored';
   }
 
+  // Ready before anything is typed, so the preview never waits for it.
+  if (cssSupported) void loadCustomCssCompiler();
   paint();
-  onBeforeUnmount(() => store.clearPreview());
+  onBeforeUnmount(() => {
+    release();
+    store.clearPreview();
+  });
 
   return {
     name,

@@ -19,6 +19,7 @@ const sunset: ThemeSeed = { accent: '#ff9e6d', background: '#1d1222', radius: 14
 const NEWER_CODE = 'VR-5228M-CVAZE-30D1W';
 const BROKEN_CODE = 'VR-21K5W-ZYF6T-78J4';
 const ICE = '#66d5f7';
+const VIOLET = '#b8a1ff';
 
 beforeEach(() => {
   stubOverlayDom();
@@ -229,7 +230,9 @@ test('switching the tint off without an earlier background falls back to graphit
   expect(toggle().getAttribute('aria-checked')).toBe('true');
 
   await userEvent.click(toggle());
-  expect(painted('--vr-bg')).toBe(GRAPHITE_BACKGROUND);
+  expect(backgroundSwatch().getAttribute('aria-label')).toBe(`Фон: ${GRAPHITE_BACKGROUND}`);
+  // An Ice accent on graphite is the Ice theme itself, painted by its class.
+  expect(document.documentElement.classList.contains('theme--graphite-ice')).toBe(true);
 });
 
 test('every colour can be set by hand and returned to auto', async () => {
@@ -281,8 +284,8 @@ test.each([
 ])('%s drops the draft and returns to the control that opened it', async (_name, leave) => {
   const { store } = await show();
   await press('Добавить');
-  await pickAccent('Ice');
-  expect(painted('--vr-accent')).toBe(ICE);
+  await pickAccent('Фиолетовый');
+  expect(painted('--vr-accent')).toBe(VIOLET);
 
   await leave();
   expect(painted('--vr-accent')).toBe('');
@@ -297,20 +300,20 @@ test.each([
 test('unmounting the section drops the draft', async () => {
   const { view } = await show();
   await press('Добавить');
-  await pickAccent('Ice');
+  await pickAccent('Фиолетовый');
   view.unmount();
   expect(painted('--vr-accent')).toBe('');
 });
 
 async function openDraftInSettings() {
   await userEvent.click(await screen.findByRole('button', { name: 'Добавить' }));
-  await pickAccent('Ice');
-  expect(painted('--vr-accent')).toBe(ICE);
+  await pickAccent('Фиолетовый');
+  expect(painted('--vr-accent')).toBe(VIOLET);
 }
 
-test('another settings section drops the draft', async () => {
+async function showSettings(props: Record<string, unknown> = {}) {
   stubFetch({});
-  await renderWithApp(SettingsDialog, {
+  return renderWithApp(SettingsDialog, {
     props: {
       tab: 'appearance',
       guest: true,
@@ -318,14 +321,144 @@ test('another settings section drops the draft', async () => {
       notificationUsers: [],
       notificationRooms: [],
       loggingOut: false,
-      securityHighlight: null
+      securityHighlight: null,
+      ...props
     }
   });
+}
+
+const question = () => screen.queryByRole('alertdialog', { name: 'Закрыть без сохранения?' });
+const answer = async (name: 'Остаться' | 'Закрыть') => {
+  await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name }));
+  await settle();
+};
+
+const closings: [string, () => Promise<unknown>][] = [
+  ['the close button', () => press('Закрыть')],
+  ['Escape', () => userEvent.keyboard('{Escape}')],
+  [
+    'a press beside the card',
+    async () => {
+      const overlay = document.querySelector('.ui-overlay');
+      if (!overlay) throw new Error('The settings have no overlay');
+      // jsdom has no stylesheet, so the pointer-events rule of the overlay is not applied.
+      await userEvent.setup({ pointerEventsCheck: 0 }).click(overlay);
+    }
+  ]
+];
+
+test.each(closings)('%s asks before a changed draft is lost', async (_name, close) => {
+  const view = await showSettings();
+  await openDraftInSettings();
+  await settle();
+
+  await close();
+  await settle();
+  expect(question()).toBeTruthy();
+  expect(view.emitted('close')).toBeUndefined();
+  await answer('Остаться');
+  expect(question()).toBeNull();
+  expect(view.emitted('close')).toBeUndefined();
+  expect(heading('Добавить тему')).toBeTruthy();
+  expect(painted('--vr-accent')).toBe(VIOLET);
+
+  await close();
+  await settle();
+  await answer('Закрыть');
+  expect(view.emitted('close')).toHaveLength(1);
+});
+
+test('another settings section asks, and only an agreement drops the draft', async () => {
+  const view = await showSettings();
   await openDraftInSettings();
   await press('Звук');
+  await answer('Остаться');
+  expect(heading('Добавить тему')).toBeTruthy();
+  expect(painted('--vr-accent')).toBe(VIOLET);
+  expect(button('Внешний вид').getAttribute('aria-current')).toBeTruthy();
+
+  await press('Звук');
+  await answer('Закрыть');
   expect(painted('--vr-accent')).toBe('');
+  expect(button('Звук').getAttribute('aria-current')).toBeTruthy();
+  expect(view.emitted('close')).toBeUndefined();
   await press('Внешний вид');
   expect(button('Добавить')).toBeTruthy();
+});
+
+test('a section chosen from outside asks too', async () => {
+  const view = await showSettings();
+  await openDraftInSettings();
+  await view.rerender({ tab: 'sound' });
+  await settle();
+  expect(question()).toBeTruthy();
+  await answer('Остаться');
+  expect(view.emitted('update:tab')?.at(-1)).toEqual(['appearance']);
+  expect(heading('Добавить тему')).toBeTruthy();
+  expect(painted('--vr-accent')).toBe(VIOLET);
+});
+
+test('writing to the developer closes the settings, so it asks first', async () => {
+  const view = await showSettings({ guest: false, user: authUser() });
+  await openDraftInSettings();
+  await press('Написать разработчику');
+  expect(view.emitted('writeDeveloper')).toBeUndefined();
+  await answer('Закрыть');
+  expect(view.emitted('writeDeveloper')).toHaveLength(1);
+});
+
+test('signing out does not ask', async () => {
+  const view = await showSettings({ guest: false, user: authUser() });
+  await openDraftInSettings();
+  await userEvent.click(screen.getByRole('button', { name: /^Выйти/ }));
+  expect(question()).toBeNull();
+  expect(view.emitted('logout')).toHaveLength(1);
+});
+
+test.each([
+  ['nothing was touched', async () => {}],
+  [
+    'a change was taken back',
+    async () => {
+      await userEvent.type(nameField(), 'Закат');
+      await userEvent.clear(nameField());
+    }
+  ]
+])('closing does not ask when %s', async (_name, edit) => {
+  const view = await showSettings();
+  await press('Добавить');
+  await edit();
+  await press('Закрыть');
+  expect(question()).toBeNull();
+  expect(view.emitted('close')).toHaveLength(1);
+});
+
+test.each([
+  ['a name', () => userEvent.type(nameField(), 'Закат')],
+  ['a code that was only typed', () => typeCode(SUNSET_CODE)],
+  [
+    'CSS',
+    async () => {
+      await press('Свой CSS');
+      await fireEvent.update(screen.getByRole('textbox', { name: 'Свой CSS' }), 'body {}');
+    }
+  ]
+])('%s is something to lose', async (_name, edit) => {
+  await showSettings();
+  await press('Добавить');
+  await edit();
+  await press('Закрыть');
+  expect(question()).toBeTruthy();
+});
+
+test.each(['Отмена', 'Назад к темам'])('«%s» is explicit and does not ask', async (name) => {
+  await showSettings();
+  await openDraftInSettings();
+  await press(name);
+  expect(question()).toBeNull();
+  expect(painted('--vr-accent')).toBe('');
+  await press('Звук');
+  expect(question()).toBeNull();
 });
 
 test.each([
@@ -440,6 +573,55 @@ test('in safe mode the stored CSS can still be fixed and saved', async () => {
     await press('Сохранить');
     expect(store.active.css).toBe('body {}');
     expect(store.safeMode).toBe(false);
+  } finally {
+    stop();
+    sessionStorage.clear();
+    store.leaveSafeMode();
+  }
+});
+
+test('a theme deleted in another tab while it was edited is saved as a new one', async () => {
+  const { view, store } = await show();
+  const stop = store.initTheme();
+  try {
+    addOwn();
+    await settle();
+    await press('Настроить');
+    await userEvent.type(nameField(), ' 2');
+    localStorage.setItem(THEMES_STORAGE_KEY, '[]');
+    window.dispatchEvent(new StorageEvent('storage', { storageArea: localStorage, key: THEMES_STORAGE_KEY }));
+    await settle();
+
+    await press('Сохранить');
+    expect(store.themes.slice(3).map(({ name }) => name)).toEqual(['Закат 2']);
+    expect(store.active.name).toBe('Закат 2');
+    expect(localStorage.getItem(THEMES_STORAGE_KEY)).toContain('Закат 2');
+    expect(view.emitted('toast')).toBeUndefined();
+  } finally {
+    stop();
+  }
+});
+
+test('the small picture in the editor shows standard colours by their class', async () => {
+  const { view } = await show();
+  await press('Настроить');
+  const picture = () => view.container.querySelector('.theme-editor__preview .theme-preview');
+  expect(picture()?.classList.contains('theme--graphite-volt')).toBe(true);
+  expect(picture()?.getAttribute('style')).not.toContain('--vr-bg');
+
+  await pickAccent('Фиолетовый');
+  expect(picture()?.getAttribute('style')).toContain('--vr-bg');
+});
+
+test('in safe mode opening the editor keeps the standard look until something changes', async () => {
+  const { store } = await show();
+  addOwn();
+  sessionStorage.setItem('voiceroom.theme.safe', '1');
+  const stop = store.initTheme();
+  try {
+    await settle();
+    await press('Настроить');
+    expect(painted('--vr-bg')).toBe('');
   } finally {
     stop();
     sessionStorage.clear();

@@ -20,6 +20,7 @@ import { accentPresets, backgroundPresets } from '@/features/home/model/theme-pr
 import { useThemeEditor } from '@/features/home/model/use-theme-editor';
 import { docsUrl } from '@/shared/docs-url';
 import { t } from '@/shared/i18n';
+import { standardClass } from '@/shared/theme/theme-match';
 import type { Theme } from '@/shared/theme/theme.store';
 import ThemePreview from '@/shared/theme/ThemePreview.vue';
 import ThemeColorRows from './ThemeColorRows.vue';
@@ -202,7 +203,7 @@ function submit(): void {
       </div>
       <div class="theme-editor__preview">
         <h4 class="theme-editor__preview-title">{{ t('Предпросмотр') }}</h4>
-        <ThemePreview size="compact" :seed="seed" />
+        <ThemePreview size="compact" :seed="seed" :theme-class="standardClass(seed)" />
       </div>
     </div>
 

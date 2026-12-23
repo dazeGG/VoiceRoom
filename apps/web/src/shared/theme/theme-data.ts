@@ -9,7 +9,7 @@ import {
   type ThemeSeed
 } from '@voiceroom/ui-kit/theme-colors';
 
-import { customCssFits } from './custom-css';
+import { customCssFits } from './custom-css-support';
 
 export const THEMES = [
   { id: 'graphite-volt', label: 'Graphite Volt', accent: '#c9f558' },
@@ -79,7 +79,9 @@ export function readSeed(value: unknown): ThemeSeed | undefined {
   const colors: ThemeSeed['overrides'] = {};
   for (const [key, color] of Object.entries(overrides)) {
     const knownKey = THEME_COLOR_KEYS.find((candidate) => candidate === key);
-    if (knownKey === undefined || !isHex(color)) return undefined;
+    // A colour a newer version added: this one has nothing to paint with it.
+    if (knownKey === undefined) continue;
+    if (!isHex(color)) return undefined;
     colors[knownKey] = color.toLowerCase();
   }
   return {

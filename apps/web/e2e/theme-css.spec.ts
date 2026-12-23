@@ -39,12 +39,17 @@ async function loadFixture(page: Page): Promise<void> {
         <link rel="stylesheet" href="/src/styles/main.scss">
         <style>#locked-button { animation: blink 8s linear infinite paused; }</style>
         </head><body>
-        <main data-vr-part="app"><div data-vr-part="stage">
+        <main id="app" data-vr-part="app"><div data-vr-part="stage">
           <div class="participant" data-vr-part="participant" data-vr-state="speaking">Participant</div>
           <div data-vr-part="message" data-label="html">Message</div>
         </div></main>
         <div class="ui-overlay" id="locked" data-vr-locked data-vr-part="dialog-overlay">
-          <div class="ui-dialog" data-vr-part="dialog"><button class="ui-button" id="locked-button">Close</button></div>
+          <div class="ui-dialog" data-vr-part="dialog">
+            <button class="ui-button" id="locked-button">Close</button>
+            <span id="locked-text">Text</span>
+            <div class="ui-callout ui-callout--warning" id="locked-warning">Warning</div>
+            <div class="ui-callout" id="locked-callout">Note</div>
+          </div>
         </div>
         </body></html>`
       )
@@ -171,6 +176,124 @@ test('keeps the portalled dialog visible and interactive when custom CSS targets
   );
   expect(css.join('\n')).not.toContain('theme-unwanted-import');
 });
+
+// Sets candidate values on a parent and returns every property an untouched child
+// picked up, with the value that showed it.
+function inheritedProperties(): [string, string][] {
+  const values = (
+    'none|auto|normal|hidden|all|disc|square|uppercase|10px|5px|5|2|0.5|red|italic|bold|break-all|break-word|anywhere|' +
+    'keep-all|pre|nowrap|rtl|vertical-rl|sideways|upright|small-caps|under|left|right|center|justify|5px 5px red|' +
+    'inside|url("#a")|from-font|loose|strict|manual|always|optimizespeed|geometricprecision|evenodd|round|bevel|' +
+    'expanded|oblique|"x" "y"|"x"|pixelated|dark|light|slashed-zero|proportional-nums|emoji|balance|stable|collapse|' +
+    'hide|bottom|over|dot|allow-end|last|first|match-parent|space-all|trim-both|no-autospace|wavy|x-large|' +
+    '"tnum"|"wght" 700|alternate|inter-word|sub|central|hanging|economy|exact|ex-height 0.5|preserve-breaks|' +
+    'historical-ligatures|jis78|all-small-caps|thin|linearRGB|stroke fill|digits 2|allow-keywords|numeric-only|' +
+    'compact|avoid|phrase|cap alphabetic|read-write|inert|visual|space|no-common-ligatures|ruby-under'
+  ).split('|');
+  const parent = document.createElement('div');
+  const child = document.createElement('span');
+  child.textContent = 'x';
+  parent.append(child);
+  document.body.append(parent);
+  const names = new Set(Array.from(getComputedStyle(document.body)));
+  // The computed list leaves aliases out; the declaration's own names have them.
+  for (let owner: object | null = document.body.style; owner; owner = Reflect.getPrototypeOf(owner)) {
+    for (const key of Object.getOwnPropertyNames(owner)) {
+      const dashed = key.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
+      names.add(/^(?:webkit|moz|epub)-/.test(dashed) ? '-' + dashed : dashed);
+    }
+  }
+  const read = (element: Element, name: string) => getComputedStyle(element).getPropertyValue(name);
+  const found: [string, string][] = [];
+  for (const name of names) {
+    if (name.startsWith('--') || !CSS.supports(name, 'inherit')) continue;
+    const plain = read(child, name);
+    for (const value of values) {
+      if (!CSS.supports(name, value)) continue;
+      parent.style.setProperty(name, value);
+      const onParent = read(parent, name);
+      const inherits = onParent !== plain && read(child, name) === onParent;
+      parent.style.removeProperty(name);
+      if (!inherits) continue;
+      found.push([name, value]);
+      break;
+    }
+  }
+  parent.remove();
+  return found;
+}
+
+test('a locked surface inherits nothing custom CSS can set on the page around it', async ({ page }) => {
+  const hostile = await page.evaluate(inheritedProperties);
+  expect(hostile.length).toBeGreaterThan(80);
+  const names = hostile.map(([name]) => name);
+  const snapshot = () =>
+    page.locator('#locked, #locked-text').evaluateAll(
+      (nodes, properties) =>
+        nodes.map((node) => {
+          const style = getComputedStyle(node);
+          return Object.fromEntries(properties.map((name) => [name, style.getPropertyValue(name)]));
+        }),
+      names
+    );
+  // Taken with the guard in place: it sets a few values of its own on purpose.
+  await paint(page, ':root { --applied: baseline; }');
+  await expect(page.locator('html')).toHaveCSS('--applied', 'baseline');
+  const baseline = await snapshot();
+  const declarations = hostile.map(([name, value]) => `${name}: ${value} !important;`).join('');
+  await paint(page, `html, body, main { --applied: yes; ${declarations} }`);
+  await expect(page.locator('html')).toHaveCSS('--applied', 'yes');
+  expect(await snapshot()).toEqual(baseline);
+});
+
+test('a property the app only reads with a fallback cannot be set for a locked surface', async ({ page }) => {
+  const tones = () =>
+    page.locator('#locked-callout, #locked-warning').evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const style = getComputedStyle(node);
+        return [style.borderTopColor, style.backgroundColor, style.getPropertyValue('--callout-tone')];
+      })
+    );
+  const baseline = await tones();
+  await paint(
+    page,
+    ':root, body { --applied: yes; --callout-tone: rgb(255, 0, 0); --callout-surface: rgb(255, 0, 0); }'
+  );
+  await expect(page.locator('html')).toHaveCSS('--applied', 'yes');
+  // The warning sets its own tone and must keep it.
+  expect(await tones()).toEqual(baseline);
+});
+
+// What the pointer meets at a spot of the dialog's backdrop.
+const onTop = (page: Page) =>
+  page.evaluate(() => {
+    const element = document.elementFromPoint(innerWidth / 2, innerHeight - 20);
+    return element?.closest('#locked') ? 'dialog' : (element?.tagName.toLowerCase() ?? '');
+  });
+
+const cover = 'content: "x"; position: fixed; inset: 200px 0 0; z-index: 2147483647;';
+
+for (const [name, css] of [
+  ['a pseudo-element of an app part', `[data-vr-part="stage"]::after { ${cover} }`],
+  ['the app lifted as a whole', `[data-vr-part="app"] { ${cover} }`],
+  ['a slow transition on the app', `#app { ${cover} transition: z-index 1000s step-end; }`],
+  ['a pseudo-element of body', `body::after { ${cover} }`],
+  ['a pseudo-element of the root', `html::after { ${cover} transition: z-index 1000s step-end !important; }`]
+]) {
+  test(`${name} cannot cover a locked dialog`, async ({ page }) => {
+    // The dialog opens over CSS that is already applied, as it does in the app.
+    const dialog = await page.locator('#locked').evaluate((node) => {
+      node.remove();
+      return node.outerHTML;
+    });
+    await paint(page, `${css} :root { --applied: yes; }`);
+    await expect(page.locator('html')).toHaveCSS('--applied', 'yes');
+    // Without a locked dialog the stylesheet has its way.
+    expect(await onTop(page)).not.toBe('dialog');
+    await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), dialog);
+    await expect.poll(() => onTop(page)).toBe('dialog');
+  });
+}
 
 test('keeps every rule of the CSS examples in the public help', async ({ page }) => {
   const examples = [...EXAMPLE_GROUPS.flatMap((group) => group.examples), { title: 'Тема целиком', css: FULL_EXAMPLE }];

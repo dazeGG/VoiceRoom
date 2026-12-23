@@ -207,8 +207,8 @@ interface Line {
 }
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})[^`~]*$/;
-const QUOTE = /^ {0,3}> ?/;
-const LIST_ITEM = /^ {0,3}(?:[-+*]|(\d{1,9})[.)])[ \t]+/;
+export const QUOTE = /^ {0,3}> ?/;
+export const LIST_ITEM = /^ {0,3}(?:[-+*]|(\d{1,9})[.)])[ \t]+/;
 
 function fenceEnd(lines: Line[], start: number, marker: string): number {
   return lines.findIndex(

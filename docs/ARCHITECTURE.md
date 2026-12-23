@@ -378,8 +378,8 @@ rules for design work are in `../DESIGN.md`, "Themes".
 | Part | Place |
 | --- | --- |
 | Colours: ranges, generated palette, the variables a theme sets | `packages/ui-kit/src/theme-colors.ts` (`themeColors`, `themeVariables`); no DOM, no Vue |
-| Store, storage, safe mode | `apps/web/src/shared/theme/theme.store.ts`, `theme-data.ts` |
-| Painting | `apply-theme.ts` (class or generated sheet), `custom-css.ts` (compile), `custom-css-sheets.ts` (adopt, lock guard) |
+| Store, storage, safe mode | `apps/web/src/shared/theme/theme.store.ts`, `theme-data.ts`, `theme-storage.ts` |
+| Painting | `apply-theme.ts` (class or generated sheet), `custom-css.ts` (compile), `custom-css-sheets.ts` (load, adopt, lock guard), `custom-css-support.ts` (size limit, browser support) |
 | Code format and chat cards | `theme-code.ts`, `theme-message.ts`, `ThemeCard.vue`, `ThemeCompareDialog.vue` |
 | Names for user CSS | `theme-parts.ts`; the help tables are `apps/docs/src/data/theme-reference.ts` |
 
@@ -388,12 +388,25 @@ rules for design work are in `../DESIGN.md`, "Themes".
 - `localStorage` `voiceroom.theme` is the active id; `voiceroom.themes` is a
   JSON list of own themes and changed standard ones (`id`, `name`, `seed`,
   `css`). A seed is `{ accent, background, radius, overrides }`.
-- Each entry is validated on read and fitted to the colour ranges; one broken
-  entry is skipped and the others stay. Other tabs follow the `storage` event.
+- Each entry is validated on read and fitted to the colour ranges. An entry this
+  build cannot read (a newer shape) is not listed and is written back as it was.
+  An unknown key in `overrides`, and unknown fields, are ignored on read and kept
+  on write. A stored value that is not a JSON list is left alone until a theme is
+  saved over it: keeping it would make saving impossible.
+- The list is shared between tabs. A tab keeps the changes it has not managed to
+  write by theme id (added, changed, removed) and replays them over what is
+  stored, both when the `storage` event arrives and before it writes. So a write
+  never drops another tab's themes. A draft of a theme that was deleted elsewhere
+  is saved as a new theme.
 - A write that fails (blocked or full storage) keeps the theme until the app is
   closed, and the UI says so.
-- An unchanged standard theme is its `theme--*` class. Anything else, and every
-  draft in the editor, is the default class plus a generated `:root` sheet.
+- The seed alone picks the painting: the colours and radius of a standard theme
+  are its `theme--*` class, anything else is the default class plus a generated
+  `:root` sheet. A name or CSS changes neither; CSS goes on top of either. The
+  same holds for drafts and for the theme pictures.
+- The editor's draft is dropped silently only by «Отмена», the back button, a
+  reload and signing out. Closing the settings or leaving the section asks first
+  (`features/home/model/use-leave-guard.ts`).
 
 ### Theme code
 
@@ -406,12 +419,22 @@ colour, zero-padded to a multiple of 5. A code never holds a name or CSS. The
 order of `THEME_COLOR_KEYS` is part of the format; a change of the format takes
 a new version, which older apps report as made by a newer one.
 
+A chat message is someone else's text, so the search in it is bounded: at most
+eight spaces or dashes between two symbols, and eight prefixes that are followed
+by enough symbols to be a code. The checksum is carried along the symbols, so
+only an end that matches it is decoded.
+
 Reference vectors: accent `#66d5f7`, background `#0c0d0f`, radius 10 is
 `VR-2S32M-CVAZE-30D1W`; accent `#ff9e6d`, background `#1d1222`, radius 14 is
 `VR-21K5W-ZYF6T-78J48`.
 
 ### Custom CSS engine
 
+- The compiler and its selector parser are a chunk of their own, outside the
+  startup scripts. It is fetched before the first paint when the active theme has
+  CSS, in the background when any saved theme has, and when the editor opens.
+  Until it arrives the theme paints without the CSS; only the latest paint adds
+  its CSS then, and a failed fetch is tried again by a later paint.
 - The browser parses the text (`CSSStyleSheet.replaceSync`). `:root` and `html`
   become `:scope`, and the rules are wrapped in
   `@scope (:root) to ([data-vr-locked])`. `:has()` is narrowed so that it cannot
@@ -422,8 +445,15 @@ Reference vectors: accent `#66d5f7`, background `#0c0d0f`, radius 10 is
 - The sheet is adopted after the app's own, so equal specificity goes to the
   user. External addresses are stopped by the CSP, not by the engine; `data:`
   images work, fonts from `data:` do not (`font-src 'self'`).
-- Two guard sheets keep a locked surface as the theme drew it: its variables,
-  inherited text properties and the root font size are restated on it.
+- Two guard sheets keep a locked surface as the theme drew it: every custom
+  property the app declares or reads (unset ones as `initial`, so fallbacks
+  apply), every inherited property and the root font size are restated on it.
+  `apps/web/e2e/theme-css.spec.ts` asks the browser which properties inherit, so
+  a new one fails there.
+- While a locked dialog is open, `#app` is a stacking context at layer 0 and so
+  are the pseudo-elements of `html` and `body`: custom CSS on them cannot cover
+  the dialog, which hangs from `<body>`. The order among dialogs, menus and
+  toasts does not change. A locked dialog therefore has to be modal (portaled).
 - The limit is 1 MB of text. Without `@scope` support nothing is applied and the
   text is kept.
 
@@ -438,9 +468,12 @@ applied from a chat, or the shortcut.
 ### Known limits
 
 The lock stops user CSS from styling a locked surface and what is inside it, not
-from affecting it from outside:
+every effect from outside:
 
-- CSS can hide, move or fade an ancestor of a locked surface (the call safety
-  code sits inside the call stage) or cover it with another element.
-- Tooltips render in `<body>`, outside the lock.
-- Safe mode is the way out of both.
+- CSS on `html` or `body` can still hide, fade or scale the whole page, dialogs
+  included.
+- The call safety code sits inside the call stage, so CSS can hide, move or cover
+  it.
+- Surfaces that hang from `<body>` above the dialogs (toasts, menus, tooltips)
+  can be restyled to cover one. Tooltips render outside the lock.
+- Safe mode is the way out of all of these.

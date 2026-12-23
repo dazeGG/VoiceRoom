@@ -30,7 +30,8 @@ test('applies saved CSS, coalesces draft typing, and clears a pending preview on
   const store = start();
   store.update(DEFAULT_THEME, { css });
   expect(store.isChanged(DEFAULT_THEME)).toBe(true);
-  expect(applyTheme).toHaveBeenLastCalledWith(DEFAULT_THEME, store.active.seed, css);
+  // The colours are still the standard ones, so the class keeps painting them.
+  expect(applyTheme).toHaveBeenLastCalledWith(DEFAULT_THEME, undefined, css);
   store.preview(seed, css);
   expect(applyTheme).toHaveBeenLastCalledWith(DEFAULT_THEME, seed, css);
   store.preview(seed, 'body { color: green }');
