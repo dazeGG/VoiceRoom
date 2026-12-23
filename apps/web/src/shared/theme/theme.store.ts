@@ -18,7 +18,7 @@ import {
   type Theme,
   type ThemeDraft
 } from './theme-data';
-import { applyChanges, parseThemes, type Change } from './theme-storage';
+import { applyChanges, parseEntries, readableThemes, type Change, type Entry } from './theme-storage';
 
 export { DEFAULT_THEME, THEMES, isThemeId, type Theme, type ThemeDraft, type ThemeId } from './theme-data';
 
@@ -30,7 +30,7 @@ const PREVIEW_CSS_DELAY = 250;
 /** For the start of the app: a saved theme with CSS is painted with it at once, not a moment later. */
 export async function preloadThemeCss(): Promise<void> {
   const id = readStorage(THEME_STORAGE_KEY);
-  const themes = parseThemes(readStorage(THEMES_STORAGE_KEY));
+  const themes = readableThemes(parseEntries(readStorage(THEMES_STORAGE_KEY)));
   const theme = themes.find((candidate) => candidate.id === id);
   if (theme?.css) await loadCustomCssCompiler();
 }
@@ -57,12 +57,12 @@ export const useThemeStore = defineStore('theme', () => {
   // The stored text the list was built from, what it holds with this tab's
   // changes on top, and the changes the device has not taken yet.
   let seen: string | null = null;
-  let entries: Theme[] = [];
+  let entries: Entry[] = [];
   const changes = new Map<string, Change>();
 
-  function show(next: Theme[]): void {
+  function show(next: Entry[]): void {
     entries = next;
-    themes.value = allThemes(entries);
+    themes.value = allThemes(readableThemes(entries));
   }
 
   /** Takes in what another tab wrote since; this tab's changes stay on top of it. */
@@ -70,7 +70,7 @@ export const useThemeStore = defineStore('theme', () => {
     const stored = readStorage(THEMES_STORAGE_KEY);
     if (stored === seen) return;
     seen = stored;
-    show(applyChanges(parseThemes(stored), changes));
+    show(applyChanges(parseEntries(stored), changes));
   }
 
   function change(id: string, next: Change): void {
@@ -186,7 +186,7 @@ export const useThemeStore = defineStore('theme', () => {
   function persist(): boolean {
     try {
       if (changes.size) {
-        const stored = JSON.stringify(entries);
+        const stored = JSON.stringify(entries.map(({ raw }) => raw));
         localStorage.setItem(THEMES_STORAGE_KEY, stored);
         seen = stored;
         changes.clear();

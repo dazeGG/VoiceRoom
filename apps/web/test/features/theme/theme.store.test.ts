@@ -86,7 +86,7 @@ test.each([
   '{"themes":[]}',
   '[{"id":"foreign","name":"Foreign","css":"","seed":{"accent":"red"}}]',
   '[{"id":"foreign","name":"Foreign","css":"","seed":{"accent":"#ff9e6d","background":"#1d1222","radius":16,"overrides":{}}}]',
-  '[{"id":"foreign","name":"Foreign","css":"","seed":{"accent":"#ff9e6d","background":"#1d1222","radius":10,"overrides":{"extra":"#ffffff"}}}]'
+  '[{"id":"foreign","name":"Foreign","css":"","seed":{"accent":"#ff9e6d","background":"#1d1222","radius":10,"overrides":{"line":"red"}}}]'
 ])('falls back to the standard themes when saved data is invalid', (data) => {
   localStorage.setItem(THEMES_STORAGE_KEY, data);
   localStorage.setItem(THEME_STORAGE_KEY, 'foreign');
@@ -248,7 +248,7 @@ const storedNames = () => {
 };
 /** Another tab writes the list; no `storage` event has arrived here yet. */
 const otherTabWrites = (...themes: unknown[]) => localStorage.setItem(THEMES_STORAGE_KEY, JSON.stringify(themes));
-const readThemes = (): unknown => JSON.parse(localStorage.getItem(THEMES_STORAGE_KEY) ?? '[]');
+const readThemes = () => JSON.parse(localStorage.getItem(THEMES_STORAGE_KEY) ?? '[]') as unknown;
 const refuseWrites = () =>
   vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
     throw new DOMException('Quota unavailable', 'QuotaExceededError');
@@ -292,5 +292,46 @@ test('a theme deleted in another tab is not brought back by an unrelated save', 
   otherTabWrites();
   expect(store.update('custom-a', { name: 'Back' })).toBe(false);
   store.add(sunset);
+  expect(storedNames()).toEqual(['Sunset']);
+});
+
+test('keeps what it cannot read through every change of the list', () => {
+  const newer = saved('custom-newer', 'Newer', { seed: { ...sunset.seed, radius: 40 }, shape: 2 });
+  const junk = 'not a theme';
+  const extended = saved('custom-a', 'Extended', {
+    tag: 'kept',
+    seed: { ...sunset.seed, glow: 1, overrides: { line: '#cfd4e0', sparkle: '#ffffff' } }
+  });
+  otherTabWrites(newer, junk, extended);
+  const store = startStore();
+  expect(store.themes.slice(3).map(({ name, seed }) => [name, seed.overrides])).toEqual([
+    ['Extended', { line: '#cfd4e0' }]
+  ]);
+
+  store.add(sunset);
+  store.update('custom-a', { name: 'Renamed' });
+  expect(readThemes()).toEqual([
+    newer,
+    junk,
+    {
+      ...extended,
+      name: 'Renamed',
+      standard: false,
+      seed: { ...sunset.seed, glow: 1, overrides: { line: '#cfd4e0', sparkle: '#ffffff' } }
+    },
+    expect.objectContaining({ name: 'Sunset' })
+  ]);
+
+  store.remove('custom-a');
+  expect(readThemes()).toEqual([newer, junk, expect.objectContaining({ name: 'Sunset' })]);
+});
+
+// Leaving such a value would mean no theme could ever be saved on the device.
+test.each(['{', '{"themes":[]}'])('leaves %s alone until a theme is saved over it', (value) => {
+  localStorage.setItem(THEMES_STORAGE_KEY, value);
+  const store = startStore();
+  store.select('graphite-ice');
+  expect(localStorage.getItem(THEMES_STORAGE_KEY)).toBe(value);
+  expect(store.add(sunset)).toBe(true);
   expect(storedNames()).toEqual(['Sunset']);
 });
