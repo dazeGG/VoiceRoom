@@ -287,6 +287,21 @@ test(
   }
 );
 
+test('a sweep that overlaps a browser rotation does not undo its confirmed retirement', { skip }, async (t) => {
+  const f = await setup(t);
+  const { alice } = await f.freshCall();
+  const { generation } = await f.connect(alice);
+  const row = await f.voice.lookup(alice.callId, alice.accountId);
+  assert.ok(row);
+  // The sweep read this row while it was still retiring and gets to it late.
+  await f.owner.retire(row);
+  await f.owner.confirmRetired(row.id);
+  await f.owner.retire(row);
+  assert.equal((await f.voice.lookup(alice.callId, alice.accountId))?.phase, 'retired');
+  assert.equal(await f.owner.rotate(row), true);
+  assert.equal(await f.voice.rotate(alice, generation), row.browser_peer_id);
+});
+
 test('only the forwarded private participant with microphone-only permission activates', { skip }, async (t) => {
   const f = await setup(t);
   const { alice, bob } = await f.freshCall();

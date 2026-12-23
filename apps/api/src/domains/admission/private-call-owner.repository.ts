@@ -299,7 +299,8 @@ export function createPrivateCallOwnerRepository(db: Database) {
         .updateTable('private_call_owners')
         .set({ phase: 'retiring' })
         .where('id', '=', row.id)
-        .where('phase', '!=', 'rotated')
+        // A late sweep must not undo a retirement confirmed meanwhile: the browser seat waits for it.
+        .where('phase', 'not in', ['retired', 'rotated'])
         .execute();
       await trx
         .updateTable('livekit_gate_credentials')
