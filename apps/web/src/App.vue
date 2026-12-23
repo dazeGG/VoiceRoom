@@ -120,7 +120,17 @@ watchEffect(() => {
 });
 
 onMounted(() => {
-  cleanups.push(theme.initTheme());
+  let safeModeToast: string | undefined;
+  cleanups.push(
+    theme.initTheme((enabled) => {
+      if (safeModeToast) toasts.dismissToast(safeModeToast);
+      safeModeToast = enabled
+        ? toasts.pushToast(t('Своя тема отключена до следующего запуска'), {
+            actions: [{ label: t('Включить'), onClick: theme.leaveSafeMode }]
+          })
+        : undefined;
+    })
+  );
   appearance.initAppearance();
   cleanups.push(appearance.observeNewYearEvent());
   // "How was the call?" asked by a leave on the page before this load.

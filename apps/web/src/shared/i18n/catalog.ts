@@ -1,5 +1,7 @@
 /** Static app-owned whole-phrase catalogs. User data is only interpolated, never translated. */
 export const english = {
+  'Своя тема отключена до следующего запуска': 'Custom theme disabled until the next launch',
+  Включить: 'Enable',
   'Медиасервер комнаты': 'Room media server',
   'Медиасервер комнаты: {p0}': 'Room media server: {p0}',
   'Текущий сервер — {p0}': 'Current server — {p0}',
@@ -2246,6 +2248,8 @@ export const english = {
 export type MessageKey = keyof typeof english;
 
 export const french: Record<MessageKey, string> = {
+  'Своя тема отключена до следующего запуска': 'Thème personnalisé désactivé jusqu’au prochain lancement',
+  Включить: 'Activer',
   'Медиасервер комнаты': 'Serveur média du salon',
   'Медиасервер комнаты: {p0}': 'Serveur média du salon : {p0}',
   'Текущий сервер — {p0}': 'Serveur actuel — {p0}',
