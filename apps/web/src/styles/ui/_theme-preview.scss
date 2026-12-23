@@ -1,6 +1,7 @@
 // ThemePreview: a room drawn as a picture that scales with its container. Every
 // length is a number of --preview-u, a unit of the drawing (380 wide for the
-// card, 680 for the large room); radii also follow the theme's radius.
+// card, 680 for the large room, 340 for the compact one); radii also follow the
+// theme's radius.
 @function u($value) {
   @return calc(#{$value} * var(--preview-u));
 }
@@ -366,5 +367,134 @@
   svg {
     width: u(13);
     height: u(13);
+  }
+}
+
+// A narrow room as tall as its content: the stage with the chat under it.
+.theme-preview--compact {
+  aspect-ratio: auto;
+  // The room has its own rounded corners; nothing is painted outside them.
+  background: transparent;
+
+  .theme-preview__scene {
+    --preview-u: calc(100cqw / 340);
+
+    flex-direction: column;
+    height: auto;
+    overflow: hidden;
+    border: 1px solid var(--vr-line);
+    border-radius: radius(16);
+    background: var(--vr-bg);
+    font-size: u(14);
+  }
+
+  .theme-preview__head {
+    gap: u(10);
+    height: u(50);
+  }
+
+  .theme-preview__room {
+    display: grid;
+    flex: none;
+    width: u(32);
+    height: u(32);
+    place-items: center;
+    border-radius: radius(9);
+    background: var(--vr-surface-3);
+    font-weight: 600;
+  }
+
+  .theme-preview__title {
+    font-size: u(14);
+  }
+
+  .theme-preview__online {
+    width: u(7);
+    height: u(7);
+  }
+
+  .theme-preview__time {
+    font: 400 u(13) var(--font-mono);
+  }
+
+  .theme-preview__tiles {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    padding: u(12) u(12) u(10);
+  }
+
+  .theme-preview__tile {
+    width: calc(50% - #{u(4)});
+    aspect-ratio: 16 / 9;
+
+    .theme-preview__avatar {
+      width: u(38);
+      height: u(38);
+      font-size: u(14);
+    }
+  }
+
+  .theme-preview__name {
+    font-size: u(12);
+  }
+
+  .theme-preview__dock {
+    gap: u(6);
+    margin-block-end: u(12);
+    padding: u(6);
+    border-radius: radius(18);
+  }
+
+  .theme-preview__control {
+    width: u(40);
+    height: u(40);
+    border-radius: radius(12);
+
+    svg {
+      width: u(18);
+      height: u(18);
+    }
+  }
+
+  .theme-preview__chat {
+    width: auto;
+    border-block-start: 1px solid var(--vr-line);
+    border-inline-start: 0;
+  }
+
+  .theme-preview__messages {
+    padding: u(12);
+  }
+
+  .theme-preview__message {
+    gap: u(10);
+
+    .theme-preview__avatar {
+      width: u(32);
+      height: u(32);
+      font-size: u(13);
+    }
+  }
+
+  .theme-preview__status {
+    font-size: u(12);
+  }
+
+  .theme-preview__composer {
+    margin: 0 u(12) u(12);
+    padding: u(5) u(5) u(5) u(14);
+    border-radius: radius(12);
+  }
+
+  .theme-preview__send {
+    width: u(34);
+    height: u(34);
+    border-radius: radius(9);
+
+    svg {
+      width: u(16);
+      height: u(16);
+    }
   }
 }

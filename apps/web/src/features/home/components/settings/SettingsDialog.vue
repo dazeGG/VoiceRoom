@@ -273,7 +273,7 @@ onBeforeUnmount(() => window.removeEventListener('click', resetOnOtherClick, tru
           :native-voice-default-enabled="user?.nativeVoice?.defaultEnabled"
           @toast="toast"
         />
-        <AppearanceSettings v-else-if="tab === 'appearance'" :guest="guest" />
+        <AppearanceSettings v-else-if="tab === 'appearance'" :guest="guest" @toast="toast" />
         <HotkeySettings
           v-else-if="tab === 'hotkeys' && support.desktopApp"
           :global-hotkeys="support.globalHotkeys"

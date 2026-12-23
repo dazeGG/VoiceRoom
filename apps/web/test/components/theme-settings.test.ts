@@ -1,0 +1,448 @@
+// The theme list and editor in «Внешний вид», driven as a person would.
+import { fireEvent, screen, within } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
+import { GRAPHITE_BACKGROUND, tintBackground, type ThemeSeed } from '@voiceroom/ui-kit/theme-colors';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import AppearanceSettings from '@/features/home/components/settings/AppearanceSettings.vue';
+import SettingsDialog from '@/features/home/components/settings/SettingsDialog.vue';
+import SettingsModal from '@/features/home/components/SettingsModal.vue';
+import { encodeTheme } from '@/shared/theme/theme-code';
+import { DEFAULT_THEME, THEMES_STORAGE_KEY, useThemeStore } from '@/shared/theme/theme.store';
+import { stubFetch } from '../fixtures/fetch';
+import { authUser } from '../fixtures/users';
+import { stubMatchMedia } from '../helpers/match-media';
+import { settle, stubOverlayDom } from '../helpers/overlay-dom';
+import { renderWithApp } from '../helpers/render';
+
+const SUNSET_CODE = 'VR-21K5W-ZYF6T-78J48';
+const sunset: ThemeSeed = { accent: '#ff9e6d', background: '#1d1222', radius: 14, overrides: {} };
+const NEWER_CODE = 'VR-5228M-CVAZE-30D1W';
+const BROKEN_CODE = 'VR-21K5W-ZYF6T-78J4';
+const ICE = '#66d5f7';
+
+beforeEach(() => {
+  stubOverlayDom();
+  stubMatchMedia();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  useThemeStore().select(DEFAULT_THEME);
+  localStorage.clear();
+});
+
+/** What the whole app is painted with; empty while a standard theme's class paints it. */
+function painted(name: '--vr-accent' | '--vr-bg' | '--radius-10'): string {
+  return getComputedStyle(document.documentElement).getPropertyValue(name);
+}
+
+async function show() {
+  const view = await renderWithApp(AppearanceSettings);
+  const store = useThemeStore();
+  return { view, store };
+}
+
+const button = (name: string) => screen.getByRole('button', { name });
+const press = (name: string) => userEvent.click(button(name));
+const radio = (name: RegExp) => screen.getByRole('radio', { name });
+const toggle = () => screen.getByRole('switch', { name: 'Подстроить интерфейс под акцент' });
+const codeField = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Код темы' });
+const nameField = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Название темы' });
+const accentSwatch = () => screen.getByRole('button', { name: /^Акцент: / });
+const backgroundSwatch = () => screen.getByRole<HTMLButtonElement>('button', { name: /^Фон: #/ });
+const radius = () => screen.getByRole('slider', { name: 'Скругление' });
+const heading = (name: string) => screen.getByRole('heading', { name, level: 3 });
+
+async function typeCode(code: string): Promise<void> {
+  await userEvent.clear(codeField());
+  await userEvent.type(codeField(), code);
+}
+
+async function pickAccent(preset: string): Promise<void> {
+  await userEvent.click(accentSwatch());
+  await userEvent.click(await screen.findByRole('button', { name: preset }));
+  await userEvent.click(accentSwatch());
+}
+
+function addOwn(name = 'Закат', seed = sunset): void {
+  useThemeStore().add({ name, seed, css: '' });
+}
+
+test('the list shows every theme and the row of the one that is on', async () => {
+  const { store } = await show();
+  expect(screen.getAllByRole('radio').map((item) => item.textContent?.trim())).toEqual([
+    'Graphite Volt',
+    'Graphite Ice',
+    'Graphite Coral'
+  ]);
+  expect(button('Добавить')).toBeTruthy();
+  const row = within(screen.getByRole('region', { name: 'Выбранная тема' }));
+  expect(row.getByText(encodeTheme(store.active.seed))).toBeTruthy();
+  expect(row.queryByRole('button', { name: 'Удалить тему' })).toBeNull();
+  expect(row.queryByRole('button', { name: 'Вернуть исходную' })).toBeNull();
+  expect(screen.queryByText(/Тема хранится только на этом устройстве/)).toBeNull();
+
+  await userEvent.click(radio(/Ice/));
+  expect(store.active.id).toBe('graphite-ice');
+  expect(row.getByText(encodeTheme(store.active.seed))).toBeTruthy();
+});
+
+test('an own theme gets its caption and can be deleted, brought back and left deleted', async () => {
+  await show();
+  addOwn();
+  await settle();
+  expect(radio(/Закат/).getAttribute('aria-checked')).toBe('true');
+  expect(screen.getByText(/Тема хранится только на этом устройстве/)).toBeTruthy();
+
+  await press('Удалить тему');
+  expect(screen.queryByRole('radio', { name: /Закат/ })).toBeNull();
+  expect(screen.getByText('Тема «Закат» удалена')).toBeTruthy();
+  expect(document.activeElement).toBe(button('Вернуть'));
+
+  await press('Вернуть');
+  expect(radio(/Закат/).getAttribute('aria-checked')).toBe('true');
+  expect(document.activeElement).toBe(radio(/Закат/));
+  expect(screen.queryByText('Тема «Закат» удалена')).toBeNull();
+
+  await press('Удалить тему');
+  await userEvent.click(radio(/Coral/));
+  expect(screen.queryByText('Тема «Закат» удалена')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Вернуть' })).toBeNull();
+});
+
+test('a deleted theme comes back to its old place', async () => {
+  const { store } = await show();
+  addOwn('Первая');
+  addOwn('Вторая');
+  store.select(store.themes.find(({ name }) => name === 'Первая')?.id ?? '');
+  await settle();
+  await press('Удалить тему');
+  await press('Вернуть');
+  expect(store.themes.slice(3).map(({ name }) => name)).toEqual(['Первая', 'Вторая']);
+});
+
+test('a new theme starts from the accent and radius of the one that is on, on graphite', async () => {
+  const { store } = await show();
+  addOwn('Основа', { accent: ICE, background: '#1d1222', radius: 4, overrides: { online: '#ff0000' } });
+  await settle();
+  await press('Добавить');
+
+  expect(document.activeElement).toBe(heading('Добавить тему'));
+  expect(accentSwatch().getAttribute('aria-label')).toBe(`Акцент: ${ICE}`);
+  expect(backgroundSwatch().getAttribute('aria-label')).toBe(`Фон: ${GRAPHITE_BACKGROUND}`);
+  expect(screen.getByText('4 px')).toBeTruthy();
+  expect(toggle().getAttribute('aria-checked')).toBe('false');
+  expect(nameField().value).toBe('');
+  expect(nameField().placeholder).toBe('Моя тема');
+  expect(codeField().value).toBe('');
+  expect(screen.queryByText('Название и CSS останутся прежними')).toBeNull();
+  expect(painted('--vr-bg')).toBe(GRAPHITE_BACKGROUND);
+
+  await press('Добавить');
+  expect(store.active).toMatchObject({
+    name: 'Моя тема',
+    standard: false,
+    css: '',
+    seed: { accent: ICE, background: GRAPHITE_BACKGROUND, radius: 4, overrides: {} }
+  });
+  expect(document.activeElement).toBe(radio(/Моя тема/));
+  expect(localStorage.getItem(THEMES_STORAGE_KEY)).toContain('Моя тема');
+});
+
+test('a code is applied by the button or Enter and keeps the name and the CSS', async () => {
+  await show();
+  await press('Добавить');
+  await userEvent.type(nameField(), 'Вечер');
+
+  await typeCode(SUNSET_CODE.toLowerCase());
+  expect(backgroundSwatch().getAttribute('aria-label')).toBe(`Фон: ${GRAPHITE_BACKGROUND}`);
+  await press('Применить код');
+  expect(screen.getByText('Цвета и скругление взяты из кода')).toBeTruthy();
+  expect(codeField().value).toBe(SUNSET_CODE);
+  expect(nameField().value).toBe('Вечер');
+  expect(accentSwatch().getAttribute('aria-label')).toBe(`Акцент: ${sunset.accent}`);
+  expect(screen.getByText('14 px')).toBeTruthy();
+  expect(painted('--vr-bg')).toBe(sunset.background);
+
+  await typeCode(`${encodeTheme({ ...sunset, radius: 2 })}{Enter}`);
+  expect(screen.getByText('2 px')).toBeTruthy();
+});
+
+test('an unreadable code is reported on apply, not while typing', async () => {
+  await show();
+  await press('Добавить');
+
+  await typeCode(BROKEN_CODE);
+  expect(screen.queryByText(/Не удалось прочитать код/)).toBeNull();
+  await press('Применить код');
+  expect(screen.getByText('Не удалось прочитать код, проверьте, что он скопирован целиком')).toBeTruthy();
+  expect(codeField().getAttribute('aria-invalid')).toBe('true');
+
+  await userEvent.type(codeField(), '8');
+  expect(screen.queryByText(/Не удалось прочитать код/)).toBeNull();
+
+  await typeCode(`${NEWER_CODE}{Enter}`);
+  expect(screen.getByText('Не удалось прочитать код, обновите VoiceRoom')).toBeTruthy();
+});
+
+test('saving applies a code that was only typed, and a bad one blocks it', async () => {
+  const { store } = await show();
+  await press('Добавить');
+
+  await typeCode(BROKEN_CODE);
+  await press('Добавить');
+  expect(heading('Добавить тему')).toBeTruthy();
+  expect(screen.getByText(/проверьте, что он скопирован целиком/)).toBeTruthy();
+  expect(document.activeElement).toBe(codeField());
+  expect(store.themes).toHaveLength(3);
+
+  await typeCode(SUNSET_CODE);
+  await press('Добавить');
+  expect(store.active.seed).toEqual(sunset);
+});
+
+test('the switch tints the background after the accent and gives the previous one back', async () => {
+  await show();
+  await press('Добавить');
+  await typeCode(`${SUNSET_CODE}{Enter}`);
+  expect(toggle().getAttribute('aria-checked')).toBe('false');
+
+  await userEvent.click(toggle());
+  expect(toggle().getAttribute('aria-checked')).toBe('true');
+  expect(backgroundSwatch().disabled).toBe(true);
+  expect(painted('--vr-bg')).toBe(tintBackground(sunset.accent));
+
+  await pickAccent('Зелёный');
+  expect(toggle().getAttribute('aria-checked')).toBe('true');
+  expect(painted('--vr-bg')).toBe(tintBackground('#5fe0b0'));
+
+  await userEvent.click(toggle());
+  expect(backgroundSwatch().disabled).toBe(false);
+  expect(painted('--vr-bg')).toBe(sunset.background);
+});
+
+test('switching the tint off without an earlier background falls back to graphite', async () => {
+  await show();
+  addOwn('Тон', { accent: ICE, background: tintBackground(ICE), radius: 10, overrides: {} });
+  await settle();
+  await press('Настроить');
+  expect(toggle().getAttribute('aria-checked')).toBe('true');
+
+  await userEvent.click(toggle());
+  expect(painted('--vr-bg')).toBe(GRAPHITE_BACKGROUND);
+});
+
+test('every colour can be set by hand and returned to auto', async () => {
+  const { store } = await show();
+  await press('Добавить');
+  await press('Все цвета');
+  expect(screen.getAllByText('Авто')).toHaveLength(12);
+
+  await userEvent.click(screen.getByRole('button', { name: /^Опасное действие: / }));
+  const hex = await screen.findByRole('textbox', { name: 'Код цвета' });
+  await fireEvent.update(hex, '#112233');
+  await userEvent.click(screen.getByRole('button', { name: /^Опасное действие: / }));
+  expect(screen.getByRole('button', { name: 'Все цвета Изменено: 1' })).toBeTruthy();
+  expect(screen.getAllByText('Авто')).toHaveLength(11);
+
+  await press('Вернуть авто: Опасное действие');
+  expect(screen.getByRole('button', { name: 'Все цвета' })).toBeTruthy();
+  expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^Опасное действие: /);
+  await press('Добавить');
+  expect(store.active.seed.overrides).toEqual({});
+});
+
+test('a standard theme is edited in place and can be restored', async () => {
+  const { store } = await show();
+  await press('Настроить');
+  expect(document.activeElement).toBe(heading('Graphite Volt'));
+  expect(screen.getByText('Название и CSS останутся прежними')).toBeTruthy();
+  expect(painted('--vr-accent')).toBe('');
+
+  radius().focus();
+  await userEvent.keyboard('{ArrowRight}{ArrowRight}');
+  expect(painted('--radius-10')).toBe('12px');
+  await press('Сохранить');
+
+  expect(store.themes).toHaveLength(3);
+  expect(store.active).toMatchObject({ id: 'graphite-volt', name: 'Graphite Volt', seed: { radius: 12 } });
+  expect(document.activeElement).toBe(button('Настроить'));
+  expect(screen.getByText(encodeTheme(store.active.seed))).toBeTruthy();
+
+  await press('Вернуть исходную');
+  expect(store.active.seed.radius).toBe(10);
+  expect(screen.queryByRole('button', { name: 'Вернуть исходную' })).toBeNull();
+  expect(document.activeElement).toBe(button('Скопировать код'));
+});
+
+test.each([
+  ['cancel', () => press('Отмена')],
+  ['back', () => press('Назад к темам')]
+])('%s drops the draft and returns to the control that opened it', async (_name, leave) => {
+  const { store } = await show();
+  await press('Добавить');
+  await pickAccent('Ice');
+  expect(painted('--vr-accent')).toBe(ICE);
+
+  await leave();
+  expect(painted('--vr-accent')).toBe('');
+  expect(store.themes).toHaveLength(3);
+  expect(document.activeElement).toBe(button('Добавить'));
+
+  await press('Настроить');
+  await leave();
+  expect(document.activeElement).toBe(button('Настроить'));
+});
+
+test('unmounting the section drops the draft', async () => {
+  const { view } = await show();
+  await press('Добавить');
+  await pickAccent('Ice');
+  view.unmount();
+  expect(painted('--vr-accent')).toBe('');
+});
+
+async function openDraftInSettings() {
+  await userEvent.click(await screen.findByRole('button', { name: 'Добавить' }));
+  await pickAccent('Ice');
+  expect(painted('--vr-accent')).toBe(ICE);
+}
+
+test('another settings section drops the draft', async () => {
+  stubFetch({});
+  await renderWithApp(SettingsDialog, {
+    props: {
+      tab: 'appearance',
+      guest: true,
+      user: null,
+      notificationUsers: [],
+      notificationRooms: [],
+      loggingOut: false,
+      securityHighlight: null
+    }
+  });
+  await openDraftInSettings();
+  await press('Звук');
+  expect(painted('--vr-accent')).toBe('');
+  await press('Внешний вид');
+  expect(button('Добавить')).toBeTruthy();
+});
+
+test.each([
+  ['closing the settings', { open: false, user: authUser() }],
+  ['signing out', { open: false, user: null }],
+  ['another account', { open: true, user: authUser({ id: 'another' }) }]
+])('%s drops the draft', async (_name, next) => {
+  stubFetch({});
+  const view = await renderWithApp(SettingsModal, { props: { open: true, tab: 'appearance', user: authUser() } });
+  await openDraftInSettings();
+  await view.rerender({ tab: 'appearance', ...next });
+  expect(painted('--vr-accent')).toBe('');
+  expect(useThemeStore().themes).toHaveLength(3);
+});
+
+test('a device that refuses to store keeps the theme for the session and says so', async () => {
+  const { view, store } = await show();
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('full', 'QuotaExceededError');
+  });
+  await press('Добавить');
+  await press('Добавить');
+
+  expect(store.active.name).toBe('Моя тема');
+  expect(view.emitted('toast')).toEqual([['Не удалось сохранить тему на устройстве', { variant: 'error' }]]);
+});
+
+test('CSS over one megabyte is not saved and the field says why', async () => {
+  const { store } = await show();
+  await press('Добавить');
+  await press('Свой CSS');
+  const field = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Свой CSS' });
+  // Two bytes a letter: the limit counts bytes, not characters.
+  await fireEvent.update(field, 'я'.repeat(500_001));
+  expect(screen.getByText('Не удалось сохранить тему, CSS больше 1 МБ')).toBeTruthy();
+
+  await press('Свой CSS');
+  await press('Добавить');
+  expect(store.themes).toHaveLength(3);
+  const shown = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Свой CSS' });
+  await vi.waitFor(() => expect(document.activeElement).toBe(shown));
+
+  await fireEvent.update(shown, 'body {}');
+  await press('Добавить');
+  expect(store.active.css).toBe('body {}');
+});
+
+test('the CSS field links to the help page', async () => {
+  await show();
+  await press('Добавить');
+  await press('Свой CSS');
+  const link = screen.getByRole('link', { name: 'в справке' });
+  expect(link.getAttribute('href')).toBe('https://docs.voiceroom.ru/appearance/custom-css/');
+  expect(link.getAttribute('target')).toBe('_blank');
+});
+
+test('copying shows a check for a moment, and a failed copy selects the code', async () => {
+  const writeText = vi.fn(async () => {});
+  await show();
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  const code = encodeTheme(useThemeStore().active.seed);
+  await fireEvent.click(button('Скопировать код'));
+  await settle();
+  expect(writeText).toHaveBeenCalledWith(code);
+  expect(button('Скопировано')).toBeTruthy();
+
+  writeText.mockRejectedValueOnce(new Error('denied'));
+  await fireEvent.click(button('Скопировано'));
+  await settle();
+  expect(screen.getByText('Нажмите Ctrl+C')).toBeTruthy();
+  expect(window.getSelection()?.toString()).toBe(code);
+});
+
+test('the grid and the editor work from the keyboard', async () => {
+  const { store } = await show();
+  radio(/Volt/).focus();
+  await userEvent.keyboard('{ArrowRight}');
+  expect(store.active.id).toBe('graphite-ice');
+  await userEvent.tab();
+  expect(document.activeElement).toBe(button('Добавить'));
+  await userEvent.keyboard('{Enter}');
+  expect(document.activeElement).toBe(heading('Добавить тему'));
+
+  await userEvent.tab();
+  expect(document.activeElement).toBe(codeField());
+  await userEvent.tab();
+  expect(document.activeElement).toBe(button('Применить код'));
+  await userEvent.tab();
+  expect(document.activeElement).toBe(nameField());
+  await userEvent.tab();
+  expect(document.activeElement).toBe(accentSwatch());
+  await userEvent.tab();
+  expect(document.activeElement).toBe(toggle());
+  await userEvent.keyboard(' ');
+  expect(toggle().getAttribute('aria-checked')).toBe('true');
+});
+
+test('in safe mode the stored CSS can still be fixed and saved', async () => {
+  const { store } = await show();
+  store.add({ name: 'Закат', seed: sunset, css: 'body { display: none }' });
+  sessionStorage.setItem('voiceroom.theme.safe', '1');
+  const stop = store.initTheme();
+  try {
+    await settle();
+    expect(store.safeMode).toBe(true);
+    await press('Настроить');
+    await press('Свой CSS');
+    const field = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Свой CSS' });
+    expect(field.value).toBe('body { display: none }');
+
+    await fireEvent.update(field, 'body {}');
+    await press('Сохранить');
+    expect(store.active.css).toBe('body {}');
+    expect(store.safeMode).toBe(false);
+  } finally {
+    stop();
+    sessionStorage.clear();
+    store.leaveSafeMode();
+  }
+});

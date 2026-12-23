@@ -10,7 +10,8 @@ import { t } from '@/shared/i18n';
 
 const props = defineProps<{
   seed: ThemeSeed;
-  size: 'card' | 'large';
+  /** `compact` is a narrow room: no side panel, the chat under the stage. */
+  size: 'card' | 'large' | 'compact';
   /** The class of an unchanged standard theme: its own tokens paint the picture instead of the seed. */
   themeClass?: string | undefined;
 }>();
@@ -33,8 +34,14 @@ const people = computed(() => {
   const max = person(t('Макс'), 'cyan');
   const alina = person(t('Алина'), 'violet');
   const sasha = person(t('Саша'), 'green');
+  const tiles = {
+    card: () => [max, alina],
+    large: () => [max, alina, sasha, person(t('Вы'), 'amber')],
+    compact: () => [alina, max, sasha]
+  };
   return {
-    tiles: props.size === 'card' ? [max, alina] : [max, alina, sasha, person(t('Вы'), 'amber')],
+    tiles: tiles[props.size](),
+    speaking: max.name,
     friends: [
       { ...sasha, status: t('В комнате') },
       { ...person(t('Аня'), 'orchid'), status: t('Не беспокоить') },
@@ -44,7 +51,7 @@ const people = computed(() => {
       { ...max, time: '17:28', text: t('Кто сегодня играет?') },
       { ...alina, time: '17:29', text: t('Я, через пять минут') },
       { ...sasha, time: '17:31', text: t('Жду вас в лобби') }
-    ]
+    ].slice(0, props.size === 'compact' ? 1 : 3)
   };
 });
 
@@ -64,7 +71,7 @@ const dock = [
     aria-hidden="true"
   >
     <div class="theme-preview__scene">
-      <div class="theme-preview__side">
+      <div v-if="size !== 'compact'" class="theme-preview__side">
         <span class="theme-preview__brand">
           <MascotIcon variant="still" />
           <span v-if="size === 'large'">VoiceRoom</span>
@@ -89,21 +96,22 @@ const dock = [
       </div>
       <div class="theme-preview__main">
         <div class="theme-preview__head">
-          <span v-if="size === 'large'" class="theme-preview__title">{{ t('Комната Саши') }}</span>
+          <span v-if="size === 'compact'" class="theme-preview__room">{{ t('Комната Саши').slice(0, 1) }}</span>
+          <span v-if="size !== 'card'" class="theme-preview__title">{{ t('Комната Саши') }}</span>
           <span v-else class="theme-preview__bar"></span>
           <span class="theme-preview__online"></span>
-          <span v-if="size === 'large'" class="theme-preview__time">2:08</span>
+          <span v-if="size !== 'card'" class="theme-preview__time">2:08</span>
         </div>
         <div class="theme-preview__tiles">
           <span
             v-for="(tile, index) in people.tiles"
             :key="index"
             class="theme-preview__tile"
-            :class="{ 'theme-preview__tile--speaking': index === 0 }"
+            :class="{ 'theme-preview__tile--speaking': tile.name === people.speaking }"
             :style="tile.style"
           >
-            <span class="theme-preview__avatar">{{ size === 'large' ? tile.initial : '' }}</span>
-            <span v-if="size === 'large'" class="theme-preview__name">{{ tile.name }}</span>
+            <span class="theme-preview__avatar">{{ size === 'card' ? '' : tile.initial }}</span>
+            <span v-if="size !== 'card'" class="theme-preview__name">{{ tile.name }}</span>
           </span>
         </div>
         <div class="theme-preview__dock">
@@ -117,8 +125,8 @@ const dock = [
           </span>
         </div>
       </div>
-      <div v-if="size === 'large'" class="theme-preview__chat">
-        <div class="theme-preview__head theme-preview__title">{{ t('Чат') }}</div>
+      <div v-if="size !== 'card'" class="theme-preview__chat">
+        <div v-if="size === 'large'" class="theme-preview__head theme-preview__title">{{ t('Чат') }}</div>
         <div class="theme-preview__messages">
           <div
             v-for="message in people.messages"
