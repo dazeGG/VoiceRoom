@@ -49,10 +49,13 @@ type ThemeDecodeResult = { ok: true; seed: ThemeSeed } | { ok: false; reason: 'i
 export function decodeTheme(text: string): ThemeDecodeResult {
   const raw = text.toUpperCase().replace(/[\s-]/g, '').replace(/^VR/, '').replace(/O/g, '0').replace(/[IL]/g, '1');
   const invalid = { ok: false, reason: 'invalid' } as const;
-  if (raw.length < MIN_CHARS || raw.length > MAX_CHARS || [...raw].some((char) => !ALPHABET.includes(char))) {
-    return invalid;
+  if (raw.length < MIN_CHARS || raw.length > MAX_CHARS) return invalid;
+  let binary = '';
+  for (const char of raw) {
+    const value = ALPHABET.indexOf(char);
+    if (value === -1) return invalid;
+    binary += bits(value, 5);
   }
-  const binary = [...raw].map((char) => bits(ALPHABET.indexOf(char), 5)).join('');
   const version = binary.slice(0, 4);
   const body = binary.slice(HEADER_BITS);
   if (checksum(version + body) !== binary.slice(4, HEADER_BITS)) return invalid;

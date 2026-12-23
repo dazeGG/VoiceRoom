@@ -68,6 +68,7 @@ test('rejects every single-symbol substitution in a code with overrides', () => 
     }
   }
   expect(decodeTheme('VR-' + raw.slice(0, -1))).toEqual({ ok: false, reason: 'invalid' });
+  expect(decodeTheme('VR-2S32M-CVAZE-30D1U')).toEqual({ ok: false, reason: 'invalid' });
 });
 
 test('distinguishes a newer version from a corrupted or unsupported code', () => {
