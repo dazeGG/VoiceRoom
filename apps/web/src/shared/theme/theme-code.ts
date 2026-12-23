@@ -87,7 +87,7 @@ export function decodeTheme(text: string): ThemeDecodeResult {
 export function findThemeCode(text: string): string | null {
   // Require a prefix in prose. Check each potential end so whitespace can be
   // either a code separator or the start of the words after the code.
-  for (const prefix of text.matchAll(/\bVR(?=[\s-])/gi)) {
+  for (const prefix of text.matchAll(/\bV[\s-]*R/gi)) {
     const start = prefix.index + prefix[0].length;
     const characters = /[\s-]*([\da-z])/iy;
     characters.lastIndex = start;

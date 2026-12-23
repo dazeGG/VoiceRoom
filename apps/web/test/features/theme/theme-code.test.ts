@@ -80,6 +80,8 @@ test('finds the first valid prefixed code in prose', () => {
   const code = 'vr 2s32m-cvaze-3odlw';
   expect(findThemeCode('Try VR-00000-00000-00000 or ' + code + ' with a tinted background.')).toBe(code);
   expect(findThemeCode('(' + encodeTheme(sunset) + ')')).toBe(encodeTheme(sunset));
+  expect(findThemeCode('Try VR2S32MCVAZE30D1W.')).toBe('VR2S32MCVAZE30D1W');
+  expect(findThemeCode('Try v-r 2S32MCVAZE30D1W.')).toBe('v-r 2S32MCVAZE30D1W');
   expect(findThemeCode('xVR-2S32M-CVAZE-30D1W')).toBeNull();
   expect(findThemeCode('VR-2S32M-CVAZE-30D1W-G')).toBeNull();
   expect(findThemeCode('2S32M-CVAZE-30D1W')).toBeNull();
