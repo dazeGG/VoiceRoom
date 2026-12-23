@@ -18,7 +18,7 @@ const cache = new Map<string, ThemeCodeMatch | null>();
 
 function codeOf(text: string): ThemeCodeMatch | null {
   // Almost no message has a code, and decoding is not free on a long history.
-  if (!/v[\s-]*r/i.test(text)) return null;
+  if (!/v[\s-]{0,8}r/i.test(text)) return null;
   const known = cache.get(text);
   if (known !== undefined) return known;
   const match = matchThemeCode(text);
@@ -33,31 +33,57 @@ interface Cut {
   insert: string;
 }
 
+// Walking the text by hand: an expression anchored at the end of a long stretch
+// is retried from every position in it.
+function runStart(text: string, end: number, belongs: (char: string) => boolean): number {
+  let start = end;
+  while (start > 0 && belongs(text.charAt(start - 1))) start -= 1;
+  return start;
+}
+
+function runEnd(text: string, start: number, belongs: (char: string) => boolean): number {
+  let end = start;
+  while (end < text.length && belongs(text.charAt(end))) end += 1;
+  return end;
+}
+
+const blank = (char: string) => char === ' ' || char === '\t';
+const space = (char: string) => /\s/.test(char);
+const word = (char: string) => !space(char);
+
+/** Code marks or a bracket before the code, across at most one line break. */
+function openBefore(text: string, start: number): { mark: string; from: number } | null {
+  const lineEnd = text[start - 1] === '\n' ? start - 1 : start;
+  const end = runStart(text, lineEnd, blank);
+  if (text[end - 1] === '(') return { mark: '(', from: end - 1 };
+  const from = runStart(text, end, (char) => char === '`');
+  return from < end ? { mark: text.slice(from, end), from } : null;
+}
+
 /** The stretch of the text that goes away with the code, and what takes its place. */
 function cutOf(text: string, code: string): Cut | null {
   let start = text.indexOf(code);
   if (start < 0) return null;
   let end = start + code.length;
   // Cutting a code out of an address would break the link.
-  const token = (/\S*$/.exec(text.slice(0, start))?.[0] ?? '') + (/^\S*/.exec(text.slice(start))?.[0] ?? '');
-  if (token.includes('://')) return null;
+  if (text.slice(runStart(text, start, word), runEnd(text, start, word)).includes('://')) return null;
 
   // Code marks and brackets around nothing but the code go with it.
-  const open = /(`+|\()[ \t]*\n?$/.exec(text.slice(0, start));
-  if (open?.[1]) {
-    const close = open[1] === '(' ? ')' : open[1];
+  const open = openBefore(text, start);
+  if (open) {
+    const close = open.mark === '(' ? ')' : open.mark;
     const after = /^\n?[ \t]*/.exec(text.slice(end))?.[0] ?? '';
     if (text.startsWith(close, end + after.length)) {
-      start -= open[0].length;
+      start = open.from;
       end += after.length + close.length;
     }
   }
-  while (start > 0 && ' \t'.includes(text.charAt(start - 1))) start -= 1;
-  while (end < text.length && ' \t'.includes(text.charAt(end))) end += 1;
+  start = runStart(text, start, blank);
+  end = runEnd(text, end, blank);
 
   if (start === 0 || end === text.length) {
-    while (start > 0 && /\s/.test(text.charAt(start - 1))) start -= 1;
-    while (end < text.length && /\s/.test(text.charAt(end))) end += 1;
+    start = runStart(text, start, space);
+    end = runEnd(text, end, space);
     // Between words written around the code, nothing is left to separate.
     return { start, end, insert: '' };
   }

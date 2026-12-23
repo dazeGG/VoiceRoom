@@ -64,3 +64,15 @@ test('a code inside a link label leaves the link whole', () => {
   expect(result.content).toEqual(content);
   expect(result.codeOnly).toBe(false);
 });
+
+// Far longer than a message may be, so that a quadratic walk around the code
+// would take minutes and a linear one takes milliseconds.
+test.each([
+  ['a long word before it', 'a'.repeat(200_000) + ' '],
+  ['a long run of code marks', '`'.repeat(200_000) + 'x '],
+  ['a long run of spaces', 'a' + ' '.repeat(200_000) + 'b ']
+])('cuts the code out of hostile text quickly: %s', (_name, before) => {
+  const started = performance.now();
+  expect(themeMessage(before + code, null).match?.code).toBe(code);
+  expect(performance.now() - started).toBeLessThan(1000);
+});
