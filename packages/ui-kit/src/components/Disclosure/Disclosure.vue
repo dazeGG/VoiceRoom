@@ -3,15 +3,26 @@ import { ChevronRight } from '@lucide/vue';
 import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger } from 'reka-ui';
 import type { DisclosureProps } from './types';
 
-withDefaults(defineProps<DisclosureProps>(), { count: undefined, defaultOpen: false });
+withDefaults(defineProps<DisclosureProps>(), { count: undefined, note: undefined, defaultOpen: false });
+// Left alone it keeps its own state; bind it to open the part from outside, such as to show an error inside.
+const open = defineModel<boolean | undefined>('open', { default: undefined });
 </script>
 
 <template>
-  <CollapsibleRoot :default-open="defaultOpen" class="ui-disclosure">
+  <CollapsibleRoot
+    v-bind="open === undefined ? {} : { open }"
+    :default-open="defaultOpen"
+    class="ui-disclosure"
+    @update:open="open = $event"
+  >
     <CollapsibleTrigger class="ui-disclosure__trigger">
       <ChevronRight class="ui-disclosure__chevron" aria-hidden="true" />
       <span class="ui-disclosure__title">{{ title }}</span>
       <span v-if="count !== undefined" class="ui-disclosure__count">{{ count }}</span>
+      <!-- The space keeps the title and the note two words apart in the accessible name. -->
+      <template v-if="note"
+        >{{ ' ' }}<span class="ui-disclosure__note">{{ note }}</span></template
+      >
     </CollapsibleTrigger>
     <CollapsibleContent class="ui-disclosure__content"><slot /></CollapsibleContent>
   </CollapsibleRoot>

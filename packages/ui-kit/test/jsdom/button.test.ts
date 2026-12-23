@@ -103,3 +103,18 @@ test('a button used as a link is never underlined', () => {
   render(Button, { props: { href: '/somewhere' }, slots: { default: 'Открыть' } });
   expect(getComputedStyle(screen.getByRole('link', { name: 'Открыть' })).textDecorationLine).toBe('none');
 });
+
+test('a tile takes the height of its cell and keeps its label and action', async () => {
+  document.head.append(buttonStyle);
+  const onClick = vi.fn();
+  render(Button, {
+    props: { variant: 'dashed', layout: 'tile' },
+    attrs: { onClick },
+    slots: { default: 'Добавить', icon: '<svg aria-hidden="true" />' }
+  });
+  const tile = screen.getByRole('button', { name: 'Добавить' });
+  expect(getComputedStyle(tile).height).toBe('auto');
+  expect(getComputedStyle(tile).flexDirection).toBe('column');
+  await userEvent.click(tile);
+  expect(onClick).toHaveBeenCalledOnce();
+});
