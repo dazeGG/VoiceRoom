@@ -221,12 +221,12 @@ test('the room chat names its pieces; own groups are self and a mention of me is
   const user = authUser();
   const history = [
     roomMessage('m1', 'me', 'моё'),
-    roomMessage('m2', 'ada', '@я смотри', {
+    roomMessage('m2', 'ada', '@я смотри VR-2S32M-CVAZE-30D1W', {
       content: {
         version: 1,
         segments: [
           { type: 'mention', userId: user.id, label: 'я' },
-          { type: 'text', text: ' смотри' }
+          { type: 'text', text: ' смотри VR-2S32M-CVAZE-30D1W' }
         ]
       },
       replyPreview: { messageId: 'm1', deleted: false, author: { name: 'Я' }, text: 'моё' },
@@ -285,6 +285,7 @@ test('the room chat names its pieces; own groups are self and a mention of me is
     'reply',
     'mention',
     'link-preview',
+    'theme-card',
     'attachment',
     'reaction'
   ]) {

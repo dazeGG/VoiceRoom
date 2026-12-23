@@ -48,6 +48,7 @@ export const THEME_PARTS = [
   'reply',
   'mention',
   'link-preview',
+  'theme-card',
   'attachment',
   'reaction',
   'typing',

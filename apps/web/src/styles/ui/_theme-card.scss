@@ -1,0 +1,79 @@
+// ThemeCard: a theme code from a chat message (shared/theme/ThemeCard.vue).
+
+// The body of a bubble is only as wide as its content; with a card it takes the
+// row, so the card has a width to fill.
+.message-bubble__body:has(> .theme-card) {
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.theme-card {
+  justify-self: start;
+  width: min(100%, 380px);
+  margin-top: var(--space-6);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  white-space: normal;
+}
+
+.theme-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: var(--space-12);
+}
+
+.theme-card__title {
+  overflow: hidden;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.theme-card__note {
+  flex: none;
+  color: var(--vr-text-2);
+  font-size: 0.8125rem;
+}
+
+// The copy button's own padding lines its icon up with the card's edge.
+.theme-card__code-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin-block: calc(-1 * var(--space-8));
+  margin-inline-end: calc(-1 * var(--space-8));
+}
+
+.theme-card__code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--vr-text-2);
+  font: 500 0.8125rem/1.4 var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.theme-card__actions {
+  display: flex;
+
+  &:empty {
+    display: none;
+  }
+}
+
+.theme-card__active {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--size-44);
+  color: var(--vr-text-2);
+
+  svg {
+    width: var(--icon-18);
+    height: var(--icon-18);
+  }
+}

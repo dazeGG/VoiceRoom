@@ -11,3 +11,12 @@
   border-color: var(--vr-line-strong);
   background: transparent;
 }
+
+.ui-card--raised {
+  background: var(--vr-surface-2);
+}
+
+.ui-card--flush {
+  overflow: hidden;
+  padding: 0;
+}

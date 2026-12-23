@@ -16,3 +16,12 @@ test('a card renders its element and only the dashed variant gets the dashed out
   expect(dashed.classList.contains('ui-card--dashed')).toBe(true);
   expect(dashed.textContent).toBe('B');
 });
+
+test('a raised flush card keeps its attributes and takes only those two marks', () => {
+  render(Card, {
+    props: { as: 'article', variant: 'raised', flush: true },
+    attrs: { 'aria-label': 'Тема' }
+  });
+  const card = screen.getByRole('article', { name: 'Тема' });
+  expect([...card.classList]).toEqual(['ui-card', 'ui-card--raised', 'ui-card--flush']);
+});

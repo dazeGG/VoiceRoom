@@ -13,6 +13,8 @@ const BASE_BODY_BITS = 53;
 const OVERRIDE_COLOR_BITS = 24;
 const MIN_CHARS = Math.ceil((HEADER_BITS + BASE_BODY_BITS) / 5);
 const MAX_CHARS = Math.ceil((HEADER_BITS + BASE_BODY_BITS + THEME_COLOR_KEYS.length * (1 + OVERRIDE_COLOR_BITS)) / 5);
+// A newer format may carry more than this one; its checksum still covers all of it.
+const NEWER_MAX_CHARS = MAX_CHARS * 2;
 const bits = (value: number, width: number) => value.toString(2).padStart(width, '0');
 const number = (binary: string) => Number.parseInt(binary, 2);
 const rgbBits = (hex: string) => bits(Number.parseInt(hex.slice(1), 16), 24);
@@ -49,7 +51,7 @@ type ThemeDecodeResult = { ok: true; seed: ThemeSeed } | { ok: false; reason: 'i
 export function decodeTheme(text: string): ThemeDecodeResult {
   const raw = text.toUpperCase().replace(/[\s-]/g, '').replace(/^VR/, '').replace(/O/g, '0').replace(/[IL]/g, '1');
   const invalid = { ok: false, reason: 'invalid' } as const;
-  if (raw.length < MIN_CHARS || raw.length > MAX_CHARS) return invalid;
+  if (raw.length < MIN_CHARS || raw.length > NEWER_MAX_CHARS) return invalid;
   let binary = '';
   for (const char of raw) {
     const value = ALPHABET.indexOf(char);
@@ -60,7 +62,7 @@ export function decodeTheme(text: string): ThemeDecodeResult {
   const body = binary.slice(HEADER_BITS);
   if (checksum(version + body) !== binary.slice(4, HEADER_BITS)) return invalid;
   if (number(version) > VERSION) return { ok: false, reason: 'newer' };
-  if (number(version) !== VERSION) return invalid;
+  if (number(version) !== VERSION || raw.length > MAX_CHARS) return invalid;
 
   const hasOverrides = body[4] === '1';
   const mask = hasOverrides ? body.slice(BASE_BODY_BITS, BASE_BODY_BITS + THEME_COLOR_KEYS.length) : '';
@@ -87,20 +89,41 @@ export function decodeTheme(text: string): ThemeDecodeResult {
   };
 }
 
-export function findThemeCode(text: string): string | null {
+export interface ThemeCodeMatch {
+  /** The code as written in the text. */
+  code: string;
+  result: { ok: true; seed: ThemeSeed } | { ok: false; reason: 'newer' };
+}
+
+function* themeCodes(text: string): Generator<ThemeCodeMatch> {
   // Require a prefix in prose. Check each potential end so whitespace can be
   // either a code separator or the start of the words after the code.
   for (const prefix of text.matchAll(/\bV[\s-]*R/gi)) {
     const start = prefix.index + prefix[0].length;
     const characters = /[\s-]*([\da-z])/iy;
     characters.lastIndex = start;
-    for (let count = 1; count <= MAX_CHARS; count++) {
+    for (let count = 1; count <= NEWER_MAX_CHARS; count++) {
       if (!characters.exec(text)) break;
       const end = characters.lastIndex;
       if (count < MIN_CHARS || /^[\da-z]|^-[\da-z]/i.test(text.slice(end, end + 2))) continue;
-      const candidate = text.slice(prefix.index, end);
-      if (decodeTheme(candidate).ok) return candidate;
+      const code = text.slice(prefix.index, end);
+      const result = decodeTheme(code);
+      if (result.ok) yield { code, result };
+      else if (result.reason === 'newer') yield { code, result: { ok: false, reason: result.reason } };
+      else continue;
+      break;
     }
   }
+}
+
+/** The first well-formed code: a readable one, or one made by a newer version. */
+export function matchThemeCode(text: string): ThemeCodeMatch | null {
+  for (const match of themeCodes(text)) return match;
+  return null;
+}
+
+/** The first code this version can read. */
+export function findThemeCode(text: string): string | null {
+  for (const { code, result } of themeCodes(text)) if (result.ok) return code;
   return null;
 }
