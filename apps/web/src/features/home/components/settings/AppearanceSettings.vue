@@ -32,7 +32,7 @@ const decorAnimations = computed({
   set: (enabled: boolean) => appearance.setDecorAnimations(enabled)
 });
 function setTheme(value: string | null): void {
-  if (isThemeId(value)) theme.setTheme(value);
+  if (isThemeId(value)) theme.select(value);
 }
 </script>
 
@@ -43,7 +43,7 @@ function setTheme(value: string | null): void {
       <RadioGroup
         variant="card"
         :aria-label="t('Цветовая тема')"
-        :model-value="theme.themeState.current"
+        :model-value="theme.active.id"
         @update:model-value="setTheme"
       >
         <template #item>
@@ -54,7 +54,11 @@ function setTheme(value: string | null): void {
             variant="card"
           >
             <template #preview>
-              <span :class="['settings__theme-preview', `theme--${option.id}`]" aria-hidden="true">
+              <span
+                class="settings__theme-preview theme--graphite-volt"
+                :class="`theme--${option.id}`"
+                aria-hidden="true"
+              >
                 <span class="settings__theme-side">
                   <MascotIcon variant="still" :size="20" />
                   <span class="settings__theme-line"></span>
