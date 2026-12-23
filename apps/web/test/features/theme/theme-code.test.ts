@@ -6,7 +6,7 @@ import {
   fitColor,
   type ThemeSeed
 } from '@voiceroom/ui-kit/theme-colors';
-import { decodeTheme, encodeTheme, findThemeCode } from '@/shared/theme/theme-code';
+import { decodeTheme, encodeTheme, findThemeCode, matchThemeCode } from '@/shared/theme/theme-code';
 
 const ice: ThemeSeed = { accent: '#66d5f7', background: '#0c0d0f', radius: 10, overrides: {} };
 const sunset: ThemeSeed = { accent: '#ff9e6d', background: '#1d1222', radius: 14, overrides: {} };
@@ -86,4 +86,19 @@ test('finds the first valid prefixed code in prose', () => {
   expect(findThemeCode('xVR-2S32M-CVAZE-30D1W')).toBeNull();
   expect(findThemeCode('VR-2S32M-CVAZE-30D1W-G')).toBeNull();
   expect(findThemeCode('2S32M-CVAZE-30D1W')).toBeNull();
+});
+
+test('matching tells a readable code from a well-formed newer one, and a typo is neither', () => {
+  const newer = 'VR-5228M-CVAZE-30D1W';
+  expect(matchThemeCode('тема ' + newer + ' ок')).toEqual({ code: newer, result: { ok: false, reason: 'newer' } });
+  expect(findThemeCode('тема ' + newer)).toBeNull();
+  expect(matchThemeCode('VR-5228M-CVAZE-30D1X')).toBeNull();
+  expect(matchThemeCode('VR-2S32M-CVAZE-30D1X')).toBeNull();
+  expect(matchThemeCode('обычный текст про VR шлем')).toBeNull();
+
+  // The first well-formed code wins; finding still skips to one that reads.
+  const readable = 'VR-2S32M-CVAZE-30D1W';
+  expect(matchThemeCode(newer + ' и ' + readable)?.code).toBe(newer);
+  expect(findThemeCode(newer + ' и ' + readable)).toBe(readable);
+  expect(matchThemeCode(readable + ' и ' + newer)?.result.ok).toBe(true);
 });

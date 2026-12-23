@@ -127,6 +127,7 @@ const profileLabel = computed(() =>
         :key="message.id"
         :message="message"
         :text="message.text"
+        :author="{ name: group.name, own: group.self }"
         variant="chat-msg"
         :maxlength="MAX_ROOM_MESSAGE_LENGTH"
         :first="message.id === group.messages[0].id"
@@ -142,9 +143,9 @@ const profileLabel = computed(() =>
         @copy="emit('copy', message)"
         @close-edit="menu.stopEditing()"
       >
-        <template #content>
-          <div class="room-chat-group__content">
-            <StructuredMessageContent :content="message.content" :fallback="message.text" :onmention="onMention" /><span
+        <template #content="{ shown }">
+          <div v-if="!shown.codeOnly || message.editedAt" class="room-chat-group__content">
+            <StructuredMessageContent :content="shown.content" :fallback="shown.text" :onmention="onMention" /><span
               v-if="message.editedAt"
               class="room-chat-group__edited"
               >{{ t('(изменено)') }}</span

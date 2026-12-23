@@ -470,6 +470,7 @@ function onMenuImage(action: (image: NonNullable<typeof menuImage.value>) => voi
                 :key="bubble.id"
                 :message="bubble"
                 :text="bubble.body"
+                :author="{ name: peerName, own: group.fromMe }"
                 variant="dm-msg"
                 :maxlength="2000"
                 :first="bubble.id === group.bubbles[0].id"
@@ -496,9 +497,9 @@ function onMenuImage(action: (image: NonNullable<typeof menuImage.value>) => voi
                     @respond="(action: 'accept' | 'decline') => void respondToInvite(bubble, action)"
                   />
                 </template>
-                <template #content>
-                  <div v-if="bubble.body.trim()" class="dm-group__content">
-                    <StructuredMessageContent :fallback="bubble.body" /><span
+                <template #content="{ shown }">
+                  <div v-if="shown.text.trim() || (shown.match && bubble.editedAt)" class="dm-group__content">
+                    <StructuredMessageContent :fallback="shown.text" /><span
                       v-if="bubble.editedAt"
                       class="dm-group__edited"
                       >{{ t('(изменено)') }}</span
