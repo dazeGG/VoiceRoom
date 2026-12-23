@@ -1,5 +1,13 @@
 // ThemeCard: a theme code from a chat message (shared/theme/ThemeCard.vue).
 
+// The body of a bubble is only as wide as its content; with a card it takes the
+// row, so the card has a width to fill.
+.message-bubble__body:has(> .theme-card) {
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
 .theme-card {
   justify-self: start;
   width: min(100%, 380px);
