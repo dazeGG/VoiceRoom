@@ -13,7 +13,7 @@ import {
   ROOM_HISTORY_PAGE_SIZE,
   STATIC_ROOMS_PAGE_SIZE,
   TROUBLE_BAD_PCT,
-  type ClientKind,
+  ClientKind,
   type RoomAccount,
   type RoomKind,
   type StaticRoomRow,
@@ -152,9 +152,9 @@ export interface HistoryAfter {
 // The full-product admin contract and the voice-session history share these kinds.
 const roomKindOf = (value: string | null): RoomKind | null => (value === 'main' || value === 'widget' ? value : null);
 
-// The column only ever holds these four (voice_sessions_client_check).
+// The column only ever holds these (voice_sessions_client_check).
 function clientOf(value: string | null): ClientKind | null {
-  return value === 'desktop_app' || value === 'mobile_app' || value === 'mobile' || value === 'browser' ? value : null;
+  return Value.Check(ClientKind, value) ? value : null;
 }
 
 type AccountColumns = {

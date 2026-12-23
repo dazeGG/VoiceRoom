@@ -248,7 +248,7 @@ export type QualityTotals = Static<typeof QualityTotals>;
 
 const QualityBreakdown = Type.Object(
   {
-    client: Type.Enum(['desktop_app', 'browser', 'mobile', 'unknown']),
+    client: Type.Enum(['desktop_app', 'desktop_rust', 'browser', 'mobile', 'unknown']),
     region: Type.Enum(['spb', 'moscow', 'unknown']),
     roomKind: Type.Enum([...LIVE_GROUP_KINDS, 'call', 'meet']),
     ...QualityTotals.properties

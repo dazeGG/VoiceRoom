@@ -75,7 +75,12 @@ const facts = computed(() => {
     }
   ];
   const clientLine = [
-    person.seat.client === 'desktop_app' ? 'приложение' : person.seat.client ? 'браузер' : '',
+    // VoiceRoom R names itself in place of the browser below.
+    person.seat.client === 'desktop_app'
+      ? 'приложение'
+      : person.seat.client && person.seat.client !== 'desktop_rust'
+        ? 'браузер'
+        : '',
     person.seat.os,
     person.seat.browser
   ]

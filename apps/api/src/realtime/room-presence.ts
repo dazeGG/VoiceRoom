@@ -11,6 +11,7 @@ import type { AdmissionPeer } from '../domains/admission/admission.service.ts';
 import type { NativeVoiceAttempt } from '../domains/admission/native-voice.service.ts';
 import { LOG_EVENTS } from '../lib/log-events.ts';
 import type { RoomKind } from '../domains/rooms/room-surface.policy.ts';
+import { isDesktopClient } from '@voiceroom/shared/account-security';
 import { publicPeer, type PresencePeer } from '../domains/rooms/room-views.ts';
 import { buildServerEnvelope } from './envelope.ts';
 import type { PendingClocks } from './call-clocks.ts';
@@ -323,7 +324,7 @@ export function createRoomPresence(deps: RoomPresenceDeps) {
     const { connection, id } = peer.transport;
     const active = connection.activeVoice;
     const desktop =
-      connection.client === 'desktop_app' &&
+      isDesktopClient(connection.client) &&
       peer.os === 'Windows' &&
       active?.roomId === roomId &&
       active.peerId === peerId &&

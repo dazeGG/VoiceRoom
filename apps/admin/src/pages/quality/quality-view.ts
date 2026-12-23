@@ -20,7 +20,13 @@ const twoDecimals = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
 const percent = (value: number) => `${twoDecimals.format(value)}%`;
 const share = (value: number) => `${oneDecimal.format(value)}%`;
 
-const clients = { desktop_app: 'Приложение', browser: 'Браузер', mobile: 'Телефон', unknown: 'Клиент неизвестен' };
+const clients = {
+  desktop_app: 'Приложение',
+  desktop_rust: 'VoiceRoom R',
+  browser: 'Браузер',
+  mobile: 'Телефон',
+  unknown: 'Клиент неизвестен'
+};
 const regions = { spb: 'Санкт-Петербург', moscow: 'Москва', unknown: 'Регион неизвестен' };
 const rooms = { ...GROUP_LABELS, call: 'Личные звонки', meet: 'Встречи' };
 export const CLIENT_NAMES = clients;

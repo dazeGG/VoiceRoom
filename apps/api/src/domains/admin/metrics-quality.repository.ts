@@ -42,7 +42,7 @@ function dimensions(row: {
   const { client, media_region: region } = row;
   return {
     client:
-      client === 'desktop_app' || client === 'browser'
+      client === 'desktop_app' || client === 'desktop_rust' || client === 'browser'
         ? client
         : client === 'mobile' || client === 'mobile_app'
           ? 'mobile'

@@ -500,9 +500,10 @@ export const RoomAccount = Type.Object({
 });
 export type RoomAccount = Static<typeof RoomAccount>;
 
-/** Which kind of client a user agent is: the desktop app, the Android app, a phone, or a browser on a computer. */
+/** Which kind of client a user agent is: the desktop app, VoiceRoom R (the desktop app in Rust), the Android app, a phone, or a browser on a computer. */
 export const ClientKind = Type.Union([
   Type.Literal('desktop_app'),
+  Type.Literal('desktop_rust'),
   Type.Literal('mobile_app'),
   Type.Literal('mobile'),
   Type.Literal('browser')
