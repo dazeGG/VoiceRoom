@@ -37,7 +37,7 @@ test('a bound open state opens the part from outside and reports the toggle', as
   expect(screen.queryByText('Поле')).toBeNull();
 
   await view.rerender({ ...props, open: true });
-  expect(screen.getByText('Поле')).toBeTruthy();
+  expect(await screen.findByText('Поле')).toBeTruthy();
 
   await userEvent.click(screen.getByRole('button', { name: 'Свой CSS' }));
   expect(onUpdate).toHaveBeenLastCalledWith(false);
