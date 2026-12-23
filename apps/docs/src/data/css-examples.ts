@@ -1,5 +1,5 @@
-// The recipes of «Примеры CSS». Each one was applied to the app in a browser;
-// apps/web/e2e/theme-recipes.spec.ts applies them to the parts they name.
+// The recipes of «Примеры CSS». Check a new or changed one in the running app: the e2e
+// suite (apps/web/e2e/theme-css.spec.ts) only proves that the app keeps all its rules.
 
 export interface CssExample {
   title: string;

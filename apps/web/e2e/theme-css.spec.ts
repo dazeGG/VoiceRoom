@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
+import { EXAMPLE_GROUPS, FULL_EXAMPLE } from '../../docs/src/data/css-examples';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const themeModule = '/src/shared/theme/apply-theme.ts';
@@ -169,4 +170,33 @@ test('keeps the portalled dialog visible and interactive when custom CSS targets
     document.adoptedStyleSheets.flatMap((sheet) => Array.from(sheet.cssRules, (rule) => rule.cssText))
   );
   expect(css.join('\n')).not.toContain('theme-unwanted-import');
+});
+
+test('keeps every rule of the CSS examples in the public help', async ({ page }) => {
+  const examples = [...EXAMPLE_GROUPS.flatMap((group) => group.examples), { title: 'Тема целиком', css: FULL_EXAMPLE }];
+  const changed = await page.evaluate(
+    async ({ path, examples }) => {
+      const engine: unknown = await import(path);
+      if (typeof engine !== 'object' || !engine || !('compileCustomCss' in engine)) return ['no compiler'];
+      const compile = engine.compileCustomCss;
+      if (typeof compile !== 'function') return ['no compiler'];
+      // Style and keyframe rules, however deep the browser nests them.
+      const count = (rules: CSSRuleList): number =>
+        Array.from(rules).reduce((total, rule) => {
+          const own = rule instanceof CSSStyleRule || rule instanceof CSSKeyframesRule ? 1 : 0;
+          return total + own + (rule instanceof CSSGroupingRule ? count(rule.cssRules) : 0);
+        }, 0);
+      return examples.flatMap(({ title, css }) => {
+        const written = new CSSStyleSheet();
+        written.replaceSync(css);
+        const result: unknown = Reflect.apply(compile, undefined, [css]);
+        if (typeof result !== 'object' || !result || !('sheet' in result) || !(result.sheet instanceof CSSStyleSheet)) {
+          return [title];
+        }
+        return count(result.sheet.cssRules) === count(written.cssRules) ? [] : [title];
+      });
+    },
+    { path: '/src/shared/theme/custom-css.ts', examples }
+  );
+  expect(changed).toEqual([]);
 });
