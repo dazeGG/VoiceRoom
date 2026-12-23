@@ -9,6 +9,7 @@ export * from './components/FileAttachment';
 export * from './components/Button';
 export * from './components/Pressable';
 export * from './components/ColorField';
+export * from './components/ColorPicker';
 export * from './components/Callout';
 export * from './components/Disclosure';
 export * from './components/CallEventRow';

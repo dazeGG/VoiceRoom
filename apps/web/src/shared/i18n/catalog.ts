@@ -2189,7 +2189,12 @@ export const english = {
   'Голоса идут через системный звуковой движок. Если звук работает неправильно, выключите. Включение сработает при следующем подключении.':
     'Voices go through the system audio engine. If the sound misbehaves, turn it off. Turning it on takes effect on the next connection.',
   'Обновление приложения готово': 'App update ready',
-  'Push-to-talk выключен: клавиша не назначена': 'Push-to-talk disabled: no key assigned'
+  'Push-to-talk выключен: клавиша не назначена': 'Push-to-talk disabled: no key assigned',
+  'Насыщенность и светлота': 'Saturation and lightness',
+  'Насыщенность {saturation} %, светлота {lightness} %': 'Saturation {saturation}%, lightness {lightness}%',
+  Оттенок: 'Hue',
+  'Код цвета': 'Colour code',
+  '{label}: {value}': '{label}: {value}'
 };
 
 export type MessageKey = keyof typeof english;
@@ -4425,7 +4430,12 @@ export const french: Record<MessageKey, string> = {
   'Голоса идут через системный звуковой движок. Если звук работает неправильно, выключите. Включение сработает при следующем подключении.':
     'Les voix passent par le moteur audio du système. Si le son pose problème, désactivez-le. L’activation prend effet à la prochaine connexion.',
   'Обновление приложения готово': 'Mise à jour de l’application prête',
-  'Push-to-talk выключен: клавиша не назначена': 'Push-to-talk désactivé : aucune touche attribuée'
+  'Push-to-talk выключен: клавиша не назначена': 'Push-to-talk désactivé : aucune touche attribuée',
+  'Насыщенность и светлота': 'Saturation et luminosité',
+  'Насыщенность {saturation} %, светлота {lightness} %': 'Saturation {saturation} %, luminosité {lightness} %',
+  Оттенок: 'Teinte',
+  'Код цвета': 'Code couleur',
+  '{label}: {value}': '{label} : {value}'
 };
 
 /** Context-specific keys retain the original compact Russian button copy. */
