@@ -1,0 +1,21 @@
+---
+import { Code } from '@astrojs/starlight/components';
+import { EXAMPLE_GROUPS } from '../data/css-examples';
+
+interface Props {
+  group: string;
+}
+
+const examples = EXAMPLE_GROUPS.find(({ id }) => id === Astro.props.group)?.examples;
+if (!examples) throw new Error(`Unknown example group: ${Astro.props.group}`);
+---
+
+{
+  examples.map((example) => (
+    <>
+      <h3>{example.title}</h3>
+      {example.note && <p>{example.note}</p>}
+      <Code code={example.css} lang="css" />
+    </>
+  ))
+}
