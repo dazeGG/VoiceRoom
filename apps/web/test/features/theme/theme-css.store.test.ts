@@ -31,11 +31,13 @@ test('applies saved CSS, coalesces draft typing, and clears a pending preview on
   store.update(DEFAULT_THEME, { css });
   expect(store.isChanged(DEFAULT_THEME)).toBe(true);
   expect(applyTheme).toHaveBeenLastCalledWith(DEFAULT_THEME, store.active.seed, css);
+  store.preview(seed, css);
+  expect(applyTheme).toHaveBeenLastCalledWith(DEFAULT_THEME, seed, css);
   store.preview(seed, 'body { color: green }');
   vi.advanceTimersByTime(180);
   store.preview(seed, 'body { color: blue }');
   vi.advanceTimersByTime(180);
-  expect(applyTheme).toHaveBeenLastCalledWith(DEFAULT_THEME, seed, '');
+  expect(applyTheme).toHaveBeenLastCalledWith(DEFAULT_THEME, seed, css);
   vi.advanceTimersByTime(100);
   expect(applyTheme).toHaveBeenLastCalledWith(DEFAULT_THEME, seed, 'body { color: blue }');
   store.preview(seed, css);

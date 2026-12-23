@@ -198,9 +198,11 @@ export const useThemeStore = defineStore('theme', () => {
   function preview(seed: ThemeSeed, css = ''): void {
     const validSeed = readSeed(seed);
     if (!validSeed) return;
+    // Only typing is delayed: a preview must not open without the CSS on screen.
+    const opening = draft.value === undefined;
     draft.value = validSeed;
     clearTimeout(previewTimer);
-    if (!css) previewCss = '';
+    if (opening || !css) previewCss = css;
     else if (css !== previewCss) {
       previewTimer = setTimeout(() => {
         previewCss = css;
