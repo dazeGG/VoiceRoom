@@ -27,6 +27,10 @@ const newYearDecor = computed({
   get: () => appearance.newYearDecor,
   set: (enabled: boolean) => appearance.setNewYearDecor(enabled)
 });
+const decorAnimations = computed({
+  get: () => appearance.decorAnimations,
+  set: (enabled: boolean) => appearance.setDecorAnimations(enabled)
+});
 function setTheme(value: string | null): void {
   if (isThemeId(value)) theme.setTheme(value);
 }
@@ -73,6 +77,14 @@ function setTheme(value: string | null): void {
       >
         <template #control>
           <Switch v-model="newYearDecor" v-bind="{ ariaLabel: t('Новогоднее оформление') }" />
+        </template>
+      </SettingRow>
+      <SettingRow
+        :label="t('Новогодние анимации')"
+        :description="t('Шапки, снег и огоньки двигаются. Выключите, если VoiceRoom тормозит или нагружает процессор.')"
+      >
+        <template #control>
+          <Switch v-model="decorAnimations" v-bind="{ ariaLabel: t('Новогодние анимации') }" />
         </template>
       </SettingRow>
     </SettingsGroup>

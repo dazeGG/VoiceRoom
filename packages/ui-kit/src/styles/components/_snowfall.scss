@@ -52,6 +52,16 @@
   stroke-width: 1.2;
 }
 
+// The app switched decor motion off.
+.ui-snowfall--still {
+  .ui-snowfall__gust,
+  .ui-snowfall__spin,
+  .ui-snowfall__flake,
+  .ui-snowfall__crystal {
+    animation: none;
+  }
+}
+
 @keyframes ui-snowfall-drop {
   from {
     translate: 0 calc(-1cqh * var(--y) - var(--space-32));

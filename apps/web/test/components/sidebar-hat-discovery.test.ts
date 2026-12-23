@@ -3,12 +3,13 @@
 
 import { screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
-import { expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { MyHats } from '@voiceroom/shared/contracts/hats';
 import Sidebar from '@/features/home/components/lobby/Sidebar.vue';
 import SidebarRail from '@/features/home/components/lobby/SidebarRail.vue';
 import { useHatSectionStore } from '@/entities/hats/hat-section.store';
 import { useMyHatsStore } from '@/entities/hats/my-hats.store';
+import { ANIMATIONS_NOTICE_STORAGE_KEY, useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { useNotificationPreferencesStore } from '@/shared/notifications/preferences.store';
 import { stubFetch } from '../fixtures/fetch.ts';
 import { authUser } from '../fixtures/users.ts';
@@ -17,6 +18,13 @@ import { renderWithApp } from '../helpers/render.ts';
 import { lobbyHost } from './harness/lobby-host';
 
 stubOverlayDom();
+
+// The animations notice takes the same slot; its own tests at the end bring it back.
+beforeEach(() => localStorage.setItem(ANIMATIONS_NOTICE_STORAGE_KEY, 'true'));
+afterEach(() => {
+  vi.useRealTimers();
+  localStorage.clear();
+});
 
 const user = authUser({ id: 'ada', login: 'ada', displayName: 'Ада', feedbackCardHidden: true });
 
@@ -164,4 +172,45 @@ test('out of season the profile menu has no hat item', async () => {
   await userEvent.click(screen.getByRole('button', { name: /Ада/ }));
   await screen.findByRole('menu', { name: 'Статус пользователя' });
   expect(screen.queryByRole('menuitem', { name: 'Новогодняя шапка' })).toBeNull();
+});
+
+const notice = () => screen.queryByRole('region', { name: 'VoiceRoom тормозит?' });
+
+async function renderWithNotice() {
+  localStorage.removeItem(ANIMATIONS_NOTICE_STORAGE_KEY);
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 23) });
+  stubFetch({});
+  return renderSidebar(hats(), withFeedback);
+}
+
+test('the animations notice comes first, turns the animations off and leaves the slot empty', async () => {
+  await renderWithNotice();
+  expect(notice()).not.toBeNull();
+  expect(card()).toBeNull();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Выключить анимации' }));
+  const appearance = useAppearanceStore();
+  expect(appearance.decorAnimations).toBe(false);
+  expect(notice()).toBeNull();
+  expect(card()).toBeNull();
+  expect(feedbackCard()).toBeNull();
+  appearance.setDecorAnimations(true);
+});
+
+test('hiding the animations notice keeps the animations and is remembered', async () => {
+  await renderWithNotice();
+  await userEvent.click(screen.getByRole('button', { name: 'Скрыть' }));
+
+  expect(notice()).toBeNull();
+  expect(useAppearanceStore().decorAnimations).toBe(true);
+  expect(localStorage.getItem(ANIMATIONS_NOTICE_STORAGE_KEY)).toBe('true');
+});
+
+test('the animations notice does not show out of season', async () => {
+  localStorage.removeItem(ANIMATIONS_NOTICE_STORAGE_KEY);
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2027, 0, 20) });
+  stubFetch({});
+  await renderSidebar(hats({ season: false }), withFeedback);
+  expect(notice()).toBeNull();
+  expect(feedbackCard()).not.toBeNull();
 });

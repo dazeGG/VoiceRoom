@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useTemplateRef } from 'vue';
+import { paceDecorMotion } from '../../decor-motion';
 import Spinner from '../Spinner/Spinner.vue';
 import type { ButtonProps } from './types';
 
@@ -40,6 +41,7 @@ const emit = defineEmits<{ click: [event: MouseEvent] }>();
     :disabled="href || to ? undefined : disabled || busy"
     :aria-disabled="(href || to) && (disabled || busy) ? true : undefined"
     :aria-busy="busy || undefined"
+    @animationstart.self="paceDecorMotion"
     @click="
       (event: MouseEvent) => {
         if (!disabled && !busy) emit('click', event);

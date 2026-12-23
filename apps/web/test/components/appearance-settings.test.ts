@@ -4,7 +4,9 @@ import { defineComponent, h } from 'vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import AppearanceSettings from '@/features/home/components/settings/AppearanceSettings.vue';
+import { decorMotionEnabled } from '@voiceroom/ui-kit/decor-motion';
 import {
+  DECOR_ANIMATIONS_STORAGE_KEY,
   DOCK_AUTOHIDE_STORAGE_KEY,
   NEW_YEAR_DECOR_STORAGE_KEY,
   useAppearanceStore
@@ -133,6 +135,27 @@ test('festive decor is visible on the final day until switched off', () => {
     expect(store.festiveDecor).toBe(true);
     store.setNewYearDecor(false);
     expect(store.festiveDecor).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('the New Year animations switch stops the decor at once and a new store keeps it off', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 20) });
+  try {
+    await renderWithApp(AppearanceSettings);
+    const animations = screen.getByRole('switch', { name: 'Новогодние анимации', checked: true });
+    expect(decorMotionEnabled.value).toBe(true);
+
+    await userEvent.click(animations);
+    expect(decorMotionEnabled.value).toBe(false);
+    expect(localStorage.getItem(DECOR_ANIMATIONS_STORAGE_KEY)).toBe('false');
+    // The decor itself stays.
+    expect(screen.getByRole('switch', { name: 'Новогоднее оформление', checked: true })).toBeTruthy();
+    expect(useAppearanceStore(createPinia()).decorAnimations).toBe(false);
+
+    await userEvent.click(animations);
+    expect(decorMotionEnabled.value).toBe(true);
   } finally {
     vi.useRealTimers();
   }

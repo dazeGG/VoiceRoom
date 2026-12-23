@@ -13,6 +13,7 @@
     "./styles/room/*": "./src/styles/room/_*.scss",
     "./styles/widget/*": "./src/styles/widget/_*.scss",
     "./styles/*": "./src/styles/_*.scss",
+    "./decor-motion": "./src/decor-motion.ts",
     "./toast": "./src/toast.ts",
     "./hotkey": "./src/hotkey.ts",
     "./avatar-colors": "./src/avatar-colors.ts",

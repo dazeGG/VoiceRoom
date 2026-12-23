@@ -1042,6 +1042,8 @@ test.each(['send', 'switch accounts'])('the support composer can %s with a diagn
 test.each([false, true])(
   'the call card sits right above the profile, under the support card (rail: %s)',
   async (compact) => {
+    // The animations notice would take the support card's place in the season.
+    localStorage.setItem('voiceroom.animationsNoticeHidden', 'true');
     const lobby = useLobbyStore(pinia);
     const { default: Sidebar } = await import('@/features/home/components/lobby/Sidebar.vue');
     const { default: SidebarRail } = await import('@/features/home/components/lobby/SidebarRail.vue');
