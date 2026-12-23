@@ -38,7 +38,7 @@ async function loadFixture(page: Page): Promise<void> {
         <link rel="stylesheet" href="/src/styles/main.scss">
         <style>#locked-button { animation: blink 8s linear infinite paused; }</style>
         </head><body>
-        <main data-vr-part="app"><div data-vr-part="stage">
+        <main id="app" data-vr-part="app"><div data-vr-part="stage">
           <div class="participant" data-vr-part="participant" data-vr-state="speaking">Participant</div>
           <div data-vr-part="message" data-label="html">Message</div>
         </div></main>
@@ -259,3 +259,34 @@ test('a property the app only reads with a fallback cannot be set for a locked s
   // The warning sets its own tone and must keep it.
   expect(await tones()).toEqual(baseline);
 });
+
+// What the pointer meets at a spot of the dialog's backdrop.
+const onTop = (page: Page) =>
+  page.evaluate(() => {
+    const element = document.elementFromPoint(innerWidth / 2, innerHeight - 20);
+    return element?.closest('#locked') ? 'dialog' : (element?.tagName.toLowerCase() ?? '');
+  });
+
+const cover = 'content: "x"; position: fixed; inset: 200px 0 0; z-index: 2147483647;';
+
+for (const [name, css] of [
+  ['a pseudo-element of an app part', `[data-vr-part="stage"]::after { ${cover} }`],
+  ['the app lifted as a whole', `[data-vr-part="app"] { ${cover} }`],
+  ['a slow transition on the app', `#app { ${cover} transition: z-index 1000s step-end; }`],
+  ['a pseudo-element of body', `body::after { ${cover} }`],
+  ['a pseudo-element of the root', `html::after { ${cover} transition: z-index 1000s step-end !important; }`]
+]) {
+  test(`${name} cannot cover a locked dialog`, async ({ page }) => {
+    // The dialog opens over CSS that is already applied, as it does in the app.
+    const dialog = await page.locator('#locked').evaluate((node) => {
+      node.remove();
+      return node.outerHTML;
+    });
+    await paint(page, `${css} :root { --applied: yes; }`);
+    await expect(page.locator('html')).toHaveCSS('--applied', 'yes');
+    // Without a locked dialog the stylesheet has its way.
+    expect(await onTop(page)).not.toBe('dialog');
+    await page.evaluate((markup) => document.body.insertAdjacentHTML('beforeend', markup), dialog);
+    await expect.poll(() => onTop(page)).toBe('dialog');
+  });
+}

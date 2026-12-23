@@ -180,6 +180,17 @@ const fixed: [string, string][] = [
   ['-webkit-user-select', 'text']
 ];
 
+// Custom CSS can lift an element above a dialog it does not contain. While a
+// locked dialog is open, the app and the pseudo-elements of the page are kept
+// under the dialogs, which all hang from <body>. A transition would outrank the
+// important declaration, so it goes too.
+const underDialogs = `:root:has([data-vr-locked][data-vr-part="dialog-overlay"])`;
+// WebKit restyles the pseudo-elements of the root only when the root's own style
+// changes, hence the property that nothing reads.
+const containment = `${underDialogs} { --vr-under-dialogs: 1 !important; }
+${underDialogs} #app { isolation: isolate !important; z-index: 0 !important; transition: none !important; }
+${underDialogs}::before, ${underDialogs}::after, ${underDialogs} body::before, ${underDialogs} body::after { z-index: 0 !important; transition: none !important; }`;
+
 let text = '';
 let userSheet: CSSStyleSheet | undefined;
 let rootGuardSheet: CSSStyleSheet | undefined;
@@ -254,7 +265,7 @@ function attach({ compileCustomCss, readAppCssNames }: Compiler, css: string): v
   guardSheet ??= new CSSStyleSheet();
   // REM sizes depend on the document font size. Put its important declaration
   // in an anonymous layer before every user layer so their priorities cannot override it.
-  rootGuardSheet.replaceSync(`@layer { :root { font-size: ${root.fontSize} !important; } }`);
+  rootGuardSheet.replaceSync(`@layer { :root { font-size: ${root.fontSize} !important; }\n${containment} }`);
   guardSheet.replaceSync(`:where([data-vr-locked]) { ${reset} }`);
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, rootGuardSheet, userSheet, guardSheet];
 }
