@@ -1,5 +1,6 @@
 // Shared UI primitives and dialogs: one partial per BEM block.
 @forward 'dialog';
+@forward 'theme-preview';
 @forward 'pkg:@voiceroom/ui-kit/styles/components/hotkey';
 @forward 'pkg:@voiceroom/ui-kit/styles/components/dropzone';
 @forward 'pkg:@voiceroom/ui-kit/styles/components/segment';

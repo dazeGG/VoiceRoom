@@ -2195,7 +2195,18 @@ export const english = {
   Оттенок: 'Hue',
   'Код цвета': 'Colour code',
   '{label}: {value}': '{label}: {value}',
-  'Граница на {position} %': 'Divider at {position}%'
+  'Граница на {position} %': 'Divider at {position}%',
+  'Комната Саши': 'Sasha’s room',
+  Макс: 'Max',
+  Алина: 'Alina',
+  Саша: 'Sasha',
+  Аня: 'Anya',
+  Лена: 'Lena',
+  'Была вчера': 'Seen yesterday',
+  'Кто сегодня играет?': 'Who’s playing tonight?',
+  'Я, через пять минут': 'Me, in five minutes',
+  'Жду вас в лобби': 'Waiting for you in the lobby',
+  'Сейчас зайду': 'Joining now'
 };
 
 export type MessageKey = keyof typeof english;
@@ -4437,7 +4448,18 @@ export const french: Record<MessageKey, string> = {
   Оттенок: 'Teinte',
   'Код цвета': 'Code couleur',
   '{label}: {value}': '{label} : {value}',
-  'Граница на {position} %': 'Séparation à {position} %'
+  'Граница на {position} %': 'Séparation à {position} %',
+  'Комната Саши': 'Salon de Sacha',
+  Макс: 'Max',
+  Алина: 'Alina',
+  Саша: 'Sacha',
+  Аня: 'Ania',
+  Лена: 'Léna',
+  'Была вчера': 'Vue hier',
+  'Кто сегодня играет?': 'Qui joue ce soir ?',
+  'Я, через пять минут': 'Moi, dans cinq minutes',
+  'Жду вас в лобби': 'Je vous attends dans le lobby',
+  'Сейчас зайду': 'J’arrive tout de suite'
 };
 
 /** Context-specific keys retain the original compact Russian button copy. */
