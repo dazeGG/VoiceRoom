@@ -1,3 +1,4 @@
+import { isArray, isRecord } from '@voiceroom/shared/guards';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
@@ -242,13 +243,11 @@ const saved = (id: string, name: string, extra: Record<string, unknown> = {}) =>
 });
 const storedNames = () => {
   const stored: unknown = JSON.parse(localStorage.getItem(THEMES_STORAGE_KEY) ?? 'null');
-  return Array.isArray(stored)
-    ? stored.map((entry: unknown) => (typeof entry === 'object' && entry && 'name' in entry ? entry.name : entry))
-    : stored;
+  return isArray(stored) ? stored.map((entry) => (isRecord(entry) ? entry.name : entry)) : stored;
 };
 /** Another tab writes the list; no `storage` event has arrived here yet. */
 const otherTabWrites = (...themes: unknown[]) => localStorage.setItem(THEMES_STORAGE_KEY, JSON.stringify(themes));
-const readThemes = () => JSON.parse(localStorage.getItem(THEMES_STORAGE_KEY) ?? '[]') as unknown;
+const readThemes = (): unknown => JSON.parse(localStorage.getItem(THEMES_STORAGE_KEY) ?? '[]');
 const refuseWrites = () =>
   vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
     throw new DOMException('Quota unavailable', 'QuotaExceededError');

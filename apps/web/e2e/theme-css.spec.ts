@@ -196,9 +196,12 @@ function inheritedProperties(): [string, string][] {
   parent.append(child);
   document.body.append(parent);
   const names = new Set(Array.from(getComputedStyle(document.body)));
-  for (const key in document.body.style) {
-    const dashed = key.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
-    names.add(/^(?:webkit|moz|epub)-/.test(dashed) ? '-' + dashed : dashed);
+  // The computed list leaves aliases out; the declaration's own names have them.
+  for (let owner: object | null = document.body.style; owner; owner = Reflect.getPrototypeOf(owner)) {
+    for (const key of Object.getOwnPropertyNames(owner)) {
+      const dashed = key.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
+      names.add(/^(?:webkit|moz|epub)-/.test(dashed) ? '-' + dashed : dashed);
+    }
   }
   const read = (element: Element, name: string) => getComputedStyle(element).getPropertyValue(name);
   const found: [string, string][] = [];
