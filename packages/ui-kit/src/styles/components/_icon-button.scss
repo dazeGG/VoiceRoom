@@ -170,6 +170,11 @@
   backdrop-filter: blur(var(--space-12));
 }
 
+// It lies over video of any colour: hover lightens the backing, it never thins it.
+.ui-icon-button--scrim:hover:not(:disabled) {
+  background: color-mix(in oklch, var(--vr-scrim), var(--vr-text) 12%);
+}
+
 .ui-icon-button__dot {
   position: absolute;
   inset-block-start: var(--space-2);
