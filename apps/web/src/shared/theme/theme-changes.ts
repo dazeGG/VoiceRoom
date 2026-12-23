@@ -1,4 +1,5 @@
-// The colours that differ between two themes, for the compare dialog.
+// The names and visible values of the theme colours, and which of them differ
+// between two themes.
 
 import { colorDistance, themeColors, type ThemeColorKey, type ThemeSeed } from '@voiceroom/ui-kit/theme-colors';
 import { t } from '@/shared/i18n';
@@ -30,30 +31,54 @@ function lineOver(background: string): string {
 }
 
 /** The colours as they are seen: a default line is translucent white, not white. */
-function seenColors(seed: ThemeSeed) {
+export function seenColors(seed: ThemeSeed) {
   const colors = themeColors(seed);
   return seed.overrides.line ? colors : { ...colors, line: lineOver(colors.bg) };
 }
 
+export function themeColorLabel(key: ThemeColorKey | 'accent'): string {
+  const labels: Record<ThemeColorKey | 'accent', () => string> = {
+    accent: () => t('Акцент'),
+    bg: () => t('Фон'),
+    surface: () => t('Панели'),
+    surface2: () => t('Карточки'),
+    surface3: () => t('Выбранный пункт'),
+    line: () => t('Линии'),
+    text: () => t('Основной текст'),
+    text2: () => t('Второстепенный текст'),
+    ink: () => t('Текст на акценте'),
+    speaking: () => t('Кто говорит'),
+    online: () => t('В сети'),
+    danger: () => t('Опасное действие'),
+    warning: () => t('Предупреждение')
+  };
+  return labels[key]();
+}
+
+/** The most noticeable first. */
+const CHANGE_ORDER: ReadonlyArray<ThemeColorKey | 'accent'> = [
+  'accent',
+  'speaking',
+  'ink',
+  'bg',
+  'surface',
+  'surface2',
+  'surface3',
+  'line',
+  'text',
+  'text2',
+  'online',
+  'danger',
+  'warning'
+];
+
 export function colorChanges(before: ThemeSeed, after: ThemeSeed): ColorChange[] {
-  const labels: ReadonlyArray<readonly [ThemeColorKey | 'accent', string]> = [
-    ['accent', t('Акцент')],
-    ['speaking', t('Кто говорит')],
-    ['ink', t('Текст на акценте')],
-    ['bg', t('Фон')],
-    ['surface', t('Панели')],
-    ['surface2', t('Карточки')],
-    ['surface3', t('Выбранный пункт')],
-    ['line', t('Линии')],
-    ['text', t('Основной текст')],
-    ['text2', t('Второстепенный текст')],
-    ['online', t('В сети')],
-    ['danger', t('Опасное действие')],
-    ['warning', t('Предупреждение')]
-  ];
   const from = seenColors(before);
   const to = seenColors(after);
-  return labels
-    .filter(([key]) => colorDistance(from[key], to[key]) >= VISIBLE_DISTANCE)
-    .map(([key, label]) => ({ key, label, before: from[key], after: to[key] }));
+  return CHANGE_ORDER.filter((key) => colorDistance(from[key], to[key]) >= VISIBLE_DISTANCE).map((key) => ({
+    key,
+    label: themeColorLabel(key),
+    before: from[key],
+    after: to[key]
+  }));
 }

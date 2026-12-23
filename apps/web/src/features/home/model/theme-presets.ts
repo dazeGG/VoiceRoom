@@ -1,7 +1,6 @@
 // Copy and starting colours of the theme editor. Functions, so the names follow
 // the language the user switches to.
 import type { ColorPreset } from '@voiceroom/ui-kit/components';
-import type { ThemeColorKey } from '@voiceroom/ui-kit/theme-colors';
 import { t } from '@/shared/i18n';
 
 export function accentPresets(): ColorPreset[] {
@@ -28,22 +27,4 @@ export function backgroundPresets(): ColorPreset[] {
     { label: t('Красный'), value: '#210f14' },
     { label: t('Коричневый'), value: '#1c140c' }
   ];
-}
-
-export function themeColorLabel(key: ThemeColorKey): string {
-  const labels: Record<ThemeColorKey, () => string> = {
-    bg: () => t('Фон'),
-    surface: () => t('Панели'),
-    surface2: () => t('Карточки'),
-    surface3: () => t('Выбранный пункт'),
-    line: () => t('Линии'),
-    text: () => t('Основной текст'),
-    text2: () => t('Второстепенный текст'),
-    ink: () => t('Текст на акценте'),
-    speaking: () => t('Кто говорит'),
-    online: () => t('В сети'),
-    danger: () => t('Опасное действие'),
-    warning: () => t('Предупреждение')
-  };
-  return labels[key]();
 }

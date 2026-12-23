@@ -4,8 +4,8 @@
 import { Button, ColorPicker, SettingRow } from '@voiceroom/ui-kit/components';
 import { FULL_RANGE, THEME_COLOR_KEYS, type ThemeColorKey, type ThemeSeed } from '@voiceroom/ui-kit/theme-colors';
 import { nextTick } from 'vue';
-import { themeColorLabel } from '@/features/home/model/theme-presets';
 import { t } from '@/shared/i18n';
+import { themeColorLabel } from '@/shared/theme/theme-changes';
 
 defineProps<{
   colors: Readonly<Record<ThemeColorKey, string>>;

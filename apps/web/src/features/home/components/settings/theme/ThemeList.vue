@@ -4,7 +4,8 @@ import { Plus } from '@lucide/vue';
 import { Button, RadioGroup, RadioGroupItem } from '@voiceroom/ui-kit/components';
 import { useTemplateRef } from 'vue';
 import { t } from '@/shared/i18n';
-import { useThemeStore, type Theme } from '@/shared/theme/theme.store';
+import { standardClass } from '@/shared/theme/theme-match';
+import { useThemeStore } from '@/shared/theme/theme.store';
 import ThemePreview from '@/shared/theme/ThemePreview.vue';
 
 const emit = defineEmits<{ select: [id: string]; add: [] }>();
@@ -12,11 +13,6 @@ const emit = defineEmits<{ select: [id: string]; add: [] }>();
 const theme = useThemeStore();
 const root = useTemplateRef<HTMLElement>('root');
 const addTile = useTemplateRef<{ button: HTMLElement | null }>('addTile');
-
-/** A standard theme nobody has edited is painted by its own class. */
-function previewClass({ id, standard }: Theme): string | undefined {
-  return standard && !theme.isChanged(id) ? `theme--${id}` : undefined;
-}
 
 function select(id: string | null): void {
   if (id) emit('select', id);
@@ -45,7 +41,7 @@ defineExpose({
           variant="card"
         >
           <template #preview>
-            <ThemePreview size="card" :seed="item.seed" :theme-class="previewClass(item)" />
+            <ThemePreview size="card" :seed="item.seed" :theme-class="standardClass(item.seed)" />
           </template>
           <span class="theme-list__name">{{ item.name }}</span>
         </RadioGroupItem>

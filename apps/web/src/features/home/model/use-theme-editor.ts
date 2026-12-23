@@ -3,7 +3,6 @@
 import {
   GRAPHITE_BACKGROUND,
   THEME_COLOR_KEYS,
-  themeColors,
   tintBackground,
   type ThemeColorKey,
   type ThemeSeed
@@ -11,23 +10,14 @@ import {
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue';
 import { t } from '@/shared/i18n';
 import { compileCustomCss, customCssFits } from '@/shared/theme/custom-css';
+import { seenColors } from '@/shared/theme/theme-changes';
 import { decodeTheme, encodeTheme } from '@/shared/theme/theme-code';
+import { hasCode } from '@/shared/theme/theme-match';
 import { useThemeStore, type Theme } from '@/shared/theme/theme.store';
 
 export type CodeState = 'idle' | 'applied' | 'invalid' | 'newer';
 /** `code` and `css` name the field that blocks saving; `unstored` themes live until the app closes. */
 export type SaveResult = 'saved' | 'unstored' | 'code' | 'css';
-
-/** The kit draws lines as white at 7%; the swatch shows what that looks like on a panel. */
-function lineSwatch(surface: string): string {
-  const mixed = [1, 3, 5].map((start) => {
-    const channel = Number.parseInt(surface.slice(start, start + 2), 16);
-    return Math.round(channel + (255 - channel) * 0.07)
-      .toString(16)
-      .padStart(2, '0');
-  });
-  return `#${mixed.join('')}`;
-}
 
 /** `source` is the theme being edited; without one the draft is a new theme. */
 export function useThemeEditor(source: Theme | undefined) {
@@ -51,10 +41,7 @@ export function useThemeEditor(source: Theme | undefined) {
   const changedColors = computed(
     () => THEME_COLOR_KEYS.filter((key) => seed.value.overrides[key] !== undefined).length
   );
-  const colors = computed(() => {
-    const all = themeColors(seed.value);
-    return seed.value.overrides.line ? all : { ...all, line: lineSwatch(all.surface) };
-  });
+  const colors = computed(() => seenColors(seed.value));
   // Whether this browser can apply custom CSS at all; it does not depend on the text.
   const cssSupported = compileCustomCss('').ok;
   /** Too large blocks saving; an unsupported browser keeps the text without applying it. */
@@ -66,8 +53,7 @@ export function useThemeEditor(source: Theme | undefined) {
   function paint(): void {
     // An untouched theme keeps its own look: a standard one is painted by its
     // class, which differs slightly from colours generated from the same seed.
-    if (source && css.value === source.css && encodeTheme(seed.value) === encodeTheme(source.seed))
-      store.clearPreview();
+    if (source && css.value === source.css && hasCode(source, seed.value)) store.clearPreview();
     else store.preview(seed.value, css.value);
   }
 
