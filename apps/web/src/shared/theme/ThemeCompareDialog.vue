@@ -6,7 +6,6 @@ import { computed } from 'vue';
 import { t } from '@/shared/i18n';
 import { applySharedTheme } from './apply-shared-theme';
 import { colorChanges } from './theme-changes';
-import { isChangedStandard } from './theme-data';
 import { standardClass } from './theme-match';
 import { useThemeStore } from './theme.store';
 import ThemePreview from './ThemePreview.vue';
@@ -17,7 +16,7 @@ const emit = defineEmits<{ close: []; applied: [] }>();
 const store = useThemeStore();
 // Frozen on opening: applying must not redraw the «before» side while the dialog closes.
 const before = store.active;
-const beforeClass = before.standard && !isChangedStandard(before) ? `theme--${before.id}` : undefined;
+const beforeClass = standardClass(before.seed);
 const changes = computed(() => colorChanges(before.seed, props.seed));
 
 function apply(): void {

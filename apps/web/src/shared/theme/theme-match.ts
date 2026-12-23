@@ -14,8 +14,13 @@ export function existingTheme(themes: readonly Theme[], seed: ThemeSeed): Theme 
   );
 }
 
-/** A standard theme's code is drawn with that theme's own tokens. */
+/**
+ * The standard theme with these colours and radius. Its class paints them, on
+ * screen and in pictures: colours generated from the same seed differ slightly.
+ */
+export const standardPreset = (seed: ThemeSeed) => THEMES.find((theme) => hasCode(standardTheme(theme), seed));
+
 export function standardClass(seed: ThemeSeed): string | undefined {
-  const preset = THEMES.find((theme) => hasCode(standardTheme(theme), seed));
+  const preset = standardPreset(seed);
   return preset && `theme--${preset.id}`;
 }

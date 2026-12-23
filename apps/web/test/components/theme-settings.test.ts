@@ -19,6 +19,7 @@ const sunset: ThemeSeed = { accent: '#ff9e6d', background: '#1d1222', radius: 14
 const NEWER_CODE = 'VR-5228M-CVAZE-30D1W';
 const BROKEN_CODE = 'VR-21K5W-ZYF6T-78J4';
 const ICE = '#66d5f7';
+const VIOLET = '#b8a1ff';
 
 beforeEach(() => {
   stubOverlayDom();
@@ -229,7 +230,9 @@ test('switching the tint off without an earlier background falls back to graphit
   expect(toggle().getAttribute('aria-checked')).toBe('true');
 
   await userEvent.click(toggle());
-  expect(painted('--vr-bg')).toBe(GRAPHITE_BACKGROUND);
+  expect(backgroundSwatch().getAttribute('aria-label')).toBe(`Фон: ${GRAPHITE_BACKGROUND}`);
+  // An Ice accent on graphite is the Ice theme itself, painted by its class.
+  expect(document.documentElement.classList.contains('theme--graphite-ice')).toBe(true);
 });
 
 test('every colour can be set by hand and returned to auto', async () => {
@@ -281,8 +284,8 @@ test.each([
 ])('%s drops the draft and returns to the control that opened it', async (_name, leave) => {
   const { store } = await show();
   await press('Добавить');
-  await pickAccent('Ice');
-  expect(painted('--vr-accent')).toBe(ICE);
+  await pickAccent('Фиолетовый');
+  expect(painted('--vr-accent')).toBe(VIOLET);
 
   await leave();
   expect(painted('--vr-accent')).toBe('');
@@ -297,15 +300,15 @@ test.each([
 test('unmounting the section drops the draft', async () => {
   const { view } = await show();
   await press('Добавить');
-  await pickAccent('Ice');
+  await pickAccent('Фиолетовый');
   view.unmount();
   expect(painted('--vr-accent')).toBe('');
 });
 
 async function openDraftInSettings() {
   await userEvent.click(await screen.findByRole('button', { name: 'Добавить' }));
-  await pickAccent('Ice');
-  expect(painted('--vr-accent')).toBe(ICE);
+  await pickAccent('Фиолетовый');
+  expect(painted('--vr-accent')).toBe(VIOLET);
 }
 
 async function showSettings(props: Record<string, unknown> = {}) {
@@ -357,7 +360,7 @@ test.each(closings)('%s asks before a changed draft is lost', async (_name, clos
   expect(question()).toBeNull();
   expect(view.emitted('close')).toBeUndefined();
   expect(heading('Добавить тему')).toBeTruthy();
-  expect(painted('--vr-accent')).toBe(ICE);
+  expect(painted('--vr-accent')).toBe(VIOLET);
 
   await close();
   await settle();
@@ -371,7 +374,7 @@ test('another settings section asks, and only an agreement drops the draft', asy
   await press('Звук');
   await answer('Остаться');
   expect(heading('Добавить тему')).toBeTruthy();
-  expect(painted('--vr-accent')).toBe(ICE);
+  expect(painted('--vr-accent')).toBe(VIOLET);
   expect(button('Внешний вид').getAttribute('aria-current')).toBeTruthy();
 
   await press('Звук');
@@ -392,7 +395,7 @@ test('a section chosen from outside asks too', async () => {
   await answer('Остаться');
   expect(view.emitted('update:tab')?.at(-1)).toEqual(['appearance']);
   expect(heading('Добавить тему')).toBeTruthy();
-  expect(painted('--vr-accent')).toBe(ICE);
+  expect(painted('--vr-accent')).toBe(VIOLET);
 });
 
 test('writing to the developer closes the settings, so it asks first', async () => {
@@ -597,4 +600,15 @@ test('a theme deleted in another tab while it was edited is saved as a new one',
   } finally {
     stop();
   }
+});
+
+test('the small picture in the editor shows standard colours by their class', async () => {
+  const { view } = await show();
+  await press('Настроить');
+  const picture = () => view.container.querySelector('.theme-editor__preview .theme-preview');
+  expect(picture()?.classList.contains('theme--graphite-volt')).toBe(true);
+  expect(picture()?.getAttribute('style')).not.toContain('--vr-bg');
+
+  await pickAccent('Фиолетовый');
+  expect(picture()?.getAttribute('style')).toContain('--vr-bg');
 });

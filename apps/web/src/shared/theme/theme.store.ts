@@ -18,6 +18,7 @@ import {
   type Theme,
   type ThemeDraft
 } from './theme-data';
+import { standardPreset } from './theme-match';
 import { applyChanges, parseEntries, readableThemes, type Change, type Entry } from './theme-storage';
 
 export { DEFAULT_THEME, THEMES, isThemeId, type Theme, type ThemeDraft, type ThemeId } from './theme-data';
@@ -91,12 +92,19 @@ export const useThemeStore = defineStore('theme', () => {
     return theme !== undefined && isChangedStandard(theme);
   }
 
+  // The seed alone decides between a standard class and generated colours, so
+  // a new name or CSS never shifts them. CSS goes on top of either.
+  function applySeed(seed: ThemeSeed, css: string): void {
+    const preset = standardPreset(seed);
+    if (!preset) applyTheme(DEFAULT_THEME, seed, css);
+    else if (css) applyTheme(preset.id, undefined, css);
+    else applyTheme(preset.id);
+  }
+
   function paint(): void {
-    const current = active.value;
-    if (draft.value) applyTheme(DEFAULT_THEME, draft.value, safeMode.value ? '' : previewCss);
+    if (draft.value) applySeed(draft.value, safeMode.value ? '' : previewCss);
     else if (safeMode.value) applyTheme(DEFAULT_THEME);
-    else if (!current.standard || isChangedStandard(current)) applyTheme(DEFAULT_THEME, current.seed, current.css);
-    else applyTheme(current.id);
+    else applySeed(active.value.seed, active.value.css);
   }
 
   function reportIcon(): void {

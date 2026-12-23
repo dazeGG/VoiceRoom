@@ -335,3 +335,33 @@ test.each(['{', '{"themes":[]}'])('leaves %s alone until a theme is saved over i
   expect(store.add(sunset)).toBe(true);
   expect(storedNames()).toEqual(['Sunset']);
 });
+
+const standardIce = { accent: '#66d5f7', background: '#0c0d0f', radius: 10, overrides: {} };
+
+test.each([
+  ['a renamed standard theme', 'graphite-ice', { name: 'Ночь' }],
+  ['a standard theme with only CSS added', 'graphite-ice', { css: 'body {}' }],
+  ['a standard theme given the colours of another', 'graphite-volt', { seed: standardIce }]
+])('%s keeps the colours of the class', (_name, id, patch) => {
+  const store = startStore();
+  const meta = themeMeta();
+  store.select(id);
+  const before = document.styleSheets.length;
+  expect(store.update(id, patch)).toBe(true);
+  expect(root.classList.contains('theme--graphite-ice')).toBe(true);
+  expect(document.styleSheets).toHaveLength(before);
+  expect(meta.content).toBe('#131416');
+});
+
+test('standard colours are painted by their class in an own theme and in a preview', () => {
+  const store = startStore();
+  const before = document.styleSheets.length;
+  store.add({ name: 'Copy', seed: standardIce, css: '' });
+  expect(root.classList.contains('theme--graphite-ice')).toBe(true);
+  expect(document.styleSheets).toHaveLength(before);
+
+  store.select('graphite-volt');
+  store.preview(standardIce, 'body {}');
+  expect(root.classList.contains('theme--graphite-ice')).toBe(true);
+  expect(document.styleSheets).toHaveLength(before);
+});

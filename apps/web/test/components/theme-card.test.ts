@@ -46,6 +46,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  useThemeStore().reset('graphite-volt');
   useThemeStore().select('graphite-volt');
   localStorage.clear();
 });
@@ -136,6 +137,15 @@ test('the dialog lists only what differs and the CSS note only for a theme with 
     rows.length - 1
   );
   expect(within(dialog).queryByText(/Ваш CSS/)).toBeNull();
+});
+
+test('a renamed standard theme is still pictured by its class on the «before» side', async () => {
+  const user = userEvent.setup();
+  useThemeStore().update('graphite-volt', { name: 'Мой Volt' });
+  renderCard();
+  await user.click(tryButton());
+  const dialog = await screen.findByRole('dialog');
+  expect(dialog.querySelector('.theme-preview.theme--graphite-volt')).toBeTruthy();
 });
 
 test('a default line is not reported as a change, and CSS is mentioned by theme name', async () => {

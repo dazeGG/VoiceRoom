@@ -13,7 +13,6 @@ import { loadCustomCssCompiler } from '@/shared/theme/custom-css-sheets';
 import { customCssFits, customCssSupported } from '@/shared/theme/custom-css-support';
 import { seenColors } from '@/shared/theme/theme-changes';
 import { decodeTheme, encodeTheme } from '@/shared/theme/theme-code';
-import { hasCode } from '@/shared/theme/theme-match';
 import { useThemeStore, type Theme } from '@/shared/theme/theme.store';
 import { useUnsavedDraft } from './use-leave-guard';
 
@@ -63,10 +62,7 @@ export function useThemeEditor(source: Theme | undefined) {
   const release = useUnsavedDraft(() => changed.value);
 
   function paint(): void {
-    // An untouched theme keeps its own look: a standard one is painted by its
-    // class, which differs slightly from colours generated from the same seed.
-    if (source && css.value === source.css && hasCode(source, seed.value)) store.clearPreview();
-    else store.preview(seed.value, css.value);
+    store.preview(seed.value, css.value);
   }
 
   function setSeed(patch: Partial<ThemeSeed>): void {
