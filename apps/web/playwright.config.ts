@@ -15,7 +15,13 @@ export default defineConfig({
     storageState: {
       cookies: [],
       origins: [
-        { origin: new URL(baseURL).origin, localStorage: [{ name: 'voiceroom.eventSeen.new-year-2027', value: '1' }] }
+        {
+          origin: new URL(baseURL).origin,
+          localStorage: [
+            { name: 'voiceroom.eventSeen.new-year-2027', value: '1' },
+            { name: 'voiceroom.animationsNoticeHidden', value: 'true' }
+          ]
+        }
       ]
     },
     locale: 'ru-RU',

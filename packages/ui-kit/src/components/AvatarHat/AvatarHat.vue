@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import type { HatId } from '@voiceroom/shared/contracts/hats';
 
+import { decorMotionEnabled, paceDecorMotion } from '../../decor-motion';
 import {
   ANTLER_BULBS,
   HAT_ART,
@@ -28,7 +29,8 @@ const artStyle = computed(() => {
     '--hat-origin': `${origin.x.toFixed(2)}% ${origin.y.toFixed(2)}%`
   };
 });
-const sways = computed(() => props.motion === 'loop' && props.hat !== 'ghost' && SWAYING_HATS.includes(art.value));
+const playedMotion = computed(() => (props.hat !== 'ghost' && decorMotionEnabled.value ? props.motion : 'still'));
+const sways = computed(() => playedMotion.value === 'loop' && SWAYING_HATS.includes(art.value));
 const bulbs = computed(() =>
   ANTLER_BULBS.map(([x, y, tone], i) => ({ x: x * 100, y: y * 100, tone, delay: -((i * 0.37) % 1.4) }))
 );
@@ -37,13 +39,10 @@ const stars = computed(() => MIDNIGHT_STARS.map((star) => ({ ...star, d: starPat
 
 <template>
   <span
-    :class="[
-      'ui-avatar-hat',
-      `ui-avatar-hat--${hat === 'ghost' ? 'still' : motion}`,
-      { 'ui-avatar-hat--ghost': hat === 'ghost' }
-    ]"
+    :class="['ui-avatar-hat', `ui-avatar-hat--${playedMotion}`, { 'ui-avatar-hat--ghost': hat === 'ghost' }]"
     :data-hat="hat"
     aria-hidden="true"
+    @animationstart="paceDecorMotion"
   >
     <span class="ui-avatar-hat__art" :style="artStyle">
       <img

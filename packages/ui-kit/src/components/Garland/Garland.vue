@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watchEffect } from 'vue';
 
+import { decorMotionEnabled, paceDecorMotion } from '../../decor-motion';
 import { garlandShape } from './garland-shape';
 import type { GarlandProps } from './types';
 
@@ -29,7 +30,12 @@ watchEffect(
 </script>
 
 <template>
-  <svg ref="svg" :class="['ui-garland', { 'ui-garland--twinkle': twinkle }]" aria-hidden="true">
+  <svg
+    ref="svg"
+    :class="['ui-garland', { 'ui-garland--twinkle': twinkle && decorMotionEnabled }]"
+    aria-hidden="true"
+    @animationstart="paceDecorMotion"
+  >
     <path class="ui-garland__wire" :d="shape.wire" fill="none" />
     <g
       v-for="(bulb, index) in shape.bulbs"

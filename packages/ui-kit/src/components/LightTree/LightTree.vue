@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 
+import { decorMotionEnabled, paceDecorMotion } from '../../decor-motion';
 import { lightTreeShape } from './light-tree-shape';
 import type { LightTreeProps } from './types';
 
@@ -13,11 +14,12 @@ const height = computed(() => Math.round((props.size * 280) / 220));
 
 <template>
   <svg
-    :class="['ui-light-tree', { 'ui-light-tree--twinkle': twinkle }]"
+    :class="['ui-light-tree', { 'ui-light-tree--twinkle': twinkle && decorMotionEnabled }]"
     viewBox="0 0 220 280"
     :width="width"
     :height="height"
     aria-hidden="true"
+    @animationstart="paceDecorMotion"
   >
     <path class="ui-light-tree__wire" :d="shape.wire" />
     <circle
