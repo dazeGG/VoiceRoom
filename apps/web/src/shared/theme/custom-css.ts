@@ -67,7 +67,10 @@ export function readAppCssNames(): AppNames {
   for (const sheet of document.styleSheets) {
     try {
       for (const rule of sheet.cssRules) {
-        for (const [name] of rule.cssText.matchAll(/--[\w-]+/g)) properties.add(name);
+        // Declared, referenced or registered; a `--modifier` in a class name is neither.
+        for (const [, name] of rule.cssText.matchAll(/(?:var\(\s*|@property\s+|[{;]\s*(?=--[\w-]+\s*:))(--[\w-]+)/g)) {
+          if (name) properties.add(name);
+        }
       }
       collect(sheet.cssRules);
     } catch (error) {

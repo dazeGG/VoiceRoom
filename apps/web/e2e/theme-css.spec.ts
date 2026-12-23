@@ -43,7 +43,12 @@ async function loadFixture(page: Page): Promise<void> {
           <div data-vr-part="message" data-label="html">Message</div>
         </div></main>
         <div class="ui-overlay" id="locked" data-vr-locked data-vr-part="dialog-overlay">
-          <div class="ui-dialog" data-vr-part="dialog"><button class="ui-button" id="locked-button">Close</button></div>
+          <div class="ui-dialog" data-vr-part="dialog">
+            <button class="ui-button" id="locked-button">Close</button>
+            <span id="locked-text">Text</span>
+            <div class="ui-callout ui-callout--warning" id="locked-warning">Warning</div>
+            <div class="ui-callout" id="locked-callout">Note</div>
+          </div>
         </div>
         </body></html>`
       )
@@ -169,4 +174,88 @@ test('keeps the portalled dialog visible and interactive when custom CSS targets
     document.adoptedStyleSheets.flatMap((sheet) => Array.from(sheet.cssRules, (rule) => rule.cssText))
   );
   expect(css.join('\n')).not.toContain('theme-unwanted-import');
+});
+
+// Sets candidate values on a parent and returns every property an untouched child
+// picked up, with the value that showed it.
+function inheritedProperties(): [string, string][] {
+  const values = (
+    'none|auto|normal|hidden|all|disc|square|uppercase|10px|5px|5|2|0.5|red|italic|bold|break-all|break-word|anywhere|' +
+    'keep-all|pre|nowrap|rtl|vertical-rl|sideways|upright|small-caps|under|left|right|center|justify|5px 5px red|' +
+    'inside|url("#a")|from-font|loose|strict|manual|always|optimizespeed|geometricprecision|evenodd|round|bevel|' +
+    'expanded|oblique|"x" "y"|"x"|pixelated|dark|light|slashed-zero|proportional-nums|emoji|balance|stable|collapse|' +
+    'hide|bottom|over|dot|allow-end|last|first|match-parent|space-all|trim-both|no-autospace|wavy|x-large|' +
+    '"tnum"|"wght" 700|alternate|inter-word|sub|central|hanging|economy|exact|ex-height 0.5|preserve-breaks|' +
+    'historical-ligatures|jis78|all-small-caps|thin|linearRGB|stroke fill|digits 2|allow-keywords|numeric-only|' +
+    'compact|avoid|phrase|cap alphabetic|read-write|inert|visual|space|no-common-ligatures|ruby-under'
+  ).split('|');
+  const parent = document.createElement('div');
+  const child = document.createElement('span');
+  child.textContent = 'x';
+  parent.append(child);
+  document.body.append(parent);
+  const names = new Set(Array.from(getComputedStyle(document.body)));
+  for (const key in document.body.style) {
+    const dashed = key.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
+    names.add(/^(?:webkit|moz|epub)-/.test(dashed) ? '-' + dashed : dashed);
+  }
+  const read = (element: Element, name: string) => getComputedStyle(element).getPropertyValue(name);
+  const found: [string, string][] = [];
+  for (const name of names) {
+    if (name.startsWith('--') || !CSS.supports(name, 'inherit')) continue;
+    const plain = read(child, name);
+    for (const value of values) {
+      if (!CSS.supports(name, value)) continue;
+      parent.style.setProperty(name, value);
+      const onParent = read(parent, name);
+      const inherits = onParent !== plain && read(child, name) === onParent;
+      parent.style.removeProperty(name);
+      if (!inherits) continue;
+      found.push([name, value]);
+      break;
+    }
+  }
+  parent.remove();
+  return found;
+}
+
+test('a locked surface inherits nothing custom CSS can set on the page around it', async ({ page }) => {
+  const hostile = await page.evaluate(inheritedProperties);
+  expect(hostile.length).toBeGreaterThan(80);
+  const names = hostile.map(([name]) => name);
+  const snapshot = () =>
+    page.locator('#locked, #locked-text').evaluateAll(
+      (nodes, properties) =>
+        nodes.map((node) => {
+          const style = getComputedStyle(node);
+          return Object.fromEntries(properties.map((name) => [name, style.getPropertyValue(name)]));
+        }),
+      names
+    );
+  // Taken with the guard in place: it sets a few values of its own on purpose.
+  await paint(page, ':root { --applied: baseline; }');
+  await expect(page.locator('html')).toHaveCSS('--applied', 'baseline');
+  const baseline = await snapshot();
+  const declarations = hostile.map(([name, value]) => `${name}: ${value} !important;`).join('');
+  await paint(page, `html, body, main { --applied: yes; ${declarations} }`);
+  await expect(page.locator('html')).toHaveCSS('--applied', 'yes');
+  expect(await snapshot()).toEqual(baseline);
+});
+
+test('a property the app only reads with a fallback cannot be set for a locked surface', async ({ page }) => {
+  const tones = () =>
+    page.locator('#locked-callout, #locked-warning').evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const style = getComputedStyle(node);
+        return [style.borderTopColor, style.backgroundColor, style.getPropertyValue('--callout-tone')];
+      })
+    );
+  const baseline = await tones();
+  await paint(
+    page,
+    ':root, body { --applied: yes; --callout-tone: rgb(255, 0, 0); --callout-surface: rgb(255, 0, 0); }'
+  );
+  await expect(page.locator('html')).toHaveCSS('--applied', 'yes');
+  // The warning sets its own tone and must keep it.
+  expect(await tones()).toEqual(baseline);
 });
