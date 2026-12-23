@@ -576,3 +576,25 @@ test('in safe mode the stored CSS can still be fixed and saved', async () => {
     store.leaveSafeMode();
   }
 });
+
+test('a theme deleted in another tab while it was edited is saved as a new one', async () => {
+  const { view, store } = await show();
+  const stop = store.initTheme();
+  try {
+    addOwn();
+    await settle();
+    await press('Настроить');
+    await userEvent.type(nameField(), ' 2');
+    localStorage.setItem(THEMES_STORAGE_KEY, '[]');
+    window.dispatchEvent(new StorageEvent('storage', { storageArea: localStorage, key: THEMES_STORAGE_KEY }));
+    await settle();
+
+    await press('Сохранить');
+    expect(store.themes.slice(3).map(({ name }) => name)).toEqual(['Закат 2']);
+    expect(store.active.name).toBe('Закат 2');
+    expect(localStorage.getItem(THEMES_STORAGE_KEY)).toContain('Закат 2');
+    expect(view.emitted('toast')).toBeUndefined();
+  } finally {
+    stop();
+  }
+});
