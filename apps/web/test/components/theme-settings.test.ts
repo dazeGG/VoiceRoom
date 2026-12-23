@@ -308,9 +308,9 @@ async function openDraftInSettings() {
   expect(painted('--vr-accent')).toBe(ICE);
 }
 
-test('another settings section drops the draft', async () => {
+async function showSettings(props: Record<string, unknown> = {}) {
   stubFetch({});
-  await renderWithApp(SettingsDialog, {
+  return renderWithApp(SettingsDialog, {
     props: {
       tab: 'appearance',
       guest: true,
@@ -318,14 +318,144 @@ test('another settings section drops the draft', async () => {
       notificationUsers: [],
       notificationRooms: [],
       loggingOut: false,
-      securityHighlight: null
+      securityHighlight: null,
+      ...props
     }
   });
+}
+
+const question = () => screen.queryByRole('alertdialog', { name: 'Закрыть без сохранения?' });
+const answer = async (name: 'Остаться' | 'Закрыть') => {
+  await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name }));
+  await settle();
+};
+
+const closings: [string, () => Promise<unknown>][] = [
+  ['the close button', () => press('Закрыть')],
+  ['Escape', () => userEvent.keyboard('{Escape}')],
+  [
+    'a press beside the card',
+    async () => {
+      const overlay = document.querySelector('.ui-overlay');
+      if (!overlay) throw new Error('The settings have no overlay');
+      // jsdom has no stylesheet, so the pointer-events rule of the overlay is not applied.
+      await userEvent.setup({ pointerEventsCheck: 0 }).click(overlay);
+    }
+  ]
+];
+
+test.each(closings)('%s asks before a changed draft is lost', async (_name, close) => {
+  const view = await showSettings();
+  await openDraftInSettings();
+  await settle();
+
+  await close();
+  await settle();
+  expect(question()).toBeTruthy();
+  expect(view.emitted('close')).toBeUndefined();
+  await answer('Остаться');
+  expect(question()).toBeNull();
+  expect(view.emitted('close')).toBeUndefined();
+  expect(heading('Добавить тему')).toBeTruthy();
+  expect(painted('--vr-accent')).toBe(ICE);
+
+  await close();
+  await settle();
+  await answer('Закрыть');
+  expect(view.emitted('close')).toHaveLength(1);
+});
+
+test('another settings section asks, and only an agreement drops the draft', async () => {
+  const view = await showSettings();
   await openDraftInSettings();
   await press('Звук');
+  await answer('Остаться');
+  expect(heading('Добавить тему')).toBeTruthy();
+  expect(painted('--vr-accent')).toBe(ICE);
+  expect(button('Внешний вид').getAttribute('aria-current')).toBeTruthy();
+
+  await press('Звук');
+  await answer('Закрыть');
   expect(painted('--vr-accent')).toBe('');
+  expect(button('Звук').getAttribute('aria-current')).toBeTruthy();
+  expect(view.emitted('close')).toBeUndefined();
   await press('Внешний вид');
   expect(button('Добавить')).toBeTruthy();
+});
+
+test('a section chosen from outside asks too', async () => {
+  const view = await showSettings();
+  await openDraftInSettings();
+  await view.rerender({ tab: 'sound' });
+  await settle();
+  expect(question()).toBeTruthy();
+  await answer('Остаться');
+  expect(view.emitted('update:tab')?.at(-1)).toEqual(['appearance']);
+  expect(heading('Добавить тему')).toBeTruthy();
+  expect(painted('--vr-accent')).toBe(ICE);
+});
+
+test('writing to the developer closes the settings, so it asks first', async () => {
+  const view = await showSettings({ guest: false, user: authUser() });
+  await openDraftInSettings();
+  await press('Написать разработчику');
+  expect(view.emitted('writeDeveloper')).toBeUndefined();
+  await answer('Закрыть');
+  expect(view.emitted('writeDeveloper')).toHaveLength(1);
+});
+
+test('signing out does not ask', async () => {
+  const view = await showSettings({ guest: false, user: authUser() });
+  await openDraftInSettings();
+  await userEvent.click(screen.getByRole('button', { name: /^Выйти/ }));
+  expect(question()).toBeNull();
+  expect(view.emitted('logout')).toHaveLength(1);
+});
+
+test.each([
+  ['nothing was touched', async () => {}],
+  [
+    'a change was taken back',
+    async () => {
+      await userEvent.type(nameField(), 'Закат');
+      await userEvent.clear(nameField());
+    }
+  ]
+])('closing does not ask when %s', async (_name, edit) => {
+  const view = await showSettings();
+  await press('Добавить');
+  await edit();
+  await press('Закрыть');
+  expect(question()).toBeNull();
+  expect(view.emitted('close')).toHaveLength(1);
+});
+
+test.each([
+  ['a name', () => userEvent.type(nameField(), 'Закат')],
+  ['a code that was only typed', () => typeCode(SUNSET_CODE)],
+  [
+    'CSS',
+    async () => {
+      await press('Свой CSS');
+      await fireEvent.update(screen.getByRole('textbox', { name: 'Свой CSS' }), 'body {}');
+    }
+  ]
+])('%s is something to lose', async (_name, edit) => {
+  await showSettings();
+  await press('Добавить');
+  await edit();
+  await press('Закрыть');
+  expect(question()).toBeTruthy();
+});
+
+test.each(['Отмена', 'Назад к темам'])('«%s» is explicit and does not ask', async (name) => {
+  await showSettings();
+  await openDraftInSettings();
+  await press(name);
+  expect(question()).toBeNull();
+  expect(painted('--vr-accent')).toBe('');
+  await press('Звук');
+  expect(question()).toBeNull();
 });
 
 test.each([

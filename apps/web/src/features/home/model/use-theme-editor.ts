@@ -15,6 +15,7 @@ import { seenColors } from '@/shared/theme/theme-changes';
 import { decodeTheme, encodeTheme } from '@/shared/theme/theme-code';
 import { hasCode } from '@/shared/theme/theme-match';
 import { useThemeStore, type Theme } from '@/shared/theme/theme.store';
+import { useUnsavedDraft } from './use-leave-guard';
 
 export type CodeState = 'idle' | 'applied' | 'invalid' | 'newer';
 /** `code` and `css` name the field that blocks saving; `unstored` themes live until the app closes. */
@@ -50,6 +51,16 @@ export function useThemeEditor(source: Theme | undefined) {
     if (!customCssFits(css.value)) return 'too-large';
     return css.value && !cssSupported ? 'unsupported' : undefined;
   });
+
+  /** Whether closing now would lose something the user did. */
+  const changed = computed(
+    () =>
+      name.value.trim() !== (source?.name ?? '') ||
+      css.value !== (source?.css ?? '') ||
+      encodeTheme(seed.value) !== encodeTheme(initial) ||
+      (code.value.trim() !== '' && codeState.value !== 'applied')
+  );
+  const release = useUnsavedDraft(() => changed.value);
 
   function paint(): void {
     // An untouched theme keeps its own look: a standard one is painted by its
@@ -130,7 +141,10 @@ export function useThemeEditor(source: Theme | undefined) {
   // Ready before anything is typed, so the preview never waits for it.
   if (cssSupported) void loadCustomCssCompiler();
   paint();
-  onBeforeUnmount(() => store.clearPreview());
+  onBeforeUnmount(() => {
+    release();
+    store.clearPreview();
+  });
 
   return {
     name,
