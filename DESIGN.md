@@ -81,10 +81,11 @@ People make their own themes and write their own CSS; `docs/ARCHITECTURE.md` sec
 
 - A theme is always dark. Its background gives a hue, never brightness; light themes are out of scope.
 - The pickers offer only readable colours: accents from OKLCH lightness 72.2% up, backgrounds between 12.1% and 21.9% lightness with chroma up to 0.044. A code from someone else is fitted to the same ranges when it is read. «Все цвета» and user CSS are unrestricted.
-- An untouched standard theme is drawn by its class and tokens. Generated colours of any other theme go into a stylesheet, never into inline styles on `<html>`: inline styles would beat the user's CSS.
+- The colours and radius of a standard theme are drawn by its class and tokens, whatever the theme is called and whatever CSS it has. Generated colours of any other seed go into a stylesheet, never into inline styles on `<html>`: inline styles would beat the user's CSS.
+- A draft with changes is not lost by accident: closing the settings or leaving the section asks «Закрыть без сохранения?» («Остаться», «Закрыть»). «Отмена» and the back button are explicit and do not ask.
 - A component takes its colours and radii from tokens, so that themes reach it. A new token that depends on the accent or the background is also produced by `themeVariables` (`packages/ui-kit/src/theme-colors.ts`).
 - New UI carries `data-vr-part`, and `data-vr-state` for its states, wherever it is one of the named parts or deserves a name. The names are a public contract listed in `apps/web/src/shared/theme/theme-parts.ts` and in the public help (`apps/docs/src/data/theme-reference.ts`): add to both, never rename or remove. Our own styles never select on them.
-- `data-vr-locked` marks what user CSS must not restyle: the settings, sign-in and password dialogs, account deletion and the call safety code. Give it to any new surface that handles a password or a secret, destroys an account, or is needed to repair a broken look. The kit `Dialog` and `AlertDialog` take `locked`; dialogs opened from a locked one inherit it.
+- `data-vr-locked` marks what user CSS must not restyle: the settings, sign-in and password dialogs, account deletion and the call safety code. Give it to any new surface that handles a password or a secret, destroys an account, or is needed to repair a broken look. The kit `Dialog` and `AlertDialog` take `locked`; dialogs opened from a locked one inherit it. A locked dialog is modal: the guard against being covered relies on it hanging from `<body>`.
 
 ## Typography
 
