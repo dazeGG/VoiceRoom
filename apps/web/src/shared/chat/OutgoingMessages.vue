@@ -26,7 +26,7 @@ const emit = defineEmits<{ retry: [localId: string]; discard: [localId: string] 
       :class="{ 'outgoing-messages__item--failed': item.state === 'failed' }"
       :data-outgoing-id="item.localId"
     >
-      <div class="outgoing-messages__bubble">
+      <div class="outgoing-messages__bubble" data-vr-part="message">
         <p v-if="textOf(item.payload)" class="outgoing-messages__text">{{ textOf(item.payload) }}</p>
         <p v-if="attachmentsOf(item.payload)" class="outgoing-messages__meta">
           {{ t('Вложений:') }} {{ attachmentsOf(item.payload) }}

@@ -65,14 +65,27 @@ This rule overrides everything else. Every UI in the apps and the call views is 
 
 Tokens are in `packages/ui-kit/src/styles/_tokens.scss`; no component carries a raw colour (`scripts/check-web-palette.mts`).
 
-- The theme is a class on `<html>`: `theme--graphite-volt` (default), `theme--graphite-ice`, `theme--graphite-coral`. All three are dark and differ only in the accent (`--vr-accent*`), `--vr-online` and, in Coral, the `--vr-danger*` hue.
+- The standard themes are classes on `<html>`: `theme--graphite-volt` (default), `theme--graphite-ice`, `theme--graphite-coral`. All three are dark and differ only in the accent (`--vr-accent*`), `--vr-speaking`, `--vr-online` and, in Coral, the `--vr-danger*` hue. A user's theme is described under [Themes](#themes).
 - Layers from bottom to top: `--vr-bg` → `--vr-surface` (dialogs) → `--vr-surface-2` (panels, fields) → `--vr-surface-3` (buttons, toasts, the dock). A higher layer is lighter. Only floating layers have shadows.
 - Text: `--vr-text` primary, `--vr-text-2` secondary, `--vr-text-muted` hints and captions. `--vr-text-3` does not reach 4.5:1, so it is only for decorative marks and control borders.
-- `--vr-accent` appears once per screen, where it means something: the primary button, the speaking outline, an enabled switch, focus. Text on an accent fill is `--vr-accent-ink`, never white. The soft variant is `--vr-accent-soft` with a `--vr-accent-line` border.
+- `--vr-accent` appears once per screen, where it means something: the primary button, an enabled switch, focus. Text on an accent fill is `--vr-accent-ink`, never white. The soft variant is `--vr-accent-soft` with a `--vr-accent-line` border.
+- The speaking outline is `--vr-speaking`, a token of its own that follows the accent by default. Use it for everything that means «is speaking», so a theme or user CSS can change it alone.
 - Presence: `--vr-online`, `--vr-away`, `--vr-dnd`, `--vr-offline`. Feedback: `--vr-success`, `--vr-danger`, `--vr-warning`, `--vr-info`. Colour always comes with an icon and text.
 - `--vr-danger` marks destructive actions and a muted microphone or sound (`--vr-danger-off` in the dock). As small text on `--vr-surface-2`/`--vr-surface-3` it gives 3.8–4.2:1, and white text on its fill 4.3:1. This is a known exception; do not add new such pairs.
 - Avatars: 16 keys, each a `--avatar-<key>-bg` / `--avatar-<key>-ink` pair at the same lightness (74% / 25% OKLCH). A participant tile uses the avatar fill at 70% over `--vr-bg`.
 - `brand-volt` (#c1f100) and `brand-ink` (#080800) are the logo colours. The interface uses `--vr-accent` instead.
+
+## Themes
+
+People make their own themes and write their own CSS; `docs/ARCHITECTURE.md` section 9 says how it works.
+
+- A theme is always dark. Its background gives a hue, never brightness; light themes are out of scope.
+- The pickers offer only readable colours: accents from OKLCH lightness 72.2% up, backgrounds between 12.1% and 21.9% lightness with chroma up to 0.044. A code from someone else is fitted to the same ranges when it is read. «Все цвета» and user CSS are unrestricted.
+- The colours and radius of a standard theme are drawn by its class and tokens, whatever the theme is called and whatever CSS it has. Generated colours of any other seed go into a stylesheet, never into inline styles on `<html>`: inline styles would beat the user's CSS.
+- A draft with changes is not lost by accident: closing the settings or leaving the section asks «Закрыть без сохранения?» («Остаться», «Закрыть»). «Отмена» and the back button are explicit and do not ask.
+- A component takes its colours and radii from tokens, so that themes reach it. A new token that depends on the accent or the background is also produced by `themeVariables` (`packages/ui-kit/src/theme-colors.ts`).
+- New UI carries `data-vr-part`, and `data-vr-state` for its states, wherever it is one of the named parts or deserves a name. The names are a public contract listed in `apps/web/src/shared/theme/theme-parts.ts` and in the public help (`apps/docs/src/data/theme-reference.ts`): add to both, never rename or remove. Our own styles never select on them.
+- `data-vr-locked` marks what user CSS must not restyle: the settings, sign-in and password dialogs, account deletion and the call safety code. Give it to any new surface that handles a password or a secret, destroys an account, or is needed to repair a broken look. The kit `Dialog` and `AlertDialog` take `locked`; dialogs opened from a locked one inherit it. A locked dialog is modal: the guard against being covered relies on it hanging from `<body>`.
 
 ## Typography
 
@@ -149,6 +162,8 @@ Run `npm run storybook` (port 6006) to read the Introduction and the component s
 - `Foundations` reads colours, avatars, typography, grid, spacing, radii and icons from the kit tokens.
 - `Components/<Group>/<Name>` contains the kit and call component specifications.
 - `Apps/Meet/*` and `Apps/Widget/*` show the entry and call screens on fake data.
+
+Two components pick a colour. `ColorPicker` is for colours that must stay inside a range or start from presets (the theme editor); `ColorField` opens the platform picker for any colour (the widget page).
 
 Build Storybook with `npm --workspace @voiceroom/ui-kit run build-storybook`. The output is `packages/ui-kit/storybook-static`. The toolbar theme switch sets `theme--graphite-*` on `<html>`.
 

@@ -15,6 +15,7 @@ withDefaults(defineProps<TooltipProps>(), { side: 'top' });
       <TooltipPortal :to="portalTarget ?? 'body'">
         <TooltipContent
           :class="['ui-tooltip', { 'ui-tooltip--described': description }]"
+          data-vr-part="tooltip"
           :side="side"
           :side-offset="6"
           :aria-label="description || text"

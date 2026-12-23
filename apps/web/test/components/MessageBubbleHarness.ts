@@ -29,6 +29,7 @@ export function messageBubbleHarness(props: MessageBubbleHarnessProps) {
         MessageBubble,
         {
           message: props.message,
+          author: { name: 'Ада', own: false },
           text: props.message.text,
           variant: props.variant,
           maxlength: 500,

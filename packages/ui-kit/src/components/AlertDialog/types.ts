@@ -6,4 +6,6 @@ export interface AlertDialogProps {
   cancelLabel?: string;
   tone?: 'danger' | 'default';
   busy?: boolean;
+  /** Marks a surface that user CSS may not restyle. Inherited from an enclosing locked Dialog. */
+  locked?: boolean;
 }

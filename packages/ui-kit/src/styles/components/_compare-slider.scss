@@ -1,0 +1,82 @@
+// CompareSlider: two pictures on one spot, `before` clipped over `after`, and a
+// native range input covering them.
+.ui-compare-slider {
+  position: relative;
+  display: grid;
+  overflow: hidden;
+  border-radius: var(--radius-12);
+}
+
+.ui-compare-slider__layer {
+  grid-area: 1 / 1;
+  min-width: 0;
+
+  &--before {
+    clip-path: inset(0 calc(100% - var(--compare-position)) 0 0);
+  }
+}
+
+// The thumb is one pixel wide, so the value under the pointer is the value of
+// the input across the whole width.
+.ui-compare-slider__input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  appearance: none;
+  opacity: 0;
+  cursor: ew-resize;
+  touch-action: pan-y;
+
+  &::-webkit-slider-runnable-track {
+    height: 100%;
+  }
+
+  &::-webkit-slider-thumb {
+    width: 1px;
+    height: 100%;
+    appearance: none;
+  }
+
+  &::-moz-range-thumb {
+    width: 1px;
+    height: 100%;
+    border: 0;
+  }
+}
+
+.ui-compare-slider__divider {
+  position: absolute;
+  inset-block: 0;
+  left: var(--compare-position);
+  width: var(--space-2);
+  background: var(--vr-text);
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.ui-compare-slider__grip {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  width: var(--size-40);
+  height: var(--size-40);
+  place-items: center;
+  border-radius: var(--radius-pill);
+  background: var(--vr-text);
+  box-shadow: var(--vr-shadow-toast);
+  color: var(--vr-bg);
+  transform: translate(-50%, -50%);
+
+  svg {
+    width: var(--icon-20);
+    height: var(--icon-20);
+  }
+}
+
+.ui-compare-slider__input:focus-visible + .ui-compare-slider__divider .ui-compare-slider__grip {
+  outline: var(--space-2) solid var(--vr-accent);
+  outline-offset: var(--space-2);
+}

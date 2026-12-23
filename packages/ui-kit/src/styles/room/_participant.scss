@@ -5,7 +5,7 @@
 .participant {
   --participant-pastel: var(--vr-surface-3);
   --participant-avatar-fg: var(--vr-text);
-  --participant-tile-bg: color-mix(in oklch, var(--participant-pastel), var(--vr-bg) 30%);
+  --participant-tile-bg: color-mix(in oklab, var(--participant-pastel), var(--vr-bg) 30%);
   --participant-outline: inset 0 0 0 calc(var(--space-2) / 2) var(--vr-line);
   position: relative;
   display: grid;
@@ -23,7 +23,7 @@
   transition: background 180ms ease;
 
   &:hover {
-    background: color-mix(in oklch, var(--participant-tile-bg), var(--vr-text) 5%);
+    background: color-mix(in oklab, var(--participant-tile-bg), var(--vr-text) 5%);
   }
 
   &:focus-visible {
@@ -33,7 +33,7 @@
 }
 
 .participant--speaking {
-  --participant-outline: inset 0 0 0 var(--space-2) var(--vr-accent);
+  --participant-outline: inset 0 0 0 var(--space-2) var(--vr-speaking);
 }
 
 .participant:has(> .ui-participant-tile-face__ring--placeholder) {

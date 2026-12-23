@@ -45,6 +45,12 @@
   min-width: 0;
 }
 
+.ui-disclosure__note {
+  color: var(--vr-text-muted);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
 .ui-disclosure__count {
   color: var(--vr-text-muted);
   font-family: var(--font-mono);

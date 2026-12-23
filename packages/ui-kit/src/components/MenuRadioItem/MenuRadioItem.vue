@@ -12,6 +12,7 @@ const { RadioItem, Indicator } = useMenuParts();
 
 <template>
   <RadioItem
+    data-vr-part="menu-item"
     :value="value"
     :disabled="disabled"
     :text-value="label"

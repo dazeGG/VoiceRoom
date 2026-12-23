@@ -61,6 +61,7 @@ function onCloseAutoFocus(event: Event): void {
         <div
           ref="panel"
           class="ui-menu ui-menu--panel"
+          data-vr-part="menu"
           v-bind="{ ...$attrs, ...(ariaLabel ? { 'aria-labelledby': undefined } : {}) }"
         >
           <slot name="content" :close="close" />

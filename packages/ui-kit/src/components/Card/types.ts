@@ -1,5 +1,10 @@
 export interface CardProps {
   as?: 'div' | 'section' | 'article';
-  /** `dashed`: a dashed outline and no fill, for an optional invitation that sits apart from the content around it. */
-  variant?: 'default' | 'dashed';
+  /**
+   * `dashed`: a dashed outline and no fill, for an optional invitation that sits apart from the content around it.
+   * `raised`: the next surface up, for a card inside a panel or a chat.
+   */
+  variant?: 'default' | 'dashed' | 'raised';
+  /** No padding and clipped corners, for a picture that reaches the card's edges; the content pads itself. */
+  flush?: boolean;
 }

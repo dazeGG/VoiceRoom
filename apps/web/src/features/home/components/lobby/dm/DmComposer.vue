@@ -116,7 +116,7 @@ function insertEmoji(emoji: string): void {
 </script>
 
 <template>
-  <div class="dm-composer" @paste="onPaste">
+  <div class="dm-composer" data-vr-part="composer" @paste="onPaste">
     <div class="dm-composer__row attachment-compose">
       <ReplyTargetBar
         v-if="replyTarget"
@@ -141,6 +141,7 @@ function insertEmoji(emoji: string): void {
           ref="input"
           v-model="draftText"
           class="dm-composer__input"
+          data-vr-part="composer-input"
           :maxlength="2000"
           markdown
           :placeholder="official ? t('Напишите, что улучшить или что работает не так…') : t('Написать сообщение…')"
@@ -150,6 +151,7 @@ function insertEmoji(emoji: string): void {
         <ComposerEmojiPicker :user-id="selfId" @pick="insertEmoji" @browse="typingNotifier.notify('emoji')" />
         <IconButton
           class="dm-composer__send"
+          data-vr-part="composer-send"
           type="submit"
           :label="t('Отправить')"
           :disabled="media?.busy || !(draftText.trim() || media?.canSend)"

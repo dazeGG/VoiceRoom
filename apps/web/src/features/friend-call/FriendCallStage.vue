@@ -89,7 +89,7 @@ onBeforeUnmount(() => {
 
     <FriendCallSecurity v-if="hasEngine && !status.declined" :peer-present="peerStatus === 'present'" />
 
-    <div class="friend-call__stage">
+    <div class="friend-call__stage" data-vr-part="stage">
       <Callout
         v-if="hasEngine && state.callE2ee?.phase === 'failed'"
         class="friend-call__countdown"
@@ -158,8 +158,14 @@ onBeforeUnmount(() => {
         v-if="hasEngine"
         :friend-call="{ groupLabel: t('Управление звонком'), leaveLabel: t('Завершить'), leave: calls.leave }"
       />
-      <div v-else class="friend-call__pending-dock">
-        <IconButton :label="t('Завершить')" variant="danger-solid" :size="44" @click="void calls.leave()">
+      <div v-else class="friend-call__pending-dock" data-vr-part="dock">
+        <IconButton
+          data-vr-part="dock-leave"
+          :label="t('Завершить')"
+          variant="danger-solid"
+          :size="44"
+          @click="void calls.leave()"
+        >
           <PhoneOff aria-hidden="true" />
         </IconButton>
       </div>

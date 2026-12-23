@@ -25,7 +25,6 @@
 // Component <style> blocks of the Svelte settings components (SettingsDialog, ProfileSettings,
 // AppearanceSettings, SoundSettings, HotkeySettings, NotificationSettings, AppSettings):
 //   .settings-appearance            -> .settings__appearance
-//   .settings-theme-line(.is-short/.is-wide) -> .settings__theme-line(--short/--wide)
 //   .settings-gate                  -> .settings__gate
 //   .settings-sound-value           -> .settings__sound-value
 //   .settings-sound-actions         -> .settings__sound-actions
@@ -343,51 +342,27 @@
   gap: var(--space-32);
 }
 
-.settings__theme-preview {
+// The cards, the row of the theme that is on, and the offer to bring a deleted one back.
+.settings__theme {
+  display: grid;
+  gap: var(--space-16);
+}
+
+// The wrapper only announces what appears in it.
+.settings__theme-status {
+  display: contents;
+}
+
+.settings__theme-removed {
   display: flex;
-  height: calc(var(--space-64) + var(--space-48));
-  background: var(--vr-bg);
-}
-
-.settings__theme-side {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  gap: var(--space-8);
-  width: 38%;
-  padding: var(--space-12) var(--space-8);
-  background: var(--vr-surface);
-}
-
-.settings__theme-line {
-  display: block;
-  height: var(--space-6);
-  border-radius: var(--radius-4);
-  background: var(--vr-surface-3);
-}
-
-.settings__theme-line--short {
-  width: 60%;
-}
-
-.settings__theme-main {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
+  align-items: center;
   justify-content: space-between;
-  padding: var(--space-12) var(--space-8);
+  gap: var(--space-12);
 }
 
-.settings__theme-line--wide {
-  width: 70%;
-}
-
-.settings__theme-button {
-  align-self: flex-end;
-  width: var(--size-44);
-  height: var(--size-16);
-  border-radius: var(--radius-6);
-  background: var(--vr-accent);
+.settings__theme-removed-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .settings__gate {

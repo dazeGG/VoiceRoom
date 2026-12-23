@@ -8,6 +8,7 @@ withDefaults(defineProps<BadgeProps>(), { size: 'md', tone: 'accent', variant: '
   <span
     :role="label ? 'img' : undefined"
     :aria-label="label"
+    :data-vr-part="variant === 'label' ? undefined : 'badge'"
     :aria-hidden="variant === 'dot' && !label ? true : undefined"
     :class="[
       'ui-badge',

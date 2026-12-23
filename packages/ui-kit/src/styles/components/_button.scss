@@ -288,6 +288,15 @@
   justify-content: space-between;
 }
 
+// A tile among cards: it takes the height of its grid row, never less than a control.
+.ui-button--tile {
+  flex-direction: column;
+  height: auto;
+  padding-block: var(--space-16);
+  border-radius: var(--radius-12);
+  white-space: normal;
+}
+
 .ui-button[hidden] {
   display: none;
 }

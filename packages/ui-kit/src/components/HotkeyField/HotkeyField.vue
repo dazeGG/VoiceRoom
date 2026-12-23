@@ -76,7 +76,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="ui-input ui-hotkey" @focusout="handleFocusOut">
+  <div class="ui-input ui-hotkey" data-vr-part="input" @focusout="handleFocusOut">
     <button
       v-bind="fieldAttrs"
       ref="recorderButton"

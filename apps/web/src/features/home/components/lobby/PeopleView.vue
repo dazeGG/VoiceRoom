@@ -67,7 +67,7 @@ function mutualLabel(count: number): string {
 </script>
 
 <template>
-  <section class="people-view" :aria-label="t('Друзья')">
+  <section class="people-view" data-vr-part="people" :aria-label="t('Друзья')">
     <header class="people-view__header">
       <h1>{{ t('Друзья') }}</h1>
       <SegmentControl

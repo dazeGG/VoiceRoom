@@ -162,7 +162,7 @@ const onPaste = (event: ClipboardEvent): Promise<void> =>
 </script>
 
 <template>
-  <form class="room-chat-composer" @submit="submit" @paste="onPaste">
+  <form class="room-chat-composer" data-vr-part="composer" @submit="submit" @paste="onPaste">
     <div class="room-chat-composer__row attachment-compose">
       <ReplyTargetBar
         v-if="replyTarget"
@@ -186,6 +186,7 @@ const onPaste = (event: ClipboardEvent): Promise<void> =>
           ref="input"
           v-model="text"
           class="room-chat-composer__input"
+          data-vr-part="composer-input"
           :maxlength="MAX_ROOM_MESSAGE_LENGTH"
           markdown
           :aria-controls="mentions.isOpen ? mentionListId : undefined"
@@ -211,6 +212,7 @@ const onPaste = (event: ClipboardEvent): Promise<void> =>
         />
         <IconButton
           class="room-chat-composer__send"
+          data-vr-part="composer-send"
           type="submit"
           :label="t('Отправить')"
           :disabled="media?.busy || !(text.trim() || media?.canSend)"

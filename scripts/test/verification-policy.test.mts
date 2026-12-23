@@ -158,8 +158,8 @@ test('current browser command expands only the selected spec groups on their own
   const smoke = fixtureSpecs('voice', FULL_SELECTION.groups);
   const features = fixtureSpecs('voice-features', FULL_SELECTION.groups);
   assert.equal(smoke.length, 11);
-  assert.equal(features.length, 10);
-  assert.equal(new Set([...smoke, ...features]).size, 21);
+  assert.equal(features.length, 12);
+  assert.equal(new Set([...smoke, ...features]).size, 23);
   const mixed = ['voice-reactions', 'voice-core', 'voice-new-year-decor'];
   assert.deepEqual(fixtureSpecs('voice', mixed), ['e2e/room-voice.spec.ts']);
   assert.deepEqual(fixtureSpecs('voice-features', mixed), ['e2e/new-year-decor.spec.ts', 'e2e/reactions.spec.ts']);

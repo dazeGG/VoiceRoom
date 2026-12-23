@@ -71,6 +71,13 @@ const microphoneShortcut = computed(() => {
 });
 const outputShortcut = computed(() => (bindings.value.output ? formatHotkeyKeys(bindings.value.output) : undefined));
 
+// Public hooks for user CSS. Held push-to-talk transmits, so the microphone counts as on.
+const microphoneState = computed(() => {
+  const { stateName } = props.callControls;
+  if (stateName === 'live' || props.pushToTalkActive) return 'on';
+  return stateName === 'muted' || stateName === 'ptt' ? 'muted' : undefined;
+});
+
 function refreshHotkeys(): void {
   bindings.value = readDockBindings();
 }
@@ -80,8 +87,8 @@ onBeforeUnmount(() => window.removeEventListener(HOTKEY_BINDINGS_CHANGED_EVENT, 
 </script>
 
 <template>
-  <div class="room-dock" role="group" :aria-label="groupLabel ?? t('Управление голосом')">
-    <div class="room-dock__shell">
+  <div class="room-dock" data-vr-part="dock-area" role="group" :aria-label="groupLabel ?? t('Управление голосом')">
+    <div class="room-dock__shell" data-vr-part="dock">
       <div class="room-dock__cluster">
         <Popover
           :open="microphoneMenu"
@@ -100,6 +107,8 @@ onBeforeUnmount(() => window.removeEventListener(HOTKEY_BINDINGS_CHANGED_EVENT, 
                   'room-dock__split--on': callControls.stateName === 'live' || pushToTalkActive
                 }
               ]"
+              data-vr-part="dock-button"
+              :data-vr-state="microphoneState"
             >
               <IconButton
                 id="muteButton"
@@ -154,6 +163,8 @@ onBeforeUnmount(() => window.removeEventListener(HOTKEY_BINDINGS_CHANGED_EVENT, 
                 'room-dock__split',
                 outputControls.ariaPressed ? 'room-dock__split--muted' : 'room-dock__split--on'
               ]"
+              data-vr-part="dock-button"
+              :data-vr-state="outputControls.ariaPressed ? 'muted' : 'on'"
             >
               <IconButton
                 id="outputButton"
@@ -201,6 +212,8 @@ onBeforeUnmount(() => window.removeEventListener(HOTKEY_BINDINGS_CHANGED_EVENT, 
                 'room-dock__split',
                 cameraControls.ariaPressed ? 'room-dock__split--on' : 'room-dock__split--muted'
               ]"
+              data-vr-part="dock-button"
+              :data-vr-state="cameraControls.ariaPressed ? 'on' : 'muted'"
             >
               <IconButton
                 id="cameraButton"
@@ -237,6 +250,8 @@ onBeforeUnmount(() => window.removeEventListener(HOTKEY_BINDINGS_CHANGED_EVENT, 
         <IconButton
           id="screenButton"
           class="room-dock__button room-dock__button--screen"
+          data-vr-part="dock-button"
+          :data-vr-state="screenControls.ariaPressed ? 'on' : undefined"
           :size="44"
           :variant="screenControls.ariaPressed ? 'primary' : 'filled'"
           :aria-pressed="screenControls.ariaPressed"
@@ -297,6 +312,7 @@ onBeforeUnmount(() => window.removeEventListener(HOTKEY_BINDINGS_CHANGED_EVENT, 
       <IconButton
         id="leaveButton"
         class="room-dock__button room-dock__button--leave"
+        data-vr-part="dock-leave"
         :size="44"
         :label="leaveLabel ?? t('Покинуть звонок')"
         :hidden="hideLeaveButton"

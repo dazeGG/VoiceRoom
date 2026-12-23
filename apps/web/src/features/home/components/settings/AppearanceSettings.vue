@@ -1,21 +1,19 @@
 <script setup lang="ts">
-import {
-  MascotIcon,
-  RadioGroup,
-  RadioGroupItem,
-  SettingRow,
-  SettingsGroup,
-  Switch
-} from '@voiceroom/ui-kit/components';
-// The colour theme: a card per theme with a small preview painted in that
-// theme's own colours; picking one applies it to the whole app at once.
-import { t } from '@/shared/i18n';
+import { Button, Card, SettingRow, SettingsGroup, Switch } from '@voiceroom/ui-kit/components';
+// The colour theme: the cards, the row of the one that is on, and the editor
+// that takes the place of this section; then the other appearance options.
+import { computed, nextTick, ref, shallowRef, useTemplateRef } from 'vue';
+import type { ToastOptions } from '@/features/home/model/toasts.store';
 import { useAppearanceStore } from '@/shared/appearance/appearance.store';
-import { isThemeId, THEMES, useThemeStore } from '@/shared/theme/theme.store';
+import { t } from '@/shared/i18n';
 import LanguageControl from '@/shared/i18n/LanguageControl.vue';
-import { computed } from 'vue';
+import { useThemeStore, type Theme } from '@/shared/theme/theme.store';
+import ThemeEditor from './theme/ThemeEditor.vue';
+import ThemeList from './theme/ThemeList.vue';
+import ThemeSelected from './theme/ThemeSelected.vue';
 
 const props = defineProps<{ guest?: boolean }>();
+const emit = defineEmits<{ toast: [message: string, options?: ToastOptions] }>();
 const theme = useThemeStore();
 const appearance = useAppearanceStore();
 const dockAutoHide = computed({
@@ -31,44 +29,83 @@ const decorAnimations = computed({
   get: () => appearance.decorAnimations,
   set: (enabled: boolean) => appearance.setDecorAnimations(enabled)
 });
-function setTheme(value: string | null): void {
-  if (isThemeId(value)) theme.setTheme(value);
+
+/** The open editor; `theme` is missing while a new one is being added. */
+const editing = shallowRef<{ theme?: Theme }>();
+/** The theme deleted last, for as long as it can be brought back from here. */
+const removed = shallowRef<{ theme: Theme; index: number }>();
+const openedFrom = ref<'add' | 'edit'>('add');
+
+const list = useTemplateRef<{ focusSelected(): void; focusAdd(): void }>('list');
+const selected = useTemplateRef<{ focusCopy(): void; focusEdit(): void }>('selected');
+const restoreButton = useTemplateRef<{ button: HTMLElement | null }>('restoreButton');
+
+// The choice holds until the app is closed even when the device refuses to keep it.
+function report(stored: boolean): void {
+  if (!stored) emit('toast', t('Не удалось сохранить тему на устройстве'), { variant: 'error' });
+}
+
+function select(id: string): void {
+  removed.value = undefined;
+  report(theme.select(id));
+}
+
+function openEditor(target?: Theme): void {
+  removed.value = undefined;
+  openedFrom.value = target ? 'edit' : 'add';
+  editing.value = target ? { theme: target } : {};
+}
+
+async function closeEditor(outcome: 'cancelled' | 'added' | 'updated', stored: boolean): Promise<void> {
+  editing.value = undefined;
+  report(stored);
+  await nextTick();
+  if (outcome === 'added') list.value?.focusSelected();
+  else if (openedFrom.value === 'add') list.value?.focusAdd();
+  else selected.value?.focusEdit();
+}
+
+async function remove(): Promise<void> {
+  const current = theme.active;
+  const index = theme.themes.findIndex(({ id }) => id === current.id);
+  report(theme.remove(current.id));
+  removed.value = { theme: current, index };
+  await nextTick();
+  restoreButton.value?.button?.focus();
+}
+
+async function restore(): Promise<void> {
+  if (!removed.value) return;
+  report(theme.restore(removed.value.theme, removed.value.index));
+  removed.value = undefined;
+  await nextTick();
+  list.value?.focusSelected();
+}
+
+async function reset(): Promise<void> {
+  report(theme.reset(theme.active.id));
+  await nextTick();
+  selected.value?.focusCopy();
 }
 </script>
 
 <template>
-  <div class="settings__appearance">
+  <ThemeEditor v-if="editing" :theme="editing.theme" @close="closeEditor" />
+  <div v-else class="settings__appearance">
     <LanguageControl />
     <SettingsGroup :heading="t('Тема')">
-      <RadioGroup
-        variant="card"
-        :aria-label="t('Цветовая тема')"
-        :model-value="theme.themeState.current"
-        @update:model-value="setTheme"
-      >
-        <template #item>
-          <RadioGroupItem
-            v-for="option in THEMES"
-            :key="option.id"
-            :option="{ value: option.id, label: option.label }"
-            variant="card"
-          >
-            <template #preview>
-              <span :class="['settings__theme-preview', `theme--${option.id}`]" aria-hidden="true">
-                <span class="settings__theme-side">
-                  <MascotIcon variant="still" :size="20" />
-                  <span class="settings__theme-line"></span>
-                  <span class="settings__theme-line settings__theme-line--short"></span>
-                </span>
-                <span class="settings__theme-main">
-                  <span class="settings__theme-line settings__theme-line--wide"></span>
-                  <span class="settings__theme-button"></span>
-                </span>
-              </span>
-            </template>
-          </RadioGroupItem>
-        </template>
-      </RadioGroup>
+      <div class="settings__theme">
+        <ThemeList ref="list" @select="select" @add="openEditor()" />
+        <ThemeSelected ref="selected" @edit="openEditor(theme.active)" @remove="remove" @reset="reset" />
+        <div role="status" class="settings__theme-status">
+          <Card v-if="removed" class="settings__theme-removed">
+            <span class="settings__theme-removed-text">{{
+              t('Тема «{name}» удалена', { name: removed.theme.name })
+            }}</span>
+            <Button ref="restoreButton" variant="ghost" size="sm" @click="restore">{{ t('Вернуть') }}</Button>
+          </Card>
+        </div>
+      </div>
     </SettingsGroup>
     <SettingsGroup v-if="appearance.newYearSeason" :heading="t('Новый год')">
       <SettingRow

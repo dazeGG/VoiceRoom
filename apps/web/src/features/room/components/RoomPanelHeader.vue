@@ -52,7 +52,7 @@ function select(tab: string): void {
 </script>
 
 <template>
-  <header class="room-panel-header">
+  <header class="room-panel-header" data-vr-part="chat-header">
     <Tabs
       v-if="showParticipants"
       class="room-panel-header__tabs"

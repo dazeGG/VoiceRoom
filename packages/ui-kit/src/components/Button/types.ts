@@ -9,7 +9,8 @@ export interface ButtonProps {
   disabled?: boolean | undefined;
   scrim?: boolean;
   pill?: boolean;
-  layout?: 'center' | 'start' | 'spaced';
+  /** `tile`: the icon above the label, as tall as the grid cell it sits in. */
+  layout?: 'center' | 'start' | 'spaced' | 'tile';
   wrap?: boolean;
   fill?: boolean;
   busy?: boolean | undefined;

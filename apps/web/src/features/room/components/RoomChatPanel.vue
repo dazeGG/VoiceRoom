@@ -304,6 +304,7 @@ const canReport = computed(() =>
 <template>
   <aside
     class="room-chat-panel"
+    data-vr-part="chat"
     :class="rootClass"
     :aria-label="ariaLabel || t('Панель комнаты')"
     :hidden="hidden"
@@ -361,7 +362,7 @@ const canReport = computed(() =>
             class="room-chat-panel__day"
             :aria-label="day.label"
           >
-            <Separator class="room-chat-panel__day-divider" :aria-label="day.label">
+            <Separator class="room-chat-panel__day-divider" data-vr-part="chat-day" :aria-label="day.label">
               <span class="room-chat-panel__day-label">{{ day.label }}</span>
             </Separator>
             <RoomChatMessageGroup

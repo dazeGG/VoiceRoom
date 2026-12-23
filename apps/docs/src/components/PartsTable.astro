@@ -1,0 +1,25 @@
+---
+import { PART_GROUPS } from '../data/theme-reference';
+
+interface Props {
+  group: (typeof PART_GROUPS)[number]['id'];
+}
+
+const parts = PART_GROUPS.find(({ id }) => id === Astro.props.group)?.parts ?? [];
+---
+
+<table data-reference="parts">
+  <thead>
+    <tr><th scope="col">Имя</th><th scope="col">Что это</th></tr>
+  </thead>
+  <tbody>
+    {
+      parts.map(([name, description]) => (
+        <tr>
+          <td><code>{name}</code></td>
+          <td>{description}</td>
+        </tr>
+      ))
+    }
+  </tbody>
+</table>

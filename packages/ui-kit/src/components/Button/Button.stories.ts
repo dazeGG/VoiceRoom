@@ -27,6 +27,7 @@ const meta = {
           '- Use `md` as the default.',
           '- Use `lg` in dialogs, next to `lg` fields.',
           '- Use `xl` only for a call to action on the landing page and the start screen.',
+          '- `layout="tile"` with `dashed` is the «add» card in a grid of cards: icon above the label, the height of the row.',
           '- `hint` puts a quiet note at the end of a row-like button, such as «Вы покинете «123»» on a call button; it shortens with an ellipsis before the label does.',
           '- During a request set `aria-busy="true"`, replace the icon with a spinner, keep the label in the present tense, and make the button unavailable.'
         ].join('\n')
@@ -64,6 +65,15 @@ export const Dashed: Story = {
   })
 };
 export const Plain: Story = { args: { variant: 'plain' } };
+export const Tile: Story = {
+  args: { variant: 'dashed', layout: 'tile' },
+  render: (args) => ({
+    components: { Button, StoryIcon },
+    setup: () => ({ args }),
+    template:
+      '<div style="display: grid; width: 200px; height: 140px"><Button v-bind="args"><template #icon><StoryIcon name="plus" /></template>Добавить</Button></div>'
+  })
+};
 export const Soft: Story = { args: { variant: 'soft' } };
 export const Highlight: Story = {
   args: { variant: 'highlight', size: 'sm', wrap: true, layout: 'start' },

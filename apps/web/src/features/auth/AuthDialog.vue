@@ -180,6 +180,7 @@ async function restorePendingAccount(): Promise<void> {
 <template>
   <Dialog
     layer="auth"
+    locked
     open
     size="sm"
     :title="copy.title"
