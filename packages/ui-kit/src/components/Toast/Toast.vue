@@ -53,6 +53,7 @@ function dismissFocusedToast(event: KeyboardEvent, id: string): void {
       :key="toast.id"
       v-slot="{ remaining, duration }"
       :class="['ui-toast', `ui-toast--${tone(toast.variant)}`]"
+      data-vr-part="toast"
       :duration="toast.duration ?? defaultDuration"
       type="background"
       open

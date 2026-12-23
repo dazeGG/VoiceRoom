@@ -194,6 +194,7 @@ const closedAndKept = computed(() => props.keepContentMounted && !open.value);
                   'popover__panel--wide': width === 'wide'
                 }
               ]"
+              data-vr-part="popover"
               :data-overlay-id="panelId"
               :role="role"
               :aria-label="ariaLabel || title || undefined"

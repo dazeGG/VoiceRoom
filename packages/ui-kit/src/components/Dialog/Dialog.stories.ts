@@ -16,6 +16,7 @@ const meta = {
         component: [
           'A Reka dialog for a standard window, a raised media viewer or a panel.',
           '',
+          '- Set `locked` on a dialog that user CSS must not restyle (settings, sign-in, passwords, account deletion): it adds `data-vr-locked`, and dialogs opened from inside it inherit the mark.',
           '- Use widths sm 400, md 520 and lg 720, with radius 20.',
           '- In the header, put the title, an optional description, and an IconButton 32 «Закрыть» (Close) on the right.',
           '- Lay the body out as a column with a gap of 16 and padding of 20 and 24.',

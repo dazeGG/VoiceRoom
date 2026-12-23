@@ -43,6 +43,7 @@ defineSlots<{
     >
       <Avatar
         class="participant__avatar"
+        data-vr-part="participant-avatar"
         :name="name"
         :src="avatarSrc"
         :hat="hat"
@@ -54,7 +55,7 @@ defineSlots<{
       </Avatar>
     </HatHint>
   </div>
-  <div class="participant__copy">
+  <div class="participant__copy" data-vr-part="participant-name">
     <h2 class="participant__heading">
       <span class="participant__name"
         ><slot name="name">{{ name }}</slot></span

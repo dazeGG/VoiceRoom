@@ -119,6 +119,7 @@ function onNativeChange(event: Event): void {
     <SelectPortal :to="target">
       <SelectContent
         class="ui-menu ui-select__panel"
+        data-vr-part="menu"
         :class="{ 'ui-select__panel--with-footer': $slots.footer }"
         position="popper"
         loop
@@ -137,6 +138,7 @@ function onNativeChange(event: Event): void {
             v-for="(option, index) in options"
             :key="option.value"
             class="ui-menu__item"
+            data-vr-part="menu-item"
             :class="{ 'ui-select__item--rich': $slots['option-trailing'] }"
             :lang="option.lang"
             :value="toItem(option.value)"

@@ -11,9 +11,11 @@ import { t } from '../../i18n';
 import { useTemplateRef } from 'vue';
 import Button from '../Button/Button.vue';
 import { registerDialogOverlayTarget } from '../Dialog/dialog-overlay-target';
+import { useDialogLock } from '../Dialog/dialog-lock';
 import type { AlertDialogProps } from './types';
 
-withDefaults(defineProps<AlertDialogProps>(), { tone: 'default' });
+const props = withDefaults(defineProps<AlertDialogProps>(), { tone: 'default' });
+const lock = useDialogLock(() => props.locked);
 
 const emit = defineEmits<{ confirm: []; cancel: [] }>();
 registerDialogOverlayTarget(useTemplateRef<HTMLElement>('noticeTarget'));
@@ -26,8 +28,8 @@ function onOpenChange(next: boolean): void {
 <template>
   <AlertDialogRoot :open="open" @update:open="onOpenChange">
     <AlertDialogPortal>
-      <div v-if="open" class="ui-overlay ui-overlay--alert">
-        <AlertDialogContent class="ui-dialog ui-dialog--sm ui-dialog--alert" aria-modal="true">
+      <div v-if="open" class="ui-overlay ui-overlay--alert" data-vr-part="dialog-overlay" :data-vr-locked="lock">
+        <AlertDialogContent class="ui-dialog ui-dialog--sm ui-dialog--alert" data-vr-part="dialog" aria-modal="true">
           <header class="ui-dialog__head">
             <div class="ui-dialog__titles">
               <AlertDialogTitle as="h2" class="ui-dialog__title">{{ title }}</AlertDialogTitle>

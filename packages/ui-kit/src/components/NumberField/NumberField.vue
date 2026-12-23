@@ -34,6 +34,7 @@ function update(next: number | undefined): void {
     :readonly="readonly"
     :allow-invalid="allowInvalid"
     :locale="localeTag(getLocale())"
+    data-vr-part="input"
     :class="['ui-input', `ui-input--${size}`, 'ui-number', $attrs.class]"
     @update:model-value="update"
   >
