@@ -151,7 +151,7 @@ function codeAt(text: string, from: number, start: number): { length: number; ma
 function* themeCodes(text: string): Generator<ThemeCodeMatch> {
   // Require a prefix in prose.
   let candidates = 0;
-  for (const prefix of text.matchAll(new RegExp(`\\bV[\\s-]{0,${MAX_SEPARATORS}}R`, 'gi'))) {
+  for (const prefix of text.matchAll(new RegExp(`(?<![\\da-z])V[\\s-]{0,${MAX_SEPARATORS}}R`, 'gi'))) {
     const { length, match } = codeAt(text, prefix.index, prefix.index + prefix[0].length);
     if (match) yield match;
     // A prefix with too little after it costs next to nothing and does not count.

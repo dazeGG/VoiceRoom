@@ -76,3 +76,42 @@ test.each([
   expect(themeMessage(before + code, null).match?.code).toBe(code);
   expect(performance.now() - started).toBeLessThan(1000);
 });
+
+test.each([
+  `**${code}**`,
+  `__${code}__`,
+  `*${code}*`,
+  `_${code}_`,
+  `~~${code}~~`,
+  `||${code}||`,
+  `***${code}***`,
+  `**(${code})**`,
+  `~~~\n${code}\n~~~`,
+  `> ${code}`,
+  `- ${code}`,
+  `* ${code}`,
+  `1. ${code}`,
+  `> **${code}**`
+])('nothing is left around %j', (text) => {
+  expect(themeMessage(text, null)).toMatchObject({ match: { code }, codeOnly: true });
+  expect(shown(text)).toBe('');
+});
+
+test.each([
+  [`вот **${code}** тут`, 'вот тут'],
+  [`раз\n> ${code}\nдва`, 'раз\nдва'],
+  [`список:\n- ${code}`, 'список:']
+])('the wrapper goes and the words of %j stay', (text, expected) => {
+  expect(shown(text)).toBe(expected);
+});
+
+test.each([
+  [`> ${code} и ещё`, '> и ещё'],
+  [`2 * ${code} * 3`, '2 * * 3'],
+  [`~${code}~`, '~ ~'],
+  [`|${code}|`, '| |'],
+  [`a_${code}_b`, 'a_ _b'],
+  [`**${code}`, '**']
+])('marks that do not wrap only the code stay in %j', (text, expected) => {
+  expect(shown(text)).toBe(expected);
+});

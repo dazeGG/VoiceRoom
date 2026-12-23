@@ -2,6 +2,7 @@
 // the text without it. The message itself is never changed.
 
 import type { RoomMessageContentV1, RoomMessageSegmentV1 } from '@voiceroom/shared/room-message-content';
+import { LIST_ITEM, QUOTE } from '@/shared/chat/chat-markdown';
 import { matchThemeCode, type ThemeCodeMatch } from './theme-code';
 
 export interface ThemeMessage {
@@ -51,13 +52,57 @@ const blank = (char: string) => char === ' ' || char === '\t';
 const space = (char: string) => /\s/.test(char);
 const word = (char: string) => !space(char);
 
-/** Code marks or a bracket before the code, across at most one line break. */
-function openBefore(text: string, start: number): { mark: string; from: number } | null {
+interface Wrapper {
+  mark: string;
+  from: number;
+  /** Brackets, backticks and fences may stand a line away; emphasis only touches. */
+  loose: boolean;
+}
+
+/** A mark or a bracket that may open a pair around what starts at `start`. */
+function openBefore(text: string, start: number): Wrapper | null {
   const lineEnd = text[start - 1] === '\n' ? start - 1 : start;
   const end = runStart(text, lineEnd, blank);
-  if (text[end - 1] === '(') return { mark: '(', from: end - 1 };
-  const from = runStart(text, end, (char) => char === '`');
-  return from < end ? { mark: text.slice(from, end), from } : null;
+  const char = text.charAt(end - 1);
+  if (char === '(') return { mark: char, from: end - 1, loose: true };
+  if (!'`~*_|'.includes(char) || !char) return null;
+  const from = runStart(text, end, (other) => other === char);
+  const mark = text.slice(from, end);
+  if (char === '`' || (char === '~' && mark.length > 2)) return { mark, from, loose: true };
+  // The chat's emphasis, and the pair of bars people hide things with.
+  if (end !== start || ((char === '~' || char === '|') && mark.length !== 2)) return null;
+  return { mark, from, loose: false };
+}
+
+const letter = /[\p{L}\p{N}]/u;
+
+/** Takes in the marks and brackets that wrap nothing but the code, pair by pair. */
+function unwrap(text: string, start: number, end: number): { start: number; end: number } {
+  for (let open = openBefore(text, start); open; open = openBefore(text, start)) {
+    const close = open.mark === '(' ? ')' : open.mark;
+    const after = open.loose ? (/^\n?[ \t]*/.exec(text.slice(end))?.[0] ?? '') : '';
+    const closed = end + after.length + close.length;
+    if (!text.startsWith(close, end + after.length)) break;
+    // Underscores inside a word are part of it.
+    if (open.mark.startsWith('_') && (letter.test(text.charAt(open.from - 1)) || letter.test(text.charAt(closed))))
+      break;
+    start = open.from;
+    end = closed;
+  }
+  return { start, end };
+}
+
+/** A quote or a list line with nothing on it but the code goes with its mark. */
+function wholeLine(text: string, start: number, end: number): { start: number; end: number } {
+  const from = runStart(text, start, (char) => char !== '\n');
+  const to = runEnd(text, end, blank);
+  if (to < text.length && text[to] !== '\n') return { start, end };
+  const head = text.slice(from, start);
+  const marked = [QUOTE, LIST_ITEM].some((mark) => {
+    const found = mark.exec(head);
+    return found !== null && !head.slice(found[0].length).trim();
+  });
+  return marked ? { start: from, end: to } : { start, end };
 }
 
 /** The stretch of the text that goes away with the code, and what takes its place. */
@@ -68,16 +113,8 @@ function cutOf(text: string, code: string): Cut | null {
   // Cutting a code out of an address would break the link.
   if (text.slice(runStart(text, start, word), runEnd(text, start, word)).includes('://')) return null;
 
-  // Code marks and brackets around nothing but the code go with it.
-  const open = openBefore(text, start);
-  if (open) {
-    const close = open.mark === '(' ? ')' : open.mark;
-    const after = /^\n?[ \t]*/.exec(text.slice(end))?.[0] ?? '';
-    if (text.startsWith(close, end + after.length)) {
-      start = open.from;
-      end += after.length + close.length;
-    }
-  }
+  const wrapped = unwrap(text, start, end);
+  ({ start, end } = wholeLine(text, wrapped.start, wrapped.end));
   start = runStart(text, start, blank);
   end = runEnd(text, end, blank);
 
