@@ -18,6 +18,11 @@ description: Руководства по VoiceRoom для пользовател
 - [Не работает звук](/troubleshooting/audio)
 - [Не получается войти в комнату](/troubleshooting/connection)
 
+## Настроить внешний вид
+
+- [Выбрать или сделать свою тему](/appearance/themes)
+- [Изменить интерфейс своим CSS](/appearance/custom-css)
+
 ## Добавить VoiceRoom на сайт
 
 - [Установить голосовой виджет](/widgets/install)

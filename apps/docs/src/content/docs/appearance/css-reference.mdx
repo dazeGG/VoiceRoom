@@ -1,0 +1,94 @@
+---
+title: Части и переменные
+description: Имена, по которым свой CSS находит нужное место в интерфейсе, и переменные цветов, форм и размеров.
+---
+
+import ColorsTable from '../../../components/ColorsTable.astro';
+import OtherVariablesTable from '../../../components/OtherVariablesTable.astro';
+import PartsTable from '../../../components/PartsTable.astro';
+import RoomDiagram from '../../../components/RoomDiagram.astro';
+import StatesTable from '../../../components/StatesTable.astro';
+
+Как писать правила, описано на странице [Свой CSS](/appearance/custom-css).
+
+## Части интерфейса
+
+Часть выбирают так: `[data-vr-part="participant"]`.
+
+<RoomDiagram />
+
+### Весь экран
+
+<PartsTable group="basic" />
+
+### Левая панель
+
+<PartsTable group="sidebar" />
+
+### Главная и друзья
+
+<PartsTable group="home" />
+
+### Комната
+
+<PartsTable group="room" />
+
+### Панель звонка
+
+<PartsTable group="dock" />
+
+### Чат в комнате и личные сообщения
+
+<PartsTable group="chat" />
+
+### Поверх экрана
+
+<PartsTable group="overlay" />
+
+## Состояния
+
+Состояние пишут вместе с частью: `[data-vr-part="participant"][data-vr-state~="muted"]`.
+
+<StatesTable />
+
+## Переменные
+
+Переменная меняет цвет или размер сразу везде, где используется. Для всего приложения пишите её в `:root`, для одной части в правиле этой части:
+
+```css
+:root {
+  --vr-speaking: #4ade80;
+}
+
+[data-vr-part="chat"] {
+  --vr-accent: #ff8fc0;
+}
+```
+
+Переменные не подстраиваются друг под друга. Если меняете `--vr-accent`, задайте тот же цвет в `--vr-speaking` и `--vr-online`, а заодно подберите `--vr-accent-hover` и `--vr-accent-ink`.
+
+Образцы показаны для темы Graphite Volt.
+
+### Фон и слои
+
+<ColorsTable group="layers" />
+
+### Текст и линии
+
+<ColorsTable group="text" />
+
+### Акцент
+
+<ColorsTable group="accent" />
+
+### Статусы и пометки
+
+<ColorsTable group="status" />
+
+### Новогоднее оформление
+
+<ColorsTable group="festive" />
+
+### Форма, шрифты и размеры
+
+<OtherVariablesTable />

@@ -8,7 +8,7 @@ export interface Selection {
 }
 
 // Bump when changing the meaning of a lane, graph edge, group, or proof.
-export const SELECTOR_VERSION = 'pr5-5';
+export const SELECTOR_VERSION = 'pr5-6';
 const voiceSmokeSpecs = {
   'voice-core': ['room-voice'],
   'voice-chat': ['chat-typing', 'manual-chat-polish', 'chat-drafts', 'chat-image-paste'],
@@ -25,7 +25,8 @@ const voiceFeatureSpecs = {
   'voice-localization': ['localization'],
   'voice-desktop-root-boundary': ['desktop-root-boundary'],
   'voice-mic-stall': ['mic-stall'],
-  'voice-new-year-decor': ['new-year-decor']
+  'voice-new-year-decor': ['new-year-decor'],
+  'voice-themes': ['theme-css', 'themes']
 };
 export const VOICE_SPECS: Record<string, string[]> = { ...voiceSmokeSpecs, ...voiceFeatureSpecs };
 type VoiceFixture = 'voice' | 'voice-features';
