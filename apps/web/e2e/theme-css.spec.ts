@@ -20,7 +20,7 @@ test.beforeAll(async () => {
   await server.listen();
   const address = server.httpServer?.address();
   if (!address || typeof address === 'string') throw new Error('Theme CSS test server has no port');
-  origin = 'http://127.0.0.1:' + address.port;
+  origin = `http://127.0.0.1:${address.port}`;
 });
 
 test.afterAll(async () => {
@@ -60,7 +60,7 @@ async function paint(page: Page, css: string): Promise<void> {
       if (typeof theme !== 'object' || !theme || !('applyTheme' in theme) || typeof theme.applyTheme !== 'function') {
         throw new Error('Theme module is missing applyTheme');
       }
-      theme.applyTheme('graphite-ice', undefined, css);
+      Reflect.apply(theme.applyTheme, undefined, ['graphite-ice', undefined, css]);
     },
     { path: themeModule, css }
   );
