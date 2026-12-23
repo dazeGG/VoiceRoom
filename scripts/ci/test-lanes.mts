@@ -120,6 +120,15 @@ const browserOwners = [
     inputs: webInputs('service-worker.')
   },
   {
+    groups: ['voice-themes'],
+    inputs: webInputs(
+      'shared/theme/custom-css',
+      'features/home/components/settings/theme/',
+      'features/home/model/use-theme-editor',
+      'features/home/model/theme-presets'
+    )
+  },
+  {
     groups: ['voice-mic-stall'],
     inputs: [
       'packages/call/src/engine/services/microphone-',

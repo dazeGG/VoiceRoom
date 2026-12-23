@@ -1,0 +1,56 @@
+---
+title: Примеры CSS
+description: Готовые стили для VoiceRoom, которые можно вставить в поле «Свой CSS» и менять под себя.
+---
+
+import { Code } from '@astrojs/starlight/components';
+import CssExamples from '../../../components/CssExamples.astro';
+import { FULL_EXAMPLE } from '../../../data/css-examples';
+
+Скопируйте пример в поле **Свой CSS**: [как это сделать](/appearance/custom-css#первый-стиль). Примеры можно складывать вместе. Если два меняют одно и то же, действует тот, что ниже.
+
+## Цвета
+
+<CssExamples group="colors" />
+
+## Форма и плотность
+
+<CssExamples group="shape" />
+
+## Шрифты
+
+<CssExamples group="fonts" />
+
+## Участники
+
+<CssExamples group="participants" />
+
+## Панель звонка
+
+<CssExamples group="dock" />
+
+## Фон комнаты
+
+<CssExamples group="stage" />
+
+## Чат
+
+<CssExamples group="chat" />
+
+## Левая панель
+
+<CssExamples group="sidebar" />
+
+## Меню, окна и уведомления
+
+<CssExamples group="overlays" />
+
+## Поведение
+
+<CssExamples group="behaviour" />
+
+## Тема целиком
+
+Серые плитки, точки на фоне, панель звонка слева и сообщения в пузырях.
+
+<Code code={FULL_EXAMPLE} lang="css" />

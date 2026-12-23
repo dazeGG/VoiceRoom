@@ -1,0 +1,26 @@
+---
+import { OTHER_VARIABLES } from '../data/theme-reference';
+---
+
+<table data-reference="other">
+  <thead>
+    <tr><th scope="col">Переменная</th><th scope="col">Что меняет</th></tr>
+  </thead>
+  <tbody>
+    {
+      OTHER_VARIABLES.map(([names, change]) => (
+        <tr>
+          <td>
+            {names.map((name, index) => (
+              <>
+                {index > 0 && ' '}
+                <code>{name}</code>
+              </>
+            ))}
+          </td>
+          <td>{change}</td>
+        </tr>
+      ))
+    }
+  </tbody>
+</table>

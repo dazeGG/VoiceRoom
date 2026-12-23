@@ -1,0 +1,27 @@
+---
+import { STATES } from '../data/theme-reference';
+---
+
+<table data-reference="states">
+  <thead>
+    <tr><th scope="col">Состояние</th><th scope="col">У каких частей</th><th scope="col">Когда появляется</th></tr>
+  </thead>
+  <tbody>
+    {
+      STATES.map(([name, parts, when]) => (
+        <tr>
+          <td><code>{name}</code></td>
+          <td>
+            {parts.map((part, index) => (
+              <>
+                {index > 0 && ', '}
+                <code>{part}</code>
+              </>
+            ))}
+          </td>
+          <td>{when}</td>
+        </tr>
+      ))
+    }
+  </tbody>
+</table>
