@@ -11,15 +11,10 @@ const props = defineProps<{ current: LegalDocument }>();
 
 const title = computed(() => LEGAL_DOCUMENTS.find((document) => document.id === props.current)?.title ?? '');
 
-// Svelte: <svelte:head>. The page sets the tab title and the browser colour while it is shown.
 let previousTitle = document.title;
-const themeColor = document.createElement('meta');
-themeColor.name = 'theme-color';
-themeColor.content = '#131416';
 
 onMounted(() => {
   previousTitle = document.title;
-  document.head.append(themeColor);
 });
 
 watchEffect(() => {
@@ -27,7 +22,6 @@ watchEffect(() => {
 });
 
 onBeforeUnmount(() => {
-  themeColor.remove();
   document.title = previousTitle;
 });
 </script>

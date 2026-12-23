@@ -1,0 +1,227 @@
+import { createPinia, setActivePinia } from 'pinia';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import {
+  DEFAULT_THEME,
+  THEMES_STORAGE_KEY,
+  THEME_STORAGE_KEY,
+  useThemeStore,
+  type ThemeDraft
+} from '@/shared/theme/theme.store';
+
+const sunset: ThemeDraft = {
+  name: 'Sunset',
+  seed: { accent: '#ff9e6d', background: '#1d1222', radius: 14, overrides: {} },
+  css: 'body { color: red; }'
+};
+const root = document.documentElement;
+const cleanups: (() => void)[] = [];
+
+function startStore() {
+  const store = useThemeStore(createPinia());
+  const stop = store.initTheme();
+  cleanups.push(() => {
+    stop();
+    store.$dispose();
+  });
+  return store;
+}
+
+function themeMeta() {
+  const meta = document.createElement('meta');
+  meta.name = 'theme-color';
+  meta.content = '#131416';
+  document.head.append(meta);
+  cleanups.push(() => meta.remove());
+  return meta;
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  setActivePinia(createPinia());
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  useThemeStore().select(DEFAULT_THEME);
+  for (const cleanup of cleanups.splice(0)) cleanup();
+  root.classList.remove('theme--graphite-volt');
+  localStorage.clear();
+});
+
+test('standard themes use their class and the existing browser color', () => {
+  const meta = themeMeta();
+  const store = startStore();
+  const before = document.styleSheets.length;
+  expect(store.themes.map(({ name }) => name)).toEqual(['Graphite Volt', 'Graphite Ice', 'Graphite Coral']);
+  expect(store.select('graphite-ice')).toBe(true);
+  expect(root.classList.contains('theme--graphite-ice')).toBe(true);
+  expect(root.classList.contains('theme--graphite-volt')).toBe(false);
+  expect(document.styleSheets).toHaveLength(before);
+  expect(meta.content).toBe('#131416');
+});
+
+test('persists custom themes and restores the active choice in a fresh store', () => {
+  const store = startStore();
+  const meta = themeMeta();
+  expect(store.add(sunset)).toBe(true);
+  const own = store.active;
+  expect(own).toMatchObject({ ...sunset, standard: false });
+  expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe(own.id);
+  const stored: unknown = JSON.parse(localStorage.getItem(THEMES_STORAGE_KEY) ?? 'null');
+  expect(stored).toEqual([own]);
+
+  const reloaded = startStore();
+  expect(reloaded.themes).toHaveLength(4);
+  expect(reloaded.active).toEqual(own);
+  expect(root.classList.contains('theme--graphite-volt')).toBe(true);
+  expect(root.getAttribute('style')).toBeNull();
+  expect(getComputedStyle(root).getPropertyValue('--vr-bg')).toBe(sunset.seed.background);
+  expect(getComputedStyle(document.body).color).not.toBe('rgb(255, 0, 0)');
+  expect(meta.content).toBe(sunset.seed.background);
+});
+
+test.each([
+  '{',
+  '{"themes":[]}',
+  '[{"id":"foreign","name":"Foreign","css":"","seed":{"accent":"red"}}]',
+  '[{"id":"foreign","name":"Foreign","css":"","seed":{"accent":"#ff9e6d","background":"#1d1222","radius":16,"overrides":{}}}]',
+  '[{"id":"foreign","name":"Foreign","css":"","seed":{"accent":"#ff9e6d","background":"#1d1222","radius":10,"overrides":{"extra":"#ffffff"}}}]'
+])('falls back to the standard themes when saved data is invalid', (data) => {
+  localStorage.setItem(THEMES_STORAGE_KEY, data);
+  localStorage.setItem(THEME_STORAGE_KEY, 'foreign');
+  const store = startStore();
+  expect(store.themes).toHaveLength(3);
+  expect(store.active.id).toBe(DEFAULT_THEME);
+});
+
+test('keeps edits and selections usable when localStorage refuses writes', () => {
+  const store = startStore();
+  const denied = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('Quota unavailable', 'QuotaExceededError');
+  });
+  expect(store.add(sunset)).toBe(false);
+  const own = store.active;
+  expect(own.name).toBe('Sunset');
+  expect(getComputedStyle(root).getPropertyValue('--vr-bg')).toBe(sunset.seed.background);
+  expect(store.select('graphite-coral')).toBe(false);
+  expect(store.active.id).toBe('graphite-coral');
+  expect(store.select(own.id)).toBe(false);
+  denied.mockRestore();
+  expect(store.select(own.id)).toBe(true);
+  expect(startStore().active).toEqual(own);
+});
+
+test('handles denied reads at startup', () => {
+  vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+    throw new DOMException('Storage unavailable', 'SecurityError');
+  });
+  expect(startStore().active.id).toBe(DEFAULT_THEME);
+});
+
+test('reloads selection and custom definitions on a localStorage event', () => {
+  const store = startStore();
+  localStorage.setItem(THEMES_STORAGE_KEY, JSON.stringify([{ ...sunset, id: 'sunset-from-other-tab' }]));
+  localStorage.setItem(THEME_STORAGE_KEY, 'sunset-from-other-tab');
+  window.dispatchEvent(new StorageEvent('storage', { storageArea: sessionStorage, key: THEME_STORAGE_KEY }));
+  expect(store.active.id).toBe(DEFAULT_THEME);
+
+  window.dispatchEvent(new StorageEvent('storage', { storageArea: localStorage, key: THEME_STORAGE_KEY }));
+  expect(store.active.name).toBe('Sunset');
+  expect(getComputedStyle(root).getPropertyValue('--vr-bg')).toBe(sunset.seed.background);
+  localStorage.clear();
+  window.dispatchEvent(new StorageEvent('storage', { storageArea: localStorage }));
+  expect(store.active.id).toBe(DEFAULT_THEME);
+  expect(store.themes).toHaveLength(3);
+});
+
+test('edits a standard theme in place and resets it to class-only colors', () => {
+  const store = startStore();
+  const meta = themeMeta();
+  const before = document.styleSheets.length;
+  expect(store.select('graphite-ice')).toBe(true);
+  expect(store.update('graphite-ice', sunset)).toBe(true);
+  expect(store.isChanged('graphite-ice')).toBe(true);
+  expect(store.active).toMatchObject({ ...sunset, id: 'graphite-ice', standard: true });
+  expect(store.themes).toHaveLength(3);
+  expect(root.classList.contains('theme--graphite-volt')).toBe(true);
+  expect(document.styleSheets).toHaveLength(before + 1);
+  expect(meta.content).toBe('#1d1222');
+  expect(store.remove('graphite-ice')).toBe(false);
+
+  expect(store.reset('graphite-ice')).toBe(true);
+  expect(store.isChanged('graphite-ice')).toBe(false);
+  expect(store.active.name).toBe('Graphite Ice');
+  expect(root.classList.contains('theme--graphite-ice')).toBe(true);
+  expect(document.styleSheets).toHaveLength(before);
+  expect(meta.content).toBe('#131416');
+  expect(localStorage.getItem(THEMES_STORAGE_KEY)).toBe('[]');
+});
+
+test('restores a removed theme at its original position and activates it', () => {
+  const store = startStore();
+  store.add(sunset);
+  const removed = store.active;
+  store.add({ ...sunset, name: 'Another sunset' });
+  store.select(removed.id);
+  const originalIndex = store.themes.indexOf(removed);
+  expect(store.remove(removed.id)).toBe(true);
+  expect(store.active.id).toBe(DEFAULT_THEME);
+  expect(store.themes).not.toContainEqual(removed);
+  expect(store.restore(removed, originalIndex)).toBe(true);
+  expect(store.themes[originalIndex]).toEqual(removed);
+  expect(store.active).toEqual(removed);
+  expect(store.restore(removed, originalIndex)).toBe(false);
+});
+
+test('previews repeatedly in one sheet without persisting or reporting to the desktop', () => {
+  const setTheme = vi.fn(async () => ({}));
+  Object.defineProperty(window, 'voiceRoomDesktopAppIcon', { configurable: true, value: { setTheme } });
+  cleanups.push(() => Reflect.deleteProperty(window, 'voiceRoomDesktopAppIcon'));
+  const store = startStore();
+  const meta = themeMeta();
+  const before = document.styleSheets.length;
+  store.select('graphite-ice');
+  setTheme.mockClear();
+
+  store.preview(sunset.seed, sunset.css);
+  expect(store.active.id).toBe('graphite-ice');
+  expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('graphite-ice');
+  expect(localStorage.getItem(THEMES_STORAGE_KEY)).toBeNull();
+  expect(document.styleSheets).toHaveLength(before + 1);
+  expect(meta.content).toBe(sunset.seed.background);
+  store.preview({ ...sunset.seed, overrides: { bg: '#050314' } });
+  expect(document.styleSheets).toHaveLength(before + 1);
+  expect(meta.content).toBe('#050314');
+
+  store.clearPreview();
+  expect(document.styleSheets).toHaveLength(before);
+  expect(root.classList.contains('theme--graphite-ice')).toBe(true);
+  expect(meta.content).toBe('#131416');
+  expect(setTheme).not.toHaveBeenCalled();
+  store.add(sunset);
+  expect(setTheme).toHaveBeenLastCalledWith('graphite-coral');
+});
+
+test('updates and removes only its own constructable stylesheet', () => {
+  class ConstructableSheet extends CSSStyleSheet {
+    replaceSync(css: string): void {
+      while (this.cssRules.length) this.deleteRule(0);
+      this.insertRule(css);
+    }
+  }
+  vi.stubGlobal('CSSStyleSheet', ConstructableSheet);
+  const other = new ConstructableSheet();
+  Object.defineProperty(document, 'adoptedStyleSheets', { configurable: true, writable: true, value: [other] });
+  cleanups.push(() => Reflect.deleteProperty(document, 'adoptedStyleSheets'));
+
+  const store = startStore();
+  store.preview(sunset.seed);
+  const own = document.adoptedStyleSheets[1];
+  expect(document.adoptedStyleSheets).toEqual([other, own]);
+  expect(own?.cssRules[0]?.cssText).toContain('--vr-bg: #1d1222');
+  store.preview({ ...sunset.seed, overrides: { bg: '#050314' } });
+  expect(document.adoptedStyleSheets[1]).toBe(own);
+  expect(own?.cssRules[0]?.cssText).toContain('--vr-bg: #050314');
+  store.clearPreview();
+  expect(document.adoptedStyleSheets).toEqual([other]);
+});
