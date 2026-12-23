@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import {
   ACCENT_RANGE,
   BACKGROUND_RANGE,
+  OVERRIDE_RANGES,
   THEME_COLOR_KEYS,
   fitColor,
   type ThemeSeed
@@ -14,7 +15,7 @@ const sunset: ThemeSeed = { accent: '#ff9e6d', background: '#1d1222', radius: 14
 test.each([
   [ice, 'VR-2S32M-CVAZE-30D1W'],
   [sunset, 'VR-21K5W-ZYF6T-78J48'],
-  [{ ...ice, overrides: { line: '#cfd4e0', warning: '#ffe02a' } }, 'VR-3GY5N-CVAZE-30D1W-41SZA-E1ZZ0-58']
+  [{ ...ice, overrides: { line: '#445566', warning: '#ffe02a' } }, 'VR-2HBCN-CVAZE-30D1W-418HA-PDZZ0-58']
 ] as const)('agrees with the reference theme code', (seed, code) => {
   expect(encodeTheme(seed)).toBe(code);
   expect(decodeTheme(code)).toEqual({ ok: true, seed });
@@ -40,20 +41,21 @@ test('round-trips 1000 reproducible seeds and sparse override masks', () => {
       overrides: {}
     };
     for (const key of THEME_COLOR_KEYS) {
-      if ((random() >>> 16) % 3 === 0) seed.overrides[key] = color();
+      if ((random() >>> 16) % 3 === 0) seed.overrides[key] = fitColor(color(), OVERRIDE_RANGES[key]);
     }
     expect(decodeTheme(encodeTheme(seed))).toEqual({ ok: true, seed });
   }
 });
 
-test('fits imported accent and background but preserves full-range overrides', () => {
+test('fits every imported color into its range', () => {
   const outside: ThemeSeed = { accent: '#222222', background: '#ff0000', radius: 0, overrides: { text: '#000000' } };
   expect(decodeTheme(encodeTheme(outside))).toEqual({
     ok: true,
     seed: {
       ...outside,
       accent: fitColor(outside.accent, ACCENT_RANGE),
-      background: fitColor(outside.background, BACKGROUND_RANGE)
+      background: fitColor(outside.background, BACKGROUND_RANGE),
+      overrides: { text: fitColor('#000000', OVERRIDE_RANGES.text) }
     }
   });
 });

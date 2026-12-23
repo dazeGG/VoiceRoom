@@ -1,10 +1,8 @@
 import { isRecord } from '@voiceroom/shared/guards';
 import {
-  ACCENT_RANGE,
-  BACKGROUND_RANGE,
   GRAPHITE_BACKGROUND,
   THEME_COLOR_KEYS,
-  fitColor,
+  fitSeed,
   toOklch,
   type ThemeSeed
 } from '@voiceroom/ui-kit/theme-colors';
@@ -82,14 +80,9 @@ export function readSeed(value: unknown): ThemeSeed | undefined {
     // A colour a newer version added: this one has nothing to paint with it.
     if (knownKey === undefined) continue;
     if (!isHex(color)) return undefined;
-    colors[knownKey] = color.toLowerCase();
+    colors[knownKey] = color;
   }
-  return {
-    accent: fitColor(accent, ACCENT_RANGE),
-    background: fitColor(background, BACKGROUND_RANGE),
-    radius,
-    overrides: colors
-  };
+  return fitSeed({ accent, background, radius, overrides: colors });
 }
 
 export function readTheme(value: unknown): Theme | undefined {
