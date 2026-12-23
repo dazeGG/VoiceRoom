@@ -6,7 +6,7 @@ import { useHatSectionStore } from '@/entities/hats/hat-section.store';
 import AppBenefitsModal from '@/shared/components/AppBenefitsModal.vue';
 import type { AccountPrompts, SecurityHighlight } from '../model/use-account-prompts';
 import type { ToastOptions } from '../model/toasts.store';
-import { WHATS_NEW_SLIDES } from '../model/whats-new';
+import { WHATS_NEW_SLIDES, type WhatsNewAction } from '../model/whats-new';
 import LoginAlertDialog from './LoginAlertDialog.vue';
 import NewYear2027Dialog from './NewYear2027Dialog.vue';
 import SettingsModal from './SettingsModal.vue';
@@ -28,6 +28,11 @@ const emit = defineEmits<{ toast: [message: string, options?: ToastOptions]; log
 
 onMounted(() => window.addEventListener('storage', props.prompts.syncNewYearSeen));
 onUnmounted(() => window.removeEventListener('storage', props.prompts.syncNewYearSeen));
+
+function openWhatsNew(action: WhatsNewAction): void {
+  if (action === 'themes') props.prompts.openAppearanceSettings();
+  else hatSection.request();
+}
 
 function chooseNewYearHat(): void {
   props.prompts.openSettings();
@@ -59,7 +64,7 @@ function chooseNewYearHat(): void {
     v-if="WHATS_NEW_SLIDES"
     :slides="WHATS_NEW_SLIDES"
     :paused="prompts.loginAlertOpen.value || prompts.newYearOpen.value"
-    @act="hatSection.request"
+    @act="openWhatsNew"
     @open-change="(open: boolean) => (whatsNewOpen = open)"
   />
   <NewYear2027Dialog

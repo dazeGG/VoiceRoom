@@ -97,3 +97,25 @@ test.each([
   await settle();
   expect(shown()).toEqual(expected);
 });
+
+test('two texts are two sheets in the given order, and a repaint keeps the order', async () => {
+  const { applyTheme } = await load();
+  applyTheme('graphite-ice', undefined, cssA, cssB);
+  await settle();
+  expect(shown()).toEqual([cssA, cssB]);
+  applyTheme('graphite-coral', undefined, cssB, cssA);
+  expect(shown()).toEqual([cssB, cssA]);
+  applyTheme('graphite-coral', undefined, cssA);
+  expect(shown()).toEqual([cssA]);
+  applyTheme('graphite-coral');
+  expect(shown()).toEqual([]);
+});
+
+test('stored global CSS has its compiler before the first paint, whatever the theme', async () => {
+  localStorage.setItem('voiceroom.css', cssB);
+  const themes = await freshImport(() => import('@/shared/theme/theme.store'));
+  await themes.preloadThemeCss();
+  const stop = themes.useThemeStore().initTheme();
+  expect(shown()).toEqual([cssB]);
+  stop();
+});

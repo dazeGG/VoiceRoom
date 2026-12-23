@@ -1,7 +1,7 @@
 // The theme list and editor in «Внешний вид», driven as a person would.
 import { fireEvent, screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
-import { GRAPHITE_BACKGROUND, tintBackground, type ThemeSeed } from '@voiceroom/ui-kit/theme-colors';
+import { GRAPHITE_BACKGROUND, tintBackground, toOklch, type ThemeSeed } from '@voiceroom/ui-kit/theme-colors';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import AppearanceSettings from '@/features/home/components/settings/AppearanceSettings.vue';
 import SettingsDialog from '@/features/home/components/settings/SettingsDialog.vue';
@@ -28,6 +28,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  useThemeStore().setGlobalCss('');
   useThemeStore().select(DEFAULT_THEME);
   localStorage.clear();
 });
@@ -243,7 +244,8 @@ test('every colour can be set by hand and returned to auto', async () => {
 
   await userEvent.click(screen.getByRole('button', { name: /^Опасное действие: / }));
   const hex = await screen.findByRole('textbox', { name: 'Код цвета' });
-  await fireEvent.update(hex, '#112233');
+  // A red dark enough to lose the white text on it is out of reach.
+  await fireEvent.update(hex, '#c03030');
   await userEvent.click(screen.getByRole('button', { name: /^Опасное действие: / }));
   expect(screen.getByRole('button', { name: 'Все цвета Изменено: 1' })).toBeTruthy();
   expect(screen.getAllByText('Авто')).toHaveLength(11);
@@ -627,4 +629,69 @@ test('in safe mode opening the editor keeps the standard look until something ch
     sessionStorage.clear();
     store.leaveSafeMode();
   }
+});
+
+test.each([
+  ['Фон', '#ffffff'],
+  ['Карточки', '#ffffff'],
+  ['Основной текст', '#000000']
+])('«%s» cannot be set to %s: a theme stays dark and readable', async (label, typed) => {
+  const { store } = await show();
+  await press('Добавить');
+  await press('Все цвета');
+  const swatch = screen.getAllByRole('button', { name: new RegExp(`^${label}: `) }).at(-1);
+  if (!swatch) throw new Error(`No swatch for ${label}`);
+  await userEvent.click(swatch);
+  await fireEvent.update(await screen.findByRole('textbox', { name: 'Код цвета' }), typed);
+  await userEvent.click(swatch);
+  await press('Добавить');
+  const [color] = Object.values(store.active.seed.overrides);
+  const { l } = toOklch(color ?? typed);
+  if (typed === '#ffffff') expect(l).toBeLessThan(0.31);
+  else expect(l).toBeGreaterThan(0.84);
+});
+
+const GLOBAL = 'Свой CSS для всех тем';
+const globalField = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: GLOBAL });
+
+test('CSS for all themes is kept as it is typed and stays when the theme changes', async () => {
+  const { view, store } = await show();
+  await press(GLOBAL);
+  await fireEvent.update(globalField(), 'body {}');
+  await vi.waitFor(() => expect(store.globalCss).toBe('body {}'));
+  await userEvent.click(radio(/Coral/));
+  expect(store.active.css).toBe('');
+  expect(store.globalCss).toBe('body {}');
+  expect(button(`${GLOBAL} Включён`)).toBeTruthy();
+
+  // Leaving before the pause after typing is over loses nothing.
+  await fireEvent.update(globalField(), 'body { color: red }');
+  view.unmount();
+  expect(store.globalCss).toBe('body { color: red }');
+});
+
+test('too much CSS for all themes is reported and the saved text stays', async () => {
+  const { view, store } = await show();
+  store.setGlobalCss('body {}');
+  await settle();
+  await press(GLOBAL + ' Включён');
+  await fireEvent.update(globalField(), 'я'.repeat(500_001));
+  expect(screen.getByText('Не удалось сохранить CSS, он больше 1 МБ')).toBeTruthy();
+  view.unmount();
+  expect(store.globalCss).toBe('body {}');
+});
+
+test('in safe mode the CSS for all themes can be fixed and switched back on', async () => {
+  const { store } = await show();
+  const stop = store.initTheme();
+  store.setGlobalCss('body {}');
+  await userEvent.keyboard('{Control>}{Alt>}{Shift>}[KeyT]{/Shift}{/Alt}{/Control}');
+  expect(store.safeMode).toBe(true);
+  await settle();
+  await press(GLOBAL + ' Отключён');
+  await fireEvent.update(globalField(), 'body { color: red }');
+  await press('Включить');
+  expect(store.safeMode).toBe(false);
+  expect(screen.queryByRole('button', { name: 'Включить' })).toBeNull();
+  stop();
 });

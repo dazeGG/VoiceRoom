@@ -8,6 +8,7 @@ import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { t } from '@/shared/i18n';
 import LanguageControl from '@/shared/i18n/LanguageControl.vue';
 import { useThemeStore, type Theme } from '@/shared/theme/theme.store';
+import GlobalCss from './theme/GlobalCss.vue';
 import ThemeEditor from './theme/ThemeEditor.vue';
 import ThemeList from './theme/ThemeList.vue';
 import ThemeSelected from './theme/ThemeSelected.vue';
@@ -105,6 +106,7 @@ async function reset(): Promise<void> {
             <Button ref="restoreButton" variant="ghost" size="sm" @click="restore">{{ t('Вернуть') }}</Button>
           </Card>
         </div>
+        <GlobalCss />
       </div>
     </SettingsGroup>
     <SettingsGroup v-if="appearance.newYearSeason" :heading="t('Новый год')">

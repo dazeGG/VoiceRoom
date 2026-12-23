@@ -125,7 +125,7 @@ onMounted(() => {
     theme.initTheme((enabled) => {
       if (safeModeToast) toasts.dismissToast(safeModeToast);
       safeModeToast = enabled
-        ? toasts.pushToast(t('Своя тема отключена до следующего запуска'), {
+        ? toasts.pushToast(t('Своя тема и CSS отключены до следующего запуска'), {
             actions: [{ label: t('Включить'), onClick: theme.leaveSafeMode }]
           })
         : undefined;

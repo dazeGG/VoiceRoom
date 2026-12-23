@@ -114,7 +114,8 @@ test('the holiday announcement opens at the first event visit and stays dismisse
 
     await renderLobby();
     expect(screen.queryByRole('dialog', { name: newYearTitle })).toBeNull();
-    expect(calls.some(({ url }) => url.startsWith('/api/auth/whats-new'))).toBe(false);
+    // Closing the holiday announcement says nothing about the release story.
+    expect(calls.some(({ url }) => url === '/api/auth/whats-new/seen')).toBe(false);
   } finally {
     vi.useRealTimers();
   }

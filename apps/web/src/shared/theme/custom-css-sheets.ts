@@ -191,28 +191,30 @@ const containment = `${underDialogs} { --vr-under-dialogs: 1 !important; }
 ${underDialogs} #app { isolation: isolate !important; z-index: 0 !important; transition: none !important; }
 ${underDialogs}::before, ${underDialogs}::after, ${underDialogs} body::before, ${underDialogs} body::after { z-index: 0 !important; transition: none !important; }`;
 
-let text = '';
-let userSheet: CSSStyleSheet | undefined;
+/** What is compiled now, by its text: only a changed one is compiled again. */
+let compiled = new Map<string, CSSStyleSheet | undefined>();
+let userSheets: CSSStyleSheet[] = [];
 let rootGuardSheet: CSSStyleSheet | undefined;
 let guardSheet: CSSStyleSheet | undefined;
 
 export function detachCustomCss(): void {
-  if (!userSheet || !document.adoptedStyleSheets.includes(userSheet)) return;
+  if (!userSheets.length) return;
   document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
-    (sheet) => sheet !== userSheet && sheet !== guardSheet && sheet !== rootGuardSheet
+    (sheet) => !userSheets.includes(sheet) && sheet !== guardSheet && sheet !== rootGuardSheet
   );
 }
 
 /**
- * Adds the CSS over the current theme: at once when the compiler is here,
- * otherwise when it arrives, unless another paint came first. `failed` tells the
- * caller that the CSS of this paint is still missing.
+ * Adds the CSS over the current theme, in the given order: at once when the
+ * compiler is here, otherwise when it arrives, unless another paint came first.
+ * `failed` tells the caller that the CSS of this paint is still missing.
  */
-export function attachCustomCss(css: string, failed: () => void): void {
+export function attachCustomCss(texts: readonly string[], failed: () => void): void {
   const request = ++latest;
-  if (!css) {
-    text = '';
-    userSheet = undefined;
+  const css = texts.filter(Boolean);
+  if (!css.length) {
+    compiled = new Map();
+    userSheets = [];
     rootGuardSheet = undefined;
     guardSheet = undefined;
     return;
@@ -228,13 +230,17 @@ export function attachCustomCss(css: string, failed: () => void): void {
   });
 }
 
-function attach({ compileCustomCss, readAppCssNames }: Compiler, css: string): void {
-  if (css !== text) {
-    text = css;
-    const result = compileCustomCss(css);
-    userSheet = result.ok ? result.sheet : undefined;
+function attach({ compileCustomCss, readAppCssNames }: Compiler, css: readonly string[]): void {
+  const next: typeof compiled = new Map();
+  // Each text is a sheet of its own: an unclosed bracket in one must not swallow the next.
+  for (const text of css) {
+    if (next.has(text)) continue;
+    const result = compiled.has(text) ? undefined : compileCustomCss(text);
+    next.set(text, result ? (result.ok ? result.sheet : undefined) : compiled.get(text));
   }
-  if (!userSheet) return;
+  compiled = next;
+  userSheets = css.flatMap((text) => compiled.get(text) ?? []);
+  if (!userSheets.length) return;
 
   const root = getComputedStyle(document.documentElement);
   const body = getComputedStyle(document.body);
@@ -267,5 +273,5 @@ function attach({ compileCustomCss, readAppCssNames }: Compiler, css: string): v
   // in an anonymous layer before every user layer so their priorities cannot override it.
   rootGuardSheet.replaceSync(`@layer { :root { font-size: ${root.fontSize} !important; }\n${containment} }`);
   guardSheet.replaceSync(`:where([data-vr-locked]) { ${reset} }`);
-  document.adoptedStyleSheets = [...document.adoptedStyleSheets, rootGuardSheet, userSheet, guardSheet];
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, rootGuardSheet, ...userSheets, guardSheet];
 }
