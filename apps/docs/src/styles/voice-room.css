@@ -65,6 +65,10 @@
   gap: 0.5rem;
 }
 
+.vr-diagram__tiles .vr-diagram__box {
+  min-height: 2.5rem;
+}
+
 .vr-diagram__dock {
   align-self: center;
   padding-inline: 2rem;

@@ -286,7 +286,7 @@ export const EXAMPLE_GROUPS: readonly ExampleGroup[] = [
         css: `[data-vr-part="stage"] {
   background: url("data:image/webp;base64,…") center / cover;
 }`,
-        note: 'Как вставить картинку, написано в разделе «Свой CSS».'
+        note: 'Как вставить картинку, написано на странице «Свой CSS».'
       }
     ]
   },
