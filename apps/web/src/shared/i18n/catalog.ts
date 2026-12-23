@@ -2194,7 +2194,8 @@ export const english = {
   'Насыщенность {saturation} %, светлота {lightness} %': 'Saturation {saturation}%, lightness {lightness}%',
   Оттенок: 'Hue',
   'Код цвета': 'Colour code',
-  '{label}: {value}': '{label}: {value}'
+  '{label}: {value}': '{label}: {value}',
+  'Граница на {position} %': 'Divider at {position}%'
 };
 
 export type MessageKey = keyof typeof english;
@@ -4435,7 +4436,8 @@ export const french: Record<MessageKey, string> = {
   'Насыщенность {saturation} %, светлота {lightness} %': 'Saturation {saturation} %, luminosité {lightness} %',
   Оттенок: 'Teinte',
   'Код цвета': 'Code couleur',
-  '{label}: {value}': '{label} : {value}'
+  '{label}: {value}': '{label} : {value}',
+  'Граница на {position} %': 'Séparation à {position} %'
 };
 
 /** Context-specific keys retain the original compact Russian button copy. */
