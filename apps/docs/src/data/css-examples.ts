@@ -62,7 +62,8 @@ export const EXAMPLE_GROUPS: readonly ExampleGroup[] = [
   --radius-16: 0;
   --radius-20: 0;
   --radius-24: 0;
-}`
+}`,
+        note: 'Аватары, счётчики и переключатели остаются круглыми.'
       },
       {
         title: 'Плотный интерфейс',
@@ -128,11 +129,12 @@ export const EXAMPLE_GROUPS: readonly ExampleGroup[] = [
         title: 'Пульсирующая рамка',
         css: `@keyframes speaking-pulse {
   50% {
-    box-shadow: inset 0 0 0 5px var(--vr-speaking);
+    outline-width: 5px;
   }
 }
 
 [data-vr-part="participant"][data-vr-state~="speaking"] {
+  outline: 1px solid var(--vr-speaking);
   animation: speaking-pulse 1.2s ease-in-out infinite;
 }`
       },
@@ -153,7 +155,8 @@ export const EXAMPLE_GROUPS: readonly ExampleGroup[] = [
         css: `[data-vr-part="participant-avatar"],
 [data-vr-part="message-avatar"] {
   border-radius: 22%;
-}`
+}`,
+        note: 'Меняет аватары на плитках и в чате.'
       },
       {
         title: 'Имя по центру плитки снизу',
@@ -185,9 +188,9 @@ export const EXAMPLE_GROUPS: readonly ExampleGroup[] = [
       {
         title: 'Выделить себя',
         css: `[data-vr-part="participant"][data-vr-state~="self"] {
-  outline: 2px dashed var(--vr-text-3);
-  outline-offset: -8px;
-}`
+  border: 2px dashed var(--vr-text);
+}`,
+        note: 'Пунктирная рамка вокруг вашей плитки.'
       }
     ]
   },
@@ -204,16 +207,29 @@ export const EXAMPLE_GROUPS: readonly ExampleGroup[] = [
       },
       {
         title: 'Панель слева, столбиком',
-        css: `[data-vr-part="dock-area"] {
-  inset: 0 auto 0 16px;
-  align-items: center;
-  padding: 0;
-}
+        css: `/* Только в широком окне: в узком чат закрыл бы панель */
+@media (min-width: 1101px) {
+  /* Даём панели всю высоту области участников и место слева от плиток */
+  [data-vr-part="stage"] :has(> [data-vr-part="dock-area"]) {
+    position: static;
+  }
 
-[data-vr-part="dock"] {
-  flex-direction: column;
-  flex-wrap: nowrap;
-}`
+  [data-vr-part="stage"]:has([data-vr-part="dock-area"]) {
+    padding: 20px 20px 20px 96px;
+  }
+
+  [data-vr-part="dock-area"] {
+    inset: 0 auto 0 16px;
+    align-items: center;
+    padding: 0;
+  }
+
+  [data-vr-part="dock-area"] [data-vr-part="dock"] {
+    flex-direction: column;
+    flex-wrap: nowrap;
+  }
+}`,
+        note: 'Действует в окне шире 1100 пикселей.'
       },
       {
         title: 'Кнопки без подложки',
@@ -237,11 +253,12 @@ export const EXAMPLE_GROUPS: readonly ExampleGroup[] = [
 }`
       },
       {
-        title: 'Выключенный микрофон ярко-красный',
+        title: 'Выключенные кнопки ярко-красные',
         css: `[data-vr-part="dock-button"][data-vr-state~="muted"] {
   background: var(--vr-danger);
   color: #fff;
-}`
+}`,
+        note: 'Микрофон, звук и камера в панели звонка.'
       }
     ]
   },
@@ -323,12 +340,16 @@ export const EXAMPLE_GROUPS: readonly ExampleGroup[] = [
         title: 'Широкий чат',
         css: `:root {
   --room-panel-width: 460px;
-}`
+}`,
+        note: 'Меняет ширину чата в комнате на компьютере.'
       },
       {
         title: 'Круглое поле ввода',
-        css: `[data-vr-part="composer-input"] {
-  padding-inline: 18px;
+        css: `[data-vr-part="composer"] div:has([data-vr-part="composer-input"]) {
+  border-radius: 24px;
+}
+
+[data-vr-part="composer-send"] {
   border-radius: 999px;
 }`
       },
@@ -392,6 +413,12 @@ export const EXAMPLE_GROUPS: readonly ExampleGroup[] = [
       {
         title: 'Уведомления цветом акцента',
         css: `[data-vr-part="toast"] {
+  --vr-info: var(--vr-accent-ink);
+  --vr-success: var(--vr-accent-ink);
+  --vr-warning: var(--vr-accent-ink);
+  --vr-danger: var(--vr-accent-ink);
+  --vr-text-2: var(--vr-accent-ink);
+  --vr-text-muted: var(--vr-accent-ink);
   background: var(--vr-accent);
   color: var(--vr-accent-ink);
 }`
@@ -411,12 +438,13 @@ export const EXAMPLE_GROUPS: readonly ExampleGroup[] = [
 }`
       },
       {
-        title: 'Только в узком окне',
+        title: 'Узкий чат в небольшом окне',
         css: `@media (max-width: 1100px) {
-  [data-vr-part="sidebar"] {
-    display: none;
+  :root {
+    --room-panel-width: 280px;
   }
-}`
+}`,
+        note: 'Действует, когда окно не шире 1100 пикселей.'
       },
       {
         title: 'Курсор-прицел',
@@ -447,15 +475,27 @@ export const FULL_EXAMPLE = `:root {
   opacity: 0.55;
 }
 
-[data-vr-part="dock-area"] {
-  inset: 0 auto 0 16px;
-  align-items: center;
-  padding: 0;
-}
+/* Только в широком окне: в узком чат закрыл бы панель */
+@media (min-width: 1101px) {
+  /* Даём панели всю высоту области участников и место слева от плиток */
+  [data-vr-part="stage"] :has(> [data-vr-part="dock-area"]) {
+    position: static;
+  }
 
-[data-vr-part="dock"] {
-  flex-direction: column;
-  flex-wrap: nowrap;
+  [data-vr-part="stage"]:has([data-vr-part="dock-area"]) {
+    padding: 20px 20px 20px 96px;
+  }
+
+  [data-vr-part="dock-area"] {
+    inset: 0 auto 0 16px;
+    align-items: center;
+    padding: 0;
+  }
+
+  [data-vr-part="dock-area"] [data-vr-part="dock"] {
+    flex-direction: column;
+    flex-wrap: nowrap;
+  }
 }
 
 [data-vr-part="message"] {
