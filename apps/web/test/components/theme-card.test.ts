@@ -192,6 +192,24 @@ test('an existing theme with the same code is selected, and undo keeps it', asyn
   expect(store.themes.map(({ id }) => id)).toContain(own);
 });
 
+test.each([
+  ['a new theme', () => {}],
+  ['a saved theme', () => useThemeStore().add({ name: 'Закат', seed: sunset, css: '' })]
+])('applying %s in safe mode really shows it', async (_name, prepare) => {
+  const user = userEvent.setup();
+  prepare();
+  sessionStorage.setItem('voiceroom.theme.safe', '1');
+  const store = useThemeStore();
+  const stop = store.initTheme();
+  renderCard();
+  expect(store.safeMode).toBe(true);
+  await user.click(tryButton());
+  await user.click(await screen.findByRole('button', { name: 'Применить' }));
+  expect(store.safeMode).toBe(false);
+  expect(getComputedStyle(document.documentElement).getPropertyValue('--vr-bg')).toBe(sunset.background);
+  stop();
+});
+
 test('the code of an unchanged standard theme selects that theme', async () => {
   const user = userEvent.setup();
   const store = useThemeStore();

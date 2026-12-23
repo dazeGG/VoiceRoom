@@ -15,6 +15,8 @@ export function applySharedTheme(seed: ThemeSeed, name: string): void {
   const previous = store.active.id;
   const existing = existingTheme(store.themes, seed);
   const saved = existing ? store.select(existing.id) : store.add({ name, seed, css: '' });
+  // Asking for a theme ends safe mode; `add` alone would leave it hidden.
+  store.leaveSafeMode();
   if (!saved) {
     saveFailed();
     return;

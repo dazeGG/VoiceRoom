@@ -29,7 +29,8 @@ const seed = computed(() => (props.match.result.ok ? props.match.result.seed : n
 const code = computed(() => (seed.value ? encodeTheme(seed.value) : props.match.code));
 const title = computed(() => (props.own ? t('Ваша тема') : t('Тема: {name}', { name: props.authorName })));
 const ownColors = computed(() => Object.keys(seed.value?.overrides ?? {}).length);
-const active = computed(() => seed.value !== null && hasCode(store.active, seed.value));
+// In safe mode the selected theme is not the one on screen, so it can be asked for again.
+const active = computed(() => !store.safeMode && seed.value !== null && hasCode(store.active, seed.value));
 
 const copyState = ref<'idle' | 'copied' | 'manual'>('idle');
 const codeElement = useTemplateRef<HTMLElement>('codeElement');
