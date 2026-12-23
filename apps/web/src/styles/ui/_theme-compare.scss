@@ -1,0 +1,86 @@
+// ThemeCompareDialog: the current theme against a theme from a chat.
+
+.theme-compare {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.theme-compare__names {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-16);
+  margin-bottom: var(--space-8);
+  font-weight: 500;
+
+  > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.theme-compare__muted {
+  color: var(--vr-text-2);
+  font-weight: 400;
+}
+
+.theme-compare__will {
+  text-align: end;
+}
+
+.theme-compare__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-16);
+  margin-bottom: var(--space-6);
+}
+
+.theme-compare__heading {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.theme-compare__changes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 0 var(--space-20);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.theme-compare__change {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  min-height: var(--size-36);
+  border-top: 1px solid var(--vr-line);
+}
+
+.theme-compare__swatch {
+  display: flex;
+  flex: none;
+  overflow: hidden;
+  border: 1px solid var(--vr-text-2);
+  border-radius: var(--radius-6);
+
+  > span {
+    width: var(--size-32);
+    height: var(--size-20);
+  }
+}
+
+.theme-compare__radius {
+  font-variant-numeric: tabular-nums;
+}
+
+.theme-compare__css {
+  margin: var(--space-4) 0 0;
+  font-size: 0.8125rem;
+}

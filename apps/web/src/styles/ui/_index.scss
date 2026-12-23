@@ -1,6 +1,8 @@
 // Shared UI primitives and dialogs: one partial per BEM block.
 @forward 'dialog';
 @forward 'theme-preview';
+@forward 'theme-card';
+@forward 'theme-compare';
 @forward 'pkg:@voiceroom/ui-kit/styles/components/hotkey';
 @forward 'pkg:@voiceroom/ui-kit/styles/components/dropzone';
 @forward 'pkg:@voiceroom/ui-kit/styles/components/segment';
@@ -16,6 +18,7 @@
 @forward 'pkg:@voiceroom/ui-kit/styles/components/color-field';
 @forward 'pkg:@voiceroom/ui-kit/styles/components/color-picker';
 @forward 'pkg:@voiceroom/ui-kit/styles/components/compare-slider';
+@forward 'pkg:@voiceroom/ui-kit/styles/components/card';
 @forward 'pkg:@voiceroom/ui-kit/styles/components/icon-button';
 @forward 'pkg:@voiceroom/ui-kit/styles/components/field';
 @forward 'pkg:@voiceroom/ui-kit/styles/components/input';

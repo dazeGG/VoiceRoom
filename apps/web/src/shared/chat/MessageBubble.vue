@@ -10,6 +10,9 @@ import { computed, shallowRef } from 'vue';
 import { Button, Dialog, FileAttachment } from '@voiceroom/ui-kit/components';
 import { isRiskyFileName } from '@voiceroom/shared/contracts/media';
 import type { Attachment } from '@voiceroom/shared/contracts/messages';
+import type { RoomMessageContentV1 } from '@voiceroom/shared/room-message-content';
+import ThemeCard from '@/shared/theme/ThemeCard.vue';
+import { themeMessage, type ThemeMessage } from '@/shared/theme/theme-message';
 import type { LinkPreview } from '@voiceroom/shared/link-preview';
 import { t } from '@/shared/i18n';
 import AttachmentMosaic from './AttachmentMosaic.vue';
@@ -28,7 +31,10 @@ const props = withDefaults(
       replyPreview?: ReplyTarget | undefined;
       attachments?: Attachment[] | undefined;
       linkPreview?: LinkPreview | undefined;
+      content?: RoomMessageContentV1 | null | undefined;
     };
+    /** Who wrote it, for the card of a theme code in the text. */
+    author: { name: string; own: boolean };
     /** The plain text the editor starts from. */
     text: string;
     variant: 'chat-msg' | 'dm-msg';
@@ -58,10 +64,12 @@ const emit = defineEmits<{
 }>();
 
 defineSlots<{
-  content(): unknown;
+  /** The message text to show: a theme code that has a card is taken out. */
+  content(props: { shown: ThemeMessage }): unknown;
   card?(): unknown;
 }>();
 
+const shown = computed(() => themeMessage(props.text, props.message.content));
 const dm = computed(() => props.variant === 'dm-msg');
 const images = computed(() =>
   props.message.attachments?.filter((attachment) => (attachment.kind ?? 'image') === 'image')
@@ -124,7 +132,8 @@ function downloadHandler(file: Attachment): (() => void) | undefined {
             :on-download="downloadHandler(file)"
           />
         </template>
-        <slot name="content" />
+        <slot name="content" :shown="shown" />
+        <ThemeCard v-if="shown.match" :match="shown.match" :author-name="author.name" :own="author.own" />
         <LinkPreviewCard v-if="message.linkPreview" :preview="message.linkPreview" />
         <AttachmentMosaic v-if="!dm && images?.length" :attachments="images" />
         <ReactionSummary :store="reactions" :message-id="message.id" :can-mutate="Boolean(userId)" />
