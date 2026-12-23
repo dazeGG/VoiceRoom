@@ -2,7 +2,7 @@ import { render } from '@testing-library/vue';
 import { nextTick } from 'vue';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Avatar, Button, Garland, LightTree, Snowfall } from '@voiceroom/ui-kit/components';
-import { setDecorMotion } from '@voiceroom/ui-kit/decor-motion';
+import { setDecorMotion, setDecorVisibilityReader } from '@voiceroom/ui-kit/decor-motion';
 
 // jsdom runs no CSS animations, so an element gets stand-ins with the parts the pacer uses.
 interface FakeAnimation {
@@ -33,17 +33,13 @@ function start(element: Element | null, ...started: FakeAnimation[]): void {
   element.dispatchEvent(new Event('animationstart', { bubbles: true }));
 }
 
-const windowFocus = (focused: boolean) => vi.spyOn(document, 'hasFocus').mockReturnValue(focused);
-
 beforeEach(() => {
   vi.useFakeTimers();
-  windowFocus(true);
 });
 
 afterEach(() => {
   // Ended animations let the shared timer stop before the fake clock goes away.
   vi.restoreAllMocks();
-  windowFocus(true);
   for (const animation of animations.splice(0)) animation.playState = 'idle';
   vi.advanceTimersByTime(200);
   setDecorMotion(true);
@@ -115,19 +111,26 @@ test('a hidden page does not move its decor and does not jump when it returns', 
   expect(fall.currentTime).toBeLessThan(400);
 });
 
-test('decor rests while another window has the focus and goes on from the same place', () => {
+test('decor plays in an unfocused window and rests once the host says nobody can see it', () => {
+  vi.spyOn(document, 'hasFocus').mockReturnValue(false);
   const { container } = render(Avatar, { props: { name: 'Анна', hat: 'party' } });
   const sway = fakeAnimation(Infinity);
   start(container.querySelector('.ui-avatar-hat__img--sway'), sway);
-  windowFocus(false);
+  vi.advanceTimersByTime(1000);
+  const seen = sway.currentTime ?? 0;
+  expect(seen).toBeGreaterThan(1000);
 
+  // The desktop app: a game covers the window while the page still counts as visible.
+  let visible = false;
+  setDecorVisibilityReader(() => visible);
   vi.advanceTimersByTime(5000);
-  expect(sway.currentTime).toBe(100);
+  expect(sway.currentTime).toBe(seen);
 
-  windowFocus(true);
+  visible = true;
   vi.advanceTimersByTime(100);
-  expect(sway.currentTime).toBeGreaterThan(100);
-  expect(sway.currentTime).toBeLessThan(300);
+  expect(sway.currentTime).toBeGreaterThan(seen);
+  expect(sway.currentTime).toBeLessThan(seen + 200);
+  setDecorVisibilityReader(() => !document.hidden);
 });
 
 test('switching decor motion off stills every decoration on screen, and on brings it back', async () => {

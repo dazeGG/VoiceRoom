@@ -4,8 +4,8 @@ import { readonly, shallowRef } from 'vue';
 // Left to CSS, one endless animation makes the browser draw a frame on every display refresh:
 // a few hats on a 240 Hz screen kept half a CPU core busy. Moving it to the compositor does not
 // help, because the frames themselves are the cost. So decor pauses its CSS animations and one
-// shared timer advances them together. It rests while the window is not focused, so decor costs
-// nothing behind a game.
+// shared timer advances them together. It rests while nobody can see the window, so decor
+// costs nothing behind a full-screen game.
 const FRAME_MS = 1000 / 24;
 
 const enabled = shallowRef(true);
@@ -17,6 +17,13 @@ export function setDecorMotion(on: boolean): void {
   enabled.value = on;
 }
 
+// The host may know more than the page: the desktop app sees a game covering its window.
+let readVisible = (): boolean => !document.hidden;
+
+export function setDecorVisibilityReader(reader: () => boolean): void {
+  readVisible = reader;
+}
+
 const paced = new Set<Animation>();
 let timer: ReturnType<typeof setInterval> | undefined;
 let last = 0;
@@ -26,7 +33,7 @@ function advance(): void {
   // After a pause the decor continues from where it stopped instead of jumping.
   const elapsed = Math.min(now - last, 100);
   last = now;
-  if (document.hidden || !document.hasFocus()) return;
+  if (!readVisible()) return;
   for (const animation of paced) {
     // The browser cancels a CSS animation when its element or its rule goes away.
     if (animation.playState !== 'paused' || typeof animation.currentTime !== 'number') paced.delete(animation);

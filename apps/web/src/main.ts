@@ -3,9 +3,11 @@ import { createApp } from 'vue';
 
 import App from './App.vue';
 import { installCallPorts } from '@voiceroom/call/engine/ports';
+import { setDecorVisibilityReader } from '@voiceroom/ui-kit/decor-motion';
 import { createWebCallPorts } from './features/room/adapters/web-call-ports';
 import { createAppRouter, loadFailedPagesInFull } from './router';
 import { installScrollbarVisibility } from './platform/scrollbar-visibility';
+import { isAppVisible } from './platform/app-visibility';
 import { startConversionCapture } from './platform/conversion-capture';
 import { startDesktopTelemetry } from './platform/desktop-telemetry';
 import { startWebVitals } from './platform/web-vitals';
@@ -14,6 +16,8 @@ import { whenIdle } from './shared/utils/idle';
 import { installBodyClasses } from './stores/page.store';
 import { useLocaleStore } from './shared/i18n';
 import './styles/main.scss';
+
+setDecorVisibilityReader(isAppVisible);
 
 const pinia = createPinia();
 const router = createAppRouter();
