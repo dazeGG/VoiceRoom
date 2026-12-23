@@ -95,6 +95,7 @@ test('unfiltered Web and audit discovery must match their complete independent i
     'room-delete',
     'room-edit',
     'room-realtime',
+    'one-seat-per-person',
     'localization',
     'desktop-root-boundary',
     'mic-stall',

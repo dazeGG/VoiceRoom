@@ -371,3 +371,21 @@ test('a seat taken back waits for its old media connection to be removed', async
   assert.equal((await back).ok, true);
   assert.deepEqual(seated(), ['laptop']);
 });
+
+test('a tab displaced while it reconnects is told so', async () => {
+  const slow = Promise.withResolvers<void>();
+  let gate = Promise.resolve();
+  const { runtime, seated, dismissals } = harness({ beforeRoom: () => gate });
+  const before = connection();
+  const after = connection();
+  await runtime.joinVoiceRoom(before, seat('laptop'), ANYA);
+  runtime.cleanupConnection(before);
+  gate = slow.promise;
+  const reconnect = runtime.joinVoiceRoom(after, seat('laptop', { resume: true }), ANYA);
+  gate = Promise.resolve();
+  assert.equal((await runtime.joinVoiceRoom(connection(), seat('phone'), ANYA)).ok, true);
+  slow.resolve();
+  assert.equal((await reconnect).ok, false);
+  assert.deepEqual(seated(), ['phone']);
+  assert.equal(dismissals(after).length, 1);
+});

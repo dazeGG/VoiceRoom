@@ -3,10 +3,9 @@
 // off; showing must put back every one the room still needs.
 
 import { usePageStore } from '@/stores/page.store';
-import type { CallScreen } from '@voiceroom/call/engine/core/call-page.store';
 
 /** What the room client shows once the call is over here; the room must not cover it. */
-const ENDED_SCREENS: ReadonlySet<CallScreen> = new Set<CallScreen>([
+const ENDED_SCREENS: ReadonlySet<ReturnType<typeof usePageStore>['screen']> = new Set([
   'elsewhere',
   'entry-error',
   'moderation',

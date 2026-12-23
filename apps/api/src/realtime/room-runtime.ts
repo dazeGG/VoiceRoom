@@ -229,7 +229,7 @@ function createRoomRealtimeRuntime(
       return { finalized: true };
     }
     if (reason === 'lost') {
-      voiceJoin.parkSeat(record.roomId, record.peerId, record.sessionToken, voiceJoin.sequence());
+      voiceJoin.parkSeat(record.roomId, record.peerId, record.sessionToken);
     }
     await revokeSeat(record.roomId, peer);
 

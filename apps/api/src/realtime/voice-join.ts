@@ -129,10 +129,10 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
   }
   const voiceJoinStates = new Map<string, { latestAuthorized: number; pending: number }>();
   let joinRequestSequenceCounter = 0;
-  // Seats that were moved to another tab or lost with their socket, by the
-  // latest join request at that moment. Such a tab rejoins by itself when it
-  // wakes, which must not take the call from where the person is now.
-  const parkedSeats = new BoundedMap<string, number>(MAX_PARKED_SEATS);
+  // Seats that were moved to another tab or lost with their socket. Such a tab
+  // rejoins by itself when it wakes, which must not take the call from where
+  // the person is now.
+  const parkedSeats = new BoundedMap<string, true>(MAX_PARKED_SEATS);
   /** The join request by which the person last chose this seat; 0 for one that only came back. */
   const chosenAt = new WeakMap<Peer, number>();
   /** Media removals still under way: a seat coming back waits, or it would be removed instead. */
@@ -142,8 +142,8 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
     return JSON.stringify([roomId, peerId, sessionToken]);
   }
 
-  function parkSeat(roomId: string, peerId: string, sessionToken: string | undefined, sequence: number): void {
-    parkedSeats.set(seatKey(roomId, peerId, sessionToken), sequence);
+  function parkSeat(roomId: string, peerId: string, sessionToken: string | undefined): void {
+    parkedSeats.set(seatKey(roomId, peerId, sessionToken), true);
   }
 
   /** Whether the join came by itself: a reconnect, or a tab whose seat had ended. */
@@ -378,14 +378,17 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
     const claimedSessionWasTerminated = () =>
       leaseClaim.state === 'claimed' &&
       (!leases.isCurrent(leaseClaim.record) || leaseClaim.record.state !== 'claimed-by-replacement');
+    // Its roster entry has no socket yet, so a tab displaced while it reconnects is told here.
+    const refuseTerminated = (): JoinResult =>
+      leaseClaim.record?.terminalReason === 'replaced'
+        ? refuseParkedSeat(connection, payload, requestId)
+        : { ok: false, code: 'superseded_join', message: SESSION_TERMINATED };
     try {
       // Register the request before the first await. Otherwise an older join
       // delayed in room/ban lookup could start a fresh generation after a newer
       // request has already completed and incorrectly replace it.
       const room = await getRoom(roomId);
-      if (claimedSessionWasTerminated()) {
-        return { ok: false, code: 'superseded_join', message: SESSION_TERMINATED };
-      }
+      if (claimedSessionWasTerminated()) return refuseTerminated();
       if (!isCurrentConnectionVoiceJoin(connection, connectionJoinIntent)) {
         return supersededVoiceJoin(connection, roomId);
       }
@@ -404,9 +407,7 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
         conversion?.attempt(metricsPerson(sessionUser?.id ?? null, payload.guestId), roomId, attemptedAt);
       }
       const roomBan = await findRoomBan(roomId, sessionUser?.id, clientIp);
-      if (claimedSessionWasTerminated()) {
-        return { ok: false, code: 'superseded_join', message: SESSION_TERMINATED };
-      }
+      if (claimedSessionWasTerminated()) return refuseTerminated();
       if (!isCurrentConnectionVoiceJoin(connection, connectionJoinIntent)) {
         return supersededVoiceJoin(connection, roomId);
       }
@@ -433,9 +434,7 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
               displayName: name,
               avatarColorKey: sessionAvatarColorKey(sessionUser)
             });
-      if (claimedSessionWasTerminated()) {
-        return { ok: false, code: 'superseded_join', message: SESSION_TERMINATED };
-      }
+      if (claimedSessionWasTerminated()) return refuseTerminated();
       if (!isCurrentConnectionVoiceJoin(connection, connectionJoinIntent)) {
         return supersededVoiceJoin(connection, roomId);
       }
@@ -482,9 +481,9 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
       // read again after each await: another tab may have joined meanwhile.
       const superseded = () =>
         !isCurrentConnectionVoiceJoin(connection, connectionJoinIntent) ||
-        joinState.latestAuthorized !== joinRequestSequence ||
-        claimedSessionWasTerminated();
+        joinState.latestAuthorized !== joinRequestSequence;
       while (scope === 'room') {
+        if (claimedSessionWasTerminated()) return refuseTerminated();
         if (superseded()) return supersededVoiceJoin(connection, roomId);
         const others = otherSeats(roomId, peerId, holder).filter((other) => !displaced.has(other));
         const [seat] = others;
@@ -513,12 +512,13 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
         if (room.peers.get(seat.id) !== seat) continue;
         seat.closed = true;
         displaced.add(seat);
-        parkSeat(roomId, seat.id, seat.sessionToken, joinRequestSequence);
+        parkSeat(roomId, seat.id, seat.sessionToken);
       }
       for (const seat of displaced) {
         if (room.peers.get(seat.id) !== seat) displaced.delete(seat);
       }
 
+      if (claimedSessionWasTerminated()) return refuseTerminated();
       if (superseded()) return supersededVoiceJoin(connection, roomId);
 
       // Re-read after every asynchronous authorization step. Concurrent joins for
