@@ -78,7 +78,7 @@ export interface PeerVoice {
   joinTiming?: JoinTiming | undefined;
   /** The pressure its computer last reported; null where its client cannot tell. */
   cpuPressure: CpuPressure | null;
-  /** Its call switched to the lighter noise suppression. */
+  /** Its latest poll was on the lighter noise suppression; the minutes and events keep that it ever was. */
   relieved: boolean;
   /** Polls repeat modern relief results through a reconnect. */
   reliefIds?: Set<string> | undefined;
@@ -158,7 +158,7 @@ function noteCpu(voice: PeerVoice, minute: VoiceMinuteSample, poll: CpuPoll, at:
   if (poll.pressure === 'critical' && voice.cpuPressure !== 'critical') pushEvent(voice, { kind: 'cpu_critical', at });
   if (legacy && poll.relieved && !voice.relieved) pushEvent(voice, { kind: 'relieved_ns', at });
   voice.cpuPressure = poll.pressure;
-  voice.relieved ||= poll.relieved;
+  voice.relieved = poll.relieved;
 }
 
 function addMemorySample(aggregate: MemoryAggregate, mb: number): void {

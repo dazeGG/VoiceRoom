@@ -558,7 +558,7 @@ export const LiveRoomPeer = Type.Object({
   cause: Type.Optional(Nullable(VoiceCause)),
   /** How hard its computer works now; null where the client cannot tell. */
   cpuPressure: Type.Optional(Nullable(CpuPressure)),
-  /** The overload made its call switch to the lighter noise suppression. */
+  /** It is now on the lighter noise suppression the overload switched it to. */
   relieved: Type.Optional(Type.Boolean())
 });
 export type LiveRoomPeer = Static<typeof LiveRoomPeer>;

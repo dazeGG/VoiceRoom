@@ -18,7 +18,8 @@ export function createProcessingReliefRecorder(): (result: ProcessingRelief) => 
       state.sessionToken !== sessionToken
     )
       return;
-    if (result.outcome === 'applied') recordCpuRelief();
+    // Lighter cameras or a lighter screen leave the noise suppression as it was.
+    if (result.kind === 'noise' && result.outcome === 'applied') recordCpuRelief();
     noteProcessingRelief({
       ...result,
       generation,

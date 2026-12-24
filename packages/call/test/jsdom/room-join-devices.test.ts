@@ -330,6 +330,25 @@ test('old deferred relief completion cannot update a new call or its diagnostics
   room.leaveRoom();
 });
 
+test('only a lighter noise suppression counts as one: lighter cameras and screens do not', async () => {
+  vi.resetModules();
+  setActivePinia(createPinia());
+  await installWebCallPortsForTest();
+  const { state } = await import('@voiceroom/call/engine/core/room-runtime.store');
+  const { createProcessingReliefRecorder } = await import('@voiceroom/call/engine/room/processing-relief');
+  Object.assign(state, { joined: true, roomId: 'abc123', sessionToken: 'session-1' });
+  relief.record.mockClear();
+  relief.note.mockClear();
+  const record = createProcessingReliefRecorder();
+  record({ kind: 'video', outcome: 'applied' });
+  record({ kind: 'screen', outcome: 'applied' });
+  record({ kind: 'noise', outcome: 'failed' });
+  expect(relief.note).toHaveBeenCalledTimes(3);
+  expect(relief.record).not.toHaveBeenCalled();
+  record({ kind: 'noise', outcome: 'applied' });
+  expect(relief.record).toHaveBeenCalledTimes(1);
+});
+
 test('leaving sends relief that completed after the last poll', async () => {
   vi.resetModules();
   setActivePinia(createPinia());
