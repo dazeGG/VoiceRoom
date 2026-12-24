@@ -66,6 +66,16 @@ export async function authorizeOfficialReply(tx: Database, recipientId: string):
   });
 }
 
+/**
+ * Why the official account may not alert this staff member now, or null.
+ * Unlike an answer, an alert may start the conversation. Takes the pair lock.
+ */
+export async function authorizeOfficialAlert(tx: Database, recipientId: string): Promise<DomainError | null> {
+  return withPairLock(tx, OFFICIAL_ACCOUNT_ID, recipientId, async (facts) =>
+    facts?.active ? null : new DomainError('account_deleted', 403, 'Account is unavailable')
+  );
+}
+
 export function createDmThreadRepository({ pool }: { pool: pg.Pool }) {
   const db = kyselyOn(pool);
   const getUnreadCounts = (userId: string) => unreadCountsFor(db, userId);

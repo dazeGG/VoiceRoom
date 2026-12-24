@@ -318,6 +318,14 @@ export function readApiConfig(env: Env = process.env) {
         .map((id) => id.trim())
         .filter(Boolean)
     ),
+    // Accounts VoiceRoom writes to about each new support message and call
+    // feedback answer. Empty sends no alerts.
+    STAFF_ALERT_USER_IDS: Object.freeze(
+      String(env.STAFF_ALERT_USER_IDS || '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean)
+    ),
     // The main site and the admin app as origins; compose derives both from
     // DOMAIN. The admin app signs in by a handoff from one to the other. The
     // defaults are the local dev servers.

@@ -147,6 +147,8 @@ services:
       MAX_ROOM_BANS: ${MAX_ROOM_BANS:-100}
       # Comma-separated account ids that review reports at /admin/reports.
       PLATFORM_ADMIN_USER_IDS: ${PLATFORM_ADMIN_USER_IDS:-}
+      # Comma-separated account ids VoiceRoom writes to about new support messages and call feedback.
+      STAFF_ALERT_USER_IDS: ${STAFF_ALERT_USER_IDS:-}
       # The main site and the admin app, for the admin app's sign-in handoff.
       SITE_ORIGIN: https://${APP_DOMAIN:-${DOMAIN}}
       SITE_ANALYTICS_ENABLED: ${SITE_ANALYTICS_ENABLED:-false}

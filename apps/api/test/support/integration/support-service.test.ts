@@ -20,6 +20,7 @@ import { createAdminActionRepository } from '../../../src/domains/admin/admin-ac
 import { createAdminStatsRepository } from '../../../src/domains/admin/admin-stats.repository.ts';
 import type { DirectMessagesService } from '../../../src/domains/messaging/direct-messages.service.ts';
 import {
+  authorizeOfficialAlert,
   authorizeOfficialReply,
   createDmThreadRepository,
   hasLiveDirectMessage
@@ -493,4 +494,21 @@ test('without the official account row the view falls back to its name and colou
     avatarColorKey: 'olive',
     avatarAccent: null
   });
+});
+
+test('an alert needs no conversation, unlike an answer, but is refused for a gone account', async (t) => {
+  const { pool } = await setup(t);
+  const refusals = () =>
+    kyselyOn(pool)
+      .transaction()
+      .execute(async (tx) => [await authorizeOfficialAlert(tx, STAFF), await authorizeOfficialReply(tx, STAFF)]);
+  assert.deepEqual(
+    (await refusals()).map((refusal) => refusal?.code),
+    [undefined, 'support_conversation_deleted']
+  );
+  await pool.query('UPDATE users SET deleted_at = now() WHERE id = $1', [STAFF]);
+  assert.deepEqual(
+    (await refusals()).map((refusal) => refusal?.code),
+    ['account_deleted', 'account_deleted']
+  );
 });
