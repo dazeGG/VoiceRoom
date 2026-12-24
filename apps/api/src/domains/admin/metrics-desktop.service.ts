@@ -1,7 +1,6 @@
 import type { DesktopAdoptionReport } from '@voiceroom/shared/contracts/desktop-telemetry';
 import { MAX_METRICS_DAYS, type MetricsRange } from '@voiceroom/shared/contracts/metrics';
 import type { Database } from '../../platform/db/kysely.ts';
-import type { DesktopReleaseService } from '../ops/desktop-release.service.ts';
 import type { StaffCheck } from '../staff/staff-check.ts';
 import { calendarDate, moscowDay, moscowMidnight } from './metrics-calendar.policy.ts';
 import { desktopSeries } from './metrics-daily-series.policy.ts';
@@ -44,7 +43,6 @@ export function createMetricsDesktopService(deps: {
   staff: StaffCheck;
   database(): Database | null;
   acquisition: ReturnType<typeof createSiteAcquisitionService>;
-  release: Pick<DesktopReleaseService, 'latest'>;
   now?: () => number;
 }) {
   return async (actor: string, query: MetricsRange): Promise<DesktopAdoptionReport | null> => {
@@ -52,9 +50,8 @@ export function createMetricsDesktopService(deps: {
     const asOf = new Date(deps.now?.() ?? Date.now());
     const { from, to, start, end } = reportDays(query, asOf, 30, MAX_METRICS_DAYS);
     const db = deps.database();
-    const [acquisition, release, lifecycle] = await Promise.all([
+    const [acquisition, lifecycle] = await Promise.all([
       deps.acquisition(actor, { from, to }),
-      deps.release.latest(),
       db ? lifecycleReport(db, start, end, asOf) : null
     ]);
     return {
@@ -62,10 +59,8 @@ export function createMetricsDesktopService(deps: {
       from,
       to,
       siteDownloadClicks: acquisition?.available ? acquisition.download.clicks : null,
-      assetDownloads:
-        release.status === 'ok' && release.release.version && release.release.assetDownloads !== null
-          ? { version: release.release.version, count: release.release.assetDownloads }
-          : null,
+      // GitHub counted these; the download server keeps no count. For an admin console a release behind.
+      assetDownloads: null,
       lifecycle
     };
   };

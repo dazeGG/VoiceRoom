@@ -282,8 +282,7 @@ test('room switch confirmation asks only when leaving another live call', async 
   assert.equal(localStorage.getItem(model.ROOM_SWITCH_CONFIRM_STORAGE_KEY), null);
 });
 
-test('desktop build download uses the release asset and falls back to the releases page', async () => {
-  const opened: unknown[] = [];
+test('desktop build download uses the file of the release and falls back to the latest build', async () => {
   const clicked: unknown[] = [];
   const appended: Node[] = [];
   const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
@@ -297,35 +296,29 @@ test('desktop build download uses the release asset and falls back to the releas
     click.mockRestore();
     append.mockRestore();
   });
-  const downloads = await loadModule(() => import('../../../src/platform/desktop-download.ts'), {
-    open: (...args: unknown[]) => opened.push(args)
-  });
-  const { RELEASES_URL } = await import('../../../src/platform/desktop-builds.ts');
+  const downloads = await loadModule(() => import('../../../src/platform/desktop-download.ts'));
   const release = {
     ok: true as const,
     version: '1.2.3',
     htmlUrl: 'https://example.test/release',
     assets: {
-      'win-x64': { url: 'https://github.com/dazeGG/VoiceRoomDesktop/releases/download/v1.2.3/VoiceRoom.exe', size: 1 },
+      'win-x64': { url: 'https://dl.voiceroom.ru/windows/VoiceRoom-1.2.3-win-x64-setup.exe', size: 1 },
       'mac-x64': null,
       'mac-arm64': { url: 'https://example.test/VoiceRoom.dmg', size: 1 }
     }
   };
 
   downloads.startDesktopBuildDownload(release, 'win-x64');
-  assert.deepEqual(clicked, ['https://github.com/dazeGG/VoiceRoomDesktop/releases/download/v1.2.3/VoiceRoom.exe']);
+  assert.deepEqual(clicked, ['https://dl.voiceroom.ru/windows/VoiceRoom-1.2.3-win-x64-setup.exe']);
   assert.equal(instanceOf(appended[0], HTMLAnchorElement, 'download link').rel, 'noopener');
-  assert.deepEqual(opened, []);
 
   downloads.startDesktopBuildDownload(release, 'mac-x64');
   downloads.startDesktopBuildDownload(null, 'win-x64');
-  // An installer URL outside the desktop repository's release downloads is
-  // never followed; the releases page opens instead.
+  // An installer from anywhere else is never followed, whatever the API answered.
   downloads.startDesktopBuildDownload(release, 'mac-arm64');
-  assert.deepEqual(opened, [
-    [RELEASES_URL, '_blank', 'noopener'],
-    [RELEASES_URL, '_blank', 'noopener'],
-    [RELEASES_URL, '_blank', 'noopener']
+  assert.deepEqual(clicked.slice(1), [
+    'https://dl.voiceroom.ru/mac/VoiceRoom-x64.dmg',
+    'https://dl.voiceroom.ru/windows/VoiceRoom-setup.exe',
+    'https://dl.voiceroom.ru/mac/VoiceRoom-arm64.dmg'
   ]);
-  assert.equal(clicked.length, 1);
 });

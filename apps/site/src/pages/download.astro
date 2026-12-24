@@ -42,7 +42,7 @@ const jsonLd = jsonLdScript(
     description: page.description,
     applicationCategory: 'CommunicationApplication',
     operatingSystem: 'Windows 10, Windows 11, macOS',
-    downloadUrl: RELEASES_URL,
+    downloadUrl: canonicalUrl(page.path),
     inLanguage: 'ru',
     isAccessibleForFree: true,
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'RUB' }
@@ -86,7 +86,7 @@ const jsonLd = jsonLdScript(
       {
         DESKTOP_BUILDS.map((build) => (
           <div class="download__build" data-build={build.id}>
-            <a class="site-button download__button" href={RELEASES_URL} data-build-link>
+            <a class="site-button download__button" href={build.latestUrl} data-build-link>
               <Icon name="download" size={18} stroke={2} />
               {build.cta}
             </a>

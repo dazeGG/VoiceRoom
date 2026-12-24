@@ -21,7 +21,10 @@ export const PowChallenge = Type.Union([
 ]);
 export type PowChallenge = Static<typeof PowChallenge>;
 
-export const DesktopAsset = Nullable(Type.Object({ url: Type.String(), size: Type.Number() }));
+/** A build has its own `version` when it is not the one of the release. Optional for an API a release behind. */
+export const DesktopAsset = Nullable(
+  Type.Object({ url: Type.String(), size: Type.Number(), version: Type.Optional(Type.String()) })
+);
 export type DesktopAsset = Static<typeof DesktopAsset>;
 
 export const DesktopRelease = Ok({

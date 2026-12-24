@@ -1,8 +1,7 @@
 <script setup lang="ts">
 // The desktop app: what it adds and one row per build. The build for this
 // computer starts filled with the accent; a click selects that build and
-// downloads the latest release, or opens the releases page when it cannot be
-// fetched. The install note under the builds follows the selected system.
+// downloads the latest release. The install note under the builds follows the selected system.
 import { t } from '@/shared/i18n';
 import { faApple, faWindows } from '@fortawesome/free-brands-svg-icons';
 import { Check, Clapperboard, Copy, Download, Gamepad2, Keyboard, Power } from '@lucide/vue';
@@ -53,7 +52,6 @@ const PERKS = [
 
 const release = ref<DesktopRelease | null>(null);
 const releaseLoading = ref(true);
-const releaseError = ref(false);
 const selectedId = ref<DesktopBuildId>('mac-arm64');
 const selectedMac = computed(() => DESKTOP_BUILDS.find((build) => build.id === selectedId.value)?.mac ?? false);
 const downloadingId = ref('');
@@ -63,7 +61,7 @@ onMounted(() => {
   selectedId.value = detectDesktopBuildId();
   void fetchDesktopRelease()
     .then((value) => (release.value = value))
-    .catch(() => (releaseError.value = true))
+    .catch(() => undefined)
     .finally(() => (releaseLoading.value = false));
 });
 
@@ -123,7 +121,7 @@ async function copyCommand(): Promise<void> {
         <span class="desktop-card__build-copy">
           <span class="desktop-card__build-name">{{ build.label }}</span>
           <span class="desktop-card__build-meta">{{
-            formatDesktopReleaseMeta(build, release?.assets?.[build.id], release, releaseLoading, releaseError)
+            formatDesktopReleaseMeta(build, release?.assets?.[build.id], release, releaseLoading)
           }}</span>
         </span>
         <Check v-if="downloadingId === build.id" v-bind="iconSm" aria-hidden="true" />

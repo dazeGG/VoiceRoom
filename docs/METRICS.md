@@ -653,11 +653,10 @@ The optional `lifecycle.days` array holds `firstLaunches`, `launches` and
 anonymous daily totals with live detail exactly as the totals do, so the values add
 up to them. Dates before lifecycle tracking began are null; a later date without facts is 0.
 
-Site CTA clicks use the acquisition report for the selected dates. Asset
-downloads come from the cached GitHub release manifest and count published
-Desktop binaries in the latest release over that release's lifetime, outside
-the selected date filter. Missing sources report unavailable values. The
-three sources have independent totals and no cross-source identity.
+Site CTA clicks use the acquisition report for the selected dates. Files
+are served by the download server, which keeps no count of them, so
+`assetDownloads` is always null. Missing sources report unavailable values. The
+two sources have independent totals and no cross-source identity.
 
 The first launch, first activation, last launch and last known version are
 kept until installation erasure. The activation table is the only link to an
