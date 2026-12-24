@@ -626,6 +626,17 @@ test('a minute sums what the computer reported, and an overload and its relief a
   assert.deepEqual(rejoinedVoice(voice)?.events, voice?.events, 'a rejoined seat keeps them');
 });
 
+test('the live relief follows the latest poll, while the minute keeps that it happened', () => {
+  const peers = room('a', 'b');
+  const seat = peer(peers, 'a');
+  const cpu = (relieved: boolean) => ({ appPct: null, systemPct: null, pressure: null, relieved });
+  noteVoiceReport(peers, seat, { ...poll([heard('b')]), relief: [], cpu: cpu(true) }, T);
+  assert.equal(seat.voice?.relieved, true);
+  noteVoiceReport(peers, seat, { ...poll([heard('b')]), relief: [], cpu: cpu(false) }, T + 3000);
+  assert.equal(seat.voice?.relieved, false);
+  assert.equal(seat.voice?.minutes[0]?.cpu?.relieved, true);
+});
+
 test('a stay keeps only its latest events', () => {
   const peers = room('a');
   const seat = peer(peers, 'a');

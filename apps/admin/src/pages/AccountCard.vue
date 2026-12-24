@@ -17,6 +17,7 @@ import { forgetBadges } from '../badges.ts';
 import { formatAgo, formatCount, formatDateTime, formatMinutes, formatNumericDate, plural } from '../format.ts';
 import { usePageTitle } from '../frame.ts';
 import Notice from '../Notice.vue';
+import VoiceRoomRIcon from '../VoiceRoomRIcon.vue';
 import { useCan } from '../staff.store.ts';
 import {
   AccountBadge,
@@ -98,6 +99,7 @@ function toggleOfficial(checked: boolean): void {
   }, 'Не удалось изменить отметку');
 }
 function deviceIcon(client: string) {
+  if (client === 'VoiceRoom R') return VoiceRoomRIcon;
   if (/voiceroom|desktop|electron/i.test(client)) return AppWindow;
   if (/iphone|android|mobile|ios/i.test(client)) return Smartphone;
   return Globe;

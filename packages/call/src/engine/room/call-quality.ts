@@ -209,7 +209,7 @@ export function recordCpuRelief(): void {
   if (current) current.cpuRelieved = true;
 }
 
-/** The call went over to the lighter noise suppression. */
+/** The call went over to the lighter noise suppression at some point, whatever it uses now. */
 export function isCpuRelieved(): boolean {
   return current?.cpuRelieved ?? false;
 }

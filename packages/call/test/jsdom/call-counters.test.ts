@@ -408,6 +408,7 @@ test('each poll says how the computer did, for the admin panel, and nothing wher
   });
   strain.noteCpuPressure('critical');
   quality.recordCpuRelief();
+  Object.assign(state, { noiseMode: 'auto', autoNoiseRelieved: true });
   stats.startPeerLatencyStats();
   await vi.advanceTimersByTimeAsync(0);
   pollNo = 1;
@@ -415,4 +416,30 @@ test('each poll says how the computer did, for the admin panel, and nothing wher
   stats.stopPeerLatencyStats();
   Reflect.deleteProperty(window, 'voiceRoomDesktopLoad');
   expect(polls.at(-1)?.cpu).toEqual({ appPct: 5, systemPct: 80, pressure: 'critical', relieved: true });
+});
+
+test('choosing RNNoise by hand after a relief is told to the server even where nothing else is known', async () => {
+  vi.useFakeTimers();
+  const polls: Record<string, unknown>[] = [];
+  vi.doMock('@/entities/room/room-realtime', () => ({
+    updateVoicePeer: () => {},
+    reportVoicePoll: (payload: Record<string, unknown>) => polls.push(payload)
+  }));
+  const stats = await freshImport(() => import('@voiceroom/call/engine/room/stats'));
+  const { state } = await import('@voiceroom/call/engine/core/room-runtime.store');
+  const quality = await import('@voiceroom/call/engine/room/call-quality');
+  Object.assign(state, { joined: true, localMicPublication: null, peers: new Map<string, never>() });
+  quality.startCallQuality(0);
+  quality.recordCpuRelief();
+
+  Object.assign(state, { noiseMode: 'auto', autoNoiseRelieved: true });
+  stats.startPeerLatencyStats();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(polls.at(-1)?.cpu).toMatchObject({ relieved: true });
+
+  state.noiseMode = 'rnnoise';
+  await vi.advanceTimersByTimeAsync(3_000);
+  stats.stopPeerLatencyStats();
+  expect(polls.at(-1)?.cpu).toMatchObject({ relieved: false });
+  expect(quality.finishCallQuality(60_000)?.stats.cpuRelieved).toBe(true);
 });

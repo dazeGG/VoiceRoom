@@ -190,8 +190,8 @@ const PollPct = Nullable(Type.Number({ minimum: 0, maximum: 100 }));
 /**
  * How the computer did over the poll: VoiceRoom's share and the whole system's
  * (the desktop app only, null elsewhere), the pressure at the moment (null where
- * the browser cannot tell), and whether the overload made the call switch to
- * its lighter noise suppression. Absent where none of it is known.
+ * the browser cannot tell), and whether the call is on the lighter noise
+ * suppression the overload switched it to. Absent where none of it is known.
  */
 export const CpuPoll = Type.Object({
   appPct: PollPct,
