@@ -254,7 +254,7 @@ async function endOtherSessions(): Promise<void> {
         >
           <template #leading>
             <span class="account-security__icon" aria-hidden="true">
-              <MonitorSmartphone v-if="session.client === 'VoiceRoom Desktop'" v-bind="iconMd" />
+              <MonitorSmartphone v-if="['VoiceRoom Desktop', 'VoiceRoom R'].includes(session.client)" v-bind="iconMd" />
               <Laptop v-else v-bind="iconMd" />
             </span>
           </template>

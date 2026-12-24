@@ -3,6 +3,7 @@
 
 import type pg from 'pg';
 import { sql } from 'kysely';
+import { isDesktopClient } from '@voiceroom/shared/account-security';
 import type { ClientKind } from '@voiceroom/shared/contracts/admin';
 import { kyselyOn, type Database } from '../../platform/db/kysely.ts';
 
@@ -26,7 +27,7 @@ export function createActivityRepository({ pool }: { pool: pg.Pool }) {
         marks.map((mark) => ({
           user_id: mark.userId,
           day: mark.day,
-          desktop_app: mark.client === 'desktop_app',
+          desktop_app: isDesktopClient(mark.client),
           mobile: mark.client === 'mobile' || mark.client === 'mobile_app',
           browser: mark.client === 'browser'
         }))

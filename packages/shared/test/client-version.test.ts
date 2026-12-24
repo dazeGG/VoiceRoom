@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { clientKind, describeUserAgent, isDesktopAppUserAgent } from '../src/account-security.ts';
+import { clientKind, describeUserAgent, isDesktopAppUserAgent, isDesktopClient } from '../src/account-security.ts';
 import {
   ANDROID_APP_PRODUCT,
   isAndroidAppUserAgent,
@@ -18,6 +18,7 @@ const CHROME_ANDROID =
   'Mozilla/5.0 (Linux; Android 12; M2007J20CG) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Mobile Safari/537.36';
 const CHROME_WINDOWS =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36';
+const DESKTOP_RUST = 'VoiceRoomRust/0.7.1 (Windows)';
 const OKHTTP = 'okhttp/4.12.0';
 
 const USER_AGENTS = Object.freeze([
@@ -28,6 +29,7 @@ const USER_AGENTS = Object.freeze([
   'VoiceRoom-Android/1.2.3-beta',
   'VoiceRoom-Android/',
   DESKTOP_APP,
+  DESKTOP_RUST,
   CHROME_ANDROID,
   CHROME_WINDOWS,
   OKHTTP,
@@ -43,6 +45,16 @@ test('the Android app is its own client kind, not the desktop app', () => {
   assert.equal(isDesktopAppUserAgent(DESKTOP_APP), true);
   assert.equal(clientKind(CHROME_ANDROID), 'mobile');
   assert.equal(clientKind(CHROME_WINDOWS), 'browser');
+});
+
+test('VoiceRoom R is a desktop app of its own kind', () => {
+  assert.equal(clientKind(DESKTOP_RUST), 'desktop_rust');
+  assert.deepEqual(describeUserAgent(DESKTOP_RUST), { client: 'VoiceRoom R', os: 'Windows' });
+  assert.equal(isDesktopAppUserAgent(DESKTOP_RUST), true);
+  assert.equal(isDesktopClient('desktop_rust'), true);
+  assert.equal(isDesktopClient('desktop_app'), true);
+  assert.equal(isDesktopClient('browser'), false);
+  assert.equal(isDesktopClient(null), false);
 });
 
 test('both modules agree on which user agents are the Android app', () => {
