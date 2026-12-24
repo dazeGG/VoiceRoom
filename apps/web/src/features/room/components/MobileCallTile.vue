@@ -38,6 +38,20 @@ const AVATAR_SIZES = { pip: 28, strip: 40, grid: 64, focus: 80, bleed: 96 } as c
 const cameraStream = computed(() => participant.cameraStream);
 const mirrored = computed(() => participant.isLocal && roomState.cameraFacing !== 'environment');
 const canWatch = computed(() => !participant.isLocal && participant.screen);
+// Public hook for user CSS, the same names as on the desktop tile.
+const vrState = computed(
+  () =>
+    [
+      participant.speaking && 'speaking',
+      participant.muted && 'muted',
+      participant.deafened && 'deafened',
+      cameraStream.value && 'camera',
+      participant.screen && 'sharing',
+      participant.isLocal && 'self'
+    ]
+      .filter(Boolean)
+      .join(' ') || undefined
+);
 
 watch(
   [cameraStream, () => participant.isLocal],
@@ -124,6 +138,8 @@ function watchScreen(event: MouseEvent): void {
       `mobile-call-tile--${variant}`,
       { 'mobile-call-tile--camera': cameraStream, 'mobile-call-tile--speaking': participant.speaking }
     ]"
+    data-vr-part="participant"
+    :data-vr-state="vrState"
     :data-peer-id="participant.id"
     :style="{ '--participant-pastel': avatar.background, '--participant-avatar-fg': avatar.foreground }"
   >
@@ -143,6 +159,7 @@ function watchScreen(event: MouseEvent): void {
       <video
         v-camera="{ stream: cameraStream, main: true }"
         :class="['mobile-call-tile__video', { 'mobile-call-tile__video--mirrored': mirrored }]"
+        data-vr-part="participant-video"
         :style="{ objectFit: variant === 'pip' ? 'fill' : undefined }"
         autoplay
         playsinline
@@ -152,6 +169,7 @@ function watchScreen(event: MouseEvent): void {
     <div v-else class="mobile-call-tile__face">
       <Avatar
         class="mobile-call-tile__avatar"
+        data-vr-part="participant-avatar"
         :name="participant.name"
         :src="avatar.src"
         :size="AVATAR_SIZES[variant]"
@@ -168,7 +186,7 @@ function watchScreen(event: MouseEvent): void {
     </div>
     <!-- Tile actions are siblings of the full-tile button. -->
     <Pressable inset class="mobile-call-tile__hit" :aria-label="spokenLabel" @click="emit('tap')"></Pressable>
-    <div class="mobile-call-tile__name" aria-hidden="true">
+    <div class="mobile-call-tile__name" data-vr-part="participant-name" aria-hidden="true">
       <span class="mobile-call-tile__name-text"><EmojiText :text="participant.name" /></span>
       <span v-if="participant.muted" class="mobile-call-tile__icon"><MicOff /></span>
       <span v-if="participant.deafened" class="mobile-call-tile__icon"><HeadphoneOff /></span>

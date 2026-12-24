@@ -27,15 +27,10 @@ const checkingMobileSession = computed(
   () => !session.loaded || (session.user && !calls.missedLoaded && !calls.enabled)
 );
 
-// Svelte: <svelte:head>. The route sets the tab title and the browser colour while it is shown.
 const previousTitle = document.title;
-const themeColor = document.createElement('meta');
-themeColor.name = 'theme-color';
-themeColor.content = '#131416';
 
 onMounted(() => {
   document.title = 'VoiceRoom';
-  document.head.append(themeColor);
   const policy = applyDesktopBoundaryToDocument();
   desktopAllowed.value = policy.desktopAllowed;
   roomClientAllowed.value = policy.roomClientAllowed;
@@ -45,7 +40,6 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   document.title = previousTitle;
-  themeColor.remove();
 });
 </script>
 

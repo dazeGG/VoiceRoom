@@ -271,6 +271,11 @@
   backdrop-filter: blur(var(--space-12));
 }
 
+// It lies over video of any colour: hover lightens the backing, it never thins it.
+.ui-button--scrim:hover:not(:disabled) {
+  background: color-mix(in oklch, var(--vr-scrim), var(--vr-text) 12%);
+}
+
 .ui-button--wrap {
   height: auto;
   white-space: normal;
@@ -281,6 +286,15 @@
 }
 .ui-button--spaced {
   justify-content: space-between;
+}
+
+// A tile among cards: it takes the height of its grid row, never less than a control.
+.ui-button--tile {
+  flex-direction: column;
+  height: auto;
+  padding-block: var(--space-16);
+  border-radius: var(--radius-12);
+  white-space: normal;
 }
 
 .ui-button[hidden] {

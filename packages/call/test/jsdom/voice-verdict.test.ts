@@ -7,7 +7,12 @@ import { createInitialRoomState } from '@voiceroom/call/engine/model/room-state'
 import { createVoiceEventHandler } from '@voiceroom/call/engine/room/voice-events';
 import { getConnectionStatusView } from '@voiceroom/call/engine/ui/status';
 
-const handle = createVoiceEventHandler({ leaveRoom: () => {}, showModeration: () => {}, showNotFound: () => {} });
+const handle = createVoiceEventHandler({
+  leaveRoom: () => {},
+  showModeration: () => {},
+  showElsewhere: () => {},
+  showNotFound: () => {}
+});
 const verdict = (peerId: string, level: 'good' | 'unstable' | 'bad' | null, cause: 'heard_badly' | null) =>
   handle({ type: 'room.voice.quality', payload: { roomId: 'kitchen', peerId, level, cause } });
 

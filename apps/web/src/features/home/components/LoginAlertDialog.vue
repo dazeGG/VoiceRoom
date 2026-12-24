@@ -120,6 +120,7 @@ function close(): void {
   <!-- A security question outranks every other dialog in the lobby (_login-alert.scss lifts it). -->
   <Dialog
     layer="security"
+    locked
     :open="open"
     :title="secured ? t('Защитите аккаунт') : t('Новый вход в аккаунт')"
     :on-close="close"

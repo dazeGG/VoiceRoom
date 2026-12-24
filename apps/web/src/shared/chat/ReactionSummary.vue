@@ -28,6 +28,7 @@ const summaries = computed(() => props.store.forMessage(props.messageId));
       v-for="summary in summaries"
       :key="summary.emoji"
       variant="reaction"
+      data-vr-part="reaction"
       size="sm"
       :selectable="canMutate"
       :disabled="summary.pending"

@@ -122,10 +122,10 @@ async function selectStatus(value: string | undefined, close: () => void): Promi
 </script>
 
 <template>
-  <aside class="sidebar">
+  <aside class="sidebar" data-vr-part="sidebar">
     <div class="sidebar__top">
       <Tooltip :text="t('Главная')" side="bottom"
-        ><Pressable class="sidebar__head" @click="emit('goHome')">
+        ><Pressable class="sidebar__head" data-vr-part="sidebar-head" @click="emit('goHome')">
           <span v-if="appearance.festiveDecor" class="sidebar__brand-mascot" role="img" aria-label="VoiceRoom">
             <MascotIcon variant="still" festive :size="24" />
           </span>
@@ -138,6 +138,7 @@ async function selectStatus(value: string | undefined, close: () => void): Promi
         <span
           v-if="adminBadge > 0"
           class="sidebar__count"
+          data-vr-part="badge"
           :aria-label="t('открытых жалоб: {p0}', { p0: adminBadge })"
           >{{ countLabel(adminBadge) }}</span
         >
@@ -157,7 +158,7 @@ async function selectStatus(value: string | undefined, close: () => void): Promi
     <SidebarPromo :user="user" />
 
     <VoiceCallWidget v-if="activeVoice" :voice="activeVoice" />
-    <div class="sidebar__profile">
+    <div class="sidebar__profile" data-vr-part="sidebar-profile">
       <DropdownMenu side="top" align="start" :aria-label="t('Статус пользователя')" focus-checked>
         <template #trigger>
           <Pressable class="sidebar__profile-user">
@@ -229,7 +230,7 @@ async function selectStatus(value: string | undefined, close: () => void): Promi
           @click="emit('openNotifications')"
         >
           <Bell aria-hidden="true" />
-          <span v-if="notificationUnreadCount > 0" class="sidebar__count">{{
+          <span v-if="notificationUnreadCount > 0" class="sidebar__count" data-vr-part="badge">{{
             countLabel(notificationUnreadCount)
           }}</span>
         </IconButton>

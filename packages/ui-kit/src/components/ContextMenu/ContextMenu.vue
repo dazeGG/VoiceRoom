@@ -93,7 +93,7 @@ onBeforeUnmount(() => {
         @close-auto-focus="onCloseAutoFocus"
         @interact-outside="onInteractOutside"
       >
-        <div ref="panel" class="ui-menu ui-menu--panel" :aria-label="ariaLabel">
+        <div ref="panel" class="ui-menu ui-menu--panel" data-vr-part="menu" :aria-label="ariaLabel">
           <template v-if="$slots.header">
             <ToolbarRoot class="ui-menu__header" :aria-label="headerLabel" loop @keydown.esc.stop.prevent="close()">
               <slot name="header" :close="close" />

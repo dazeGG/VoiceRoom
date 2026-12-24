@@ -401,7 +401,7 @@ function onMenuImage(action: (image: NonNullable<typeof menuImage.value>) => voi
         {{ lobby.thread.loadingOlder ? t('Загружаем…') : t('Показать предыдущие') }}
       </Button>
       <section v-for="day in days" :key="day.key" class="dm-conversation__day" :aria-label="day.label">
-        <div class="dm-conversation__day-divider">
+        <div class="dm-conversation__day-divider" data-vr-part="chat-day">
           <span class="dm-conversation__day-label">{{ day.label }}</span>
         </div>
         <template v-for="group in day.groups" :key="group.key">
@@ -413,7 +413,7 @@ function onMenuImage(action: (image: NonNullable<typeof menuImage.value>) => voi
             :peer-name="peerName"
             :created-at="group.bubbles[0].createdAt"
           />
-          <div v-else class="dm-group">
+          <div v-else class="dm-group" data-vr-part="message-group" :data-vr-state="group.fromMe ? 'self' : undefined">
             <Pressable
               display="inline-flex"
               class="dm-group__avatar-button dm-group__trigger"
@@ -432,6 +432,7 @@ function onMenuImage(action: (image: NonNullable<typeof menuImage.value>) => voi
               >
                 <Avatar
                   class="dm-group__avatar"
+                  data-vr-part="message-avatar"
                   :name="group.fromMe ? selfName : peerName"
                   :src="group.fromMe ? self.avatarUrl : peer?.avatarUrl"
                   :color-key="group.fromMe ? self.avatarColorKey : peer?.avatarColorKey"
@@ -448,6 +449,7 @@ function onMenuImage(action: (image: NonNullable<typeof menuImage.value>) => voi
                 <Pressable
                   display="inline-flex"
                   class="dm-group__author dm-group__trigger"
+                  data-vr-part="message-author"
                   aria-haspopup="dialog"
                   :aria-label="group.fromMe ? t('Ваш профиль') : t('Профиль {p0}', { p0: peerName })"
                   @click="openProfile($event, group.fromMe)"
@@ -456,15 +458,19 @@ function onMenuImage(action: (image: NonNullable<typeof menuImage.value>) => voi
                     :badge="badgeOf(group.fromMe ? selfId : peerId)"
                   />
                 </Pressable>
-                <time class="dm-group__time" :datetime="new Date(group.bubbles[0].createdAt).toISOString()">{{
-                  clockTime(group.bubbles[0].createdAt)
-                }}</time>
+                <time
+                  class="dm-group__time"
+                  data-vr-part="message-time"
+                  :datetime="new Date(group.bubbles[0].createdAt).toISOString()"
+                  >{{ clockTime(group.bubbles[0].createdAt) }}</time
+                >
               </div>
               <MessageBubble
                 v-for="bubble in group.bubbles"
                 :key="bubble.id"
                 :message="bubble"
                 :text="bubble.body"
+                :author="{ name: peerName, own: group.fromMe }"
                 variant="dm-msg"
                 :maxlength="2000"
                 :first="bubble.id === group.bubbles[0].id"
@@ -491,9 +497,9 @@ function onMenuImage(action: (image: NonNullable<typeof menuImage.value>) => voi
                     @respond="(action: 'accept' | 'decline') => void respondToInvite(bubble, action)"
                   />
                 </template>
-                <template #content>
-                  <div v-if="bubble.body.trim()" class="dm-group__content">
-                    <StructuredMessageContent :fallback="bubble.body" /><span
+                <template #content="{ shown }">
+                  <div v-if="shown.text.trim() || (shown.match && bubble.editedAt)" class="dm-group__content">
+                    <StructuredMessageContent :fallback="shown.text" /><span
                       v-if="bubble.editedAt"
                       class="dm-group__edited"
                       >{{ t('(изменено)') }}</span

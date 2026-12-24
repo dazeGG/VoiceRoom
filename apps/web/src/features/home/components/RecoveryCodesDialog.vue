@@ -94,6 +94,7 @@ function downloadCodes(): void {
   <!-- Opened from the settings modal, whose overlay sits at z-index 60 (_recovery-codes.scss lifts this one). -->
   <Dialog
     layer="nested"
+    locked
     :open="open"
     :title="codes.length > 0 ? t('Сохраните коды восстановления') : t('Коды восстановления')"
     :on-close="close"

@@ -11,6 +11,7 @@
   --vr-accent-hover: color-mix(in oklch, var(--vr-accent), var(--vr-text) 12%);
   --vr-accent-line: color-mix(in srgb, var(--vr-accent) 48%, transparent);
   --vr-accent-soft: color-mix(in srgb, var(--vr-accent) 18%, transparent);
+  --vr-speaking: var(--vr-accent);
   --vr-hover: color-mix(in srgb, var(--vr-text) 12%, transparent);
   --vr-text-2: color-mix(in srgb, var(--vr-text) 85%, var(--vr-bg));
   --vr-text-muted: color-mix(in srgb, var(--vr-text) 65%, var(--vr-bg));

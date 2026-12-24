@@ -129,6 +129,7 @@ const handleVoiceEvent = createVoiceEventHandler({
     if (retryFailed) markRoomVoiceFailed();
   },
   showModeration: (reason) => showRoomModerationScreen(reason),
+  showElsewhere: () => showCallElsewhere(),
   showNotFound: () => showRoomNotFound()
 });
 
@@ -202,6 +203,25 @@ function showRoomModerationScreen(reason: 'banned' | 'kicked'): void {
   state.moderationReason = reason;
   callPageState().$patch({ screen: 'moderation' });
   document.title = reason === 'banned' ? t('Доступ к комнате закрыт · VoiceRoom') : t('Вы исключены · VoiceRoom');
+}
+
+// The person joined this room from another tab or device; the seat's
+// credentials stay, so this tab can take the call back.
+function showCallElsewhere(): void {
+  finishJoinTelemetry?.('failure');
+  playPeerCue('leave');
+  leaveRoom();
+  callPageState().$patch({ screen: 'elsewhere' });
+  document.title = t('Звонок продолжается в другом месте · VoiceRoom');
+  // The lobby may be showing something else than this room.
+  if (isRoomEmbedded()) showToast(t('Вы подключились к звонку в другой вкладке или на другом устройстве'));
+}
+
+/** Moves the call from the other tab or device back to this one. */
+export async function moveCallHere(): Promise<void> {
+  if (callPageState().screen !== 'elsewhere') return;
+  showRoomScreen();
+  await joinRoom(undefined, undefined, undefined, true);
 }
 
 export async function joinRoom(

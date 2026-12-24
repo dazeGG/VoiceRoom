@@ -1,0 +1,26 @@
+---
+import { COLOR_GROUPS } from '../data/theme-reference';
+
+interface Props {
+  group: (typeof COLOR_GROUPS)[number]['id'];
+}
+
+const variables = COLOR_GROUPS.find(({ id }) => id === Astro.props.group)?.variables ?? [];
+---
+
+<table data-reference="colors">
+  <thead>
+    <tr><th scope="col">Переменная</th><th scope="col">Что меняет</th><th scope="col">Цвет</th></tr>
+  </thead>
+  <tbody>
+    {
+      variables.map(([name, use, sample]) => (
+        <tr>
+          <td><code>{name}</code></td>
+          <td>{use}</td>
+          <td><span class="vr-swatch" style={`background: ${sample}`} aria-hidden="true" /></td>
+        </tr>
+      ))
+    }
+  </tbody>
+</table>

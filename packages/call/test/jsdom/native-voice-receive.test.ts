@@ -615,7 +615,12 @@ test('realtime policy revocation stops only the current helper and restores Chro
   call.bridge.stop.mockReturnValueOnce(new Promise(() => {}));
   const { createVoiceEventHandler } = await import('@voiceroom/call/engine/room/voice-events');
   const { mapWebCallEvent } = await import('@/features/room/adapters/web-call-transport');
-  const handle = createVoiceEventHandler({ leaveRoom: vi.fn(), showModeration: vi.fn(), showNotFound: vi.fn() });
+  const handle = createVoiceEventHandler({
+    leaveRoom: vi.fn(),
+    showModeration: vi.fn(),
+    showElsewhere: vi.fn(),
+    showNotFound: vi.fn()
+  });
   const dispatch = async (roomId: string, generation: string) =>
     handle(
       defined(

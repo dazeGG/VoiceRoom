@@ -38,6 +38,15 @@ export default defineConfig({
             { label: 'Демонстрация экрана со звуком', slug: 'media/screen-sharing' }
           ]
         },
+        {
+          label: 'Внешний вид',
+          items: [
+            { label: 'Своя тема', slug: 'appearance/themes' },
+            { label: 'Свой CSS', slug: 'appearance/custom-css' },
+            { label: 'Части и переменные', slug: 'appearance/css-reference' },
+            { label: 'Примеры CSS', slug: 'appearance/css-examples' }
+          ]
+        },
         { label: 'Приложение для компьютера', slug: 'desktop/install' },
         { label: 'Аккаунт и безопасность', slug: 'account/security' },
         { label: 'Поддержка VoiceRoom', slug: 'account/support' },

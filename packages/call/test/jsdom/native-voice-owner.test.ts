@@ -1677,6 +1677,41 @@ async function mixedFixture(shellEnabled = true) {
   };
 }
 
+// The refusal of the next PCM block often reaches the page before the helper's own fault event.
+test.for(['pipe-error', 'session-stopped'])(
+  'a playout block refused by a lost helper (%s) releases push-to-talk before the browser takes over',
+  async (code) => {
+    const f = await mixedFixture();
+    f.state.microphoneMode = 'push-to-talk';
+    await f.startMixed();
+    expect(f.controls.beginPushToTalk(7)).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    const send = f.bus.mock.calls[0]?.[0];
+    if (!send) throw Error('missing playout callback');
+    f.push.mockResolvedValueOnce({ ok: false, code });
+    expect(await send(2, f.pcm)).toBe(false);
+    f.bus.mock.calls[0]?.[1]('playout-rejected');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.browser).toHaveBeenCalledOnce();
+    expect(f.state.pushToTalkActive).toBe(false);
+    expect(f.state.muted).toBe(true);
+    expect(f.capture).not.toHaveBeenCalled();
+  }
+);
+
+test('a playout block refused by a busy helper keeps an open microphone through the handover', async () => {
+  const f = await mixedFixture();
+  await f.startMixed();
+  const send = f.bus.mock.calls[0]?.[0];
+  if (!send) throw Error('missing playout callback');
+  f.push.mockResolvedValueOnce({ ok: false, code: 'too-many-requests' });
+  expect(await send(2, f.pcm)).toBe(false);
+  f.bus.mock.calls[0]?.[1]('playout-rejected');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.browser).toHaveBeenCalledOnce();
+  expect(f.state.muted).toBe(false);
+});
+
 test('mixed voice-only entry accepts generation-bound PCM before capture and ignores the retired bus', async () => {
   const f = await mixedFixture();
   let acceptBlock = () => {};

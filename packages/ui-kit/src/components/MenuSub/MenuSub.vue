@@ -35,6 +35,7 @@ function escape(event: KeyboardEvent): void {
 <template>
   <Sub v-model:open="open">
     <SubTrigger
+      data-vr-part="menu-item"
       :disabled="disabled"
       :text-value="label"
       :aria-label="label"
@@ -49,6 +50,7 @@ function escape(event: KeyboardEvent): void {
       <SubContent as-child :collision-padding="8" :side-offset="4" loop @keydown.capture="escape">
         <div
           class="ui-menu ui-menu--panel"
+          data-vr-part="menu"
           v-bind="ariaLabel ? { 'aria-label': ariaLabel, 'aria-labelledby': undefined } : {}"
         >
           <slot :close="() => (open = false)" />

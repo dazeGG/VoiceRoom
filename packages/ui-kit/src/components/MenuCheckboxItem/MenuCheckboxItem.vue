@@ -14,6 +14,7 @@ const { CheckboxItem, Indicator } = useMenuParts();
 <template>
   <CheckboxItem
     v-model="checked"
+    data-vr-part="menu-item"
     :disabled="disabled"
     :text-value="label"
     :class="['ui-menu__item', tone && `ui-menu__item--${tone}`, { 'ui-menu__item--two-line': description }]"

@@ -3,7 +3,7 @@
 // boundary, the deploy check and its update notice, the call feedback question,
 // and the app-wide listeners (theme, desktop system, emoji copy).
 import { t } from '@/shared/i18n';
-import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue';
+import { computed, onBeforeUnmount, onMounted, provide, ref, watch, watchEffect } from 'vue';
 import { RouterView, useRoute, useRouter } from 'vue-router';
 import { Toast } from '@voiceroom/ui-kit/components';
 import { useToastUiStore } from '@voiceroom/call/engine/core/toast-ui.store';
@@ -27,6 +27,7 @@ import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { useMyHatsSync } from '@/entities/hats/use-my-hats-sync';
 import { useCallActivityStore } from '@/shared/call-activity.store';
 import { installEmojiCopy } from '@/shared/chat/emoji-copy';
+import { THEME_UPDATE_KEY } from '@/shared/theme/theme-update';
 import EmojiText from '@/shared/chat/EmojiText.vue';
 import { useThemeStore } from '@/shared/theme/theme.store';
 import { LEGACY_APP_HOME } from '@/shared/app-home';
@@ -35,6 +36,11 @@ const route = useRoute();
 const router = useRouter();
 const appUpdate = useAppUpdateStore();
 const callActivity = useCallActivityStore();
+// For a theme card with a code from a newer version; never during a call, which a reload would drop.
+provide(THEME_UPDATE_KEY, {
+  available: () => appUpdate.pending !== 'none' && !callActivity.active,
+  apply: () => void appUpdate.apply()
+});
 const callFeedback = useCallFeedbackStore();
 const leaveScreen = useLeaveScreenStore();
 const theme = useThemeStore();
@@ -114,7 +120,17 @@ watchEffect(() => {
 });
 
 onMounted(() => {
-  theme.initTheme();
+  let safeModeToast: string | undefined;
+  cleanups.push(
+    theme.initTheme((enabled) => {
+      if (safeModeToast) toasts.dismissToast(safeModeToast);
+      safeModeToast = enabled
+        ? toasts.pushToast(t('Своя тема и CSS отключены до следующего запуска'), {
+            actions: [{ label: t('Включить'), onClick: theme.leaveSafeMode }]
+          })
+        : undefined;
+    })
+  );
   appearance.initAppearance();
   cleanups.push(appearance.observeNewYearEvent());
   // "How was the call?" asked by a leave on the page before this load.

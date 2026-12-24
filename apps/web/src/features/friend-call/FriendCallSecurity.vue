@@ -20,7 +20,7 @@ const agreeing = computed(() => peerPresent && state.callE2ee?.phase === 'agreei
 </script>
 
 <template>
-  <div v-if="code || agreeing" class="friend-call__security">
+  <div v-if="code || agreeing" class="friend-call__security" data-vr-locked>
     <Popover
       v-if="code"
       v-model:open="open"

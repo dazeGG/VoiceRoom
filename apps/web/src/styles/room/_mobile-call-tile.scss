@@ -29,7 +29,7 @@
   overflow: hidden;
   container-type: size;
   border-radius: var(--radius-16);
-  background: color-mix(in oklch, var(--participant-pastel), var(--vr-bg) 30%);
+  background: color-mix(in oklab, var(--participant-pastel), var(--vr-bg) 30%);
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
   user-select: none;
@@ -59,7 +59,7 @@
 // Full screen: no corners, and a calmer avatar colour over the whole screen.
 .mobile-call-tile--bleed {
   border-radius: 0;
-  background: color-mix(in oklch, var(--participant-pastel), var(--vr-bg) 64%);
+  background: color-mix(in oklab, var(--participant-pastel), var(--vr-bg) 64%);
 }
 
 .mobile-call-tile--camera {
@@ -67,11 +67,11 @@
 }
 
 .mobile-call-tile--speaking::after {
-  box-shadow: inset 0 0 0 2px var(--vr-accent);
+  box-shadow: inset 0 0 0 2px var(--vr-speaking);
 }
 
 .mobile-call-tile--bleed.mobile-call-tile--speaking::after {
-  box-shadow: inset 0 0 0 3px var(--vr-accent);
+  box-shadow: inset 0 0 0 3px var(--vr-speaking);
 }
 
 // A blurred copy fills what the fitted picture leaves. It is drawn at a

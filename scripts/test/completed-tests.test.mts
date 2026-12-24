@@ -95,10 +95,13 @@ test('unfiltered Web and audit discovery must match their complete independent i
     'room-delete',
     'room-edit',
     'room-realtime',
+    'one-seat-per-person',
     'localization',
     'desktop-root-boundary',
     'mic-stall',
-    'new-year-decor'
+    'new-year-decor',
+    'theme-css',
+    'themes'
   ];
   // Derive proof from independent per-job spec lists: changing an assignment
   // without changing the fixture must fail even if Web discovery is unchanged.

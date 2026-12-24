@@ -22,6 +22,7 @@ const emit = defineEmits<{ click: [event: MouseEvent] }>();
   <component
     :is="to && !disabled && !busy ? 'RouterLink' : href || to ? 'a' : 'button'"
     ref="button"
+    data-vr-part="button"
     :class="[
       'ui-button',
       `ui-button--${variant}`,
@@ -32,7 +33,8 @@ const emit = defineEmits<{ click: [event: MouseEvent] }>();
         'ui-button--scrim': scrim,
         'ui-button--wrap': wrap,
         'ui-button--start': layout === 'start',
-        'ui-button--spaced': layout === 'spaced'
+        'ui-button--spaced': layout === 'spaced',
+        'ui-button--tile': layout === 'tile'
       }
     ]"
     :to="to && !disabled && !busy ? to : undefined"

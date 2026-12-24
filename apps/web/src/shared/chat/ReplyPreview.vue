@@ -28,6 +28,7 @@ function jump(): void {
   <Pressable
     v-if="interactive && !preview.deleted"
     class="reply-preview reply-preview--interactive"
+    data-vr-part="reply"
     :aria-label="t('Перейти к сообщению{p0}', { p0: author ? t(' от {p0}', { p0: String(author) }) : '' })"
     @click="jump"
   >
@@ -38,6 +39,7 @@ function jump(): void {
     v-else
     class="reply-preview"
     :class="{ 'reply-preview--tombstone': preview.deleted }"
+    data-vr-part="reply"
     :aria-label="t('Ответ на сообщение')"
   >
     <strong v-if="author"><EmojiText :text="author" /></strong>

@@ -79,6 +79,7 @@ function notifyRoomsChanged(): void {
 
 <template>
   <Topbar
+    data-vr-part="topbar"
     :label="t('Новая голосовая комната')"
     reload
     :show-language="!languageInSettings && session.loaded && guest && page.screen !== 'room'"

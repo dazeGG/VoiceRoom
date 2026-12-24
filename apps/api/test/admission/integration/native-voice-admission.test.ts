@@ -1224,6 +1224,7 @@ test(
 test('receive-stage leases use the exact JWT pair and subscribe-only grants', { skip }, async (t) => {
   const h = await harness(t);
   h.env.NATIVE_VOICE_STAGE = 'receive';
+  h.env.NATIVE_VOICE_ACCOUNT_IDS = [h.account.accountId, h.owner.accountId].join(',');
   const { session, body, capability } = await h.join();
   assert.equal(capability.stage, 'receive');
   const canonicalReply = await h.post('/api/livekit-token', { ...TARGET, name: 'Native Peer' }, h.account.cookie);
@@ -1276,11 +1277,11 @@ test('receive-stage leases use the exact JWT pair and subscribe-only grants', { 
   const mapping = await waitForWsType(session.frames, 'room.companions.updated');
   assert.deepEqual(mapping.payload.companions, [{ identity, peerId: TARGET.peerId }]);
   const otherTarget = { ...TARGET, peerId: 'native-other', sessionToken: 'o'.repeat(32) };
-  const other = await h.join(h.account.cookie, otherTarget);
+  const other = await h.join(h.owner.cookie, otherTarget);
   assert.equal(other.capability.stage, 'receive');
   assert.equal(other.snapshot.peers.length, 2, 'a companion leaves a canonical room and voice seat free');
   assert.deepEqual(other.snapshot.nativeVoiceCompanions?.companions, mapping.payload.companions);
-  const overCapacity = await h.admit(other.body);
+  const overCapacity = await h.admit(other.body, h.owner.cookie);
   assert.equal(overCapacity.statusCode, 409);
   assert.equal(overCapacity.json<{ code: string }>().code, 'native_voice_capacity', overCapacity.body);
 

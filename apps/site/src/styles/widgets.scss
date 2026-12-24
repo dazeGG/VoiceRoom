@@ -304,6 +304,7 @@
   --vr-text: var(--preview-text);
   --vr-text-2: color-mix(in srgb, var(--vr-text) 75%, var(--vr-bg));
   --vr-accent: var(--preview-accent);
+  --vr-speaking: var(--vr-accent);
   --vr-line: color-mix(in srgb, var(--vr-text) 14%, transparent);
   --vr-line-strong: color-mix(in srgb, var(--vr-text) 24%, transparent);
   --vr-hover: color-mix(in srgb, var(--vr-text) 12%, transparent);

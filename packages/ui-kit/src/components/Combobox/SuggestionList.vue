@@ -34,7 +34,13 @@ watchPostEffect(() => {
 <template>
   <ListboxRoot>
     <ListboxContent as-child>
-      <div :id="id" class="ui-combobox__panel ui-combobox__viewport ui-menu" :aria-label="label" tabindex="-1">
+      <div
+        :id="id"
+        class="ui-combobox__panel ui-combobox__viewport ui-menu"
+        data-vr-part="menu"
+        :aria-label="label"
+        tabindex="-1"
+      >
         <ListboxItem
           v-for="option in options"
           :key="option.value"
@@ -47,6 +53,7 @@ watchPostEffect(() => {
           <div
             :id="id + '-' + option.value"
             class="ui-menu__item"
+            data-vr-part="menu-item"
             :class="{ 'ui-menu__item--two-line': option.description || $slots.avatar }"
             :aria-selected="active === option.value"
             :aria-disabled="option.disabled || undefined"

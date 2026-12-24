@@ -34,6 +34,7 @@ const items = computed(() =>
         v-if="attachment.state === 'ready'"
         inset
         class="attachment-mosaic__tile"
+        data-vr-part="attachment"
         :data-attachment-id="attachment.id"
         :aria-label="t('Открыть изображение {p0} из {p1}', { p0: index + 1, p1: attachments.length })"
         :style="{ '--attachment-aspect': `${attachment.width}/${attachment.height}` }"
@@ -52,6 +53,7 @@ const items = computed(() =>
       <div
         v-else
         class="attachment-mosaic__tile attachment-mosaic__unavailable"
+        data-vr-part="attachment"
         role="img"
         :aria-label="t('Изображение недоступно')"
       >

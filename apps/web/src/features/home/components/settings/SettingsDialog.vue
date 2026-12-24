@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, NavList, NavListGroup, NavListItem, Dialog } from '@voiceroom/ui-kit/components';
+import { AlertDialog, Button, NavList, NavListGroup, NavListItem, Dialog } from '@voiceroom/ui-kit/components';
 // The open settings. Mounted fresh on every opening, so each tab starts from
 // what is saved; only the profile edits live here, so they survive a look at
 // another tab before saving.
@@ -18,7 +18,7 @@ import {
   Ticket,
   User
 } from '@lucide/vue';
-import { computed, onBeforeUnmount, onMounted, reactive, ref, useId, type Component } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, useId, watch, type Component } from 'vue';
 import type { AuthUser, OwnedRoom } from '@/api/auth';
 import type { PublicUser } from '@/api/friends';
 import LegalLinks from '@/shared/components/LegalLinks.vue';
@@ -27,6 +27,7 @@ import { readStorage, writeStorage } from '@/shared/storage';
 import { displayNameOf } from '@/shared/utils/display-name';
 import { usePushNotificationsStore } from '../../model/push-notifications.store';
 import { readSettingsSupport } from '../../model/settings-support';
+import { useLeaveGuard } from '../../model/use-leave-guard';
 import type { ToastOptions } from '../../model/toasts.store';
 import { useProfileDraft } from '../../model/use-profile-draft';
 import AccountSecuritySettings from '../AccountSecuritySettings.vue';
@@ -165,6 +166,18 @@ function resetOnOtherClick(event: MouseEvent): void {
   if (!event.composedPath().some((target) => target instanceof Element && target.id === appNavId)) promoPresses = 0;
 }
 
+// Closing the settings or going to another section asks before a draft is lost.
+const { leaving, leave, answer } = useLeaveGuard();
+// The section on screen; it follows the model once leaving the previous one is agreed.
+const shown = ref(tab.value);
+watch(tab, (next) => {
+  if (next === shown.value) return;
+  leave(
+    () => (shown.value = next),
+    () => (tab.value = shown.value)
+  );
+});
+
 function selectTab(id: SettingsTab): void {
   tab.value = id;
   if (id !== 'app' || promoKey === null || promoRevealed.value) return;
@@ -195,11 +208,12 @@ onBeforeUnmount(() => window.removeEventListener('click', resetOnOtherClick, tru
   <!-- Escape, the click beside the card, focus and the stack of dialogs opened from here belong to Dialog. -->
   <Dialog
     open
+    locked
     size="xxl"
     trim="flush"
     :title="t('Настройки')"
     :close-disabled="profile.saving"
-    :on-close="() => emit('close')"
+    :on-close="() => leave(() => emit('close'))"
   >
     <div class="settings__body">
       <NavList responsive class="settings__nav" :label="t('Разделы настроек')">
@@ -232,7 +246,7 @@ onBeforeUnmount(() => window.removeEventListener('click', resetOnOtherClick, tru
           size="sm"
           layout="start"
           wrap
-          @click="emit('writeDeveloper')"
+          @click="leave(() => emit('writeDeveloper'))"
         >
           <template #icon><MessageSquare aria-hidden="true" /></template>
           {{ t('Написать разработчику') }}
@@ -251,34 +265,34 @@ onBeforeUnmount(() => window.removeEventListener('click', resetOnOtherClick, tru
 
       <div class="settings__content">
         <ProfileSettings
-          v-if="tab === 'profile'"
+          v-if="shown === 'profile'"
           v-model:name="profile.name"
           :user="user"
           :draft="profile"
           @toast="toast"
         />
         <AccountSecuritySettings
-          v-else-if="tab === 'security'"
+          v-else-if="shown === 'security'"
           :login="user?.login ?? ''"
           :highlight-recovery-codes="securityHighlight === 'recovery-codes'"
           :highlight-password="securityHighlight === 'password'"
           @toast="toast"
         />
-        <PrivacySettings v-else-if="tab === 'privacy'" />
+        <PrivacySettings v-else-if="shown === 'privacy'" />
         <SoundSettings
-          v-else-if="tab === 'sound'"
+          v-else-if="shown === 'sound'"
           :guest="guest"
           :desktop-app="support.desktopApp"
           :native-voice-default-enabled="user?.nativeVoice?.defaultEnabled"
           @toast="toast"
         />
-        <AppearanceSettings v-else-if="tab === 'appearance'" :guest="guest" />
+        <AppearanceSettings v-else-if="shown === 'appearance'" :guest="guest" @toast="toast" />
         <HotkeySettings
-          v-else-if="tab === 'hotkeys' && support.desktopApp"
+          v-else-if="shown === 'hotkeys' && support.desktopApp"
           :global-hotkeys="support.globalHotkeys"
           @toast="toast"
         />
-        <template v-else-if="tab === 'app' && appTab">
+        <template v-else-if="shown === 'app' && appTab">
           <AppSettings v-if="support.desktopApp" :support="support" :me="overlayPerson" @toast="toast" />
           <DesktopAppCard v-else :title="t('VoiceRoom для компьютера')" embedded />
         </template>
@@ -291,6 +305,17 @@ onBeforeUnmount(() => window.removeEventListener('click', resetOnOtherClick, tru
         />
       </div>
     </div>
+    <!-- Inside the settings, so that custom CSS cannot restyle it either. -->
+    <AlertDialog
+      :open="leaving !== undefined"
+      tone="danger"
+      :title="t('Закрыть без сохранения?')"
+      :description="t('Изменения в теме не сохранятся.')"
+      :confirm-label="t('Закрыть')"
+      :cancel-label="t('Остаться')"
+      @confirm="answer(true)"
+      @cancel="answer(false)"
+    />
   </Dialog>
   <PromoCodeDialog v-if="promoOpen" @close="promoOpen = false" />
 </template>

@@ -44,6 +44,7 @@ export type CallRealtimeEvent =
           | 'room.not_found'
           | 'room.kicked'
           | 'room.banned'
+          | 'room.left'
           | 'room.peer.joined'
           | 'room.peer.left'
           | 'room.peer.updated'

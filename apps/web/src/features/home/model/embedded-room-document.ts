@@ -4,10 +4,18 @@
 
 import { usePageStore } from '@/stores/page.store';
 
+/** What the room client shows once the call is over here; the room must not cover it. */
+const ENDED_SCREENS: ReadonlySet<ReturnType<typeof usePageStore>['screen']> = new Set([
+  'elsewhere',
+  'entry-error',
+  'moderation',
+  'not-found'
+]);
+
 export function syncEmbeddedRoomDocument(room: { visible: boolean; chatOpen: boolean; streamOnStage: boolean }): void {
   const page = usePageStore();
   if (room.visible) {
-    page.screen = 'room';
+    if (!ENDED_SCREENS.has(page.screen)) page.screen = 'room';
     page.lobbyEmbedded = true;
     // RoomChat's own effect won't re-fire (chatOpen didn't change), so the
     // stage/dock wouldn't shift back for an already-open chat.

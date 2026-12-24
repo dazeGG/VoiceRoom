@@ -15,6 +15,7 @@ const imageUrl = computed(() => (preview.image ? linkPreviewImageUrl(preview.ima
        title and at most two lines of description. -->
   <a
     class="link-preview"
+    data-vr-part="link-preview"
     :class="{ 'link-preview--with-image': Boolean(imageUrl) }"
     :href="preview.url"
     target="_blank"

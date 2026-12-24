@@ -14,6 +14,7 @@ const hintId = useId();
 
 <template>
   <Item
+    data-vr-part="menu-item"
     :disabled="disabled"
     :text-value="label"
     :class="[

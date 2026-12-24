@@ -2,7 +2,7 @@ import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import { getCallPinia } from '../ports';
 
-export type CallScreen = '' | 'start' | 'checking' | 'room' | 'entry-error' | 'not-found' | 'moderation';
+export type CallScreen = '' | 'start' | 'checking' | 'room' | 'entry-error' | 'not-found' | 'moderation' | 'elsewhere';
 
 export const useCallPageStore = defineStore('call-page', () => {
   const screen = ref<CallScreen>('');

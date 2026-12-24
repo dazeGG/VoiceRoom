@@ -16,4 +16,6 @@ export interface DialogProps {
   closeLabel?: string;
   closeDisabled?: boolean;
   initialFocus?: string;
+  /** Marks a surface that user CSS may not restyle. Dialogs opened from inside inherit it. */
+  locked?: boolean;
 }

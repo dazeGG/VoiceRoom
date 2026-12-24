@@ -8,7 +8,7 @@ const { createVoiceEventHandler } = await import('@voiceroom/call/engine/room/vo
 const { mapWebCallEvent } = await import('@/features/room/adapters/web-call-transport');
 
 function handler() {
-  const room = { leaveRoom: vi.fn(), showModeration: vi.fn(), showNotFound: vi.fn() };
+  const room = { leaveRoom: vi.fn(), showModeration: vi.fn(), showElsewhere: vi.fn(), showNotFound: vi.fn() };
   const handle = createVoiceEventHandler(room);
   return {
     room,

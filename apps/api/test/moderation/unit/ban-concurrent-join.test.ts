@@ -16,7 +16,7 @@ import { buildServerEnvelope } from '@voiceroom/shared/realtime';
 
 for (const cleanupFails of [false, true]) {
   test(
-    `ban sweeps a completed second voice join after persistence, cleanupFails=${cleanupFails}`,
+    `a second voice join of the account during its ban is refused, cleanupFails=${cleanupFails}`,
     { timeout: 5000 },
     async () => {
       const frames: string[] = [];
@@ -117,10 +117,12 @@ for (const cleanupFails of [false, true]) {
         assert.equal((await join(first, 'P1')).ok, true);
         const banning = moderation.ban(room, 'P1');
         await entered.promise;
-        assert.equal((await join(second, 'P2')).ok, true);
-        assert.equal(second.pendingVoiceJoin, null);
+        const joining = join(second, 'P2');
         release.resolve();
         assert.deepEqual(await banning, { status: 'banned', banId: 'ban', cleanupFailed: cleanupFails });
+        // The join waits for the ban of the account's first seat, which cancels it.
+        assert.equal((await joining).ok, false);
+        assert.equal(second.pendingVoiceJoin, null);
         assert.equal(room.peers.size, 0);
         assert.equal(first.activeVoice, null);
         assert.equal(second.activeVoice, null);

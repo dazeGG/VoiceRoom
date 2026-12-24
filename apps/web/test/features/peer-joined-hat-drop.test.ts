@@ -23,7 +23,12 @@ afterEach(() => {
 });
 
 test('a peer that joins during the call gets a hat drop that lasts a moment', async () => {
-  const handle = createVoiceEventHandler({ leaveRoom: vi.fn(), showModeration: vi.fn(), showNotFound: vi.fn() });
+  const handle = createVoiceEventHandler({
+    leaveRoom: vi.fn(),
+    showModeration: vi.fn(),
+    showElsewhere: vi.fn(),
+    showNotFound: vi.fn()
+  });
   const event = defined(
     mapWebCallEvent({
       type: 'room.peer.joined',

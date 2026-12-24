@@ -61,6 +61,20 @@ const canOpenContextMenu = computed(() => contextMenu && (connected.value || sta
 const canWatch = computed(() => connected.value && !participant.isLocal && participant.screen && !viewing);
 const screenActionLabel = computed(() => (screenRequesting ? t('Подключение') : t('Смотреть экран')));
 const cameraStream = computed(() => (connected.value ? participant.cameraStream : null));
+// Public hook for user CSS, the same facts as the modifier classes.
+const vrState = computed(
+  () =>
+    [
+      connected.value && participant.speaking && 'speaking',
+      connected.value && participant.muted && 'muted',
+      connected.value && participant.deafened && 'deafened',
+      cameraStream.value && 'camera',
+      connected.value && participant.screen && 'sharing',
+      participant.isLocal && 'self'
+    ]
+      .filter(Boolean)
+      .join(' ') || undefined
+);
 
 watch(
   [cameraVideo, cameraStream, () => participant.isLocal, () => variant],
@@ -123,6 +137,8 @@ function handleKeydown(event: KeyboardEvent): void {
 <template>
   <div
     ref="tile"
+    data-vr-part="participant"
+    :data-vr-state="vrState"
     :role="canActivate ? 'button' : canOpenContextMenu ? 'group' : undefined"
     :class="[
       'participant',
@@ -154,6 +170,7 @@ function handleKeydown(event: KeyboardEvent): void {
       v-if="cameraStream"
       ref="cameraVideo"
       :class="['participant__camera', { 'participant__camera--mirrored': mirrored }]"
+      data-vr-part="participant-video"
       autoplay
       playsinline
       muted

@@ -335,6 +335,8 @@ export const ClientCommandFrames = {
       guestAvatarAccent: Type.Optional(GuestAvatarAccent),
       guestId: Type.Optional(Type.String()),
       explicit: Type.Optional(Type.Boolean()),
+      /** The client rejoins a seat it already held (a reconnect), so it never takes the call from another tab or device. */
+      resume: Type.Optional(Type.Boolean()),
       /** The client's IANA time zone; the 1 January hat reads the local hour from it. Invalid or absent means Europe/Moscow. */
       timeZone: Type.Optional(Type.String({ maxLength: 64 })),
       /** The desktop shell's own version, available before the first stats poll. */
@@ -477,7 +479,7 @@ export const PeerLeaveReason = Type.Union([
   Type.Literal('left'),
   /** Its socket dropped and it did not come back within the reconnect lease. */
   Type.Literal('lost'),
-  /** A newer join of the same seat took over. */
+  /** The person joined the room from another tab or device, and the call continues there. */
   Type.Literal('replaced'),
   /** Its join was refused after it had taken the seat. */
   Type.Literal('join-rejected'),

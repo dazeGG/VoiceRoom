@@ -7,6 +7,7 @@ import IconButton from '../IconButton/IconButton.vue';
 import { isToastPress } from './toast-press';
 import type { DialogProps } from './types';
 import { registerDialogOverlayTarget } from './dialog-overlay-target';
+import { useDialogLock } from './dialog-lock';
 
 defineOptions({ inheritAttrs: false });
 defineSlots<{
@@ -23,6 +24,7 @@ const props = withDefaults(defineProps<DialogProps>(), {
   initialFocus: '[data-dialog-initial-focus]'
 });
 const overlay = useTemplateRef<HTMLElement>('overlay');
+const lock = useDialogLock(() => props.locked);
 registerDialogOverlayTarget(useTemplateRef<HTMLElement>('noticeTarget'));
 
 // Reka traps Tab, closes on Escape and on a press outside the card, and returns
@@ -72,6 +74,8 @@ function onTab(event: KeyboardEvent): void {
         v-if="open"
         ref="overlay"
         class="ui-overlay"
+        data-vr-part="dialog-overlay"
+        :data-vr-locked="lock"
         :class="[
           layer && 'ui-overlay--' + layer,
           size === 'full' && 'ui-overlay--full',
@@ -81,7 +85,11 @@ function onTab(event: KeyboardEvent): void {
         @keydown.tab.capture="onTab"
       >
         <DialogContent
-          v-bind="{ ...(description ? {} : { 'aria-describedby': undefined }), ...$attrs }"
+          v-bind="{
+            'data-vr-part': 'dialog',
+            ...(description ? {} : { 'aria-describedby': undefined }),
+            ...$attrs
+          }"
           :class="[
             'ui-dialog',
             `ui-dialog--${size}`,
