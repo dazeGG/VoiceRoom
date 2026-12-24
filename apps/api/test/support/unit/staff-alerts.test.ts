@@ -56,3 +56,9 @@ test('a failed delivery is reported and the other accounts are still told', asyn
   );
   assert.equal(failures.length, 1);
 });
+
+test('a person without a display name is announced by login', async () => {
+  const { alerts, sent } = harness({ root: ['support.reply'] });
+  await alerts.supportMessage({ ...ALICE, displayName: '' });
+  assert.equal(sent[0]?.body, 'Новое сообщение в поддержку от @alice\nhttps://admin.example/support');
+});

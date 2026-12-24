@@ -85,6 +85,7 @@ function harness(options: HarnessOptions = {}) {
     expired: new Array<unknown[]>(),
     sent: new Array<Parameters<DirectMessageStore['sendMessage']>[0]>(),
     limiterKeys: new Array<string>(),
+    supportFrom: new Array<string>(),
     afterSend: new Array<string>(),
     pairs: new Array<string>(),
     reservedBy: new Array<unknown>()
@@ -210,7 +211,10 @@ function harness(options: HarnessOptions = {}) {
     },
     officialAccountId: 'official',
     authorizeOfficialReply: async () => options.officialRefusal ?? null,
-    authorizeOfficialAlert: async () => null,
+    authorizeOfficialAlert: async () => options.officialRefusal ?? null,
+    officialAccountMessaged: (sender) => {
+      calls.supportFrom.push(sender.id);
+    },
     authorizeMessageEdit: () => {},
     invalidateTyping: () => {},
     findUser: async (userId) =>
@@ -864,4 +868,37 @@ test('a staff answer keys its Idempotency-Key to the staff member; a replay is n
   assert.ok('message' in replay);
   assert.equal(replay.message.id, 'old');
   assert.deepEqual([calls.events, calls.recipients, calls.previews, calls.outbox], [[], [], [], []]);
+});
+
+test('VoiceRoom alerts staff with an ordinary DM: no rate limit, no link preview, refused for a gone account', async () => {
+  const alert = { recipientId: PEER, body: 'Новое сообщение https://admin.example/support' };
+  assert.equal((await harness().service.notifyAsOfficial({ ...alert, body: '  ' })).status, 'empty');
+  assert.equal((await harness({ noPeer: true }).service.notifyAsOfficial(alert)).status, 'official_missing');
+  const gone = harness({ officialRefusal: new DomainError('account_deleted', 403, 'gone') });
+  await assert.rejects(gone.service.notifyAsOfficial(alert), { code: 'account_deleted' });
+  assert.deepEqual(gone.calls.recipients, []);
+
+  const { calls, service } = harness({ rate: { allowed: false, retryAfterSeconds: 4 } });
+  assert.equal((await service.notifyAsOfficial(alert)).status, 'sent');
+  assert.equal(calls.sent[0]?.senderId, 'official');
+  assert.deepEqual(calls.pairs, [`official->${PEER}`]);
+  assert.deepEqual(calls.outbox, ['message.created']);
+  assert.deepEqual(calls.recipients, [PEER]);
+  assert.deepEqual([calls.limiterKeys, calls.previews], [[], []]);
+
+  const quiet = harness({ directEmit: false });
+  assert.equal((await quiet.service.notifyAsOfficial(alert)).status, 'sent');
+  assert.deepEqual(quiet.calls.recipients, []);
+});
+
+test('a new message to the official account is reported once; a replay and other chats are not', async () => {
+  const { calls, service } = harness();
+  await service.send(ME, PEER, sendBase);
+  assert.deepEqual(calls.supportFrom, []);
+  await service.send(ME, 'official', sendBase);
+  assert.deepEqual(calls.supportFrom, ['user-1']);
+
+  const replay = harness({ replay: true });
+  await replay.service.send(ME, 'official', { ...sendBase, idempotencyKey: 'key-1' });
+  assert.deepEqual(replay.calls.supportFrom, []);
 });
