@@ -86,6 +86,8 @@ export interface PeerVoice {
   /** When its microphone last went on or off. */
   micChangedAt?: number | undefined;
   shadow?: ReturnType<typeof createVoiceShadow> | undefined;
+  /** How many others were in the room at its previous poll. */
+  othersAtPoll?: number | undefined;
 }
 
 /** What the runtime needs of a room and its peers. */
@@ -391,6 +393,11 @@ export function noteVoiceReport<Peer extends VoicePeer>(
   voice.jitterBufferPolls.push(poll.jitterBufferMs);
   keepLast(voice.jitterBufferPolls);
   voice.reportedAt = at;
+  // A native poll totals every microphone it hears, at most one per other peer.
+  // One who left since the previous poll can still be part of the total.
+  const others = peers.size - 1;
+  const nativeStreams = Math.max(1, others, voice.othersAtPoll ?? 0);
+  voice.othersAtPoll = others;
   if (minute) {
     const diagnostics = collectVoiceMinuteDiagnostics(minute.diagnostics, poll);
     if (diagnostics) minute.diagnostics = diagnostics;
@@ -448,7 +455,9 @@ export function noteVoiceReport<Peer extends VoicePeer>(
       concealmentAvailable:
         mic?.values.concealedSamples !== undefined &&
         (mic.values.concealedSamples === 0 || mic.values.silentConcealedSamples !== undefined),
-      ...(poll.receiveEngine === 'native' ? { native: poll.nativeHeard ?? null } : {}),
+      ...(poll.receiveEngine === 'native'
+        ? { native: poll.nativeHeard ? { ...poll.nativeHeard, streams: nativeStreams } : null }
+        : {}),
       captureInterrupted: !!(poll.mic?.reopens || poll.mic?.replacements),
       outputInterrupted: (poll.playout?.synthesizedSeconds ?? 0) > 0
     });
