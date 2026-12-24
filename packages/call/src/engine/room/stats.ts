@@ -163,15 +163,15 @@ let lastStatsReceivedAt: number | null = null;
 /** How the computer did over the poll, including explicit unknown pressure. */
 function cpuPoll(load: LoadCounts): CpuPoll | null {
   const pressure = currentCpuPressure();
-  const relieved = isCpuRelieved();
   const measured = load.systemTotalMs > 0;
-  if (!measured && pressure === undefined && !relieved) return null;
+  // After a switch every poll speaks, so the server also hears of the way back.
+  if (!measured && pressure === undefined && !isCpuRelieved()) return null;
   const percent = (ms: number) => (measured ? Math.min(100, (ms / load.systemTotalMs) * 100) : null);
   return {
     appPct: percent(load.appCpuMs),
     systemPct: percent(load.systemBusyMs),
     pressure: pressure ?? null,
-    relieved
+    relieved: state.noiseMode === 'auto' && state.autoNoiseRelieved
   };
 }
 
