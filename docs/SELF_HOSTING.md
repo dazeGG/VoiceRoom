@@ -229,6 +229,7 @@ The GitHub equivalent of GitLab CI/CD variables is here:
 | `MAX_GUEST_STREAMS_PER_IP` | `8` | Max concurrent guest WebSocket streams per client IP. |
 | `MAX_ROOM_BANS` | `100` | Maximum active bans on a persistent room. |
 | `PLATFORM_ADMIN_USER_IDS` | empty | Comma-separated account ids that are always superadmins of the admin app. A superadmin gives everyone else their roles (moderator, administrator, superadmin) in the «Сотрудники» (Staff) section. Empty, and with no roles granted, nobody can open the admin app, and reports pile up unreviewed. See `docs/LEGAL.md`. |
+| `STAFF_ALERT_USER_IDS` | empty | Comma-separated account ids that get a direct message from VoiceRoom, with the usual notification and push, about each new support message and each «Как прошёл звонок?» (How was the call?) answer. An account is told only about what its staff role lets it read. Empty sends no alerts. |
 | `ADMIN_DOMAIN` | `admin.${DOMAIN}` | Admin app domain (`apps/admin`). It needs an A/AAAA DNS record pointing at this server, as `DOMAIN` does; Caddy obtains the certificate itself. Without the record the main site works, and the admin app simply does not open. The API receives `SITE_ORIGIN` and `ADMIN_ORIGIN` from compose; you do not set them. |
 | `REPORT_RATE_LIMIT` / `REPORT_RATE_WINDOW_MS` | `10` / `60000` | Limit of reports from one account per window. |
 | `CALL_FEEDBACK_RATE_LIMIT` / `CALL_FEEDBACK_RATE_WINDOW_MS` | `5` / `600000` | Limit of «Как прошёл звонок?» (How was the call?) answers from one account (a guest, from one address) per window. |

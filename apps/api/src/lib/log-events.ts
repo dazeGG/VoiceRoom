@@ -35,6 +35,7 @@ const LOG_EVENTS = Object.freeze({
 
   // Reports to the operator.
   REPORT_ANNOUNCE_FAILED: 'report.announce_failed',
+  STAFF_ALERT_FAILED: 'staff.alert_failed',
   VOICE_DIAGNOSTICS_READ: 'staff.voice_diagnostics_read',
   ADMIN_ACTION_LOG_FAILED: 'admin.action_log_failed',
 

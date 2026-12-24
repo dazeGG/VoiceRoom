@@ -93,6 +93,10 @@ export interface DirectMessagesDeps {
    * person now (no live conversation, account gone), or null.
    */
   authorizeOfficialReply(client: DbClient, recipientId: string): Promise<Error | null>;
+  /** The same for an alert to staff, which needs no conversation yet. */
+  authorizeOfficialAlert(client: DbClient, recipientId: string): Promise<Error | null>;
+  /** A person's new message to the official account is committed. Must not throw; nobody waits for it. */
+  officialAccountMessaged?(sender: SocialUser): void;
   findUser(userId: string): Promise<SocialUser | null>;
   isDmMuted(userId: string, peerUserId: string): Promise<boolean>;
   roomExists(roomId: string): Promise<boolean>;
@@ -268,6 +272,7 @@ export function createDirectMessagesService(deps: DirectMessagesDeps) {
         await deps.notifyRecipient(recipientId, sender, message);
       }
       deps.scheduleLinkPreview({ messageId: stored.id, senderId: sender.id, recipientId, text });
+      if (recipientId === deps.officialAccountId) deps.officialAccountMessaged?.(sender);
     }
     return { status: 'sent', message };
   }
@@ -326,6 +331,47 @@ export function createDirectMessagesService(deps: DirectMessagesDeps) {
     }
     deps.scheduleLinkPreview({ messageId: stored.id, senderId: sender.id, recipientId, text });
     return { status: 'sent', message };
+  }
+
+  // VoiceRoom itself writes to a staff member: an ordinary DM with its
+  // notification and push. No staff member sends it, so no rate limit, and
+  // its admin-app link gets no preview.
+  async function notifyAsOfficial(input: {
+    recipientId: string;
+    body: string;
+  }): Promise<Status<'sent' | 'empty' | 'official_missing'>> {
+    const text = cleanDmText(input.body);
+    if (!text) return { status: 'empty' };
+    const sender = await deps.findUser(deps.officialAccountId);
+    if (!sender) return { status: 'official_missing' };
+    const { recipientId } = input;
+    const send = sendUnitOfWork({
+      delivery: deps.delivery(),
+      idempotencyKey: '',
+      actor: { type: 'account', id: sender.id },
+      conversation: { type: 'dm', id: recipientId },
+      fingerprint: messageFingerprint({ text, attachmentIds: [], replyToMessageId: '' }),
+      isStored: isReplayedMessage,
+      replayMissing: 'The idempotent replay holds no direct message',
+      authorize: (client) => deps.authorizeOfficialAlert(client, recipientId),
+      lockReply: null,
+      bindAttachments: null,
+      afterInsert: (client) => deps.recordPairMessage(client, sender.id, recipientId, false),
+      outboxMessage: (inserted) => inserted
+    });
+    const stored = await deps.messages().direct.sendMessage({
+      senderId: sender.id,
+      recipientId,
+      body: text,
+      replyToMessageId: null,
+      beforeUnitOfWork: send.beforeUnitOfWork,
+      unitOfWork: send.unitOfWork
+    });
+    const message = await deps.projectMedia('dm', stored);
+    if (deps.directEmit && (await deps.broadcastDirectMessage(message))) {
+      await deps.notifyRecipient(recipientId, sender, message);
+    }
+    return { status: 'sent' };
   }
 
   // The invited recipient accepts or declines a room invitation stored as a
@@ -451,7 +497,18 @@ export function createDirectMessagesService(deps: DirectMessagesDeps) {
 
   const listConversations = (userId: string) => deps.messages().direct.listConversations(userId);
 
-  return { listConversations, thread, send, sendAsOfficial, respondInvite, markRead, remove, removeAsOperator, edit };
+  return {
+    listConversations,
+    thread,
+    send,
+    sendAsOfficial,
+    notifyAsOfficial,
+    respondInvite,
+    markRead,
+    remove,
+    removeAsOperator,
+    edit
+  };
 }
 
 export type DirectMessagesService = ReturnType<typeof createDirectMessagesService>;

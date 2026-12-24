@@ -38,8 +38,13 @@ import { createDesktopReleaseService } from '../domains/ops/desktop-release.serv
 import { createCallFeedbackService } from '../domains/feedback/call-feedback.service.ts';
 import { createReportService } from '../domains/reports/report.service.ts';
 import { createStaffService } from '../domains/staff/staff.service.ts';
+import { createStaffAlertsService } from '../domains/support/staff-alerts.service.ts';
 import { createSupportService, recordSupportThread } from '../domains/support/support.service.ts';
-import { authorizeOfficialReply, hasLiveDirectMessage } from '../domains/messaging/dm-thread.repository.ts';
+import {
+  authorizeOfficialAlert,
+  authorizeOfficialReply,
+  hasLiveDirectMessage
+} from '../domains/messaging/dm-thread.repository.ts';
 import { OFFICIAL_ACCOUNT_ID } from '@voiceroom/shared/official-account';
 import { createPeerEviction } from '../domains/rooms/peer-eviction.ts';
 import { createPeerModerationService } from '../domains/rooms/peer-moderation.service.ts';
@@ -246,6 +251,8 @@ export function createDomainServices(deps: DomainServiceDeps) {
     afterDirectMessage: recordSupportThread,
     officialAccountId: OFFICIAL_ACCOUNT_ID,
     authorizeOfficialReply: (client, recipientId) => authorizeOfficialReply(kyselyOn(client), recipientId),
+    authorizeOfficialAlert: (client, recipientId) => authorizeOfficialAlert(kyselyOn(client), recipientId),
+    officialAccountMessaged: (sender) => void staffAlerts.supportMessage(sender),
     findUser: (userId) => services.getUserStore().getUserById(userId),
     isDmMuted: (userId, peerUserId) => services.getNotificationPreferences().isDmMuted({ userId, peerUserId }),
     roomExists: async (roomId) => roomAllowsSurface(await hub.getRoom(roomId), 'main'),
@@ -349,6 +356,15 @@ export function createDomainServices(deps: DomainServiceDeps) {
     siteOrigin: config.SITE_ORIGIN
   });
 
+  const staffAlerts = createStaffAlertsService({
+    recipientIds: config.STAFF_ALERT_USER_IDS,
+    staff,
+    notifyAsOfficial: directMessages.notifyAsOfficial,
+    adminOrigin: config.ADMIN_ORIGIN,
+    reportFailure: (error) =>
+      deps.logger().error({ evt: LOG_EVENTS.STAFF_ALERT_FAILED, err: error }, 'failed to alert staff')
+  });
+
   const reports = createReportService({
     repository: () => required(services.getReportRepository()),
     staff,
@@ -371,7 +387,8 @@ export function createDomainServices(deps: DomainServiceDeps) {
   const callFeedback = createCallFeedbackService({
     repository: () => required(services.getCallFeedbackRepository()),
     staff,
-    stays: (asks) => required(services.getAdminRoomsRepository()).lastStays(asks)
+    stays: (asks) => required(services.getAdminRoomsRepository()).lastStays(asks),
+    submitted: (answer) => void staffAlerts.callFeedback(answer)
   });
 
   const liveRooms = () =>

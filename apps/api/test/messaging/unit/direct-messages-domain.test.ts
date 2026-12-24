@@ -210,6 +210,7 @@ function harness(options: HarnessOptions = {}) {
     },
     officialAccountId: 'official',
     authorizeOfficialReply: async () => options.officialRefusal ?? null,
+    authorizeOfficialAlert: async () => null,
     authorizeMessageEdit: () => {},
     invalidateTyping: () => {},
     findUser: async (userId) =>
