@@ -141,6 +141,25 @@ test('the list of desktop builds keeps only files of its own server', () => {
   const script = { version: '1.4.0', assets: { 'win-x64': { url: 'javascript:alert(1)', size: 1 } } };
   assert.equal(normalizeRelease(script, LIST).assets['win-x64'], null);
   assert.throws(() => normalizeRelease({ error: 'x' }, LIST));
+  assert.throws(() => normalizeRelease('<html>', LIST));
+  assert.throws(() => normalizeRelease({ version: '1.4.0' }, LIST));
+});
+
+test('a build without a version, a size or an address is offered with what is known, or not at all', () => {
+  const { assets } = normalizeRelease(
+    {
+      version: '1.4.0',
+      assets: { 'win-x64': { url: 'windows/VoiceRoom.exe' }, 'mac-arm64': { size: 10 }, 'mac-x64': 'mac/VoiceRoom.dmg' }
+    },
+    LIST
+  );
+  assert.deepEqual(assets, {
+    'win-x64': { url: 'https://dl.example/windows/VoiceRoom.exe', size: 0 },
+    'mac-arm64': null,
+    'mac-x64': null
+  });
+  const broken = { version: '1.4.0', assets: { 'win-x64': { url: 'https://[', size: 1 } } };
+  assert.equal(normalizeRelease(broken, LIST).assets['win-x64'], null);
 });
 
 test('the release service caches, serves stale data on failure and reports an outage', async () => {
