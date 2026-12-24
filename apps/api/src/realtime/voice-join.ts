@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import { resolveGuestAvatar } from '../domains/rooms/guest-avatar.policy.ts';
 import { roomAllowsSurface } from '../domains/rooms/room-surface.policy.ts';
 import { isSamePerson, type SeatHolder } from '../domains/rooms/voice-seat.policy.ts';
+import { isDesktopClient } from '@voiceroom/shared/account-security';
 import type { PublicPeer } from '@voiceroom/shared/contracts/rooms';
 import { DEFAULT_HAT_TIME_ZONE } from '@voiceroom/shared/contracts/hats';
 import type { ErrorCode } from '@voiceroom/shared/contracts/errors';
@@ -585,8 +586,9 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
         id: peerId,
         gateGuestPrincipalId: identityResult.identity?.id || '',
         client: connection.client,
-        desktopVersion:
-          connection.client === 'desktop_app' ? (payload.desktopVersion ?? previous?.desktopVersion ?? null) : null,
+        desktopVersion: isDesktopClient(connection.client)
+          ? (payload.desktopVersion ?? previous?.desktopVersion ?? null)
+          : null,
         ...(payload.nativeVoiceReceive && { nativeVoiceReceive: payload.nativeVoiceReceive }),
         ...(payload.nativeVoiceOwnerV2 && { nativeVoiceOwnerV2: payload.nativeVoiceOwnerV2 }),
         ...(payload.nativeVoiceMixedV1 && { nativeVoiceMixedV1: true as const }),
@@ -601,7 +603,7 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
           previous.accountUserId === sessionUser?.id && {
             nativeVoiceAttempt: previous.nativeVoiceAttempt
           }),
-        ...(connection.client === 'desktop_app' &&
+        ...(isDesktopClient(connection.client) &&
           sessionUser &&
           payload.nativeVoiceReceive &&
           payload.nativeVoicePreference && { nativeVoicePreference: payload.nativeVoicePreference }),
@@ -821,7 +823,7 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
         ip,
         requestId,
         'call',
-        connection.client === 'desktop_app' && target.nativePrivateVoice === true
+        isDesktopClient(connection.client) && target.nativePrivateVoice === true
       ),
     cancelConnectionVoiceJoin
   };
