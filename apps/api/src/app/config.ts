@@ -371,13 +371,10 @@ export function readApiConfig(env: Env = process.env) {
     ANDROID_CALL_PUSH_MIN_VERSION: readAndroidMinVersion(env, 'ANDROID_CALL_PUSH_MIN_VERSION'),
     LIVEKIT_METRICS_URL: readLiveKitMetricsUrl(env),
     LIVEKIT_SECONDARY_METRICS_URL: readLiveKitMetricsUrl(env, 'LIVEKIT_SECONDARY_METRICS_URL'),
-    // Desktop downloads come from the latest GitHub release; the metadata is
-    // cached so visitors never hit GitHub's per-IP rate limit.
-    DESKTOP_RELEASE_REPO: (env.DESKTOP_RELEASE_REPO || 'dazeGG/VoiceRoomDesktop').trim(),
+    // The list of desktop builds on the download server.
+    DESKTOP_RELEASE_URL: (env.DESKTOP_RELEASE_URL || 'https://dl.voiceroom.ru/downloads.json').trim(),
     DESKTOP_RELEASE_CACHE_MS: int('DESKTOP_RELEASE_CACHE_MS', 600000, 1000),
-    DESKTOP_RELEASE_TIMEOUT_MS: int('DESKTOP_RELEASE_TIMEOUT_MS', 6000, 1000),
-    // Lifts the GitHub API rate limit for the release lookup when set.
-    GITHUB_TOKEN: (env.GITHUB_TOKEN || '').trim()
+    DESKTOP_RELEASE_TIMEOUT_MS: int('DESKTOP_RELEASE_TIMEOUT_MS', 6000, 1000)
   });
 }
 

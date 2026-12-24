@@ -482,10 +482,9 @@ export function createDomainServices(deps: DomainServiceDeps) {
   });
 
   const desktopReleaseService = createDesktopReleaseService({
-    repo: config.DESKTOP_RELEASE_REPO,
+    url: config.DESKTOP_RELEASE_URL,
     cacheMs: config.DESKTOP_RELEASE_CACHE_MS,
     timeoutMs: config.DESKTOP_RELEASE_TIMEOUT_MS,
-    githubToken: config.GITHUB_TOKEN || undefined,
     // The process logger of the moment: the app's, once it started.
     logger: {
       get warn() {
@@ -522,8 +521,7 @@ export function createDomainServices(deps: DomainServiceDeps) {
         const pool = services.getPool();
         return pool && kyselyOn(pool);
       },
-      acquisition: siteAcquisition,
-      release: desktopReleaseService
+      acquisition: siteAcquisition
     }),
     siteAcquisition,
     roomCreation: createRoomCreationReport(staff, metricsDatabase),

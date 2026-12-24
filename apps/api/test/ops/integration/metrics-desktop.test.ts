@@ -20,7 +20,6 @@ import {
 import { createMetricsDesktopService } from '../../../src/domains/admin/metrics-desktop.service.ts';
 import { createMetricsHistoryService } from '../../../src/domains/admin/metrics-history.service.ts';
 import { createGuestMessageCapture } from '../../../src/domains/admin/metrics-guest-message.repository.ts';
-import { createDesktopReleaseService } from '../../../src/domains/ops/desktop-release.service.ts';
 import { runMigrations } from '../../../src/lib/migrate.ts';
 import { kyselyOn } from '../../../src/platform/db/kysely.ts';
 import { lockKeys, lockXact } from '../../../src/platform/db/locks.ts';
@@ -399,8 +398,7 @@ test(
       database: () => db,
       now: () => now,
       staff: { can: async () => true },
-      acquisition: async () => null,
-      release: { latest: async () => ({ status: 'unavailable' }) }
+      acquisition: async () => null
     });
     const launchDay = { from: '2027-01-03', to: '2027-01-03' };
     const lifecycleReport = () => report('admin', launchDay).then((result) => result?.lifecycle);
@@ -541,8 +539,7 @@ test('a first launch delivered after sign-in enters the cohort of its reported l
     database: () => db,
     staff: { can: async () => true },
     now: () => Date.parse('2027-02-05T12:00Z'),
-    acquisition: async () => null,
-    release: { latest: async () => ({ status: 'unavailable' }) }
+    acquisition: async () => null
   });
   const cohort = (await report('operator', { from: '2027-01-03', to: '2027-01-03' }))?.lifecycle;
   assert.equal(cohort?.matureInstallations, 1);
@@ -618,34 +615,6 @@ test(
     await capture(update);
     await capture(update);
     await capture({ ...fact(used, at(24)), kind: 'version_update', version: '2.0.0' });
-    const release = createDesktopReleaseService({
-      repo: 'test-org/desktop',
-      cacheMs: 1000,
-      timeoutMs: 1000,
-      logger: silent,
-      fetch: async () =>
-        Response.json({
-          tag_name: 'v2.1.0',
-          assets: [
-            {
-              name: 'Desktop-win-x64-setup.exe',
-              download_count: 7,
-              browser_download_url:
-                'https://github.com/test-org/desktop/releases/download/v2.1.0/Desktop-win-x64-setup.exe'
-            },
-            {
-              name: 'Desktop-mac-arm64.dmg',
-              download_count: 3,
-              browser_download_url: 'https://github.com/test-org/desktop/releases/download/v2.1.0/Desktop-mac-arm64.dmg'
-            },
-            {
-              name: 'latest.yml',
-              download_count: 99,
-              browser_download_url: 'https://github.com/test-org/desktop/releases/download/v2.1.0/latest.yml'
-            }
-          ]
-        })
-    });
     const report = createMetricsDesktopService({
       database: () => db,
       now: () => now,
@@ -665,14 +634,12 @@ test(
         sources: [],
         download: { clicks: 4, visits: 4, rate: 0.4 },
         openInBrowser: { clicks: 0, visits: 0, rate: 0 }
-      }),
-      release
+      })
     });
     const query = { from: '2027-01-03', to: '2027-01-27' };
     assert.equal(await report('moderator', query), null);
     const live = await report('admin', query);
     assert.equal(live?.siteDownloadClicks, 4);
-    assert.deepEqual(live?.assetDownloads, { version: '2.1.0', count: 10 });
     assert.ok(live?.lifecycle?.days);
     const { days, ...lifecycleTotals } = live.lifecycle;
     assert.equal(days.length, 25);

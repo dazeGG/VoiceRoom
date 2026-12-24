@@ -1,11 +1,11 @@
 // The download page's picker: the desktop builds, which one suits the visitor's
 // computer, and what the latest release says about each. The page works without
-// a script (every button leads to the releases page); scripts/download.ts
+// a script (every button downloads the latest build); scripts/download.ts
 // sharpens it with this module.
 
 import type { DesktopRelease } from '@voiceroom/shared/contracts/ops';
 import { isRecord } from '@voiceroom/shared/guards';
-import { RELEASES_URL } from './site.ts';
+import { DOWNLOADS_ORIGIN } from './site.ts';
 
 /** A platform the desktop app is built for; each has one asset in a release. */
 export type DesktopBuildId = keyof DesktopRelease['assets'];
@@ -20,6 +20,8 @@ export interface DesktopBuild {
   ext: string;
   /** What the build needs, shown before the release is known. */
   req: string;
+  /** The latest build at an address that never changes, used before the release is known. */
+  latestUrl: string;
 }
 
 /** In tab order; the first is chosen when nothing is known about the computer. */
@@ -30,7 +32,8 @@ export const DESKTOP_BUILDS: readonly DesktopBuild[] = [
     cpu: '10 и 11, 64-bit',
     cta: 'Скачать для Windows',
     ext: '.exe',
-    req: 'Windows 10 и 11'
+    req: 'Windows 10 и 11',
+    latestUrl: `${DOWNLOADS_ORIGIN}/windows/VoiceRoom-setup.exe`
   },
   {
     id: 'mac-arm64',
@@ -38,9 +41,18 @@ export const DESKTOP_BUILDS: readonly DesktopBuild[] = [
     cpu: 'Apple Silicon',
     cta: 'Скачать для Mac на M-процессоре',
     ext: '.dmg',
-    req: 'Mac на M-процессорах'
+    req: 'Mac на M-процессорах',
+    latestUrl: `${DOWNLOADS_ORIGIN}/mac/VoiceRoom-arm64.dmg`
   },
-  { id: 'mac-x64', os: 'macOS', cpu: 'Intel', cta: 'Скачать для Mac на Intel', ext: '.dmg', req: 'Mac на Intel' }
+  {
+    id: 'mac-x64',
+    os: 'macOS',
+    cpu: 'Intel',
+    cta: 'Скачать для Mac на Intel',
+    ext: '.dmg',
+    req: 'Mac на Intel',
+    latestUrl: `${DOWNLOADS_ORIGIN}/mac/VoiceRoom-x64.dmg`
+  }
 ];
 
 /** Before the release is known: the file type and what the build needs. */
@@ -79,16 +91,17 @@ export interface BuildLink {
 function linkFor(id: DesktopBuildId, asset: unknown, version: string): BuildLink | null {
   const build = DESKTOP_BUILDS.find((candidate) => candidate.id === id);
   if (!build) return null;
-  if (asset === null) return { href: RELEASES_URL, meta: `${staticMeta(build)} · v${version}` };
+  if (asset === null) return { href: build.latestUrl, meta: staticMeta(build) };
   if (!isRecord(asset) || typeof asset.url !== 'string' || !/^https:\/\//.test(asset.url)) return null;
   if (typeof asset.size !== 'number') return null;
   const megabytes = Math.max(1, Math.round(asset.size / (1024 * 1024)));
-  return { href: asset.url, meta: `${build.ext} · ~${megabytes} МБ · v${version}` };
+  const own = typeof asset.version === 'string' ? asset.version : version;
+  return { href: asset.url, meta: `${build.ext} · ~${megabytes} МБ · v${own}` };
 }
 
 /**
  * Each build's direct download from an `/api/desktop/latest` answer. A build
- * the release has no file for keeps the releases page; an answer of another
+ * the release has no file for keeps the address it was built with; an answer of another
  * shape gives null, and the page stays as built.
  */
 export function releaseLinks(answer: unknown): Record<DesktopBuildId, BuildLink> | null {
