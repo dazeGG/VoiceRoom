@@ -5,6 +5,7 @@ import type { ClientKind } from '@voiceroom/shared/contracts/admin';
 defineProps<{ client: ClientKind | null }>();
 const clients = {
   desktop_app: { label: 'приложение', icon: AppWindow },
+  desktop_rust: { label: 'VoiceRoom R', icon: AppWindow },
   browser: { label: 'браузер', icon: Globe },
   mobile_app: { label: 'Android', icon: Smartphone },
   mobile: { label: 'телефон', icon: Smartphone }
