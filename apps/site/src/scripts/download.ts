@@ -1,5 +1,5 @@
-// The download page after it loads: choose the build for this computer, swap
-// the releases-page links for direct downloads, and let the macOS command be
+// The download page after it loads: choose the build for this computer, link
+// the files of the latest release with their size, and let the macOS command be
 // copied. Without this script the page still works (desktop-download.ts).
 
 import { guessBuild, releaseLinks, type DesktopBuildId } from '../desktop-download.ts';

@@ -12,7 +12,7 @@ import { Health, PowChallenge } from '@voiceroom/shared/contracts/ops';
 import { checked } from '../../helpers/checked.ts';
 
 const { createApiApp } = await import('../../../src/server.ts');
-const { createDesktopReleaseService, isDesktopReleaseDownloadUrl, normalizeRelease } =
+const { createDesktopReleaseService, normalizeRelease } =
   await import('../../../src/domains/ops/desktop-release.service.ts');
 
 function createStore(): StoreOverrides['store'] {
@@ -120,44 +120,27 @@ test('native routes are counted in the request metric exactly once', async (t) =
   assert.equal(count(after.body), start + 1);
 });
 
-const REPO = 'dazeGG/VoiceRoomDesktop';
-const githubRelease = {
-  tag_name: 'v1.4.0',
-  html_url: `https://github.com/${REPO}/releases/tag/v1.4.0`,
-  assets: [
-    {
-      name: 'VoiceRoom-1.4.0-mac-arm64.dmg',
-      browser_download_url: `https://github.com/${REPO}/releases/download/v1.4.0/VoiceRoom-1.4.0-mac-arm64.dmg`,
-      size: 10
-    },
-    {
-      name: 'VoiceRoom-1.4.0-win-x64.exe',
-      browser_download_url: `https://github.com/${REPO}/releases/download/v1.4.0/VoiceRoom-1.4.0-win-x64.exe`,
-      size: 20
-    },
-    {
-      name: 'VoiceRoom-1.4.0-win-x64-setup.exe',
-      browser_download_url: `https://github.com/${REPO}/releases/download/v1.4.0/VoiceRoom-1.4.0-win-x64-setup.exe`,
-      size: 30
-    },
-    {
-      name: 'VoiceRoom-1.4.0-mac-x64.dmg',
-      browser_download_url: 'https://evil.example/VoiceRoom-1.4.0-mac-x64.dmg',
-      size: 40
-    }
-  ]
+const LIST = 'https://dl.example/downloads.json';
+const builds = {
+  version: '1.4.0',
+  assets: {
+    'mac-arm64': { version: '1.4.0', url: 'mac/VoiceRoom-1.4.0-mac-arm64.dmg', size: 10 },
+    'mac-x64': { version: '1.4.0', url: 'https://evil.example/VoiceRoom-1.4.0-mac-x64.dmg', size: 40 },
+    'win-x64': { version: '2.0.0', url: 'windows/VoiceRoom-R-2.0.0-win-x64-setup.exe', size: 30 }
+  }
 };
 
-test("the release manifest keeps only this repository's download URLs and prefers the installer", () => {
-  const release = normalizeRelease(githubRelease, REPO);
+test('the list of desktop builds keeps only files of its own server', () => {
+  const release = normalizeRelease(builds, LIST);
   assert.equal(release.version, '1.4.0');
-  assert.equal(release.assets['win-x64']?.size, 30);
-  assert.equal(release.assets['mac-arm64']?.size, 10);
-
-  assert.equal(release.assets['mac-x64'], null, 'a download outside the repository is dropped');
-  assert.equal(isDesktopReleaseDownloadUrl(`https://github.com/${REPO}/releases/download/x`, REPO), true);
-  assert.equal(isDesktopReleaseDownloadUrl('https://github.com/other/repo/releases/download/x', REPO), false);
-  assert.equal(isDesktopReleaseDownloadUrl('not a url', REPO), false);
+  assert.deepEqual(release.assets, {
+    'mac-arm64': { version: '1.4.0', url: 'https://dl.example/mac/VoiceRoom-1.4.0-mac-arm64.dmg', size: 10 },
+    'mac-x64': null,
+    'win-x64': { version: '2.0.0', url: 'https://dl.example/windows/VoiceRoom-R-2.0.0-win-x64-setup.exe', size: 30 }
+  });
+  const script = { version: '1.4.0', assets: { 'win-x64': { url: 'javascript:alert(1)', size: 1 } } };
+  assert.equal(normalizeRelease(script, LIST).assets['win-x64'], null);
+  assert.throws(() => normalizeRelease({ error: 'x' }, LIST));
 });
 
 test('the release service caches, serves stale data on failure and reports an outage', async () => {
@@ -166,7 +149,7 @@ test('the release service caches, serves stale data on failure and reports an ou
   let fail = false;
   const warnings: Array<{ evt?: string }> = [];
   const service = createDesktopReleaseService({
-    repo: REPO,
+    url: LIST,
     cacheMs: 1_000,
     timeoutMs: 1_000,
     now: () => now,
@@ -174,7 +157,7 @@ test('the release service caches, serves stale data on failure and reports an ou
     fetch: async () => {
       calls += 1;
       if (fail) throw new Error('offline');
-      return new Response(JSON.stringify(githubRelease), { status: 200 });
+      return new Response(JSON.stringify(builds), { status: 200 });
     }
   });
 
@@ -182,7 +165,7 @@ test('the release service caches, serves stale data on failure and reports an ou
   assert.equal(first.status, 'ok');
   assert.equal(first.cacheControl, 'public, max-age=300');
   await service.latest();
-  assert.equal(calls, 1, 'a fresh cache answers without GitHub');
+  assert.equal(calls, 1, 'a fresh cache answers without the server');
 
   now = 5_000;
   fail = true;
@@ -192,7 +175,7 @@ test('the release service caches, serves stale data on failure and reports an ou
   assert.equal(warnings.length, 0);
 
   const empty = createDesktopReleaseService({
-    repo: REPO,
+    url: LIST,
     cacheMs: 1_000,
     timeoutMs: 1_000,
     logger: { warn: (fields: { evt?: string }) => warnings.push(fields) },

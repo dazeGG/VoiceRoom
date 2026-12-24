@@ -4,7 +4,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DESKTOP_BUILDS, guessBuild, releaseLinks, staticMeta } from '../src/desktop-download.ts';
-import { RELEASES_URL } from '../src/site.ts';
 
 const WINDOWS =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0 Safari/537.36';
@@ -32,17 +31,24 @@ test('a release answer gives each build its file, size and version', () => {
   const links = releaseLinks({
     ok: true,
     version: '3.1.0',
-    htmlUrl: RELEASES_URL,
+    htmlUrl: '',
     assets: {
-      'win-x64': { url: 'https://github.com/x/VoiceRoom-3.1.0-win-x64-setup.exe', size: 98 * 1024 * 1024 },
-      'mac-arm64': { url: 'https://github.com/x/VoiceRoom-3.1.0-mac-arm64.dmg', size: 120.4 * 1024 * 1024 },
+      'win-x64': {
+        version: '4.0.0',
+        url: 'https://dl.voiceroom.ru/windows/VoiceRoom-R-4.0.0-win-x64-setup.exe',
+        size: 98 * 1024 * 1024
+      },
+      'mac-arm64': { url: 'https://dl.voiceroom.ru/mac/VoiceRoom-3.1.0-mac-arm64.dmg', size: 120.4 * 1024 * 1024 },
       'mac-x64': null
     }
   });
   assert.deepEqual(links, {
-    'win-x64': { href: 'https://github.com/x/VoiceRoom-3.1.0-win-x64-setup.exe', meta: '.exe · ~98 МБ · v3.1.0' },
-    'mac-arm64': { href: 'https://github.com/x/VoiceRoom-3.1.0-mac-arm64.dmg', meta: '.dmg · ~120 МБ · v3.1.0' },
-    'mac-x64': { href: RELEASES_URL, meta: '.dmg · Mac на Intel · v3.1.0' }
+    'win-x64': {
+      href: 'https://dl.voiceroom.ru/windows/VoiceRoom-R-4.0.0-win-x64-setup.exe',
+      meta: '.exe · ~98 МБ · v4.0.0'
+    },
+    'mac-arm64': { href: 'https://dl.voiceroom.ru/mac/VoiceRoom-3.1.0-mac-arm64.dmg', meta: '.dmg · ~120 МБ · v3.1.0' },
+    'mac-x64': { href: 'https://dl.voiceroom.ru/mac/VoiceRoom-x64.dmg', meta: '.dmg · Mac на Intel' }
   });
 });
 

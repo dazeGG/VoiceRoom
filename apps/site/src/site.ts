@@ -16,6 +16,8 @@ export { START_ROOM_HREF };
 
 export const SOURCE_URL = 'https://github.com/dazeGG/VoiceRoom';
 export const DESKTOP_SOURCE_URL = 'https://github.com/dazeGG/VoiceRoomDesktop';
+/** Where the desktop builds are downloaded from. */
+export const DOWNLOADS_ORIGIN = 'https://dl.voiceroom.ru';
 export const RELEASES_URL = `${DESKTOP_SOURCE_URL}/releases/latest`;
 export const SELF_HOSTING_URL = 'https://github.com/dazeGG/VoiceRoom/blob/main/docs/SELF_HOSTING.md';
 /** The command an unsigned macOS build needs once (apps/web/src/platform/desktop-builds.ts). */

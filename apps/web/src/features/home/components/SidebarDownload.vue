@@ -10,19 +10,16 @@ import { startDesktopBuildDownload } from '@/platform/desktop-download';
 
 const release = ref<DesktopRelease | null>(null);
 const releaseLoading = ref(false);
-const releaseError = ref(false);
 const downloadingId = ref('');
 
 async function ensureRelease(): Promise<DesktopRelease | null> {
   if (release.value) return release.value;
   if (releaseLoading.value) return null;
   releaseLoading.value = true;
-  releaseError.value = false;
   try {
     release.value = await fetchDesktopRelease();
     return release.value;
   } catch {
-    releaseError.value = true;
     return null;
   } finally {
     releaseLoading.value = false;
@@ -63,9 +60,6 @@ async function download(buildId: DesktopBuildId, close: () => void): Promise<voi
           <BrandIcon v-else :icon="build.mac ? faApple : faWindows" size="lg" />
         </template>
       </MenuItem>
-      <div v-if="releaseError" class="sidebar-download__note">
-        {{ t('Не удалось получить релиз — откроем страницу загрузок.') }}
-      </div>
     </template>
   </DropdownMenu>
 </template>
