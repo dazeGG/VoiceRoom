@@ -1,4 +1,5 @@
-// Recovery codes: one-time codes that reset a forgotten password.
+// Recovery codes: one-time codes that reset a forgotten password. Any password
+// change, a recovery included, cancels the whole set (replacePassword).
 
 import { sql } from 'kysely';
 import type pg from 'pg';
@@ -90,13 +91,7 @@ export function createRecoveryCodeRepository({ pool }: { pool: pg.Pool }) {
       await replacePassword(trx, { userId: user.id, newPassword, now });
       const recoveredUser = mapUser(await lockUser(trx, 'id', user.id));
       if (!recoveredUser) throw new Error('Recovered account disappeared');
-      const remaining = await trx
-        .selectFrom('account_recovery_codes')
-        .select(sql<number>`count(*)::int`.as('remaining'))
-        .where('user_id', '=', user.id)
-        .where('used_at', 'is', null)
-        .executeTakeFirst();
-      return { status: 'recovered' as const, user: recoveredUser, remaining: Number(remaining?.remaining) || 0 };
+      return { status: 'recovered' as const, user: recoveredUser, remaining: 0 };
     });
   }
 

@@ -240,7 +240,7 @@ test('recovery codes restore access over HTTP and end every earlier session', as
   assert.equal(recovered.status, 200);
   assert.equal(recovered.body.user.login, 'ada');
   assert.equal('passwordHash' in recovered.body.user, false);
-  assert.equal(recovered.body.recoveryCodes.remaining, 9);
+  assert.equal(recovered.body.recoveryCodes.remaining, 0);
   const recoveredCookie = cookieFrom(recovered.setCookie);
   assert.match(recoveredCookie, /^vr_session=/);
 

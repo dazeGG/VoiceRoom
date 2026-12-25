@@ -1800,6 +1800,8 @@ test('G08 admission gate service exported decisions and server paths are exercis
   assert.deepEqual(upstream.writes, []);
   await new Promise((resolve) => setImmediate(resolve));
   assert.match(String(upstream.writes[0]), /^GET \/rtc\?access_token=[^ ]+ HTTP\/1\.1/);
+  assert.equal(upstream.writes.length, 1);
+  upstream.emit('data', Buffer.from('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n'));
   assert.equal(String(upstream.writes[1]), 'head');
 
   assert.throws(

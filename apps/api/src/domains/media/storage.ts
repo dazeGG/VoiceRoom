@@ -8,6 +8,14 @@ export type MediaVariant = 'original' | 'processed' | 'preview';
 /** Bytes arriving in pieces: an upload stream, or a list of buffers. */
 export type ByteChunks = AsyncIterable<unknown, unknown, undefined> | Iterable<unknown, unknown, undefined>;
 type MediaSource = Buffer | Uint8Array | ByteChunks;
+/** Bytes already on disk under a temporary name, waiting to become the variant or be dropped. */
+export type ReceivedMedia = Readonly<{
+  key: string;
+  bytes: number;
+  commit: () => Promise<void>;
+  /** Does nothing after a commit. */
+  discard: () => Promise<void>;
+}>;
 
 /** A media failure callers tell apart by `code`, with the HTTP status when it has one. */
 export class MediaError extends Error {
@@ -130,12 +138,12 @@ function createMediaStorage({ rootDir }: { rootDir: string }) {
     }
   }
 
-  async function save(
+  async function receive(
     attachmentId: unknown,
     variant: unknown,
     source: MediaSource,
     { maxBytes = Infinity }: { maxBytes?: number } = {}
-  ): Promise<Readonly<{ key: string; bytes: number }>> {
+  ): Promise<ReceivedMedia> {
     const id = validateAttachmentId(attachmentId);
     const normalizedVariant = validateVariant(variant);
     const directory = await ensureAttachmentDirectory(id);
@@ -144,6 +152,11 @@ function createMediaStorage({ rootDir }: { rootDir: string }) {
     const flags = fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY | (fs.constants.O_NOFOLLOW || 0);
     let handle: fs.promises.FileHandle | null | undefined;
     let bytes = 0;
+    const discard = async () => {
+      await fs.promises.unlink(temporary).catch((error: unknown) => {
+        if (codeOf(error) !== 'ENOENT') throw error;
+      });
+    };
     try {
       handle = await fs.promises.open(temporary, flags, 0o600);
       for await (const value of contentChunks(source)) {
@@ -159,17 +172,33 @@ function createMediaStorage({ rootDir }: { rootDir: string }) {
       await handle.sync();
       await handle.close();
       handle = null;
+    } catch (error) {
+      await handle?.close().catch(() => {});
+      await discard();
+      throw error;
+    }
+    const commit = async () => {
       await fs.promises.rename(temporary, destination);
       await fs.promises.chmod(destination, 0o600);
       await syncDirectory(directory);
-      return Object.freeze({ key: createStorageKey(id, normalizedVariant), bytes });
+    };
+    return Object.freeze({ key: createStorageKey(id, normalizedVariant), bytes, commit, discard });
+  }
+
+  async function save(
+    attachmentId: unknown,
+    variant: unknown,
+    source: MediaSource,
+    options: { maxBytes?: number } = {}
+  ): Promise<Readonly<{ key: string; bytes: number }>> {
+    const received = await receive(attachmentId, variant, source, options);
+    try {
+      await received.commit();
     } catch (error) {
-      await handle?.close().catch(() => {});
-      await fs.promises.unlink(temporary).catch((unlinkError: unknown) => {
-        if (codeOf(unlinkError) !== 'ENOENT') throw unlinkError;
-      });
+      await received.discard();
       throw error;
     }
+    return Object.freeze({ key: received.key, bytes: received.bytes });
   }
 
   async function openRead(
@@ -302,6 +331,7 @@ function createMediaStorage({ rootDir }: { rootDir: string }) {
     listKeys,
     openRead,
     parseStorageKey,
+    receive,
     remove,
     removeAttachment,
     removeStaleTemporaryFiles,

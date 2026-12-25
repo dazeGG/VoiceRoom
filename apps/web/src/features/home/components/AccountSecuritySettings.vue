@@ -47,6 +47,7 @@ const codesDialogOpen = ref(false);
 const deleteDialogOpen = ref(false);
 const currentPassword = ref('');
 const newPassword = ref('');
+const newPasswordConfirm = ref('');
 const changingPassword = ref(false);
 
 const hasOtherSessions = computed(() => sessions.value.some((session) => !session.current));
@@ -110,6 +111,11 @@ async function submitPasswordChange(): Promise<void> {
     emit('toast', t('Новый пароль: минимум {p0} символов', { p0: PASSWORD_MIN_LENGTH }));
     return;
   }
+  // A typo would lock the account for good: the recovery codes go with the old password.
+  if (newPassword.value !== newPasswordConfirm.value) {
+    emit('toast', t('Пароли не совпадают'));
+    return;
+  }
   changingPassword.value = true;
   // The server ends every session of the account, this one included.
   expectSessionEnd();
@@ -117,6 +123,7 @@ async function submitPasswordChange(): Promise<void> {
     await changePassword(currentPassword.value, newPassword.value);
     currentPassword.value = '';
     newPassword.value = '';
+    newPasswordConfirm.value = '';
     clearSession();
     emit('toast', t('Пароль изменён, войдите снова'));
   } catch (error) {
@@ -180,6 +187,15 @@ async function endOtherSessions(): Promise<void> {
               autocomplete="new-password"
             />
           </Field>
+          <Field :label="t('Повторите пароль')">
+            <TextField
+              v-model="newPasswordConfirm"
+              name="new-password-confirm"
+              type="password"
+              placeholder="••••••••"
+              autocomplete="new-password"
+            />
+          </Field>
         </div>
         <div class="account-security__password-foot">
           <Button
@@ -187,7 +203,7 @@ async function endOtherSessions(): Promise<void> {
             class="settings__save account-security__action"
             :class="{ 'account-security__action--highlight': highlightPassword }"
             type="submit"
-            :disabled="changingPassword || !currentPassword || !newPassword"
+            :disabled="changingPassword || !currentPassword || !newPassword || !newPasswordConfirm"
           >
             <Spinner v-if="changingPassword" aria-hidden="true" /> {{ t('Сменить пароль') }}
           </Button>

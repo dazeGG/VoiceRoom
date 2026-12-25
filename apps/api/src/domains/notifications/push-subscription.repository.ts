@@ -1,13 +1,14 @@
 import { sql, type Selectable } from 'kysely';
 import type pg from 'pg';
 import { isOneOf, isRecord } from '@voiceroom/shared/guards';
-import { kyselyOn } from '../../platform/db/kysely.ts';
+import { kyselyOn, type Database } from '../../platform/db/kysely.ts';
 import { createRowId } from '../../platform/db/ids.ts';
 import type { PushSubscriptions } from '../../platform/db/schema.ts';
 import { classifyPlatform, PLATFORM_CLASSES } from '@voiceroom/shared/platform-class';
 import type { PlatformClass } from '@voiceroom/shared/platform-class';
 import type { PushLocaleIntent, PushRegistrationState } from '@voiceroom/shared/contracts/push-registration';
 import { resolveLocale } from '@voiceroom/shared/localization';
+import { DEFAULT_SESSION_TTL_MS } from '../account/user-records.ts';
 import { lockKeys, lockXact } from '../../platform/db/locks.ts';
 
 type Metadata = Record<string, unknown>;
@@ -56,12 +57,42 @@ const PLATFORM_SIGNAL_METADATA_KEYS = new Set([
   'userAgentDataMobile'
 ]);
 
+// Set by the server itself. `sessionId` is the public id of the session that
+// registered the subscription; older rows have none until the browser
+// registers again, which it does on every visit.
+const SERVER_METADATA_KEYS = new Set(['locale', 'registrationVersion', 'sessionId']);
+
+const boundSession = sql<string | null>`push_subscriptions.metadata->>'sessionId'`;
+
+/**
+ * Drops the account's subscriptions that no session left vouches for. Every
+ * path that ends a session calls it after deleting the session. A row without
+ * a known session goes too: it may be the revoked browser.
+ */
+export async function dropEndedSessionPushes(db: Database, userId: string): Promise<void> {
+  await db
+    .deleteFrom('push_subscriptions')
+    .where('user_id', '=', userId)
+    .where((eb) =>
+      eb.not(
+        eb.exists(
+          eb
+            .selectFrom('sessions')
+            .select('sessions.id')
+            .where('sessions.user_id', '=', userId)
+            .where(sql<string>`sessions.public_id::text`, '=', boundSession)
+        )
+      )
+    )
+    .execute();
+}
+
 function sanitizeMetadata(metadata: unknown): Metadata {
   if (!isRecord(metadata)) return {};
 
   const sanitized: Metadata = {};
   for (const [key, value] of Object.entries(metadata)) {
-    if (PLATFORM_SIGNAL_METADATA_KEYS.has(key) || key === 'locale' || key === 'registrationVersion') continue;
+    if (PLATFORM_SIGNAL_METADATA_KEYS.has(key) || SERVER_METADATA_KEYS.has(key)) continue;
     if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
       sanitized[key] = value;
     }
@@ -106,18 +137,21 @@ function createPushSubscriptionRepository({
   // each user keeps their newest subscriptions up to the limit.
   async function register({
     userId,
+    sessionId,
     subscription,
     metadata = {},
     localeState
   }: {
     userId: string;
+    /** Public id of the caller's session; the subscription stops with it. */
+    sessionId?: string;
     subscription?: { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } } | null;
     metadata?: Metadata;
     localeState?: PushLocaleIntent;
   }): Promise<
     | { status: 'subscribed'; subscription: PushSubscriptionRecord; registration: PushRegistrationState }
     | { status: 'locale_conflict'; registration: PushRegistrationState | null }
-    | { status: 'conflict' }
+    | { status: 'conflict' | 'invalid_session' }
   > {
     const endpoint = text(subscription?.endpoint);
     const p256dh = text(subscription?.keys?.p256dh);
@@ -127,6 +161,18 @@ function createPushSubscriptionRepository({
     const safeMetadata = sanitizeMetadata(metadata);
     return db.transaction().execute(async (trx) => {
       await trx.selectFrom('users').select('id').where('id', '=', userId).forUpdate().execute();
+      if (sessionId !== undefined) {
+        // The share lock makes a concurrent revocation wait, so it sees this row.
+        const session = await trx
+          .selectFrom('sessions')
+          .select('id')
+          .where('public_id', '=', sessionId)
+          .where('user_id', '=', userId)
+          .where('expires_at', '>', new Date())
+          .forKeyShare()
+          .executeTakeFirst();
+        if (!session) return { status: 'invalid_session' };
+      }
       await lockXact(trx, lockKeys.pushTarget('web', endpoint));
       const current = await trx
         .selectFrom('push_subscriptions')
@@ -154,6 +200,7 @@ function createPushSubscriptionRepository({
         current.auth !== auth ||
         current.platform_class !== platformClass ||
         state?.locale !== locale ||
+        previous?.metadata.sessionId !== sessionId ||
         !sameMetadata(sanitizeMetadata(previous?.metadata), safeMetadata);
       const version = changed ? createRowId() : (state?.version ?? createRowId());
       const values = {
@@ -161,7 +208,12 @@ function createPushSubscriptionRepository({
         p256dh,
         auth,
         created_at: sql<Date>`current_timestamp`,
-        metadata: JSON.stringify({ ...safeMetadata, locale, registrationVersion: version }),
+        metadata: JSON.stringify({
+          ...safeMetadata,
+          locale,
+          registrationVersion: version,
+          ...(sessionId === undefined ? {} : { sessionId })
+        }),
         platform_class: platformClass
       };
       const stored = current
@@ -215,11 +267,29 @@ function createPushSubscriptionRepository({
     await db.deleteFrom('push_subscriptions').where('endpoint', '=', endpoint).execute();
   }
 
-  async function listByUserId(userId: string): Promise<PushSubscriptionRecord[]> {
+  /**
+   * The account's subscriptions, without those whose session has ended or expired.
+   * A row that names no session may belong to one revoked long ago, so it counts
+   * only while a session as old as its last registration could still be alive.
+   */
+  async function listByUserId(userId: string, now: number = Date.now()): Promise<PushSubscriptionRecord[]> {
     const rows = await db
       .selectFrom('push_subscriptions')
       .selectAll()
       .where('user_id', '=', userId)
+      .where((eb) =>
+        eb.or([
+          eb.and([eb(boundSession, 'is', null), eb('created_at', '>', new Date(now - DEFAULT_SESSION_TTL_MS))]),
+          eb.exists(
+            eb
+              .selectFrom('sessions')
+              .select('sessions.id')
+              .where('sessions.user_id', '=', userId)
+              .where('sessions.expires_at', '>', new Date(now))
+              .where(sql<string>`sessions.public_id::text`, '=', boundSession)
+          )
+        ])
+      )
       .orderBy('created_at')
       .execute();
     return rows.map(mapSubscription);

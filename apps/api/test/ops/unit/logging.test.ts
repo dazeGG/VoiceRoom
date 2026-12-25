@@ -300,3 +300,29 @@ test('client log intake strips URL queries and masks tokens before they reach th
   assert.equal(event.ctx?.credential, undefined);
   assert.equal(event.ctx?.page, 'https://app.example/room/abc?…');
 });
+
+test('client log intake masks every URL and token of a message and leaves look-alikes alone', () => {
+  const token = 'eyJhbGciOiJI.eyJzdWIiOiJw.c2ln';
+  for (const [msg, expected] of [
+    ['a?b wss://x.example/rtc?t=1 "http://y.example#z"', 'a?b wss://x.example/rtc?… "http://y.example?…"'],
+    ['see 1+https://x.example/?q=1://y?z', 'see 1+https://x.example/?…'],
+    ['_http://x.example?q=1 http://x.example/path', '_http://x.example?q=1 http://x.example/path'],
+    [`v=${token}.tail x-${token} vrg1.a.b,vrg1.c.d.e`, 'v=[redacted].tail x-[redacted] [redacted],[redacted].e'],
+    ['eyJshort.eyJshort.x my_vrg1.a.b vrg1.a', 'eyJshort.eyJshort.x my_vrg1.a.b vrg1.a']
+  ]) {
+    assert.equal(normalizeClientLogBatch({ events: [{ ns: 'web', msg }] }).events[0]?.msg, expected);
+  }
+});
+
+test('client log intake reads crafted text as large as a request body in linear time', () => {
+  // The default BODY_LIMIT_BYTES. Each pattern restarts a URL or token match at
+  // every repetition; a rescan per start takes seconds on a body this size.
+  const size = 64 * 1024;
+  for (const pattern of ['a.', 'a+', 'a://', 'eyJaaaaaaaa-', 'eyJaaaaaaaa.', '-eyJ', 'vrg1.', '?', '.']) {
+    const msg = pattern.repeat(Math.ceil(size / pattern.length)).slice(0, size);
+    const startedAt = performance.now();
+    normalizeClientLogBatch({ events: [{ ns: 'web', msg }] });
+    const elapsed = performance.now() - startedAt;
+    assert.ok(elapsed < 400, `${JSON.stringify(pattern)} took ${Math.round(elapsed)} ms`);
+  }
+});

@@ -3,7 +3,7 @@ import type { DirectContact } from '@voiceroom/shared/contracts/messages';
 import type { Database } from '../../platform/db/kysely.ts';
 import { lockKeys, lockXact } from '../../platform/db/locks.ts';
 import { DomainError } from '../../platform/http/domain-error.ts';
-import { loadContactFacts } from './contact-facts.repository.ts';
+import { loadContactFacts, loadContactFactsFor } from './contact-facts.repository.ts';
 import { countNewChats } from './dm-pair-state.repository.ts';
 import {
   canCall,
@@ -27,12 +27,18 @@ export function createContactService(db: () => Database, limits: ContactLimits) 
     };
   }
 
+  /** What `sender` may do with each of `recipients`, by account id; an account that does not exist is left out. */
+  async function statuses(sender: string, recipients: string[]): Promise<Map<string, DirectContact>> {
+    const found = await loadContactFactsFor(db(), sender, recipients);
+    return new Map(found.map((facts) => [facts.id, projectContact(facts, limits)]));
+  }
+
   async function typing(sender: string, recipient: string) {
     const facts = await loadContactFacts(db(), sender, recipient);
     return facts !== null && canType(facts, limits) === 'allowed';
   }
 
-  return { status, typing };
+  return { status, statuses, typing };
 }
 
 export function projectContact(
