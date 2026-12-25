@@ -1,0 +1,57 @@
+// The New Year scene on a phone takes the place of the tiles, and of the tap that shows the controls.
+
+import { fireEvent, render, screen } from '@testing-library/vue';
+import { createPinia, setActivePinia } from 'pinia';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { nextTick } from 'vue';
+import { state } from '@voiceroom/call/engine/core/room-runtime.store';
+import { createInitialRoomState } from '@voiceroom/call/engine/model/room-state';
+import { CHROME_HIDE_DELAY_MS, PORTRAIT_PHONE_QUERY } from '@/features/room/mobile-call-ui.store';
+import { useMidnightStore } from '@/features/room/new-year/midnight.store';
+import MobileCallStage from '@/features/room/components/MobileCallStage.vue';
+import { usePageStore } from '@/stores/page.store';
+import { participant } from '../fixtures/participant';
+import { stubMatchMedia } from '../helpers/match-media';
+
+vi.mock('@/platform/desktop-boundary', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getDesktopBoundaryPolicy: () => ({ platformClass: 'mobile', desktopAllowed: false })
+}));
+
+const MIDNIGHT = new Date(2027, 0, 1).getTime();
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  localStorage.clear();
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+  vi.stubGlobal('fetch', () => Promise.reject(new Error('offline')));
+  stubMatchMedia([PORTRAIT_PHONE_QUERY]);
+  Object.assign(state, createInitialRoomState());
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  Object.assign(state, createInitialRoomState());
+});
+
+test('a tap on the scene brings the hidden controls back', async () => {
+  vi.setSystemTime(MIDNIGHT - 9000);
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  usePageStore().screen = 'room';
+  state.roomId = 'room';
+  state.self = participant({ id: 'me', isLocal: true, name: 'Алина', newYearAt: MIDNIGHT });
+  state.joined = true;
+  const uninstall = useMidnightStore().install();
+  render(MobileCallStage, { global: { plugins: [pinia] } });
+  await nextTick();
+  const scene = screen.getByRole('region', { name: 'Новогоднее поздравление' });
+  const hidden = () => document.querySelector('.mobile-call--chrome-hidden') !== null;
+
+  await vi.advanceTimersByTimeAsync(CHROME_HIDE_DELAY_MS);
+  expect(hidden()).toBe(true);
+  await fireEvent.click(scene);
+  expect(hidden()).toBe(false);
+  uninstall();
+});
