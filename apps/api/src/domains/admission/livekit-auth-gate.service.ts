@@ -38,6 +38,7 @@ import {
   forwardUpgrade,
   isSocketWritable,
   UPGRADE_TIMEOUT_MS,
+  endSocket,
   type GateSocket
 } from './livekit-upgrade-tunnel.service.ts';
 import { createNativeVoiceWatchdog, type CompanionWindow } from './native-voice-watchdog.service.ts';
@@ -60,6 +61,20 @@ type GateDecision =
       media?: GateMediaAssignment;
     }
   | { ok: false; code: string; strippedPath: string };
+
+// The probe goes on as a GET without a body: a body length passed along would
+// make the upstream read the next request on the connection as that body.
+const VALIDATE_DROPPED_HEADERS = new Set([
+  'x-vr-gate-credential',
+  'connection',
+  'content-length',
+  'expect',
+  'keep-alive',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade'
+]);
 
 function normalizeGatePath(value: string): string {
   const path = (value || DEFAULT_GATE_PATH).trim();
@@ -87,7 +102,7 @@ function deny(socket: GateSocket, code = 403, reason = 'Forbidden'): void {
   }
   const response = `HTTP/1.1 ${code} ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`;
   try {
-    if (typeof socket.end === 'function') socket.end(response);
+    if (typeof socket.end === 'function') endSocket(socket, response);
     else {
       socket.write(response);
       destroySocket(socket);
@@ -736,10 +751,13 @@ function createLiveKitAuthGateService({
           return;
         }
         const selectedUpstream = upstreamFor(decision.media);
-        const headers: http.OutgoingHttpHeaders = { ...req.headers, host: selectedUpstream.host };
-        delete headers['x-vr-gate-credential'];
+        const headers: http.OutgoingHttpHeaders = {
+          ...Object.fromEntries(Object.entries(req.headers).filter(([name]) => !VALIDATE_DROPPED_HEADERS.has(name))),
+          host: selectedUpstream.host
+        };
         const upstreamRequest = http.request(
           {
+            agent: false,
             headers,
             host: selectedUpstream.hostname,
             method: 'GET',
