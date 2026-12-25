@@ -59,12 +59,53 @@ const SENSITIVE_CONTEXT_KEYS = new Set([
 // LiveKit connect URL holds both the JWT and the gate credential. Queries and
 // fragments are dropped, and anything shaped like a JWT or gate credential is
 // masked wherever it appears.
-const URL_QUERY_PATTERN = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s?#"'<>]*)[?#][^\s"'<>]*/gi;
-const SECRET_PATTERN =
-  /\b(?:eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*|vrg1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/g;
+//
+// Secrets are masked before the text is cut to its cap, so these passes see a
+// whole request body and must stay linear. One regular expression per secret
+// is not: it rescans the same run from every place a scheme or a token could
+// start. Each pass therefore splits the text into runs a match cannot leave
+// and looks for the first match in each run once.
+const URL_RUN = /[^\s"'<>]+/g;
+// Matched backwards from "://", so each scheme is read once.
+const URL_SCHEME = /(?<=\b[a-z][a-z0-9+.-]*):\/\//i;
+const TOKEN_RUN = /[\w.-]+/g;
+const JWT_START = /\beyJ[\w-]{8,}/;
+const GATE_CREDENTIAL_START = /\bvrg1$/;
+
+function dropUrlQuery(run: string): string {
+  let from = 0;
+  for (const { index } of run.matchAll(/[?#]/g)) {
+    if (URL_SCHEME.test(run.slice(from, index))) return `${run.slice(0, index)}?…`;
+    from = index + 1;
+  }
+  return run;
+}
+
+/** Where a three-part token starts in the first of its dot-separated parts, or -1. */
+function tokenStart(first: string, second: string, third: string): number {
+  const jwt = second.length >= 8 ? first.search(JWT_START) : -1;
+  if (jwt >= 0) return jwt;
+  return second && third ? first.search(GATE_CREDENTIAL_START) : -1;
+}
+
+function maskTokens(run: string): string {
+  const parts = run.split('.');
+  const kept: string[] = [];
+  for (let index = 0; index < parts.length; index += 1) {
+    const [first = '', second, third] = parts.slice(index, index + 3);
+    const start = second === undefined || third === undefined ? -1 : tokenStart(first, second, third);
+    if (start < 0) {
+      kept.push(first);
+      continue;
+    }
+    kept.push(`${first.slice(0, start)}[redacted]`);
+    index += 2;
+  }
+  return kept.join('.');
+}
 
 function redactSecrets(text: string): string {
-  return text.replace(URL_QUERY_PATTERN, '$1?…').replace(SECRET_PATTERN, '[redacted]');
+  return text.replace(URL_RUN, dropUrlQuery).replace(TOKEN_RUN, maskTokens);
 }
 
 // Control characters (U+0000-U+001F and U+007F) would let a caller forge
