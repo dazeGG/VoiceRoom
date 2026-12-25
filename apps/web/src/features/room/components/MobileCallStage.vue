@@ -5,13 +5,17 @@ import { Garland, Pressable } from '@voiceroom/ui-kit/components';
 // themselves. Opening someone's screen hands the page back to the room stage.
 import { t } from '@/shared/i18n';
 import { MicOff } from '@lucide/vue';
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue';
 import { state as roomClientState } from '@voiceroom/call/engine/core/room-runtime.store';
 import { isMicrophoneShownMuted } from '@voiceroom/call/engine/core/microphone-mute';
 import { useMobileCallUiStore } from '@/features/room/mobile-call-ui.store';
+import MidnightScene from '@/features/room/new-year/MidnightScene.vue';
+import NewYearTimer from '@/features/room/new-year/NewYearTimer.vue';
+import { useMidnightStore } from '@/features/room/new-year/midnight.store';
 import { useRoomUiStore } from '@/features/room/room-ui.store';
 import { getDesktopBoundaryPolicy } from '@/platform/desktop-boundary';
 import { useAppearanceStore } from '@/shared/appearance/appearance.store';
+import MidnightBanner from './MidnightBanner.vue';
 import MobileCallDock from './MobileCallDock.vue';
 import MobileCallFocus from './MobileCallFocus.vue';
 import MobileCallGrid from './MobileCallGrid.vue';
@@ -27,6 +31,22 @@ const mobileCall = useMobileCallUiStore();
 const roomUi = useRoomUiStore();
 const appearance = useAppearanceStore();
 const mediaSettingsOpen = ref(false);
+const midnight = useMidnightStore();
+
+// The greeting's row has no fixed height: the tiles start under whatever it takes.
+const row = useTemplateRef<HTMLElement>('row');
+const rowHeight = ref(0);
+watch(
+  row,
+  (element, _previous, onCleanup) => {
+    rowHeight.value = 0;
+    if (!element || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => (rowHeight.value = element.offsetHeight));
+    observer.observe(element);
+    onCleanup(() => observer.disconnect());
+  },
+  { flush: 'post' }
+);
 
 const active = computed(() => mobileCall.isMobileCallActive());
 const scene = computed(() => mobileCall.getMobileCallScene());
@@ -81,6 +101,7 @@ onUnmounted(() => {
         'mobile-call--festive': appearance.festiveDecor && mobileCall.chromeVisible
       }
     ]"
+    :style="{ '--mc-row': `${rowHeight}px` }"
     @pointerdown="restartChromeTimer"
   >
     <template v-if="scene.kind === 'duo'">
@@ -96,8 +117,19 @@ onUnmounted(() => {
       </div>
     </template>
 
+    <div ref="row" class="mobile-call__row">
+      <NewYearTimer v-if="mobileCall.chromeVisible" variant="pill" />
+      <MidnightBanner />
+    </div>
+
     <div class="mobile-call__content" data-vr-part="stage">
-      <MobileCallPip v-if="scene.kind === 'duo'" :key="scene.pip.id" :scene="scene" :corner="mobileCall.pipCorner" />
+      <MidnightScene v-if="midnight.sceneActive" />
+      <MobileCallPip
+        v-else-if="scene.kind === 'duo'"
+        :key="scene.pip.id"
+        :scene="scene"
+        :corner="mobileCall.pipCorner"
+      />
       <MobileCallFocus v-else-if="scene.kind === 'focus'" :big="scene.big" :self="scene.self" :strip="scene.strip" />
       <MobileCallGrid v-else :pages="scene.pages" :voice-only="scene.voiceOnly" />
     </div>

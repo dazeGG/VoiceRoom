@@ -1,86 +1,504 @@
-// The «С Новым годом» banner: at 00:00 on 1 January for people in a room call, ten minutes at most.
+// The New Year greeting in a room call: the timer of 31 December, the countdown, the scene or
+// the strip at 00:00, the banner after it and the hat of the night.
 
-import { render, screen } from '@testing-library/vue';
-import userEvent from '@testing-library/user-event';
+import { fireEvent, render, screen } from '@testing-library/vue';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { nextTick } from 'vue';
+import { defineComponent, h, nextTick, onBeforeUnmount, onMounted } from 'vue';
 import { state as roomClientState } from '@voiceroom/call/engine/core/room-runtime.store';
+import type { Participant } from '@voiceroom/call/engine/core/types';
+import { createInitialRoomState } from '@voiceroom/call/engine/model/room-state';
+import { setDecorMotion } from '@voiceroom/ui-kit/decor-motion';
+import type { MyHats } from '@voiceroom/shared/contracts/hats';
+import { useSessionStore } from '@/features/auth/session.store';
+import { useGuestTryOnStore } from '@/entities/hats/guest-try-on.store';
+import { useMyHatsStore } from '@/entities/hats/my-hats.store';
 import MidnightBanner from '@/features/room/components/MidnightBanner.vue';
-import { MIDNIGHT_BANNER_MS, msUntilNewYear } from '@/shared/season/midnight';
+import MidnightScene from '@/features/room/new-year/MidnightScene.vue';
+import NewYearTimer from '@/features/room/new-year/NewYearTimer.vue';
+import { useMidnightStore } from '@/features/room/new-year/midnight.store';
+import { useMobileCallUiStore } from '@/features/room/mobile-call-ui.store';
+import { useRoomUiStore } from '@/features/room/room-ui.store';
+import { useAppearanceStore } from '@/shared/appearance/appearance.store';
+import { MIDNIGHT_BANNER_MS } from '@/shared/season/midnight';
+import { stubMatchMedia } from '../helpers/match-media';
+import { participant } from '../fixtures/participant';
+import { authUser } from '../fixtures/users';
 
-const minute = 60_000;
+const second = 1000;
+const minute = 60 * second;
+const MIDNIGHT = new Date(2027, 0, 1).getTime();
+const GOAT_LINE = 'Впереди год Огненной Козы.';
+const before = (ms: number) => new Date(MIDNIGHT - ms);
+const after = (ms: number) => new Date(MIDNIGHT + ms);
+
+let played: HTMLMediaElement[] = [];
 
 beforeEach(() => {
-  setActivePinia(createPinia());
   vi.useFakeTimers();
+  localStorage.clear();
+  played = [];
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (this: HTMLMediaElement) {
+    played.push(this);
+    return Promise.resolve();
+  });
+  vi.stubGlobal('fetch', () => Promise.reject(new Error('offline')));
+  Object.assign(roomClientState, createInitialRoomState());
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
-  roomClientState.joined = false;
+  setDecorMotion(true);
+  window.history.replaceState(null, '', '/');
 });
 
-function mount() {
-  return render(MidnightBanner, { global: { plugins: [createPinia()] } });
+function join(self: Partial<Participant> = {}): void {
+  roomClientState.roomId = 'room';
+  roomClientState.self = participant({
+    id: 'me',
+    isLocal: true,
+    name: 'Алина',
+    accountUserId: 'me',
+    newYearAt: MIDNIGHT,
+    ...self
+  });
+  roomClientState.joined = true;
 }
 
-test('the countdown targets the start of 2027 in local time', () => {
-  expect(msUntilNewYear(new Date(2026, 11, 31, 23, 59, 0))).toBe(minute);
-  expect(msUntilNewYear(new Date(2027, 0, 1, 0, 0, 0))).toBe(0);
-  expect(msUntilNewYear(new Date(2027, 0, 1, 0, 1, 0))).toBe(-minute);
-});
+function add(name: string, overrides: Partial<Participant> = {}): Participant {
+  roomClientState.peers.set(name, participant({ id: name, name, newYearAt: MIDNIGHT, ...overrides }));
+  // Read back: the map hands out the reactive view.
+  const peer = roomClientState.peers.get(name);
+  if (!peer) throw new Error('not added');
+  return peer;
+}
 
-test('it comes at midnight for someone in a call, stays ten minutes and then goes', async () => {
-  vi.setSystemTime(new Date(2026, 11, 31, 23, 58, 0));
-  roomClientState.joined = true;
-  mount();
-
-  expect(screen.queryByRole('status')).toBeNull();
-  await vi.advanceTimersByTimeAsync(2 * minute - 1);
-  expect(screen.queryByRole('status')).toBeNull();
-  await vi.advanceTimersByTimeAsync(1);
-  expect(screen.getByRole('status').textContent).toContain('С Новым годом');
-  await vi.advanceTimersByTimeAsync(MIDNIGHT_BANNER_MS - 1);
-  expect(screen.getByRole('status')).toBeTruthy();
-  await vi.advanceTimersByTimeAsync(1);
-  expect(screen.queryByRole('status')).toBeNull();
-});
-
-test('the close button hides it and it stays quiet: no toast, no sound', async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  vi.setSystemTime(new Date(2026, 11, 31, 23, 59, 59));
-  roomClientState.joined = true;
-  mount();
-  await vi.advanceTimersByTimeAsync(1000);
-
-  await userEvent.click(screen.getByRole('button', { name: 'Закрыть' }));
-  expect(screen.queryByRole('status')).toBeNull();
-});
-
-test('someone who is not in a room call at midnight gets nothing, and neither does anyone out of the season', async () => {
-  vi.setSystemTime(new Date(2026, 11, 31, 23, 59, 0));
-  mount();
-  await vi.advanceTimersByTimeAsync(2 * minute);
-  expect(screen.queryByRole('status')).toBeNull();
-
-  vi.setSystemTime(new Date(2026, 6, 1, 12, 0, 0));
-  roomClientState.joined = true;
-  await nextTick();
-  await vi.advanceTimersByTimeAsync(10 * minute);
-  expect(screen.queryByRole('status')).toBeNull();
-});
-
-test('leaving the call takes the banner away', async () => {
-  vi.stubEnv('VITE_NEW_YEAR_FORCE', '1');
-  vi.setSystemTime(new Date(2026, 11, 31, 23, 59, 59));
-  roomClientState.joined = true;
-  mount();
-  await vi.advanceTimersByTimeAsync(1000);
-  expect(screen.getByRole('status')).toBeTruthy();
-
+function leave(): void {
   roomClientState.joined = false;
+  roomClientState.self = null;
+  roomClientState.peers.clear();
+}
+
+function hatsOf(overrides: Partial<MyHats> = {}): MyHats {
+  return {
+    season: true,
+    worn: null,
+    heart: null,
+    earned: [],
+    progress: { antlersMinutes: 0, antlersGoalMinutes: 600 },
+    ...overrides
+  };
+}
+
+const Harness = defineComponent({
+  setup() {
+    const midnight = useMidnightStore();
+    let uninstall: (() => void) | undefined;
+    onMounted(() => (uninstall = midnight.install()));
+    onBeforeUnmount(() => uninstall?.());
+    return () => [
+      h(NewYearTimer, { variant: 'topbar' }),
+      h(MidnightBanner),
+      midnight.sceneActive ? h(MidnightScene) : null
+    ];
+  }
+});
+
+async function mount(options: { at: Date; guest?: boolean; hats?: MyHats }) {
+  vi.setSystemTime(options.at);
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  const session = useSessionStore();
+  session.loaded = true;
+  if (!options.guest) session.user = authUser({ id: 'me' });
+  const myHats = useMyHatsStore();
+  if (!options.guest) myHats.hats = options.hats ?? hatsOf();
+  const view = render(Harness, { global: { plugins: [pinia] } });
   await nextTick();
-  expect(screen.queryByRole('status')).toBeNull();
+  return { view, midnight: useMidnightStore(), myHats };
+}
+
+const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+const scene = () => screen.queryByRole('region', { name: 'Новогоднее поздравление' });
+const announced = () => screen.queryByRole('status')?.textContent ?? '';
+const button = (name: string) => screen.queryByRole('button', { name });
+const goatPicture = (container: Element) => container.querySelector('.fire-goat img')?.getAttribute('src') ?? '';
+
+test('31 December counts hours and minutes, then minutes and seconds, and hides for the last ten seconds', async () => {
+  await mount({ at: new Date(2026, 11, 30, 23, 59, 59) });
+  const timer = () => screen.queryByRole('timer', { name: 'До Нового года' })?.textContent ?? null;
+  expect(timer()).toBeNull();
+  await pass(second);
+  expect(timer()).toContain('24 ч 00 мин');
+  vi.setSystemTime(new Date(2026, 11, 31, 10, 18, 0));
+  document.dispatchEvent(new Event('visibilitychange'));
+  await nextTick();
+  expect(timer()).toContain('13 ч 42 мин');
+  await pass(minute);
+  expect(timer()).toContain('13 ч 41 мин');
+  vi.setSystemTime(before(42 * minute + 8 * second));
+  document.dispatchEvent(new Event('visibilitychange'));
+  await nextTick();
+  expect(timer()).toContain('42:08');
+  await pass(second);
+  expect(timer()).toContain('42:07');
+  await pass(42 * minute - 4 * second);
+  expect(timer()).toContain('0:11');
+  await pass(second);
+  expect(timer()).toBeNull();
+});
+
+test('the last ten seconds are counted for someone in a call and the goat starts 4.1 s before midnight', async () => {
+  join();
+  const { view } = await mount({ at: before(11 * second) });
+  expect(scene()).toBeNull();
+  await pass(second);
+  const digits = () => screen.getByRole('timer', { name: /До Нового года \d+ с/ }).textContent?.trim();
+  expect(digits()).toBe('10');
+  expect(screen.getByRole('img', { name: /Огненная Коза/ })).toBeTruthy();
+  expect(goatPicture(view.container)).toContain('goat-2026');
+  await pass(5 * second);
+  expect(digits()).toBe('5');
+  expect(played).toEqual([]);
+  await pass(900);
+  expect(played).toHaveLength(1);
+  expect(played[0]?.currentTime).toBeCloseTo(0, 1);
+  expect(button('Закрыть отсчёт')).toBeTruthy();
+});
+
+test('someone joining late in the countdown gets the intro from the right second', async () => {
+  await mount({ at: before(2 * second) });
+  join();
+  await nextTick();
+  await nextTick();
+  expect(screen.getByRole('timer', { name: 'До Нового года 2 с' })).toBeTruthy();
+  expect(played[0]?.currentTime).toBeCloseTo(2.1, 1);
+});
+
+test('nobody outside a call gets anything, and leaving cancels it all', async () => {
+  await mount({ at: before(20 * second) });
+  await pass(30 * second);
+  expect(scene()).toBeNull();
+  expect(announced()).toBe('');
+});
+
+test('leaving the call takes the countdown and the greeting away', async () => {
+  join();
+  await mount({ at: before(3 * second) });
+  expect(scene()).toBeTruthy();
+  leave();
+  await nextTick();
+  await nextTick();
+  expect(scene()).toBeNull();
+  await pass(minute);
+  expect(announced()).toBe('');
+});
+
+test('the greeting stays seven seconds, folds into the banner and the banner lives ten minutes', async () => {
+  join();
+  add('Макс');
+  add('Саша', { muted: true });
+  add('Вера');
+  const { midnight } = await mount({ at: before(5 * second), hats: hatsOf({ earned: ['midnight'] }) });
+  await pass(5 * second);
+  expect(announced()).toBe(`С Новым годом. Макс, Саша, Вера и вы встретили его вместе. ${GOAT_LINE}`);
+  expect(scene()?.textContent).toContain('00:00 · 1 января');
+  expect(screen.getByRole('list', { name: 'В звонке' }).textContent).toContain('Макс');
+  expect(screen.getByRole('img', { name: 'Микрофон выключен' })).toBeTruthy();
+  expect(screen.getByText('За то, что встретили полночь в голосе.')).toBeTruthy();
+  await pass(7 * second - 1);
+  expect(scene()).toBeTruthy();
+  await pass(1);
+  expect(scene()).toBeNull();
+  expect(midnight.phase).toBe('banner');
+  expect(screen.getByText('Шапка «Новогодняя ночь» — ваша')).toBeTruthy();
+  await pass(MIDNIGHT_BANNER_MS - 1);
+  expect(button('Надеть шапку')).toBeTruthy();
+  await pass(1);
+  expect(button('Надеть шапку')).toBeNull();
+});
+
+test('a pointer on the card holds the greeting; the close button folds it at once', async () => {
+  join();
+  const { midnight } = await mount({ at: before(second), hats: hatsOf({ earned: ['midnight'] }) });
+  await pass(second);
+  const card = screen.getByText('Шапка «Новогодняя ночь» — ваша').closest('.midnight-card');
+  if (!card) throw new Error('no card');
+  await fireEvent.pointerEnter(card);
+  await pass(minute);
+  expect(scene()).toBeTruthy();
+  await fireEvent.pointerLeave(card);
+  await pass(1999);
+  expect(scene()).toBeTruthy();
+  await pass(1);
+  expect(scene()).toBeNull();
+  expect(midnight.phase).toBe('banner');
+  await fireEvent.click(screen.getByRole('button', { name: 'Закрыть' }));
+  expect(midnight.phase).toBe('idle');
+});
+
+test('closing the countdown skips the scene and leaves the banner for 00:00', async () => {
+  join();
+  const { midnight } = await mount({ at: before(8 * second) });
+  await fireEvent.click(screen.getByRole('button', { name: 'Закрыть отсчёт' }));
+  expect(scene()).toBeNull();
+  await pass(3 * second);
+  expect(scene()).toBeNull();
+  await pass(5 * second);
+  expect(scene()).toBeNull();
+  expect(midnight.phase).toBe('banner');
+  expect(screen.getByText('За голос в новогоднюю ночь. Придёт в течение минуты.')).toBeTruthy();
+});
+
+test('a reconnect during the greeting does not restart it', async () => {
+  join();
+  const { midnight } = await mount({ at: before(second) });
+  await pass(3 * second);
+  roomClientState.joined = false;
+  roomClientState.connecting = true;
+  await nextTick();
+  expect(midnight.phase).toBe('greeting');
+  roomClientState.joined = true;
+  roomClientState.connecting = false;
+  await nextTick();
+  await pass(5 * second);
+  expect(midnight.phase).toBe('banner');
+});
+
+test('someone who wakes at 00:20 gets the banner, not a stale countdown', async () => {
+  join();
+  const { midnight } = await mount({ at: before(30 * minute) });
+  vi.setSystemTime(after(20 * minute));
+  document.dispatchEvent(new Event('visibilitychange'));
+  await nextTick();
+  expect(midnight.phase).toBe('banner');
+  expect(scene()).toBeNull();
+});
+
+test('a camera, a shared screen or a phone with the chat open turn the scene into one line', async () => {
+  join();
+  const max = add('Макс');
+  const { midnight } = await mount({ at: before(5 * second) });
+  expect(midnight.layout).toBe('scene');
+  max.camera = true;
+  await nextTick();
+  expect(scene()).toBeNull();
+  expect(screen.getByRole('timer', { name: 'До Нового года 5 с' })).toBeTruthy();
+  expect(button('Закрыть отсчёт')).toBeTruthy();
+  max.camera = false;
+  max.screen = true;
+  await nextTick();
+  expect(midnight.layout).toBe('strip');
+  max.screen = false;
+  const chat = useRoomUiStore();
+  chat.openChat();
+  await nextTick();
+  expect(midnight.layout).toBe('scene');
+  useMobileCallUiStore().setMobileCallEnabled(true);
+  await nextTick();
+  expect(midnight.layout).toBe('strip');
+  await pass(5 * second);
+  expect(screen.getByText('Макс и вы встретили его вместе.')).toBeTruthy();
+  await fireEvent.click(screen.getByRole('button', { name: 'Закрыть поздравление' }));
+  expect(midnight.phase).toBe('banner');
+});
+
+test('only those whose midnight coincided are named; the others are in their own year', async () => {
+  join();
+  add('Макс');
+  add('Саша', { newYearAt: MIDNIGHT - 2 * 60 * minute });
+  add('Вера', { newYearAt: MIDNIGHT + 60 * minute });
+  add('Игорь', { newYearAt: null });
+  const { midnight } = await mount({ at: before(second) });
+  await pass(second);
+  expect(midnight.text).toBe(
+    `Макс и вы встретили его вместе. Саша уже в 2027\u2060-\u2060м, Вера ещё в\u00a02026\u2060-\u2060м. ${GOAT_LINE}`
+  );
+  expect(midnight.people.filter((person) => person.together).map((person) => person.participant.name)).toEqual([
+    'Алина',
+    'Макс'
+  ]);
+  add('Лёша');
+  await nextTick();
+  expect(midnight.text).not.toContain('Лёша');
+});
+
+test.each([
+  [4, 'Друг 1, Друг 2, вы и ещё 2 человека встретили его вместе.'],
+  [7, 'Друг 1, Друг 2, вы и ещё 5 человек встретили его вместе.']
+])('%i others are cut to two names and a count', async (count, sentence) => {
+  join();
+  for (let index = 1; index <= count; index += 1) add(`Друг ${index}`);
+  const { midnight } = await mount({ at: before(second) });
+  await pass(second);
+  expect(midnight.text).toBe(`${sentence} ${GOAT_LINE}`);
+});
+
+test.each([
+  ['alone', []],
+  ['with nobody known', [null]],
+  ['with nobody coinciding', [MIDNIGHT - 60 * minute]]
+])('%s there is no «вместе» at all', async (_name, zones) => {
+  join();
+  zones.forEach((newYearAt, index) => add(`Друг ${index}`, { newYearAt }));
+  const { midnight } = await mount({ at: before(second) });
+  await pass(second);
+  expect(midnight.text).toBe(GOAT_LINE);
+});
+
+test('the hat is awaited, then offered, and putting it on closes the banner', async () => {
+  join();
+  const { midnight, myHats } = await mount({ at: before(second) });
+  await pass(second);
+  expect(midnight.hat).toBe('waiting');
+  expect(screen.getByRole('button', { name: 'Получаем…' }).hasAttribute('disabled')).toBe(true);
+  myHats.hats = hatsOf({ earned: ['midnight'] });
+  await nextTick();
+  await nextTick();
+  expect(midnight.hat).toBe('ready');
+  const wear = vi.spyOn(myHats, 'wear').mockImplementation((hat) => {
+    myHats.hats = hatsOf({ earned: ['midnight'], worn: hat });
+    return Promise.resolve(true);
+  });
+  await pass(8 * second);
+  await fireEvent.click(screen.getByRole('button', { name: 'Надеть шапку' }));
+  await nextTick();
+  expect(wear).toHaveBeenCalledWith('midnight');
+  expect(midnight.phase).toBe('idle');
+});
+
+test('a hat that is already on has no button', async () => {
+  join();
+  await mount({ at: before(second), hats: hatsOf({ earned: ['midnight'], worn: 'midnight' }) });
+  await pass(second);
+  expect(screen.getByText('Шапка «Новогодняя ночь» — ваша')).toBeTruthy();
+  expect(button('Надеть шапку')).toBeNull();
+});
+
+test('a hat that does not arrive in two minutes takes the card and the banner away', async () => {
+  join();
+  const { midnight } = await mount({ at: before(second) });
+  await pass(second + 2 * minute - 1);
+  expect(button('Получаем…')).toBeTruthy();
+  await pass(1);
+  expect(button('Получаем…')).toBeNull();
+  expect(midnight.phase).toBe('idle');
+});
+
+test('joining later on the night brings the banner once per account, a reload included', async () => {
+  join();
+  const first = await mount({ at: after(3 * 60 * minute) });
+  expect(first.midnight.phase).toBe('idle');
+  first.myHats.hats = hatsOf({ earned: ['midnight'] });
+  await nextTick();
+  await nextTick();
+  expect(screen.getByText('За то, что зашли в голос в новогоднюю ночь.')).toBeTruthy();
+  expect(scene()).toBeNull();
+  first.view.unmount();
+  const again = await mount({ at: after(3 * 60 * minute + minute), hats: hatsOf({ earned: ['midnight'] }) });
+  expect(again.midnight.phase).toBe('idle');
+});
+
+test('after 8:00 a hat brings no banner', async () => {
+  join();
+  const { midnight } = await mount({ at: after(8 * 60 * minute), hats: hatsOf({ earned: ['midnight'] }) });
+  expect(midnight.phase).toBe('idle');
+});
+
+test('a reload after midnight does not replay the greeting', async () => {
+  join();
+  const first = await mount({ at: before(second), hats: hatsOf({ earned: ['midnight'] }) });
+  await pass(2 * second);
+  expect(first.midnight.phase).toBe('greeting');
+  first.view.unmount();
+  const again = await mount({ at: after(3 * second), hats: hatsOf({ earned: ['midnight'] }) });
+  expect(again.midnight.phase).toBe('idle');
+  expect(scene()).toBeNull();
+});
+
+test('a guest gets a quiet offer in the scene and then the offer in the CTA slot', async () => {
+  join({ accountUserId: '' });
+  const { midnight } = await mount({ at: before(second), guest: true });
+  const tryOn = useGuestTryOnStore();
+  const register = vi.fn();
+  tryOn.setRegisterHandler(register);
+  await pass(second);
+  expect(screen.getByText('Шапка «Новогодняя ночь» ждёт')).toBeTruthy();
+  expect(screen.getByText('Создайте аккаунт и вернитесь в звонок до 8:00.')).toBeTruthy();
+  await fireEvent.click(screen.getByRole('button', { name: 'Создать аккаунт' }));
+  expect(register).toHaveBeenCalledOnce();
+  expect(tryOn.pending).toBe('midnight');
+  await pass(7 * second);
+  expect(midnight.guestOffer).toBe(true);
+  expect(midnight.hat).toBe('guest');
+  expect(screen.queryByText('Шапка «Новогодняя ночь» ждёт')).toBeNull();
+  midnight.dismiss();
+  await nextTick();
+  expect(midnight.guestOffer).toBe(false);
+});
+
+test('on 1 January after 8:00 a guest sees the red hat card once per browser', async () => {
+  join({ accountUserId: '' });
+  const first = await mount({ at: after(9 * 60 * minute), guest: true });
+  const tryOn = useGuestTryOnStore();
+  expect(scene()?.textContent).toContain('1 января');
+  expect(announced()).toContain(`Спасибо, что вы с нами. ${GOAT_LINE}`);
+  expect(screen.getByText('Наденьте новогоднюю шапку')).toBeTruthy();
+  await fireEvent.click(screen.getByRole('button', { name: 'Создать аккаунт' }));
+  expect(tryOn.pending).toBe('santa');
+  expect(played[0]?.currentTime).toBe(0);
+  first.view.unmount();
+  const again = await mount({ at: after(10 * 60 * minute), guest: true });
+  expect(again.midnight.phase).toBe('idle');
+});
+
+test('with motion off there is no video and no snow: 2026 until midnight, then 2027', async () => {
+  stubMatchMedia(['(prefers-reduced-motion: reduce)']);
+  join();
+  const { view } = await mount({ at: before(5 * second) });
+  expect(view.container.querySelector('video')).toBeNull();
+  expect(view.container.querySelector('.ui-snowfall')).toBeNull();
+  expect(goatPicture(view.container)).toContain('goat-2026');
+  await pass(5 * second - 1);
+  expect(goatPicture(view.container)).toContain('goat-2026');
+  await pass(1);
+  expect(goatPicture(view.container)).toContain('goat-2027');
+});
+
+test('the app switch for animations does the same, and festive decor off keeps the greeting without snow', async () => {
+  join();
+  const { view } = await mount({ at: before(5 * second) });
+  const appearance = useAppearanceStore();
+  expect(view.container.querySelector('.ui-snowfall')).toBeTruthy();
+  appearance.setNewYearDecor(false);
+  await nextTick();
+  expect(view.container.querySelector('.ui-snowfall')).toBeNull();
+  expect(scene()).toBeTruthy();
+  appearance.setDecorAnimations(false);
+  await nextTick();
+  await nextTick();
+  expect(view.container.querySelector('video')).toBeNull();
+});
+
+test('a browser without transparent WebM gets the animated pictures', async () => {
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone) AppleWebKit Safari/605.1');
+  join();
+  const { view } = await mount({ at: before(5 * second) });
+  expect(view.container.querySelector('video')).toBeNull();
+  await pass(900);
+  expect(goatPicture(view.container)).toContain('goat-intro');
+  await pass(5680);
+  expect(goatPicture(view.container)).toContain('goat-loop');
+});
+
+test('the dev switch puts midnight 15 s after joining', async () => {
+  window.history.replaceState(null, '', '/?newyearMidnight=1');
+  join();
+  const { midnight } = await mount({ at: new Date(2026, 11, 25, 12, 0, 0) });
+  await pass(5 * second);
+  expect(midnight.phase).toBe('count');
+  await pass(10 * second);
+  expect(midnight.phase).toBe('greeting');
 });

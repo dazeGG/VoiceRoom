@@ -8,6 +8,8 @@ import { useScreenSourceUiStore } from '@voiceroom/call/engine/core/screen-sourc
 import { syncRemoteCameraDemand } from '@voiceroom/call/engine/services/livekit/remote-participants';
 import { usePortraitCallLayout } from '../mobile-call-layout';
 import { useMobileCallUiStore } from '../mobile-call-ui.store';
+import MidnightScene from '../new-year/MidnightScene.vue';
+import { useMidnightStore } from '../new-year/midnight.store';
 import { useDockAutoHide } from '../use-dock-auto-hide';
 import { useParticipantsUiStore } from '@voiceroom/call/engine/core/participants-ui.store';
 import RoomChat from './RoomChat.vue';
@@ -24,6 +26,7 @@ const mobileCallUi = useMobileCallUiStore();
 const mobileCallActive = computed(() => mobileCallUi.isMobileCallActive());
 const portrait = usePortraitCallLayout();
 const screenSource = useScreenSourceUiStore();
+const midnight = useMidnightStore();
 const canAutoHideDock = useDockAutoHide(() => !session.user);
 const dockAutoHides = computed(
   () =>
@@ -59,7 +62,10 @@ watchEffect(() => {
 <template>
   <RoomStage :hidden="page.screen !== 'room'" :class="{ 'room-layout--dock-autohide': dockAutoHides }">
     <template #screen><ScreenStage /></template>
-    <template v-if="!mobileCallActive" #tiles><StageTiles /></template>
+    <template v-if="!mobileCallActive" #tiles>
+      <MidnightScene v-if="midnight.sceneActive" />
+      <StageTiles v-else />
+    </template>
     <template #dock>
       <div v-if="!mobileCallActive" class="stage__dock"><RoomDock :on-open-settings="onOpenSettings" /></div>
       <Teleport to="body" :disabled="!mobileCallActive"><RoomCtaSlot /></Teleport>
