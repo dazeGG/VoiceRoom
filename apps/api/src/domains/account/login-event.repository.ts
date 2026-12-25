@@ -6,6 +6,7 @@ import type pg from 'pg';
 import { isUuid } from '@voiceroom/shared/validation';
 import { kyselyOn } from '../../platform/db/kysely.ts';
 import { LOGIN_ALERT_TTL_MS, LOGIN_FAMILIARITY_WINDOW_MS, describeUserAgent } from '@voiceroom/shared/account-security';
+import { dropEndedSessionPushes } from '../notifications/push-subscription.repository.ts';
 import { toDate } from '../../platform/epoch-millis.ts';
 import { LOGIN_EVENT_RETENTION_MS, cleanLocationLabel, mapLoginAlert } from './user-records.ts';
 
@@ -162,6 +163,7 @@ export function createLoginEventRepository({ pool }: { pool: pg.Pool }) {
         .where('public_id', '=', sessionPublicId)
         .returning('id')
         .executeTakeFirst();
+      await dropEndedSessionPushes(trx, userId);
       return { status: 'resolved' as const, revokedTokenHash: deleted?.id || null };
     });
   }

@@ -40,6 +40,7 @@ type HarnessOptions = {
   result?: Awaited<ReturnType<NotificationPreferenceStore['setDoNotDisturb']>> | null;
 };
 
+const DEVICE = { userId: 'u', sessionId: 'session-1' };
 const AWAY = notificationPreferences({ presenceStatus: 'away' });
 
 function harness({
@@ -53,7 +54,7 @@ function harness({
     events: Array<{ type?: string }>;
     friends: unknown[];
     removed: unknown[];
-    upserts: Array<{ metadata: { userAgent: string } }>;
+    upserts: Array<{ sessionId: string; metadata: { userAgent: string } }>;
   } = { presence: [], events: [], friends: [], removed: [], upserts: [] };
   const updated = result || { status: 'updated', preferences: AWAY };
   const store: NotificationPreferenceStore = {
@@ -145,10 +146,10 @@ test('mutes and privacy pass straight to the preference store', async () => {
 });
 
 test('push subscribe and unsubscribe', async () => {
-  assert.equal((await harness({ enabled: false }).service.subscribe('u', SUBSCRIPTION, 'UA')).status, 'disabled');
-  assert.equal((await harness().service.subscribe('u', {}, 'UA')).status, 'invalid');
+  assert.equal((await harness({ enabled: false }).service.subscribe(DEVICE, SUBSCRIPTION, 'UA')).status, 'disabled');
+  assert.equal((await harness().service.subscribe(DEVICE, {}, 'UA')).status, 'invalid');
   assert.deepEqual(
-    await harness({ rate: { allowed: false, retryAfterSeconds: 7 } }).service.subscribe('u', SUBSCRIPTION, 'UA'),
+    await harness({ rate: { allowed: false, retryAfterSeconds: 7 } }).service.subscribe(DEVICE, SUBSCRIPTION, 'UA'),
     { status: 'rate_limited', retryAfterSeconds: 7 }
   );
   assert.deepEqual(
@@ -158,9 +159,10 @@ test('push subscribe and unsubscribe', async () => {
       retryAfterSeconds: 0
     }
   );
-  assert.equal((await harness({ upserted: null }).service.subscribe('u', SUBSCRIPTION, 'UA')).status, 'conflict');
+  assert.equal((await harness({ upserted: null }).service.subscribe(DEVICE, SUBSCRIPTION, 'UA')).status, 'conflict');
   const { calls, service } = harness();
-  assert.equal((await service.subscribe('u', SUBSCRIPTION, 'x'.repeat(600))).status, 'subscribed');
+  assert.equal((await service.subscribe(DEVICE, SUBSCRIPTION, 'x'.repeat(600))).status, 'subscribed');
+  assert.equal(calls.upserts[0]?.sessionId, 'session-1');
   assert.equal(calls.upserts[0]?.metadata.userAgent.length, 512);
   assert.equal((await service.unsubscribe('u', 'nope')).status, 'invalid');
   assert.equal((await service.unsubscribe('u', SUBSCRIPTION.endpoint)).status, 'removed');
@@ -215,7 +217,8 @@ function routeApp(
     {
       logger: fake<ApiContext['logger']>(),
       clientIp: () => 'ip',
-      resolveSession: async () => (signedIn ? { user: storedUser(user) } : null),
+      resolveSession: async () =>
+        signedIn ? { user: storedUser(user), session: { publicId: 'session-1', tokenHash: 'hash' } } : null,
       hashIp: (ip: string) => ip
     },
     fake<NotificationSettingsService>({

@@ -3,6 +3,7 @@
 
 import { isOfficialAccount } from '@voiceroom/shared/official-account';
 import { DESKTOP_ACTIVATION_SESSION_MS } from '@voiceroom/shared/contracts/desktop-telemetry';
+import { dropEndedSessionPushes } from '../notifications/push-subscription.repository.ts';
 import { lockUser } from './user.repository.ts';
 import { SessionIssuanceError, type CredentialProof } from './session-proof.ts';
 import { sql } from 'kysely';
@@ -232,12 +233,16 @@ export function createSessionRepository({
   // holds open (sockets, voice); the hash itself never reaches a client.
   async function revokeSession({ userId, publicId }: { userId: string; publicId: unknown }) {
     if (typeof publicId !== 'string' || !isUuid(publicId)) return { status: 'not_found' as const, tokenHash: null };
-    const rows = await db
-      .deleteFrom('sessions')
-      .where('user_id', '=', userId)
-      .where('public_id', '=', publicId.toLowerCase())
-      .returning('id')
-      .execute();
+    const rows = await db.transaction().execute(async (trx) => {
+      const ended = await trx
+        .deleteFrom('sessions')
+        .where('user_id', '=', userId)
+        .where('public_id', '=', publicId.toLowerCase())
+        .returning('id')
+        .execute();
+      if (ended.length > 0) await dropEndedSessionPushes(trx, userId);
+      return ended;
+    });
     return rows.length === 1 && rows[0]
       ? { status: 'revoked' as const, tokenHash: rows[0].id }
       : { status: 'not_found' as const, tokenHash: null };
@@ -250,12 +255,16 @@ export function createSessionRepository({
     userId: string;
     keepTokenHash: unknown;
   }): Promise<{ tokenHashes: string[] }> {
-    const rows = await db
-      .deleteFrom('sessions')
-      .where('user_id', '=', userId)
-      .where('id', '<>', typeof keepTokenHash === 'string' ? keepTokenHash : '')
-      .returning('id')
-      .execute();
+    const rows = await db.transaction().execute(async (trx) => {
+      const ended = await trx
+        .deleteFrom('sessions')
+        .where('user_id', '=', userId)
+        .where('id', '<>', typeof keepTokenHash === 'string' ? keepTokenHash : '')
+        .returning('id')
+        .execute();
+      await dropEndedSessionPushes(trx, userId);
+      return ended;
+    });
     return { tokenHashes: rows.map((row) => row.id) };
   }
 
