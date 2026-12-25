@@ -248,3 +248,40 @@ test('a client that leaves before the 101 closes the upstream at once', async (t
   await until(() => upstream.closed === 1, 'the upstream must close');
   assert.ok(Date.now() - left < 200, 'the upstream must not wait for the deadline');
 });
+
+test('only paths that stay under the signal path after normalisation are forwarded', async (t) => {
+  const { upstream, gatePort } = await setup(t, (socket) => socket.write(SWITCHING));
+  for (const path of [
+    '/rtc/../x',
+    '/rtc/%2e%2e/x',
+    '/rtc/..%2fx',
+    '/rtc/..%5cx',
+    '/rtc\\..\\x',
+    '/rtcx',
+    '/x/../rtc',
+    '//rtc'
+  ]) {
+    const client = connect(t, gatePort);
+    client.socket.write(upgrade(path));
+    await until(() => client.closed, `${path} must be closed`);
+    assert.match(client.received, /^HTTP\/1\.1 404 /, path);
+  }
+  assert.equal(upstream.connections, 0);
+  for (const path of ['/rtc', '/rtc/', '/rtc/v1', '/rtc/v1/../v1']) {
+    const client = connect(t, gatePort);
+    client.socket.write(upgrade(path));
+    await until(() => client.received === SWITCHING, `${path} must be forwarded`);
+  }
+  assert.match(upstream.received, /GET \/rtc\/v1\?/);
+  assert.equal(upstream.received.includes('..'), false);
+});
+
+test('a request target that is not a URL gets 404 and the gate keeps serving', async (t) => {
+  const { gatePort } = await setup(t, () => {});
+  for (let i = 0; i < 2; i += 1) {
+    const client = connect(t, gatePort);
+    client.socket.write('GET // HTTP/1.1\r\nHost: livekit.example\r\nConnection: close\r\n\r\n');
+    await until(() => client.closed, 'the client must be closed');
+    assert.match(client.received, /^HTTP\/1\.1 404 /);
+  }
+});

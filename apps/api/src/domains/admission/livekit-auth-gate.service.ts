@@ -97,11 +97,24 @@ function deny(socket: GateSocket, code = 403, reason = 'Forbidden'): void {
   }
 }
 
+// The path that goes upstream, or null when the request target is not a URL.
+function upstreamPath(requestUrl: string | undefined): string | null {
+  return URL.parse(requestUrl || '/', 'ws://gate.local')?.pathname ?? null;
+}
+
+// LiveKit gets the normalised path, so that is the one to check. An encoded
+// slash survives normalisation and LiveKit would decode it into a separator.
+function isSignalPath(requestUrl: string | undefined, gatePath: string): boolean {
+  const pathname = upstreamPath(requestUrl);
+  if (!pathname || !requestUrl?.startsWith(gatePath) || /%(?:2f|5c)/i.test(pathname)) return false;
+  return pathname === gatePath || pathname.startsWith(gatePath.endsWith('/') ? gatePath : `${gatePath}/`);
+}
+
 // livekit-client calls `<signal path>/validate` (v0 or v1) with the same query
 // after a failed connect to learn why. Answering 404 made it conclude the
 // server lacks v1 signaling, retry on the v0 path and report the wrong error.
 function isValidatePath(requestUrl: string | undefined, gatePath: string): boolean {
-  const { pathname } = new URL(requestUrl || '/', 'ws://gate.local');
+  const pathname = upstreamPath(requestUrl);
   return pathname === `${gatePath}/validate` || pathname === `${gatePath}/v1/validate`;
 }
 
@@ -515,7 +528,7 @@ function createLiveKitAuthGateService({
       // Client cancellations are normal during navigation/reconnect. Without an
       // error listener, a late write can terminate the whole gate process.
       socket.on('error', () => {});
-      if (!(request.url || '').startsWith(path)) {
+      if (!isSignalPath(request.url, path)) {
         deny(socket, 404, 'Not Found');
         return;
       }
