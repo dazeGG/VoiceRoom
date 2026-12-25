@@ -43,9 +43,34 @@ function clean(value: string): string {
   return decodeEntities(value).replace(/\s+/g, ' ').trim();
 }
 
+// The page is hostile input parsed on the API's own thread, so every scan here
+// is linear: a pattern like `<meta[^>]*>` rescans the rest of the page from each
+// unclosed `<meta` and takes minutes on a crafted 256 KB head.
+function* openingTags(html: string, name: 'meta' | 'title'): Generator<{ tag: string; end: number }> {
+  const opening = new RegExp(`<${name}\\b`, 'gi');
+  for (let match = opening.exec(html); match; match = opening.exec(html)) {
+    const close = html.indexOf('>', opening.lastIndex);
+    if (close < 0) return;
+    opening.lastIndex = close + 1;
+    yield { tag: html.slice(match.index, close + 1), end: close + 1 };
+  }
+}
+
+function titleText(head: string): string {
+  const [title] = openingTags(head, 'title');
+  if (!title) return '';
+  const rest = head.slice(title.end);
+  const close = rest.search(/<\/title\s*>/i);
+  return close < 0 ? '' : clean(rest.slice(0, close));
+}
+
 function parseAttributes(tag: string): Map<string, string> {
   const attributes = new Map<string, string>();
-  const inner = tag.replace(/^<\s*[a-z]+/i, '').replace(/\/?\s*>$/, '');
+  const inner = tag
+    .slice(0, -1)
+    .trimEnd()
+    .replace(/\/$/, '')
+    .replace(/^<[a-z]+/i, '');
   for (const match of inner.matchAll(/([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g)) {
     const name = (match[1] ?? '').toLowerCase();
     if (!attributes.has(name)) attributes.set(name, match[2] ?? match[3] ?? match[4] ?? '');
@@ -67,7 +92,7 @@ function extractLinkPreviewMetadata(source: string, pageUrl?: string | URL): Lin
   const headEnd = source.search(/<\/head\s*>/i);
   const head = source.slice(0, headEnd >= 0 ? headEnd : HEAD_SCAN_LIMIT).slice(0, HEAD_SCAN_LIMIT);
   const meta = new Map<string, string>();
-  for (const [tag] of head.matchAll(/<meta\b[^>]*>/gi)) {
+  for (const { tag } of openingTags(head, 'meta')) {
     const attributes = parseAttributes(tag);
     const key = (attributes.get('property') || attributes.get('name') || '').toLowerCase();
     const content = attributes.get('content');
@@ -75,9 +100,8 @@ function extractLinkPreviewMetadata(source: string, pageUrl?: string | URL): Lin
     meta.set(key, clean(content));
   }
   const pick = (...keys: string[]): string => keys.map((key) => meta.get(key)).find(Boolean) || '';
-  const titleTag = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(head);
   return {
-    title: pick('og:title', 'twitter:title') || (titleTag ? clean(titleTag[1] ?? '') : ''),
+    title: pick('og:title', 'twitter:title') || titleText(head),
     description: pick('og:description', 'twitter:description', 'description'),
     siteName: pick('og:site_name', 'application-name'),
     imageUrl: resolveHttpUrl(
