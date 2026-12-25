@@ -204,7 +204,11 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
   });
   registerPeerModerationRoutes(app, ctx, { rooms: deps.domain.rooms, moderation: deps.domain.peerModeration });
   registerRoomChatRoutes(app, ctx, deps.domain.roomChat);
-  registerFriendsRoutes(app, ctx, { friends: deps.domain.friends, requestLimiter: deps.limits.friendRequests });
+  registerFriendsRoutes(app, ctx, {
+    friends: deps.domain.friends,
+    requestLimiter: deps.limits.friendRequests,
+    searchLimiter: deps.limits.friendSearch
+  });
   registerPrivacyRoutes(app, ctx, deps.domain.privacy);
   registerHatsRoutes(app, ctx, deps.domain.hats);
   registerRingRoutes(app, ctx, deps.domain.rings);
