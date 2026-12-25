@@ -55,7 +55,7 @@ class CompatibilityTest(unittest.TestCase):
 
 
 class DeploymentOrderingTest(unittest.TestCase):
-    def run_deploy(self, initial, activate_during_rollout=False, compatible=False, recovery_fails=False, proof_mode='', multiple_owner='', fence_fails=False, legacy_site=False, component='all', rollout_fails=True, edge_required='', edge_available='', services_fail=False, old_gate='', gate_override=None, busy=False):
+    def run_deploy(self, initial, activate_during_rollout=False, compatible=False, recovery_fails=False, proof_mode='', multiple_owner='', fence_fails=False, legacy_site=False, component='all', rollout_fails=True, edge_required='', edge_available='', services_fail=False, old_gate='', gate_override=None, native='0', private='0', peers='0', livekit_changes=False, quiet_wait=None):
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)
             tools = root / 'bin'
@@ -90,10 +90,21 @@ show) case "$2" in
 esac ;;
 esac
 ''')
+            executable('sleep', 'echo "sleep $*" >> "$EVENTS"\n')
             executable('docker', '''echo "docker $*" >> "$EVENTS"
+# Counts are lists: each reading takes the next one and the last one stays.
+next_count() {
+  local values=(${!1}) taken=0
+  if [ -f "count-$1" ]; then taken=$(cat "count-$1"); fi
+  echo $((taken + 1)) > "count-$1"
+  if [ "$taken" -ge "${#values[@]}" ]; then taken=$((${#values[@]} - 1)); fi
+  if [ "${values[$taken]}" = unreadable ]; then exit 1; fi
+  echo "${values[$taken]}"
+}
 case "$*" in
 *psql*information_schema*) echo boundary ;;
 *psql*widget_fence*) if [ "$FENCE_FAILS" = 1 ]; then exit 1; fi ;;
+*psql*room_rings*) next_count PRIVATE ;;
 *psql*) cat "$FLOOR" ;;
 "compose ps --quiet"*)
   echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -110,7 +121,10 @@ case "$*" in
 "compose up"*)
   if [ "$ACTIVATE" = 1 ]; then echo t > "$FLOOR"; fi
   exit "$ROLLOUT_EXIT" ;;
-"compose exec -T api node --input-type=module"*) exit "$BUSY" ;;
+"compose exec -T api node --input-type=module"*voice_room_api_native_voice_slots) next_count NATIVE ;;
+"compose exec -T api node --input-type=module"*voice_room_api_presence_peers) next_count PEERS ;;
+"compose config --hash livekit") echo "livekit $LIVEKIT_HASH" ;;
+"inspect --format"*config-hash*) echo running-hash ;;
 "compose exec -T api node"*)
   if [ "$RECOVERY_FAILS" = 1 ]; then exit 1; fi
   generation=1
@@ -137,7 +151,11 @@ esac
             env.update(COMPATIBLE='1' if compatible else '0', RECOVERY_FAILS='1' if recovery_fails else '0')
             env.update(PROOF_MODE=proof_mode, MULTIPLE_OWNER=multiple_owner, FENCE_FAILS='1' if fence_fails else '0')
             env.update(EDGE_REQUIRED=edge_required, EDGE_AVAILABLE=edge_available, SERVICES_FAIL='1' if services_fail else '0')
-            env['BUSY'] = '1' if busy else '0'
+            env.update(NATIVE=native, PRIVATE=private, PEERS=peers,
+                       LIVEKIT_HASH='new-hash' if livekit_changes else 'running-hash')
+            env.pop('DEPLOY_QUIET_WAIT_SECONDS', None)
+            if quiet_wait is not None:
+                env['DEPLOY_QUIET_WAIT_SECONDS'] = quiet_wait
             env.pop('VOICEROOM_GATE_IMAGE', None)
             if gate_override is not None:
                 env['VOICEROOM_GATE_IMAGE'] = gate_override
@@ -151,12 +169,51 @@ esac
             return result, log.read_text(), (root / '.env').read_text()
 
     def test_busy_api_refuses_before_mutating_stack(self):
-        for gate, metric in [('old-api', 'native_voice_slots'), ('new-api', 'presence_peers')]:
-            result, events, environment = self.run_deploy('t', compatible=True, component='api', busy=True, gate_override=gate)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn('voice_room_api_' + metric, events)
-            self.assertNotIn('docker compose up', events)
-            self.assertIn('VOICEROOM_API_IMAGE=old-api', environment)
+        for busy in [{'native': '2'}, {'private': '1'}, {'native': 'unreadable'}, {'private': 'unreadable'}]:
+            with self.subTest(busy=busy):
+                result, events, environment = self.run_deploy('t', compatible=True, component='api', rollout_fails=False, **busy)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('nothing was changed', result.stderr)
+                self.assertNotIn('pg_dump', events)
+                self.assertNotIn('docker compose up', events)
+                self.assertIn('VOICEROOM_API_IMAGE=old-api', environment)
+
+    def test_people_in_rooms_do_not_hold_a_rollout_even_with_a_new_gate(self):
+        result, events, environment = self.run_deploy('t', compatible=True, component='api', peers='9',
+                                                      gate_override='new-gate', rollout_fails=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('docker compose up', events)
+        self.assertIn('VOICEROOM_GATE_IMAGE=new-gate', environment)
+
+    def test_rollout_waits_for_calls_to_end_before_the_backup(self):
+        result, events, _ = self.run_deploy('t', compatible=True, component='api', native='1 1 0', private='0',
+                                            quiet_wait='600', rollout_fails=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('native voice slots: 1, private calls: 0', result.stdout)
+        self.assertLess(events.rindex('sleep 5'), events.index('pg_dump'))
+
+    def test_a_call_started_during_the_pull_is_waited_for_too(self):
+        result, events, _ = self.run_deploy('t', compatible=True, component='api', private='0 1 0',
+                                            quiet_wait='600', rollout_fails=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertLess(events.index('docker pull'), events.index('sleep 5'))
+        self.assertLess(events.index('sleep 5'), events.index('docker compose up'))
+
+    def test_a_malformed_wait_changes_nothing(self):
+        result, events, _ = self.run_deploy('t', component='api', quiet_wait='soon')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn('pg_dump', events)
+
+    def test_replacing_livekit_needs_empty_voice(self):
+        for peers, code in [('3', 1), ('unreadable', 1), ('0', 0)]:
+            with self.subTest(peers=peers):
+                result, events, environment = self.run_deploy('t', compatible=True, component='api', peers=peers,
+                                                              livekit_changes=True, rollout_fails=False)
+                self.assertEqual(result.returncode, code, result.stderr)
+                if code:
+                    self.assertNotIn('docker compose up', events)
+                    self.assertIn('VOICEROOM_API_IMAGE=old-api', environment)
+                    self.assertIn('git checkout --quiet --detach previous', events)
 
     def test_explicit_gate_is_pulled_persisted_and_restored_on_failure(self):
         result, events, environment = self.run_deploy('t', compatible=True, old_gate='old-gate', gate_override='new-gate')
