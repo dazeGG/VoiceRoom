@@ -78,7 +78,7 @@ const COLORS = ['blue', 'cyan', 'coral', 'magenta', 'olive', 'green', 'amber', '
 
 /** The same person keeps the same colour in every frame. */
 export function colorOf(name: string): string {
-  return COLORS[[...name].reduce((sum, letter) => sum + letter.charCodeAt(0), 0) % COLORS.length] ?? 'blue';
+  return COLORS[(name.charCodeAt(0) * 3 + name.charCodeAt(name.length - 1) + name.length) % COLORS.length] ?? 'blue';
 }
 
 export function viewerOf(scenario: Scenario): Person {
