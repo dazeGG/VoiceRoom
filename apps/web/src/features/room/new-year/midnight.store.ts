@@ -81,7 +81,8 @@ export const useMidnightStore = defineStore('midnight', () => {
   const worn = computed(() => myHats.hats?.worn === 'midnight');
   const earned = computed(() => myHats.hats?.earned.includes('midnight') ?? false);
   const hatState = computed<MidnightHat>(() => {
-    if (guest.value) return 'guest';
+    // An embedded room offers no account, so there is nothing to show a guest about the hat.
+    if (guest.value) return isRoomEmbedded() ? 'none' : 'guest';
     if (worn.value) return 'worn';
     if (earned.value) return 'ready';
     return hatExpired.value ? 'none' : 'waiting';
