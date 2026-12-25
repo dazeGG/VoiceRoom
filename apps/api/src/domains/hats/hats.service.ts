@@ -33,6 +33,8 @@ export interface HatsServiceDeps {
   profileChanged(userId: string): Promise<void>;
   /** The people in the voice room with the most people the account sits in now, itself included; 0 when in none. */
   peopleInCall(userId: string): number;
+  /** The client time zones of the voice seats the account is connected to now. */
+  voiceTimeZones(userId: string): readonly string[];
   now?: (() => number) | undefined;
   /** A failed earning check must not fail a join or a leave; it is reported here. */
   reportFailure(error: unknown): void;
@@ -134,10 +136,13 @@ export function createHatsService(deps: HatsServiceDeps) {
     const current = await get(userId);
     if (!current.season || current.worn) return current;
     const partyNow = hat === 'party' && earnsParty(deps.peopleInCall(userId));
+    const midnightNow =
+      hat === 'midnight' && deps.voiceTimeZones(userId).some((zone) => earnsMidnight(at, resolveHatTimeZone(zone)));
+    const earnedNow = partyNow || midnightNow;
     return change(userId, async (tx, state) => {
       if (state.worn) return;
-      if (partyNow) await grantHat(tx, userId, 'party', at);
-      await saveWornHat(tx, userId, canWearHat(hat, state.earned) || partyNow ? hat : 'santa');
+      if (earnedNow) await grantHat(tx, userId, hat, at);
+      await saveWornHat(tx, userId, canWearHat(hat, state.earned) || earnedNow ? hat : 'santa');
       await hideHatPromo(tx, userId, at);
     });
   }

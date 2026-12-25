@@ -77,6 +77,7 @@ test('a password change ends this session too and signs out', async () => {
   expect(change).toHaveProperty('disabled', true);
   await userEvent.type(screen.getByLabelText('Текущий пароль'), 'old-password');
   await userEvent.type(screen.getByLabelText('Новый пароль'), 'new-password-1');
+  await userEvent.type(screen.getByLabelText('Повторите пароль'), 'new-password-1');
   await userEvent.click(change);
 
   await vi.waitFor(() => expect(onToast).toHaveBeenCalledWith('Пароль изменён, войдите снова'));
@@ -92,8 +93,21 @@ test('a too short new password is refused before anything is sent', async () => 
   const { onToast } = await renderTab();
   await userEvent.type(await screen.findByLabelText('Текущий пароль'), 'old-password');
   await userEvent.type(screen.getByLabelText('Новый пароль'), 'short');
+  await userEvent.type(screen.getByLabelText('Повторите пароль'), 'short');
   await userEvent.click(screen.getByRole('button', { name: 'Сменить пароль' }));
 
   expect(onToast).toHaveBeenCalledWith(expect.stringMatching(/^Новый пароль: минимум/));
+  expect(calls.some((call) => call.url === '/api/auth/password')).toBe(false);
+});
+
+test('a mistyped new password is caught before it locks the account', async () => {
+  const { calls } = stubSecurity();
+  const { onToast } = await renderTab();
+  await userEvent.type(await screen.findByLabelText('Текущий пароль'), 'old-password');
+  await userEvent.type(screen.getByLabelText('Новый пароль'), 'new-password-1');
+  await userEvent.type(screen.getByLabelText('Повторите пароль'), 'new-pasword-1');
+  await userEvent.click(screen.getByRole('button', { name: 'Сменить пароль' }));
+
+  expect(onToast).toHaveBeenCalledWith('Пароли не совпадают');
   expect(calls.some((call) => call.url === '/api/auth/password')).toBe(false);
 });

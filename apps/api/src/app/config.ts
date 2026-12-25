@@ -160,6 +160,14 @@ export function readNewYearForce(env: Env = process.env): boolean {
   return env.NODE_ENV !== 'production' && readEnvBool('NEW_YEAR_FORCE', false, env);
 }
 
+/**
+ * NEW_YEAR_FORCE_MIDNIGHT=1, together with NEW_YEAR_FORCE=1, makes every moment part of the
+ * midnight hat window, so the minute check grants it. Production ignores it like the first switch.
+ */
+export function readNewYearForceMidnight(env: Env = process.env): boolean {
+  return readNewYearForce(env) && readEnvBool('NEW_YEAR_FORCE_MIDNIGHT', false, env);
+}
+
 /** What every logger of the process is built with. */
 export function readLogConfig(env: Env = process.env): { level: string; environment: string } {
   const configured = (env.LOG_LEVEL || '').trim();
@@ -302,6 +310,8 @@ export function readApiConfig(env: Env = process.env) {
     DM_RATE_WINDOW_MS: int('DM_RATE_WINDOW_MS', 10000, 1000),
     FRIEND_REQUEST_RATE_LIMIT: int('FRIEND_REQUEST_RATE_LIMIT', 20, 0),
     FRIEND_REQUEST_RATE_WINDOW_MS: int('FRIEND_REQUEST_RATE_WINDOW_MS', 60000, 1000),
+    FRIEND_SEARCH_RATE_LIMIT: int('FRIEND_SEARCH_RATE_LIMIT', 60, 0),
+    FRIEND_SEARCH_RATE_WINDOW_MS: int('FRIEND_SEARCH_RATE_WINDOW_MS', 60000, 1000),
     RING_RATE_LIMIT: int('RING_RATE_LIMIT', 1, 0),
     RING_RATE_WINDOW_MS: int('RING_RATE_WINDOW_MS', 30000, 1000),
     RING_TTL_MS: int('RING_TTL_MS', 30000, 1000),
@@ -359,6 +369,7 @@ export function readApiConfig(env: Env = process.env) {
     LINK_PREVIEWS_ENABLED: readEnvBool('LINK_PREVIEWS_ENABLED', false, env),
     VOICE_CALLS_ENABLED: readEnvBool('VOICE_CALLS_ENABLED', false, env),
     NEW_YEAR_FORCE: readNewYearForce(env),
+    NEW_YEAR_FORCE_MIDNIGHT: readNewYearForceMidnight(env),
     UPLOADS_DIR: readUploadsDir(env),
     MEDIA_STORAGE_DIR: readMediaStorageDir(env),
     MEDIA_MIN_FREE_BYTES: int('MEDIA_MIN_FREE_BYTES', 2 * 1024 * 1024 * 1024, 1),

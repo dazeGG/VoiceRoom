@@ -4,6 +4,7 @@ import { DEFAULT_HAT_TIME_ZONE } from '@voiceroom/shared/contracts/hats';
 import { forceHatSeason } from '../../../src/domains/hats/hats.policy.ts';
 import { createHatsService } from '../../../src/domains/hats/hats.service.ts';
 import { startMidnightChecks } from '../../../src/domains/hats/midnight.service.ts';
+import { publicPeer } from '../../../src/domains/rooms/room-views.ts';
 import type { Database } from '../../../src/platform/db/kysely.ts';
 import type { Timer } from '../../../src/platform/types.ts';
 import type { WsConnection } from '../../../src/realtime/registry.ts';
@@ -231,6 +232,7 @@ test('a failed midnight grant is reported and tried again, a stored one is not',
     notify: () => assert.fail('Nothing new was earned'),
     profileChanged: async () => {},
     peopleInCall: () => 1,
+    voiceTimeZones: () => [],
     reportFailure: (error) => reports.push(error)
   });
   for (let minute = 0; minute < 3; minute += 1) {
@@ -238,4 +240,53 @@ test('a failed midnight grant is reported and tried again, a stored one is not',
   }
   assert.deepEqual(reports, [failure]);
   assert.equal(writes, 2);
+});
+
+test('a guest keeps their zone on reconnect, and another account on the seat does not inherit it', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: BEFORE_MOSCOW });
+  const room: PresenceRoom = { id: 'room', kind: 'main', peers: new Map() };
+  const runtime = createRoomRealtimeRuntime(
+    runtimeDeps({
+      presenceRooms: new Map([[room.id, room]]),
+      getRoom: async () => room,
+      queueRoomOccupancyTransition: async () => {},
+      store: {
+        getOrCreatePeerIdentity: async ({ roomId, peerId }) => ({
+          status: 'reused',
+          identity: {
+            id: 'identity',
+            roomId,
+            peerId,
+            displayName: 'Guest',
+            avatarColorKey: 'blue',
+            createdAt: BEFORE_MOSCOW,
+            lastSeenAt: BEFORE_MOSCOW,
+            sessionTokenHash: ''
+          }
+        }),
+        normalizeGatePrincipal: () => null
+      }
+    })
+  );
+  const target = { roomId: room.id, peerId: 'peer', sessionToken: 's'.repeat(32), name: 'Guest' };
+  const socket = () => fake<WsConnection>({ activeVoice: null, previewRoomIds: new Set() });
+  const newYearAt = () => {
+    const peer = room.peers.get(target.peerId);
+    assert.ok(peer);
+    return publicPeer(peer, room.id).newYearAt;
+  };
+  forceHatSeason(true);
+  t.after(() => forceHatSeason(false));
+
+  const first = socket();
+  await runtime.joinVoiceRoom(first, { ...target, timeZone: 'Asia/Kolkata' }, null);
+  assert.equal(newYearAt(), Date.parse('2026-12-31T18:30:00Z'));
+  runtime.cleanupConnection(first);
+  const second = socket();
+  await runtime.joinVoiceRoom(second, target, null);
+  assert.equal(newYearAt(), Date.parse('2026-12-31T18:30:00Z'));
+
+  runtime.cleanupConnection(second);
+  await runtime.joinVoiceRoom(socket(), target, { id: 'caller', displayName: 'Caller' });
+  assert.equal(newYearAt(), undefined);
 });

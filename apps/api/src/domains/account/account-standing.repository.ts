@@ -71,10 +71,13 @@ export function createAccountStandingRepository({ pool }: { pool: pg.Pool }) {
     });
   }
 
-  /** Ends every session of the account; the number ended. */
+  /** Ends every session of the account and its push subscriptions; the number of sessions ended. */
   async function endAllSessions(userId: string): Promise<number> {
-    const result = await db.deleteFrom('sessions').where('user_id', '=', userId).executeTakeFirst();
-    return Number(result.numDeletedRows);
+    return db.transaction().execute(async (trx) => {
+      const result = await trx.deleteFrom('sessions').where('user_id', '=', userId).executeTakeFirst();
+      await trx.deleteFrom('push_subscriptions').where('user_id', '=', userId).execute();
+      return Number(result.numDeletedRows);
+    });
   }
 
   async function setBadge({

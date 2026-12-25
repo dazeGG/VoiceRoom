@@ -54,6 +54,7 @@ case "$1 $2" in
       *psql*) echo legacy ;;
       *) echo 'database dump' ;;
     esac ;;
+  'compose config') if [ "$3" = --services ]; then printf '%s\\n' postgres migrate api caddy; fi ;;
   'info --format') echo / ;;
   'ps --all') ${inventoryFails ? 'exit 1' : `printf '%s\\n' ${JSON.stringify(stack)} ${JSON.stringify(other)} ${JSON.stringify(other)} ''`} ;;
   'image ls') printf '%s\\n' ${images.map((name) => JSON.stringify(name)).join(' ')} 'postgres:16-alpine' ;;
@@ -225,6 +226,7 @@ test(
         ps)
           if [[ "$*" == *livekit ]]; then printf '%064d\\n' 0; fi ;;
         exec) echo 'database dump' ;;
+        config) if [[ "$*" == *--services ]]; then printf '%s\\n' postgres migrate api caddy; fi ;;
       esac
     elif [[ "$1" == inspect ]]; then
       echo syslog

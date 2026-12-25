@@ -28,6 +28,7 @@ import { useCallPageStore } from '@voiceroom/call/engine/core/call-page.store';
 import { useRoomSettingsStore } from '../room-settings.store';
 import { useRoomShell } from '../shell';
 import { useRoomSocial } from '../social';
+import NewYearTimer from '../new-year/NewYearTimer.vue';
 import RoomCallTimer from './RoomCallTimer.vue';
 import RoomMediaRegionControl from './RoomMediaRegionControl.vue';
 
@@ -116,6 +117,7 @@ function notifyRoomsChanged(): void {
       </div>
 
       <div class="room-topbar__heading-actions">
+        <NewYearTimer v-if="!mobileCall.isMobileCallActive()" variant="topbar" />
         <RoomMediaRegionControl
           v-if="page.screen === 'room' && roomClientState.roomId && !mobileCall.isMobileCallActive()"
           :key="roomClientState.roomId"

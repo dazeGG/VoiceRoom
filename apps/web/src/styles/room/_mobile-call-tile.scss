@@ -113,6 +113,11 @@
   gap: var(--space-12);
 }
 
+// A hat rises 0.4 of the avatar above it and the tile clips: the face moves down as on the desktop stage.
+.mobile-call-tile__avatar--hat {
+  translate: 0 14%;
+}
+
 .mobile-call-tile__avatar-action {
   position: relative;
   z-index: 4;

@@ -2,6 +2,7 @@ import { defineStore } from 'pinia';
 import { computed, ref, watch } from 'vue';
 import { setDecorMotion } from '@voiceroom/ui-kit/decor-motion';
 import { readStorage, writeStorage } from '@/shared/storage';
+import { seasonNow } from '@/shared/season/clock';
 import { MAX_TIMER_MS } from '@/shared/season/midnight';
 import { isNewYearSeason, isNewYearWindow, nextNewYearBoundary } from '@/shared/season/new-year';
 
@@ -16,7 +17,7 @@ export const useAppearanceStore = defineStore('appearance', () => {
   const guestDockAutoHide = ref(false);
   // Read at creation, not only in initAppearance: the first paint must already honour a saved "off".
   const newYearSeason = ref(isNewYearSeason());
-  const newYearEventActive = ref(isNewYearWindow(new Date()));
+  const newYearEventActive = ref(isNewYearWindow(seasonNow()));
   const newYearDecor = ref(readStorage(NEW_YEAR_DECOR_STORAGE_KEY) !== 'false');
   /** Hats, snow and lights move. Kept per device: it is about how fast this computer is. */
   const decorAnimations = ref(readStorage(DECOR_ANIMATIONS_STORAGE_KEY) !== 'false');
@@ -43,7 +44,7 @@ export const useAppearanceStore = defineStore('appearance', () => {
 
     function refresh(): void {
       clearTimeout(timer);
-      const now = new Date();
+      const now = seasonNow();
       newYearEventActive.value = isNewYearWindow(now);
       newYearSeason.value = isNewYearSeason(now);
       const boundary = nextNewYearBoundary(now);

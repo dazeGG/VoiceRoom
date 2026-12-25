@@ -6,6 +6,7 @@ import AuthDialog from '@/features/auth/AuthDialog.vue';
 import type { AuthMode } from '@/features/auth/auth-mode';
 import CallFeedbackCard from '@/features/call-feedback/CallFeedbackCard.vue';
 import { useCallFeedbackStore } from '@/features/call-feedback/call-feedback.store';
+import { guestHatDialogLine } from '@/entities/hats/guest-hat-copy';
 import { useGuestTryOnStore } from '@/entities/hats/guest-try-on.store';
 import { isNewYearSeason } from '@/shared/season/new-year';
 import { useLeaveScreenStore } from '@/features/room/leave-screen.store';
@@ -34,6 +35,25 @@ onMounted(() => {
 const offerAccount = computed(() => leaveScreen.guest && !accountCreated.value);
 // A guest who tried a hat on sees the last one here, as a picture only: the tile no longer wears it.
 const triedHat = computed(() => (offerAccount.value && isNewYearSeason() ? tryOn.lastTried : null));
+// Until 8:00 on 1 January the guest can still get the hat of the night, and that is the offer.
+const midnightWaits = computed(() => offerAccount.value && tryOn.night === 'night');
+const shownHat = computed(() => (midnightWaits.value ? 'midnight' : triedHat.value));
+const hatPreview = computed(() =>
+  tryOn.pending === 'midnight'
+    ? { hat: tryOn.pending, name: t('Гость'), line: guestHatDialogLine(tryOn.pending, 1, 'night') }
+    : undefined
+);
+
+function register(): void {
+  // Kept until the guest is back in a call: the claim happens there.
+  if (midnightWaits.value) tryOn.keepPending('midnight');
+  authMode.value = 'register';
+}
+
+function closeAuth(): void {
+  authMode.value = null;
+  tryOn.discardPending();
+}
 // "How was the call?" is the bottom of this window rather than a second one.
 const feedbackCall = computed(() => feedback.call);
 
@@ -85,14 +105,17 @@ async function afterAccountCreated(): Promise<void> {
   >
     <div class="leave-screen">
       <div class="leave-screen__card">
-        <span v-if="triedHat" class="leave-screen__avatar">
-          <Avatar :name="t('Гость')" :size="56" :hat="triedHat" />
+        <span v-if="shownHat" class="leave-screen__avatar">
+          <Avatar :name="t('Гость')" :size="56" :hat="shownHat" />
         </span>
         <h1 id="leaveScreenTitle" class="leave-screen__title">
           {{ accountCreated ? t('Аккаунт создан') : t('Вы вышли из комнаты') }}
         </h1>
         <template v-if="offerAccount">
-          <p v-if="leaveScreen.isStatic" class="leave-screen__text">
+          <p v-if="midnightWaits" class="leave-screen__text">
+            {{ t('Шапка «Новогодняя ночь» ждёт до 8:00: создайте аккаунт и вернитесь в звонок.') }}
+          </p>
+          <p v-else-if="leaveScreen.isStatic" class="leave-screen__text">
             {{ t('Создайте аккаунт, и эта комната сохранится у вас: вернётесь сюда без ссылки.') }}
           </p>
           <p v-else class="leave-screen__text">
@@ -105,7 +128,7 @@ async function afterAccountCreated(): Promise<void> {
         </p>
         <div class="leave-screen__actions">
           <template v-if="offerAccount">
-            <Button variant="primary" type="button" @click="authMode = 'register'">{{ t('Создать аккаунт') }}</Button>
+            <Button variant="primary" type="button" @click="register">{{ t('Создать аккаунт') }}</Button>
             <Button v-if="mobile" variant="ghost" type="button" @click="rejoin">{{ t('Вернуться в звонок') }}</Button>
             <Button v-else variant="ghost" type="button" @click="goHome">{{ t('Не сейчас') }}</Button>
           </template>
@@ -129,6 +152,7 @@ async function afterAccountCreated(): Promise<void> {
     v-if="authMode"
     v-model:mode="authMode"
     :on-authenticated="afterAccountCreated"
-    @close="authMode = null"
+    :hat-preview="hatPreview"
+    @close="closeAuth"
   />
 </template>

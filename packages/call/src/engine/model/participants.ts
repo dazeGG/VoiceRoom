@@ -42,6 +42,8 @@ export interface Participant {
   meter: VoiceMeter | null;
   meterData: Uint8Array<ArrayBuffer> | null;
   muted: boolean;
+  /** 1 January 2027 00:00 in this person's time zone, epoch ms; null when unknown (see PublicPeer). */
+  newYearAt: number | null;
   speaking: boolean;
   /** What the detector last heard, before mute, deafen and push-to-talk rules. */
   voiceDetected: boolean;

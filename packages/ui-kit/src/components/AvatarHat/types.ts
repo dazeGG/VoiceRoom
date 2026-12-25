@@ -8,8 +8,11 @@ import type { HatId } from '@voiceroom/shared/contracts/hats';
  */
 export type AvatarHatMotion = 'still' | 'putOn' | 'loop';
 
-/** A hat, or the dashed `ghost` (the faded red hat) that invites a guest to try one on. */
-export type AvatarHatKind = HatId | 'ghost';
+/**
+ * A hat, or a ghost that invites a guest to get one: `ghost` is the faded red hat,
+ * `ghost-midnight` the faded «Новогодняя ночь».
+ */
+export type AvatarHatKind = HatId | 'ghost' | 'ghost-midnight';
 
 export interface AvatarHatProps {
   hat: AvatarHatKind;

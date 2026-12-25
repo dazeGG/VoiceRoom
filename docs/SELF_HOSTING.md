@@ -222,6 +222,8 @@ The GitHub equivalent of GitLab CI/CD variables is here:
 | `DM_RATE_WINDOW_MS` | `10000` | DM rate window. |
 | `FRIEND_REQUEST_RATE_LIMIT` | `20` | Friend request rate limit per user. |
 | `FRIEND_REQUEST_RATE_WINDOW_MS` | `60000` | Friend request rate window. |
+| `FRIEND_SEARCH_RATE_LIMIT` | `60` | People search rate limit per user. |
+| `FRIEND_SEARCH_RATE_WINDOW_MS` | `60000` | People search rate window. |
 | `AVATAR_UPLOAD_RATE_LIMIT` | `10` | Maximum avatar uploads per account per window. |
 | `AVATAR_UPLOAD_RATE_WINDOW_MS` | `60000` | Avatar-upload rate-limit window. |
 | `MAX_REALTIME_STREAMS_PER_USER` | `8` | Max concurrent WebSocket streams per authenticated user. |

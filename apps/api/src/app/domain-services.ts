@@ -54,7 +54,7 @@ import { createFriendsService } from '../domains/social/friends.service.ts';
 import { authorizeMessage, authorizeMessageEdit } from '../domains/social/contact.service.ts';
 import { recordPairMessage } from '../domains/social/dm-pair-state.repository.ts';
 import { createPrivacyService } from '../domains/social/privacy.service.ts';
-import { forceHatSeason } from '../domains/hats/hats.policy.ts';
+import { forceHatSeason, forceMidnightWindow } from '../domains/hats/hats.policy.ts';
 import { createHatsService } from '../domains/hats/hats.service.ts';
 import { kyselyOn } from '../platform/db/kysely.ts';
 import { transaction } from '../platform/db/pool.ts';
@@ -229,6 +229,7 @@ export function createDomainServices(deps: DomainServiceDeps) {
       return result;
     },
     contactStatus: services.contact.status,
+    contactStatuses: services.contact.statuses,
     callRefusal: services.callRefusal,
     invalidateTyping: hub.invalidateTyping,
     ringInvitation: rings.create,
@@ -289,6 +290,7 @@ export function createDomainServices(deps: DomainServiceDeps) {
     (userId, event) => hub.broadcastToUser(userId, event)
   );
   forceHatSeason(config.NEW_YEAR_FORCE);
+  forceMidnightWindow(config.NEW_YEAR_FORCE_MIDNIGHT);
   const hats = createHatsService({
     db: () => {
       const pool = services.getPool();
@@ -309,6 +311,18 @@ export function createDomainServices(deps: DomainServiceDeps) {
         if (seated) people = Math.max(people, room.peers.size);
       }
       return people;
+    },
+    voiceTimeZones: (userId) => {
+      const zones: string[] = [];
+      for (const room of hub.presenceRooms.values()) {
+        for (const { accountUserId, hatTimeZone, metricsPresenceLostAt } of room.peers.values()) {
+          // A seat that lost its socket is only held for a reconnect: nobody is in voice there.
+          if (accountUserId === userId && hatTimeZone !== undefined && metricsPresenceLostAt === undefined) {
+            zones.push(hatTimeZone);
+          }
+        }
+      }
+      return zones;
     },
     reportFailure: (error) => deps.logger().error({ err: error }, 'failed to evaluate New Year hats')
   });

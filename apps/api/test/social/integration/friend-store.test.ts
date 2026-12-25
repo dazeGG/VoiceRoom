@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 
 import { createFriendStore } from '../../../src/app/friend-store.ts';
-import { loadContactFacts } from '../../../src/domains/social/contact-facts.repository.ts';
+import { loadContactFacts, loadContactFactsFor } from '../../../src/domains/social/contact-facts.repository.ts';
 import { authorizeMessageEdit } from '../../../src/domains/social/contact.service.ts';
 import type { ContactFacts } from '../../../src/domains/social/contact.policy.ts';
 import { kyselyOn } from '../../../src/platform/db/kysely.ts';
@@ -22,7 +22,13 @@ async function createStores(t: TestContext) {
   t.after(async () => {
     await cleanup();
   });
-  return { users, friends, facts: (a: string, b: string) => loadContactFacts(kyselyOn(pool), a, b) };
+  return {
+    pool,
+    users,
+    friends,
+    facts: (a: string, b: string) => loadContactFacts(kyselyOn(pool), a, b),
+    factsFor: (a: string, ids: string[]) => loadContactFactsFor(kyselyOn(pool), a, ids)
+  };
 }
 
 async function makeUser(users: ReturnType<typeof createUserStore>, login: string) {
@@ -59,6 +65,43 @@ test('sendRequest creates a pending request and lists it both ways', async (t) =
 
   // Not friends yet.
   assert.equal((await facts(alice.id, bob.id))?.friends, false);
+});
+
+test('contact facts for several people keep each pair apart', async (t) => {
+  const { users, friends, factsFor } = await createStores(t);
+  const [alice, friend, blocker, stranger] = await Promise.all(
+    ['alice', 'friend', 'blocker', 'stranger'].map((login) => makeUser(users, login))
+  );
+  assert.ok(alice && friend && blocker && stranger);
+  await friends.sendRequest({ requesterId: friend.id, addresseeLogin: 'alice' });
+  await friends.sendRequest({ requesterId: alice.id, addresseeLogin: 'friend' });
+  await friends.blockUser({ userId: blocker.id, targetId: alice.id });
+
+  const found = await factsFor(alice.id, [friend.id, blocker.id, stranger.id, alice.id, crypto.randomUUID()]);
+  const view = new Map(found.map((row) => [row.login, [row.friends, row.blocked, row.active]]));
+  assert.deepEqual(Object.fromEntries(view), {
+    friend: [true, false, true],
+    blocker: [false, true, true],
+    stranger: [false, false, true],
+    alice: [false, false, false]
+  });
+  assert.deepEqual(await factsFor(alice.id, []), []);
+});
+
+test("contact facts for several people read each one's own allow lists", async (t) => {
+  const { users, factsFor, pool } = await createStores(t);
+  const [alice, writes, calls] = await Promise.all(['alice', 'writes', 'calls'].map((login) => makeUser(users, login)));
+  assert.ok(alice && writes && calls);
+  await kyselyOn(pool)
+    .insertInto('contact_allow_list')
+    .values([
+      { owner_id: writes.id, allowed_id: alice.id, kind: 'messages' },
+      { owner_id: calls.id, allowed_id: alice.id, kind: 'calls' }
+    ])
+    .execute();
+  const found = await factsFor(alice.id, [writes.id, calls.id]);
+  const view = new Map(found.map((row) => [row.login, [row.selectedForMessages, row.selectedForCalls]]));
+  assert.deepEqual(Object.fromEntries(view), { writes: [true, false], calls: [false, true] });
 });
 
 test('sendRequest is idempotent and rejects self/missing targets', async (t) => {

@@ -206,27 +206,55 @@ test('recovery codes are handed out once, work once and replace the password eve
   assert.ok(recovered.user);
   assert.equal(recovered.status, 'recovered');
   assert.equal(recovered.user.id, user.id);
-  assert.equal(recovered.remaining, 9);
+  assert.equal(recovered.remaining, 0);
+  assert.deepEqual(await store.getRecoveryCodesStatus(user.id), { remaining: 0, generatedAt: null });
   assert.equal(await store.getSessionUser(session.token, 2_500), null);
   assert.equal(await store.verifyCredentials('ada', 'lovelace-1843'), null);
   assert.ok(await store.verifyCredentials('ada', 'new-password-1'));
 
   const reused = await store.recoverWithCode({ login: 'ada', code: first, newPassword: 'new-password-2' });
   assert.equal(reused.status, 'invalid');
+  const leftover = await store.recoverWithCode({ login: 'ada', code: second, newPassword: 'new-password-2' });
+  assert.equal(leftover.status, 'invalid', 'the rest of the set goes with the old password');
 
   // A new set replaces the old one entirely.
+  const replaced = await store.generateRecoveryCodes({ userId: user.id, currentPassword: 'new-password-1' });
   const regenerated = await store.generateRecoveryCodes({
     userId: user.id,
     currentPassword: 'new-password-1',
     now: 3_000
   });
   assert.ok(regenerated.status === 'generated');
-  assert.equal(regenerated.codes.includes(String(second)), false);
+  assert.equal(regenerated.codes.includes(String(replaced.codes[0])), false);
   assert.equal(
-    (await store.recoverWithCode({ login: 'ada', code: second, newPassword: 'new-password-2' })).status,
+    (await store.recoverWithCode({ login: 'ada', code: replaced.codes[0], newPassword: 'new-password-2' })).status,
     'invalid'
   );
   assert.deepEqual(await store.getRecoveryCodesStatus(user.id), { remaining: 10, generatedAt: 3_000 });
+});
+
+test('changing the password cancels the recovery codes and brings their reminder back', async (t) => {
+  const store = await createMigratedStore(t);
+  const { user } = await store.createUser({ login: 'ada', password: 'lovelace-1843' });
+  assert.ok(user);
+  await store.snoozeRecoveryCodesReminder({ userId: user.id });
+  const { codes } = await store.generateRecoveryCodes({ userId: user.id, currentPassword: 'lovelace-1843' });
+
+  const refused = await store.changePassword({ userId: user.id, currentPassword: 'wrong', newPassword: 'new-pass-1' });
+  assert.equal(refused.status, 'invalid_password');
+  assert.equal((await store.getRecoveryCodesStatus(user.id)).remaining, 10, 'a refused change cancels nothing');
+
+  const changed = await store.changePassword({
+    userId: user.id,
+    currentPassword: 'lovelace-1843',
+    newPassword: 'new-pass-1'
+  });
+  assert.equal(changed.status, 'updated');
+  const old = await store.recoverWithCode({ login: 'ada', code: codes[0], newPassword: 'taken-over-1' });
+  assert.equal(old.status, 'invalid');
+  assert.ok(await store.verifyCredentials('ada', 'new-pass-1'));
+  assert.deepEqual(await store.getRecoveryCodesStatus(user.id), { remaining: 0, generatedAt: null });
+  assert.equal((await store.getAccountNotices(user.id)).recoveryCodesReminderSnoozedUntil, null);
 });
 
 test('a recovery code only opens the account it was issued for', async (t) => {

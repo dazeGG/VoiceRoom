@@ -19,7 +19,7 @@ const meta = {
           '- Use a title of 14/600 and text of 13 in `--vr-text-2`.',
           '- Use sm buttons for actions, and an IconButton 28 to close.',
           '- Use the pill layout for a compact notice with a status dot and an inline xs action.',
-          '- Use the banner layout for a greeting with a picture in the icon slot, such as the New Year midnight notice.',
+          '- Use the banner layout for a greeting with a picture in the icon slot, such as the New Year midnight notice. Its action sits beside the words, and under them on a phone.',
           '- Use the countdown layout with an absolute deadline in milliseconds. The optional title sits above the timer. At 1:00 the tone switches to danger.'
         ].join('\n')
       }
@@ -99,11 +99,13 @@ export const CountdownReducedMotion: Story = {
 };
 
 export const Banner: Story = {
-  args: { layout: 'banner', title: 'С Новым годом', text: 'Хорошо, что встречаете его вместе.', dismissible: true },
+  args: { layout: 'banner', title: 'С Новым годом', text: 'Макс и вы встретили его вместе.', dismissible: true },
   render: (args) => ({
-    components: { Callout, MascotIcon },
+    components: { Button, Callout, MascotIcon },
     setup: () => ({ args }),
-    template:
-      '<Callout v-bind="args" role="status"><template #icon><MascotIcon :size="40" festive variant="still" /></template></Callout>'
+    template: `<Callout v-bind="args" role="status">
+      <template #icon><MascotIcon :size="40" festive variant="still" /></template>
+      <template #actions><Button variant="outline">Надеть шапку</Button></template>
+    </Callout>`
   })
 };
