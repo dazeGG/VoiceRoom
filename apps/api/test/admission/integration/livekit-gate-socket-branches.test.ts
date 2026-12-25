@@ -812,11 +812,13 @@ test(
         assert.equal(upstream.writes.length, 0, 'the JWT must wait for the fresh credential check');
         resume.resolve();
         const deadline = Date.now() + 5000;
-        while (upstream.writes.length < 2 && Date.now() < deadline)
+        while (upstream.writes.length < 1 && Date.now() < deadline)
           await new Promise((resolve) => setTimeout(resolve, 10));
         assert.equal(authorizations, 2);
         assert.match(upstream.writes[0] ?? '', /^GET \/rtc\?access_token=/);
         assert.equal(upstream.writes[0]?.includes('vr_gate_credential'), false);
+        assert.equal(upstream.writes.length, 1, 'client bytes must wait for LiveKit to switch protocols');
+        upstream.emit('data', Buffer.from('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n'));
         assert.equal(upstream.writes[1], 'upgrade-head');
         assert.equal(client.destroyed, false);
         assert.equal(upstream.destroyed, false);
