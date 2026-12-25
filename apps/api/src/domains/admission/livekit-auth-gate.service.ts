@@ -1,7 +1,6 @@
 import http from 'node:http';
 import { createWidgetRuntimeOwner, type WidgetRuntimeOwner } from '../rooms/widget-runtime-owner.repository.ts';
 import net from 'node:net';
-import type { Duplex } from 'node:stream';
 import { URL } from 'node:url';
 import { RoomServiceClient } from 'livekit-server-sdk';
 import type pg from 'pg';
@@ -34,6 +33,13 @@ import {
 } from '@voiceroom/shared/validation';
 import { NATIVE_VOICE_ADMIN_TIMEOUT_SECONDS, removeNativeVoiceParticipant } from './livekit-admin.ts';
 import { liveKitHttpUrl, type RoomMediaAssignment } from './livekit-config.ts';
+import {
+  destroySocket,
+  forwardUpgrade,
+  isSocketWritable,
+  UPGRADE_TIMEOUT_MS,
+  type GateSocket
+} from './livekit-upgrade-tunnel.service.ts';
 import { createNativeVoiceWatchdog, type CompanionWindow } from './native-voice-watchdog.service.ts';
 
 const DEFAULT_GATE_PATH = '/rtc';
@@ -41,7 +47,6 @@ const VALIDATE_TIMEOUT_MS = 5_000;
 const MEDIA_ASSIGNMENT_POLL_MS = 2_000;
 
 type GateLogger = { warn(...args: unknown[]): void; error(...args: unknown[]): void };
-type GateSocket = Duplex & { writable?: boolean; writableEnded?: boolean };
 type GateMediaAssignment = RoomMediaAssignment & { roomId: string };
 type GateDecision =
   | {
@@ -73,14 +78,6 @@ function extractCredential(requestUrl?: string): { credential: string; strippedP
   const credential = parsed.searchParams.get('vr_gate_credential') || '';
   parsed.searchParams.delete('vr_gate_credential');
   return { credential, strippedPath: `${parsed.pathname}${parsed.search}` };
-}
-
-function isSocketWritable(socket: GateSocket | null | undefined): boolean {
-  return !!socket && !socket.destroyed && socket.writable !== false && !socket.writableEnded;
-}
-
-function destroySocket(socket: Duplex | null | undefined): void {
-  if (socket && !socket.destroyed) socket.destroy();
 }
 
 function deny(socket: GateSocket, code = 403, reason = 'Forbidden'): void {
@@ -148,6 +145,7 @@ function createLiveKitAuthGateService({
   secondaryApiKey,
   secondaryApiSecret,
   superviseWidgets = true,
+  upgradeTimeoutMs = UPGRADE_TIMEOUT_MS,
   upstreamUrl = process.env.LIVEKIT_INTERNAL_URL || process.env.LIVEKIT_URL || 'ws://127.0.0.1:7880'
 }: {
   apiKey?: string;
@@ -164,6 +162,7 @@ function createLiveKitAuthGateService({
   secondaryApiKey?: string | undefined;
   secondaryApiSecret?: string | undefined;
   superviseWidgets?: boolean;
+  upgradeTimeoutMs?: number;
   upstreamUrl?: string;
 } = {}) {
   const path = normalizeGatePath(gatePath);
@@ -549,7 +548,8 @@ function createLiveKitAuthGateService({
             port: Number(selectedUpstream.port || 80)
           });
           token.upstream = upstreamSocket;
-          let tunnelEstablished = false;
+          // From here on forwardUpgrade owns how both sockets end.
+          let forwarded = false;
           const closeUpstream = () => destroySocket(upstreamSocket);
           socket.once('close', closeUpstream);
           socket.once('end', closeUpstream);
@@ -651,18 +651,24 @@ function createLiveKitAuthGateService({
                     return;
                   }
                 }
-                upstreamSocket.write(
-                  buildUpstreamUpgradeRequest({
+                if (decision.media) mediaSockets.set(token, decision.media);
+                forwarded = true;
+                forwardUpgrade({
+                  client: socket,
+                  upstream: upstreamSocket,
+                  request: buildUpstreamUpgradeRequest({
                     request,
                     strippedPath: decision.strippedPath,
                     upstream: selectedUpstream
-                  })
-                );
-                if (head?.length) upstreamSocket.write(head);
-                if (decision.media) mediaSockets.set(token, decision.media);
-                tunnelEstablished = true;
-                socket.pipe(upstreamSocket);
-                upstreamSocket.pipe(socket);
+                  }),
+                  early: head,
+                  timeoutMs: upgradeTimeoutMs,
+                  onFailure: (error) =>
+                    logger.error(
+                      { evt: LOG_EVENTS.LIVEKIT_GATE_UPSTREAM_FAILED, err: error },
+                      'LiveKit gate upstream connection failed'
+                    )
+                });
               } catch (error) {
                 logger.error(
                   { evt: LOG_EVENTS.LIVEKIT_GATE_UPSTREAM_FAILED, err: error },
@@ -674,18 +680,17 @@ function createLiveKitAuthGateService({
             })().catch(() => cancel(token));
           });
           upstreamSocket.once('error', (error) => {
-            if (!tunnelEstablished) {
-              logger.error(
-                { evt: LOG_EVENTS.LIVEKIT_GATE_UPSTREAM_FAILED, err: error },
-                'LiveKit gate upstream connection failed'
-              );
-              deny(socket, 503, 'Service Unavailable');
-            } else {
-              destroySocket(socket);
-            }
+            if (forwarded) return;
+            logger.error(
+              { evt: LOG_EVENTS.LIVEKIT_GATE_UPSTREAM_FAILED, err: error },
+              'LiveKit gate upstream connection failed'
+            );
+            deny(socket, 503, 'Service Unavailable');
             closeUpstream();
           });
-          upstreamSocket.once('close', () => destroySocket(socket));
+          upstreamSocket.once('close', () => {
+            if (!forwarded) destroySocket(socket);
+          });
         })
         .catch((error: unknown) => {
           clearTimeout(authTimeout);
