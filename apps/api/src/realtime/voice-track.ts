@@ -37,6 +37,7 @@ import { Value } from 'typebox/value';
 import { recordNativeVoice } from '../lib/metrics.ts';
 import { createVoiceShadow, newShadowMinute } from '@voiceroom/shared/voice-shadow';
 import { collectVoiceMinuteDiagnostics } from './voice-diagnostics.ts';
+import { noteSpeechWatch, readSpeechWatch, type PeerSpeechWatch } from './speech-watch.ts';
 
 type VoicePoll = ClientCommands['room.voice.report'];
 type Uplink = VoiceMinuteSample['uplink'];
@@ -86,6 +87,7 @@ export interface PeerVoice {
   /** When its microphone last went on or off. */
   micChangedAt?: number | undefined;
   shadow?: ReturnType<typeof createVoiceShadow> | undefined;
+  speechWatch?: PeerSpeechWatch | undefined;
   /** How many others were in the room at its previous poll. */
   othersAtPoll?: number | undefined;
 }
@@ -440,6 +442,12 @@ export function noteVoiceReport<Peer extends VoicePeer>(
     if (poll.relief) noteStayRelief(peer, poll.relief, at);
   }
 
+  const { streams: speech, ...speechWatch } = readSpeechWatch(poll, at, (peerId) => {
+    const sender = peers.get(peerId);
+    return peerId === peer.id || !sender || micChanging(sender, at);
+  });
+  voice.speechWatch = speechWatch;
+
   const changes = judgeRoom(peers, at);
   if (minute) {
     const mic = poll.diagnostics?.microphone;
@@ -461,6 +469,8 @@ export function noteVoiceReport<Peer extends VoicePeer>(
       captureInterrupted: !!(poll.mic?.reopens || poll.mic?.replacements),
       outputInterrupted: (poll.playout?.synthesizedSeconds ?? 0) > 0
     });
+    const watch = noteSpeechWatch(minute.shadow.watch, peers, peer.id, speech ?? [], voice.verdict, at);
+    if (watch) minute.shadow.watch = watch;
   }
   if (minute && voice.verdict) {
     minute.polls[voice.verdict.level] += 1;
@@ -507,7 +517,7 @@ export function refreshVoice<Peer extends VoicePeer>(peers: ReadonlyMap<string, 
 
 /** A rejoining peer keeps its minutes; its new socket is told the verdict afresh. */
 export function rejoinedVoice(voice: PeerVoice | undefined): PeerVoice | undefined {
-  return voice && { ...voice, rttPolls: [], told: undefined, shadow: undefined };
+  return voice && { ...voice, rttPolls: [], told: undefined, shadow: undefined, speechWatch: undefined };
 }
 
 /** The verdict on a peer's voice now; null while nothing was heard from or by it. */

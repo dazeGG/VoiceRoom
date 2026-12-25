@@ -34,6 +34,7 @@ import {
 } from './call-quality';
 import { currentCpuPressure, isSystemBusy, noteCallStrain, type StrainCounts } from './call-strain';
 import { createLossWindow } from './loss-window';
+import { resetSpeechPoll, startSpeechPoll, stopSpeechPoll, takeSpeechPoll } from './speech-poll';
 import { noteMicSend, takeMicPoll, type MicReading } from './mic-send';
 import {
   getMicrophoneCaptureDiagnostics,
@@ -56,9 +57,12 @@ let pollGeneration = 0;
 let pendingPoll: (() => boolean) | null = null;
 const voiceDiagnostics = createVoiceDiagnosticsCollector();
 
+const receivesNatively = () => hasOwnerPlayout() || isNativeVoiceReceiving();
+
 export function startPeerLatencyStats(): void {
   if (peerLatencyTimer) return;
 
+  startSpeechPoll(receivesNatively);
   updatePeerLatencyStats().catch((error: unknown) => log.warn('peer latency unavailable', errorContext(error)));
   peerLatencyTimer = window.setInterval(() => {
     updatePeerLatencyStats().catch((error: unknown) => log.warn('peer latency unavailable', errorContext(error)));
@@ -68,6 +72,7 @@ export function startPeerLatencyStats(): void {
 export function stopPeerLatencyStats(): void {
   if (peerLatencyTimer) window.clearInterval(peerLatencyTimer);
   peerLatencyTimer = 0;
+  stopSpeechPoll();
   resetPeerLatencyBaselines();
 }
 
@@ -77,6 +82,7 @@ export function resetPeerLatencyBaselines(): void {
   pendingPoll = null;
   lastSeat = undefined;
   voiceDiagnostics.reset();
+  resetSpeechPoll();
   previousInbound = new Map();
   previousPlayout = null;
   previousOutbound = null;
@@ -114,7 +120,7 @@ async function updatePeerLatencyStats(): Promise<void> {
   lastSeat = { roomId, peerId, sessionToken, livekitRoom };
   const generation = pollGeneration;
   const receivePath = currentReceivePath();
-  const native = hasOwnerPlayout() || isNativeVoiceReceiving();
+  const native = receivesNatively();
   const publication = localMicPublication || findLocalMicrophonePublication() || findFirstLocalPublication();
   const track = publication?.track;
   const sender = track?.sender;
@@ -206,6 +212,7 @@ function postVoicePoll(inbound: InboundCounts, outbound: OutboundCounts, load: P
     inbound.diagnosticReadings,
     inbound.nativeDiagnostics
   );
+  const speech = takeSpeechPoll();
   const nativeHeard = inbound.nativeHeard;
   const { platform, transport, feedback } = getCallPorts();
   transport.realtime.reportPoll({
@@ -217,7 +224,7 @@ function postVoicePoll(inbound: InboundCounts, outbound: OutboundCounts, load: P
     jitterBufferMs: report(inbound.jitterBufferMs),
     receiveEngine: inbound.receiveEngine,
     ...(nativeHeard && { nativeHeard }),
-    diagnostics,
+    diagnostics: speech && inbound.receiveEngine === 'browser' ? { ...diagnostics, speech } : diagnostics,
     ...(nativeVoice && { nativeVoice }),
     uplink: { packets: outbound.outboundPackets, lost: outbound.outboundLost },
     transport: state.localNetwork.transport,

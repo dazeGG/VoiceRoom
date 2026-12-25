@@ -33,13 +33,24 @@ Keep `<dir>` outside git (the default is in the temp directory; `outputs/` is ig
 
 Speech comes from `--speech` (any WAV the browser decodes). Without it the bench asks Windows SAPI, using a Russian voice when one is installed and the default English one otherwise. Do not use recordings of real people without their approval. One local Russian option is [Piper](https://github.com/OHF-Voice/piper1-gpl) with the `ru_RU-irina-medium` voice. Record which voice a result used.
 
-Outputs: `summary.md` (ranges over seeds and six poll phases; the old policy as a whole, without its delay-only warnings, red only, and with the loss reported as the speaker's uplink; the shadow policy), `timelines.md` (second by second, first seed), `results.json`, `runs/` (recordings and raw stats), `source.wav`, `clips/` (one 14 s excerpt per scenario under shuffled names, loudness untouched, for a blind listening test) and `key/clips-key.json`. Keep the key away from raters.
+Outputs: `summary.md` (ranges over seeds and six poll phases; the old policy as a whole, without its delay-only warnings, red only, and with the loss reported as the speaker's uplink; the shadow policy; the one-second speech watch, whose warning counts are seconds, not polls), `timelines.md` (second by second, first seed), `results.json`, `runs/` (recordings and raw stats), `source.wav`, `clips/` (one 14 s excerpt per scenario under shuffled names, loudness untouched, for a blind listening test) and `key/clips-key.json`. Keep the key away from raters.
 
 ### What a scenario means
 
 - `hole-NxM`: N holes of M ms in speech within 3 s, 300 ms of speech lost in every variant. A hole of k frames drops k+1 packets, because RED returns the last one. `pause-*` puts the same drops in pauses. `single-15x20-red` drops 15 single packets to show RED hiding them.
 - `spread-*`: evenly spaced loss for 15 s. `burst-*`: Gilbert-Elliott loss at the same mean, bursts of 2 or 8 packets. `bad-10s-then-clean`: 30 % in bursts for 10 s.
 - `jitter-spikes`, `stall-*`: packets delayed, none dropped; a delayed packet holds back those behind it. Stalls and outages begin inside speech; `stall-500-onset` begins with a sentence, where WebRTC counts no concealment. `outage-*`: no audio RTP for 1, 3 or 8 s.
+
+- `held-*`: patterns kept apart from choosing the speech watch's limits. Judge a change of the limits on these, with another voice; once a limit was tuned on them they are no longer held out.
+
+### Speech watch results, 25 December 2026
+
+Three seeds and six poll phases each. The limits were chosen on `ru_RU-irina-medium` and the first 25 patterns, then checked unchanged on `ru_RU-dmitri-medium` with the `held-*` patterns and seven earlier ones.
+
+- Held-out voice: any warning in 216 of 234 runs with measured damage, first after 0.7-1.4 s in the median for a lone break or an outage. Outages of 2, 3 and 5 s were always noticed and red in 51 of 54 runs; the live policy noticed 38 of 54 and never turned red.
+- **Known miss.** One seed in three of `held-hole-1x500`, `held-stall-350` and `stall-500` stayed green, as with the live policy. After about 150 ms NetEQ fades its made-up speech out and counts the rest of the break as silent concealment, so a break of 500 ms can report 110 ms. Over a second that looks like a pause with small losses, so the silent part cannot simply be added.
+- For the same reason a lone break of 300-500 ms often shows yellow instead of red.
+- False yellow remains for losses inside a pause (`held-pause-2x200`: up to 5 s). No run without damage turned red.
 
 ### How damage is measured
 

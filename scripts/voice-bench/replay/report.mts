@@ -3,10 +3,12 @@
 import { alignSpeech, mergeDamage, type Features, type Damage } from './align.mts';
 import { policyMetrics, rangeOf, type PolicyMetrics, type Poll, type Range } from './metrics.mts';
 import { lostSpeechFrames, SLOT_MS, type Schedule } from './schedule.mts';
-import { replayPolls, type PollState, type Sample } from './tracker.mts';
+import { replayPolls, replayWatch, type PollState, type Sample } from './tracker.mts';
 import type { PacketLog } from './relay.mts';
 
 export const PHASES_MS = [0, 500, 1000, 1500, 2000, 2500];
+/** The watch reads every second, so its phases lie within one. */
+const WATCH_PHASES_MS = [0, 170, 330, 500, 670, 830];
 /** The first seconds are the jitter buffer settling, before any scenario begins. */
 const SETTLE_MS = 5000;
 /** NetEQ keeps stretching and squeezing for a while after an impairment ends. */
@@ -57,6 +59,9 @@ export interface RunResult {
   /** The old policy's red. */
   red: PolicyRun[];
   shadow: PolicyRun[];
+  /** The one-second speech watch: any warning, and its red (a word lost or the voice gone). */
+  watch: PolicyRun[];
+  watchRed: PolicyRun[];
   /** Phases whose old warning fell on the listener itself and on the speaker. */
   blamed: { listener: number; speaker: number; speakerUplink: { listener: number; speaker: number } };
   uplink: PolicyRun[];
@@ -107,6 +112,15 @@ export function analyzeRun(
         merged
       )
     }));
+  const ticks = WATCH_PHASES_MS.map((phaseMs) => ({ phaseMs, ticks: replayWatch(input.samples, phaseMs) }));
+  const watch = (warns: (state: string) => boolean): PolicyRun[] =>
+    ticks.map(({ phaseMs, ticks }) => ({
+      phaseMs,
+      ...policyMetrics(
+        ticks.map(({ atMs, state }): Poll => ({ atMs, warning: atMs > SETTLE_MS && state !== null && warns(state) })),
+        merged
+      )
+    }));
   const blame = (runs: { polls: PollState[] }[]) => ({
     listener: runs.filter((run) => run.polls.some((poll) => level(poll.listener))).length,
     speaker: runs.filter((run) => run.polls.some((poll) => level(poll.speaker))).length
@@ -137,6 +151,8 @@ export function analyzeRun(
     ),
     red: measure(clean, (poll) => [poll.listener, poll.speaker].some((word) => word.startsWith('bad'))),
     shadow: measure(clean, (poll) => poll.shadow),
+    watch: watch((state) => state !== 'good'),
+    watchRed: watch((state) => state === 'bad' || state === 'vanished'),
     uplink: measure(lossy, (poll) => poll.warning),
     blamed: { ...blame(clean), speakerUplink: blame(lossy) },
     polls: clean[0]?.polls ?? []
@@ -181,6 +197,8 @@ export function summarizeScenario(runs: readonly RunResult[]) {
     dropouts: policy((r) => r.dropouts),
     red: policy((r) => r.red),
     shadow: policy((r) => r.shadow),
+    watch: policy((r) => r.watch),
+    watchRed: policy((r) => r.watchRed),
     uplink: policy((r) => r.uplink),
     blamed: {
       listener: runs.reduce((n, r) => n + r.blamed.listener, 0),
@@ -222,6 +240,8 @@ export function markdown(
     ['dropouts', 'Old policy without warnings for delay alone'],
     ['red', 'Old policy, red (bad) only'],
     ['shadow', 'Shadow policy (speech candidate in the poll)'],
+    ['watch', 'Speech watch, any warning (counts are seconds, not polls)'],
+    ['watchRed', 'Speech watch, red only (counts are seconds, not polls)'],
     ['uplink', 'Old policy, the speaker reporting the loss as its uplink']
   ] as const) {
     lines.push(

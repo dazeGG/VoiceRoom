@@ -6,7 +6,7 @@ import { policyMetrics, rangeOf } from '../voice-bench/replay/metrics.mts';
 import { classifyPacket, parseRtp } from '../voice-bench/replay/packets.mts';
 import { attributable } from '../voice-bench/replay/report.mts';
 import { buildSchedule, lostSpeechFrames, SCENARIOS, SLOT_MS } from '../voice-bench/replay/schedule.mts';
-import { replayPolls, type Sample } from '../voice-bench/replay/tracker.mts';
+import { replayPolls, replayWatch, type Sample } from '../voice-bench/replay/tracker.mts';
 import { decodeWav, encodeWav } from '../voice-bench/replay/wav.mts';
 
 function must<T>(value: T | null | undefined): T {
@@ -241,6 +241,9 @@ test('polls run the client counters and the server tracker', () => {
   // The five-poll window holds the warning after the last bad poll.
   assert.ok(must(polls.find((p) => p.atMs === 27_000)).warning);
   assert.ok(!must(polls.find((p) => p.atMs === 33_000)).warning);
+  const watch = replayWatch(samples, 0).filter((tick) => tick.state !== null && tick.state !== 'good');
+  assert.equal(must(watch[0]).atMs, 16_000);
+  assert.equal(must(watch.at(-1)).atMs, 22_000);
 });
 
 test('the publication offer is pointed at the relay and asks for DTX', () => {

@@ -140,6 +140,22 @@ export const RetainedVoiceMeasurements = Type.Object(
   },
   closed
 );
+const watchLevels = Type.Object({ good: count, unstable: count, bad: count }, closed);
+const RetainedSpeechWatch = Type.Object(
+  {
+    version: Type.Literal(1),
+    ticks: count,
+    unstable: count,
+    bad: count,
+    vanished: count,
+    peakShortMs: count,
+    peakLongMs: count,
+    hearsBadly: count,
+    heardBadly: count,
+    compared: Type.Object({ good: watchLevels, unstable: watchLevels, bad: watchLevels }, closed)
+  },
+  closed
+);
 export const RetainedVoiceShadow = Type.Object(
   {
     version: Type.Literal(1),
@@ -166,7 +182,8 @@ export const RetainedVoiceShadow = Type.Object(
         closed
       ),
       { maxItems: 12 }
-    )
+    ),
+    watch: Type.Optional(RetainedSpeechWatch)
   },
   closed
 );

@@ -51,7 +51,18 @@ export const SCENARIOS: Record<string, Scenario> = {
   'outage-1s': { kind: 'outage', seconds: 1 },
   'outage-3s': { kind: 'outage', seconds: 3 },
   'outage-8s': { kind: 'outage', seconds: 8 },
-  'bad-10s-then-clean': { kind: 'gilbert', lossPct: 30, burst: 5, seconds: 10 }
+  'bad-10s-then-clean': { kind: 'gilbert', lossPct: 30, burst: 5, seconds: 10 },
+  // Held out: the speech watch's limits were chosen on the patterns above, never on these.
+  'held-hole-1x160': { kind: 'holes', holes: 1, missing: 8, where: 'speech' },
+  'held-hole-2x200': { kind: 'holes', holes: 2, missing: 10, where: 'speech' },
+  'held-hole-1x500': { kind: 'holes', holes: 1, missing: 25, where: 'speech' },
+  'held-hole-6x60': { kind: 'holes', holes: 6, missing: 3, where: 'speech' },
+  'held-pause-2x200': { kind: 'holes', holes: 2, missing: 10, where: 'pause' },
+  'held-spread-25': { kind: 'spread', lossPct: 25 },
+  'held-burst-15': { kind: 'gilbert', lossPct: 15, burst: 4 },
+  'held-stall-350': { kind: 'stall', ms: 350, times: 1 },
+  'held-outage-2s': { kind: 'outage', seconds: 2 },
+  'held-outage-5s': { kind: 'outage', seconds: 5 }
 };
 
 /** mulberry32: small, seeded, good enough to place packets. */
