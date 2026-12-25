@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { QUIET_SEASON } from './e2e/quiet-season';
 
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? 'http://127.0.0.1:5180';
 
@@ -17,10 +18,7 @@ export default defineConfig({
       origins: [
         {
           origin: new URL(baseURL).origin,
-          localStorage: [
-            { name: 'voiceroom.eventSeen.new-year-2027', value: '1' },
-            { name: 'voiceroom.animationsNoticeHidden', value: 'true' }
-          ]
+          localStorage: Object.entries(QUIET_SEASON).map(([name, value]) => ({ name, value }))
         }
       ]
     },

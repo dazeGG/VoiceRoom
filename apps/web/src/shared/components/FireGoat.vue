@@ -41,6 +41,14 @@ function startLoop(): void {
   });
 }
 
+/** Without the video the year still changes on the cue. */
+function showStill(): void {
+  clearTimeout(timer);
+  const at = props.offset?.() ?? GOAT_CUE_SECONDS;
+  picture.value = at < GOAT_CUE_SECONDS ? GOAT.still2026 : GOAT.still2027;
+  if (at < GOAT_CUE_SECONDS) later(GOAT_CUE_SECONDS - at, showStill);
+}
+
 function playIntro(at: number): void {
   const element = intro.value;
   if (!element) return;
@@ -51,7 +59,15 @@ function playIntro(at: number): void {
   element.muted = true;
   element.currentTime = at;
   void Promise.resolve(element.play()).catch(() => {
+    // Taking the video away rejects too; whatever replaced it has its own picture.
+    if (intro.value === element) showStill();
+  });
+  // Still loading when the seven is due: it does not wait, and the loop already has it.
+  later(GOAT_CUE_SECONDS - at, () => {
+    if (playing.value) return;
     picture.value = GOAT.still2027;
+    element.pause();
+    startLoop();
   });
 }
 
@@ -60,9 +76,7 @@ function run(): void {
   if (looping && video.value) return;
   const at = props.offset?.() ?? 0;
   if (props.still) {
-    const due = props.offset !== undefined && at < GOAT_CUE_SECONDS;
-    picture.value = due ? GOAT.still2026 : GOAT.still2027;
-    if (due) later(GOAT_CUE_SECONDS - at, run);
+    showStill();
     return;
   }
   if (at < 0) {

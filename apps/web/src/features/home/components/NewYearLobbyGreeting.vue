@@ -2,7 +2,7 @@
 import { X } from '@lucide/vue';
 import { computed, defineAsyncComponent } from 'vue';
 import { Button, Dialog, IconButton, Snowfall } from '@voiceroom/ui-kit/components';
-import { decorMotionEnabled } from '@voiceroom/ui-kit/decor-motion';
+import { decorMotionEnabled, paceDecorMotion } from '@voiceroom/ui-kit/decor-motion';
 import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { t } from '@/shared/i18n';
 
@@ -34,6 +34,7 @@ const snow = computed(() => !still.value && appearance.festiveDecor);
         <span
           :class="['new-year-greeting__glow', { 'new-year-greeting__glow--still': still }]"
           aria-hidden="true"
+          @animationstart="paceDecorMotion"
         ></span>
         <div class="new-year-greeting__drawing"><FireGoat :still="still" /></div>
       </div>

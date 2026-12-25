@@ -13,14 +13,17 @@ const strip = computed(
   () => (midnight.phase === 'count' || midnight.phase === 'greeting') && midnight.layout === 'strip'
 );
 const banner = computed(() => midnight.phase === 'banner' && midnight.hat !== 'guest' && midnight.hat !== 'none');
-// One live region for the whole greeting, so folding into the banner does not read it again.
-const announcement = computed(() =>
-  midnight.phase === 'greeting' || midnight.phase === 'banner' ? `${t('С Новым годом')}. ${midnight.text}` : ''
-);
+// One live region for the whole greeting, so folding into the banner does not read it again. It keeps
+// its first words: the text on screen follows who joins and leaves, and each change would be read out.
+const announcement = computed<string | null>((spoken) => {
+  if (midnight.phase === 'idle') return null;
+  if (midnight.phase === 'count') return '';
+  return spoken || `${t('С Новым годом')}. ${midnight.text}`;
+});
 </script>
 
 <template>
-  <span v-if="midnight.phase !== 'idle'" class="midnight-announcer" role="status">{{ announcement }}</span>
+  <span v-if="announcement !== null" class="midnight-announcer" role="status">{{ announcement }}</span>
   <div v-if="strip || banner" class="room-page__midnight">
     <MidnightStrip v-if="strip" />
     <MidnightHatCard v-else placement="banner" @dismiss="midnight.dismiss" />

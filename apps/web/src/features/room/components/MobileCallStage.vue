@@ -123,7 +123,8 @@ onUnmounted(() => {
     </div>
 
     <div class="mobile-call__content" data-vr-part="stage">
-      <MidnightScene v-if="midnight.sceneActive" />
+      <!-- The scene stands where the tiles take the tap that shows the controls. -->
+      <MidnightScene v-if="midnight.sceneActive" @click="mobileCall.showChrome" />
       <MobileCallPip
         v-else-if="scene.kind === 'duo'"
         :key="scene.pip.id"
