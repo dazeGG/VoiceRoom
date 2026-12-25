@@ -8,6 +8,7 @@ import { classifyPlatform, PLATFORM_CLASSES } from '@voiceroom/shared/platform-c
 import type { PlatformClass } from '@voiceroom/shared/platform-class';
 import type { PushLocaleIntent, PushRegistrationState } from '@voiceroom/shared/contracts/push-registration';
 import { resolveLocale } from '@voiceroom/shared/localization';
+import { DEFAULT_SESSION_TTL_MS } from '../account/user-records.ts';
 import { lockKeys, lockXact } from '../../platform/db/locks.ts';
 
 type Metadata = Record<string, unknown>;
@@ -266,7 +267,11 @@ function createPushSubscriptionRepository({
     await db.deleteFrom('push_subscriptions').where('endpoint', '=', endpoint).execute();
   }
 
-  /** The account's subscriptions, without those whose session has ended or expired. */
+  /**
+   * The account's subscriptions, without those whose session has ended or expired.
+   * A row that names no session may belong to one revoked long ago, so it counts
+   * only while a session as old as its last registration could still be alive.
+   */
   async function listByUserId(userId: string, now: number = Date.now()): Promise<PushSubscriptionRecord[]> {
     const rows = await db
       .selectFrom('push_subscriptions')
@@ -274,7 +279,7 @@ function createPushSubscriptionRepository({
       .where('user_id', '=', userId)
       .where((eb) =>
         eb.or([
-          eb(boundSession, 'is', null),
+          eb.and([eb(boundSession, 'is', null), eb('created_at', '>', new Date(now - DEFAULT_SESSION_TTL_MS))]),
           eb.exists(
             eb
               .selectFrom('sessions')

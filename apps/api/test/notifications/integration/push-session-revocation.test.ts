@@ -70,17 +70,19 @@ test('ending one session stops its push and leaves the other devices alone', asy
 });
 
 test('ending the other sessions leaves push on the current device only', async (t) => {
-  const { delivered, device, userId, users } = await setup(t);
+  const { delivered, device, subscribe, userId, users } = await setup(t);
   const laptop = await device('laptop');
   await device('stranger');
   await device('tablet');
+  await subscribe('legacy');
   await users.revokeOtherSessions({ userId, keepTokenHash: laptop.tokenHash });
   assert.deepEqual(await delivered(), ['laptop']);
 });
 
 test('«Это не я» stops push to the denied sign-in', async (t) => {
-  const { delivered, device, userId, users } = await setup(t);
+  const { delivered, device, subscribe, userId, users } = await setup(t);
   const laptop = await device('laptop');
+  await subscribe('legacy');
   await users.recordLogin({ userId, sessionPublicId: laptop.publicId, kind: 'register' });
   const stranger = await device('stranger');
   const { alert } = await users.recordLogin({
@@ -142,4 +144,32 @@ test('a revoked session cannot register push, and a browser that signs in again 
   assert.deepEqual(await delivered(), ['laptop']);
   assert.equal((await subscribe('stranger', first.publicId)).status, 'invalid_session');
   assert.deepEqual(await delivered(), ['laptop']);
+});
+
+test('a subscription that names no session stops once no session could be as old', async (t) => {
+  const { delivered, device, pool, subscribe } = await setup(t);
+  await device('laptop');
+  await subscribe('recent');
+  await subscribe('forgotten');
+  await pool.query("UPDATE push_subscriptions SET created_at = now() - interval '31 days' WHERE endpoint = $1", [
+    endpointOf('forgotten')
+  ]);
+  assert.deepEqual(await delivered(), ['laptop', 'recent']);
+});
+
+test('a browser that registers again while another session is ended keeps its push', async (t) => {
+  const { delivered, device, signIn, subscribe, userId, users } = await setup(t);
+  const laptop = await device('laptop');
+  for (let round = 0; round < 40; round += 1) {
+    // Bound to the session about to end, the row moves to the live one at the same moment.
+    const stranger = await signIn();
+    await subscribe('laptop', stranger.publicId);
+    await Promise.all([
+      subscribe('laptop', laptop.publicId),
+      new Promise((resolve) => setTimeout(resolve, round % 4)).then(() =>
+        users.revokeSession({ userId, publicId: stranger.publicId })
+      )
+    ]);
+    assert.deepEqual(await delivered(), ['laptop'], `round ${round}`);
+  }
 });

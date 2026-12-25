@@ -8,6 +8,7 @@ import { kyselyOn } from '../../platform/db/kysely.ts';
 import { LOGIN_ALERT_TTL_MS, LOGIN_FAMILIARITY_WINDOW_MS, describeUserAgent } from '@voiceroom/shared/account-security';
 import { dropEndedSessionPushes } from '../notifications/push-subscription.repository.ts';
 import { toDate } from '../../platform/epoch-millis.ts';
+import { lockUser } from './user.repository.ts';
 import { LOGIN_EVENT_RETENTION_MS, cleanLocationLabel, mapLoginAlert } from './user-records.ts';
 
 export function createLoginEventRepository({ pool }: { pool: pg.Pool }) {
@@ -143,6 +144,7 @@ export function createLoginEventRepository({ pool }: { pool: pg.Pool }) {
       return { status: 'not_found' as const, revokedTokenHash: null };
     }
     return db.transaction().execute(async (trx) => {
+      if (resolution === 'denied') await lockUser(trx, 'id', userId);
       const resolved = await trx
         .updateTable('account_login_events')
         .set({ resolved_at: toDate(now), resolution })

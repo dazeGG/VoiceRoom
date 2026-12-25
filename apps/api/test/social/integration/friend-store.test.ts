@@ -23,6 +23,7 @@ async function createStores(t: TestContext) {
     await cleanup();
   });
   return {
+    pool,
     users,
     friends,
     facts: (a: string, b: string) => loadContactFacts(kyselyOn(pool), a, b),
@@ -85,6 +86,22 @@ test('contact facts for several people keep each pair apart', async (t) => {
     alice: [false, false, false]
   });
   assert.deepEqual(await factsFor(alice.id, []), []);
+});
+
+test("contact facts for several people read each one's own allow lists", async (t) => {
+  const { users, factsFor, pool } = await createStores(t);
+  const [alice, writes, calls] = await Promise.all(['alice', 'writes', 'calls'].map((login) => makeUser(users, login)));
+  assert.ok(alice && writes && calls);
+  await kyselyOn(pool)
+    .insertInto('contact_allow_list')
+    .values([
+      { owner_id: writes.id, allowed_id: alice.id, kind: 'messages' },
+      { owner_id: calls.id, allowed_id: alice.id, kind: 'calls' }
+    ])
+    .execute();
+  const found = await factsFor(alice.id, [writes.id, calls.id]);
+  const view = new Map(found.map((row) => [row.login, [row.selectedForMessages, row.selectedForCalls]]));
+  assert.deepEqual(Object.fromEntries(view), { writes: [true, false], calls: [false, true] });
 });
 
 test('sendRequest is idempotent and rejects self/missing targets', async (t) => {

@@ -234,6 +234,8 @@ export function createSessionRepository({
   async function revokeSession({ userId, publicId }: { userId: string; publicId: unknown }) {
     if (typeof publicId !== 'string' || !isUuid(publicId)) return { status: 'not_found' as const, tokenHash: null };
     const rows = await db.transaction().execute(async (trx) => {
+      // Before the session goes, in the order `register` locks: a browser registering now keeps its push.
+      await lockUser(trx, 'id', userId);
       const ended = await trx
         .deleteFrom('sessions')
         .where('user_id', '=', userId)
@@ -256,6 +258,7 @@ export function createSessionRepository({
     keepTokenHash: unknown;
   }): Promise<{ tokenHashes: string[] }> {
     const rows = await db.transaction().execute(async (trx) => {
+      await lockUser(trx, 'id', userId);
       const ended = await trx
         .deleteFrom('sessions')
         .where('user_id', '=', userId)
