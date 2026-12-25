@@ -17,6 +17,14 @@ export function newYearMidnight(): number {
   return new Date(...NEW_YEAR_2027_MIDNIGHT).getTime();
 }
 
+/** The «Новогодняя ночь» hat is for voice before 8:00 on 1 January, local time. */
+export const NEW_YEAR_NIGHT_MS = 8 * 60 * 60 * 1000;
+
+/** 1 January 2027 in the viewer's local time, the whole day. */
+export function isNewYearsDay(now: Date): boolean {
+  return now.getFullYear() === 2027 && now.getMonth() === 0 && now.getDate() === 1;
+}
+
 /** Milliseconds from `now` to the start of 2027 in the viewer's local time. */
 export function msUntilNewYear(now: Date): number {
   return newYearMidnight() - now.getTime();

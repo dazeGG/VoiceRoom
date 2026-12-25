@@ -256,7 +256,9 @@ test('a guest creates an account from the room and is back in the same call as t
   try {
     const call = guest.getByRole('complementary', { name: 'Создать аккаунт' });
     // In the New Year season the offer is the hat instead.
-    await expect(call).toContainText(/Сохраните эту комнату за собой|Наденьте новогоднюю шапку/);
+    await expect(call).toContainText(
+      /Сохраните эту комнату за собой|Наденьте новогоднюю шапку|Успейте за шапкой|Шапка «Новогодняя ночь» ждёт/
+    );
     await call.getByRole('button', { name: 'Создать аккаунт' }).click();
 
     const login = uniqueLogin('ctaguest');

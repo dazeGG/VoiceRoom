@@ -926,6 +926,15 @@ export const english = {
   'Закрыть отсчёт': 'Close the countdown',
   'Закрыть поздравление': 'Close the greeting',
   'Красная наденется сразу после регистрации.': 'The red one goes on right after you register.',
+  'Успейте за шапкой «Новогодняя ночь»': 'Don’t miss the “New Year’s Night” hat',
+  'Её дают за голос 1 января до 8:00. Гостям не достанется — создайте аккаунт заранее.':
+    'It is given for joining voice on 1 January before 8:00. Guests can’t get it, so create an account in advance.',
+  'Вы уже в голосе: с аккаунтом она сразу ваша.': 'You are already in voice: with an account it is yours at once.',
+  'Шапка «Новогодняя ночь» наденется, когда вы вернётесь в звонок.':
+    'The “New Year’s Night” hat goes on when you come back to the call.',
+  'Шапка «Новогодняя ночь» ждёт до 8:00: создайте аккаунт и вернитесь в звонок.':
+    'The “New Year’s Night” hat waits until 8:00: create an account and come back to the call.',
+  'Перейти к комнатам': 'Go to rooms',
   'Шапка «Новогодняя ночь» ждёт': 'The “New Year’s Night” hat is waiting',
   'Создайте аккаунт и вернитесь в звонок до 8:00.': 'Create an account and come back to the call before 8:00.',
   'Шапка «Новогодняя ночь»': 'The “New Year’s Night” hat',
@@ -3286,6 +3295,16 @@ export const french: Record<MessageKey, string> = {
   'Закрыть отсчёт': 'Fermer le compte à rebours',
   'Закрыть поздравление': 'Fermer les vœux',
   'Красная наденется сразу после регистрации.': 'Le bonnet rouge sera mis dès votre inscription.',
+  'Успейте за шапкой «Новогодняя ночь»': 'Ne manquez pas le bonnet « Nuit du Nouvel An »',
+  'Её дают за голос 1 января до 8:00. Гостям не достанется — создайте аккаунт заранее.':
+    'Il est offert pour avoir rejoint le vocal le 1er janvier avant 8 h. Les invités ne peuvent pas l’obtenir : créez un compte à l’avance.',
+  'Вы уже в голосе: с аккаунтом она сразу ваша.':
+    'Vous êtes déjà en vocal : avec un compte, il est à vous immédiatement.',
+  'Шапка «Новогодняя ночь» наденется, когда вы вернётесь в звонок.':
+    'Le bonnet « Nuit du Nouvel An » sera mis à votre retour dans l’appel.',
+  'Шапка «Новогодняя ночь» ждёт до 8:00: создайте аккаунт и вернитесь в звонок.':
+    'Le bonnet « Nuit du Nouvel An » vous attend jusqu’à 8 h : créez un compte et revenez dans l’appel.',
+  'Перейти к комнатам': 'Aller aux salons',
   'Шапка «Новогодняя ночь» ждёт': 'Le bonnet « Nuit du Nouvel An » vous attend',
   'Создайте аккаунт и вернитесь в звонок до 8:00.': 'Créez un compte et revenez dans l’appel avant 8 h.',
   'Шапка «Новогодняя ночь»': 'Bonnet « Nuit du Nouvel An »',

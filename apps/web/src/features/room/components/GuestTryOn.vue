@@ -62,7 +62,7 @@ function choose(value: string): void {
         />
         <div class="guest-try-on__about">
           <span class="guest-try-on__name">{{ hatName(tryOn.hat) }}</span>
-          <span class="guest-try-on__how">{{ guestHatHow(tryOn.hat, people) }}</span>
+          <span class="guest-try-on__how">{{ guestHatHow(tryOn.hat, people, tryOn.night) }}</span>
         </div>
         <Button variant="primary" size="sm" type="button" @click="tryOn.startRegistration()">{{
           t('Создать аккаунт и надеть')

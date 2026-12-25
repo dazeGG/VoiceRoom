@@ -342,11 +342,6 @@
   margin-top: var(--space-12);
 }
 
-// The account offer and the greeting's own card do not share the bottom of the stage.
-body:has(.midnight-scene) .room-cta-slot__card {
-  display: none;
-}
-
 .midnight-strip {
   display: flex;
   min-height: 5.75rem;

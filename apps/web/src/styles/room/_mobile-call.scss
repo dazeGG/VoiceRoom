@@ -187,3 +187,12 @@ body:has(.mobile-call) .room-cta-slot {
 body:has(.mobile-call--chrome-hidden) .room-cta-slot {
   translate: 0 var(--space-64);
 }
+
+// The two-row card of the night and the hint under it, over the dock.
+body:has(.room-cta-slot--reserve) .mobile-call {
+  --mc-bottom: calc(var(--mc-dock-bottom) + var(--space-64) * 3 + var(--space-48));
+}
+
+body:has(.room-cta-slot--reserve) .mobile-call--chrome-hidden {
+  --mc-bottom: calc(var(--mc-safe-bottom) + var(--space-64) * 3);
+}

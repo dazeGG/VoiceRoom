@@ -151,3 +151,19 @@
     width: 100%;
   }
 }
+
+// After midnight a guest's card does not cover the tiles: they shrink and leave it a row.
+.room-layout > .stage:has(> .room-cta-slot--reserve) {
+  padding-bottom: calc(var(--space-64) * 2 + var(--space-48));
+}
+
+// With the dock hidden the card sits lower, and the row goes down with it.
+@media (hover: hover) and (pointer: fine) {
+  html:not(.platform--mobile)
+    .room-layout--dock-autohide
+    > .stage:has(> .room-cta-slot--reserve):not(:hover):not(
+      :has(:focus-visible, > .stage__dock [aria-expanded='true'])
+    ) {
+    padding-bottom: calc(var(--space-64) + var(--space-32));
+  }
+}

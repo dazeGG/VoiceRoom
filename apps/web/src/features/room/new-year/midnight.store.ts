@@ -7,12 +7,19 @@ import { state as roomClientState } from '@voiceroom/call/engine/core/room-runti
 import type { Participant } from '@voiceroom/call/engine/core/types';
 import { showToast } from '@voiceroom/call/engine/ui/toast';
 import { decorMotionEnabled } from '@voiceroom/ui-kit/decor-motion';
+import { useGuestTryOnStore } from '@/entities/hats/guest-try-on.store';
 import { useMyHatsStore } from '@/entities/hats/my-hats.store';
 import { useSessionStore } from '@/features/auth/session.store';
 import { t } from '@/shared/i18n';
 import { seasonNow } from '@/shared/season/clock';
 import { GOAT_CUE_SECONDS, preloadGoat } from '@/shared/season/goat-assets';
-import { MAX_TIMER_MS, MIDNIGHT_BANNER_MS, isMidnightForced, newYearMidnight } from '@/shared/season/midnight';
+import {
+  MAX_TIMER_MS,
+  MIDNIGHT_BANNER_MS,
+  NEW_YEAR_NIGHT_MS,
+  isMidnightForced,
+  newYearMidnight
+} from '@/shared/season/midnight';
 import { readStorage, writeStorage } from '@/shared/storage';
 import { useMobileCallUiStore } from '../mobile-call-ui.store';
 import { useRoomUiStore } from '../room-ui.store';
@@ -36,8 +43,6 @@ export const HAT_WAIT_MS = 2 * 60_000;
 const RELEASE_GRACE_MS = 2_000;
 const PRELOAD_MS = 2 * 60_000;
 const HOUR_MS = 60 * 60_000;
-/** The hat is for voice before 8:00 on 1 January. */
-const NIGHT_MS = 8 * HOUR_MS;
 const DAY_MS = 24 * HOUR_MS;
 /** More people than this and the row is cut, so whoever speaks goes first. */
 const ROW_CUT = 12;
@@ -46,6 +51,7 @@ const keyOf = (participant: Participant): string => participant.accountUserId ||
 
 export const useMidnightStore = defineStore('midnight', () => {
   const session = useSessionStore();
+  const tryOn = useGuestTryOnStore();
   const myHats = useMyHatsStore();
   const participantsUi = useParticipantsUiStore();
   const callPage = useCallPageStore();
@@ -183,7 +189,7 @@ export const useMidnightStore = defineStore('midnight', () => {
 
   function celebrate(at: number): void {
     armed = false;
-    if (at >= target.value + NIGHT_MS) return;
+    if (at >= target.value + NEW_YEAR_NIGHT_MS) return;
     // Woken after midnight, only those who had joined by then were there for it.
     const late = at > target.value + RELEASE_GRACE_MS;
     witnesses.value = new Map(
@@ -210,12 +216,12 @@ export const useMidnightStore = defineStore('midnight', () => {
     const midnight = newYearMidnight();
     if (celebrated.value || at < midnight) return;
     if (session.user) {
-      if (at >= midnight + NIGHT_MS || !earned.value || worn.value || readStorage(seenKey())) return;
+      if (at >= midnight + NEW_YEAR_NIGHT_MS || !earned.value || worn.value || readStorage(seenKey())) return;
       reason.value = readStorage(MET_STORAGE_KEY) === String(midnight) ? 'midnight' : 'joinedLater';
       markHatSeen();
       toBanner(at);
     } else if (guest.value && !isRoomEmbedded()) {
-      if (at < midnight + NIGHT_MS || at >= midnight + DAY_MS || readStorage(DAY_CARD_STORAGE_KEY)) return;
+      if (at < midnight + NEW_YEAR_NIGHT_MS || at >= midnight + DAY_MS || readStorage(DAY_CARD_STORAGE_KEY)) return;
       writeStorage(DAY_CARD_STORAGE_KEY, '1');
       reason.value = 'day';
       greetingFrom = at;
@@ -300,7 +306,7 @@ export const useMidnightStore = defineStore('midnight', () => {
     if (phase.value === 'idle' && !armed) arriveLate(at);
     if (phase.value === 'greeting' && !held) wake.push(greetingEnds);
     if (phase.value === 'banner') wake.push(bannerEnds);
-    const day = newYearMidnight() + NIGHT_MS;
+    const day = newYearMidnight() + NEW_YEAR_NIGHT_MS;
     if (at < day) wake.push(day);
 
     // The card is on screen with the hat in it.
@@ -314,6 +320,7 @@ export const useMidnightStore = defineStore('midnight', () => {
     const at = seasonNow().getTime();
     now.value = at;
     const next = Math.min(...advance(at).filter((moment) => moment > at));
+    tryOn.setPromptUp(guestOffer.value);
     if (Number.isFinite(next)) timer = setTimeout(sync, Math.min(next - at, MAX_TIMER_MS));
   }
 
@@ -384,6 +391,7 @@ export const useMidnightStore = defineStore('midnight', () => {
       document.removeEventListener('visibilitychange', sync);
       clearTimeout(timer);
       reset();
+      tryOn.setPromptUp(false);
       now.value = 0;
     };
   }

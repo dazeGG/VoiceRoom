@@ -43,6 +43,9 @@ function guestInSeason() {
 }
 
 beforeEach(() => {
+  // An ordinary day of the season: around midnight the offer differs (guest-night.test.ts).
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2026, 11, 20));
   localStorage.clear();
   setActivePinia(createPinia());
 });
