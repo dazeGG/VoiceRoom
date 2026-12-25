@@ -78,6 +78,7 @@ const MAX_PENDING_COMMANDS = 256;
 // "Try again later". Every client reconnects after it, while the widget takes
 // 1008 for the end of the call.
 const OVER_LIMIT_CLOSE_CODE = 1013;
+const CLOSE_GRACE_MS = 1_000;
 const GUEST_COMMANDS = new Set<ClientCommand['type']>([
   'hello',
   'ping',
@@ -227,6 +228,9 @@ function createWsHandler({
       'ws connection dropped over a limit'
     );
     registry.closeConnections([connection], code, reason);
+    // A client that does not read never answers the close, and the socket would
+    // keep its unread output in memory until ws gives up on it.
+    setTimeout(() => connection.socket.terminate?.(), CLOSE_GRACE_MS).unref();
   }
 
   async function handleMessage(

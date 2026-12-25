@@ -18,7 +18,12 @@ const PATHS: Partial<Record<RoomSurface, string>> = { main: '/api/ws', widget: '
 const SEAT = { roomId: 'room1', peerId: 'peer-alice', sessionToken: 'a'.repeat(32) };
 const silent = { info() {}, warn() {}, error() {} };
 
-async function startSurface(t: TestContext, surface: RoomSurface, runtime: Partial<WsRoomRuntime> = {}) {
+async function startSurface(
+  t: TestContext,
+  surface: RoomSurface,
+  runtime: Partial<WsRoomRuntime> = {},
+  now: () => number = Date.now
+) {
   const closed: WsConnection[] = [];
   const registry = createConnectionRegistry({
     maxConnectionsPerUser: 8,
@@ -29,7 +34,13 @@ async function startSurface(t: TestContext, surface: RoomSurface, runtime: Parti
   });
   const app = fastify();
   app.register(fastifyWebsocket);
-  const handler = createWsHandler({ registry, surface, roomRuntime: fake<WsRoomRuntime>(runtime), logger: silent });
+  const handler = createWsHandler({
+    registry,
+    surface,
+    roomRuntime: fake<WsRoomRuntime>(runtime),
+    now,
+    logger: silent
+  });
   registerCallWebSocket(app, surface, handler);
   await app.listen({ host: '127.0.0.1', port: 0 });
   t.after(() => app.close());
@@ -42,7 +53,8 @@ async function startSurface(t: TestContext, surface: RoomSurface, runtime: Parti
     await session.ready;
     return session;
   }
-  return { registry, closed, open };
+  const sockets = () => new Promise<number>((resolve) => app.server.getConnections((_error, count) => resolve(count)));
+  return { registry, closed, open, sockets };
 }
 
 for (const surface of ['main', 'widget'] as const) {
@@ -141,4 +153,36 @@ test('a client that keeps reading gets more than the backlog limit in total', as
     await received;
   }
   assert.equal(session.ws.readyState, 1);
+});
+
+test('a long call is not cut by the commands and frames it has already been served', async (t) => {
+  let clock = 1_000_000;
+  let updates = 0;
+  const runtime = {
+    async updatePeerState() {
+      updates += 1;
+      return { ok: true } as const;
+    }
+  };
+  const { open } = await startSurface(t, 'main', runtime, () => clock);
+  const session = await open();
+  // More than either limit in all, never close to one at a time.
+  for (let round = 1; round <= 4; round += 1) {
+    for (let i = 0; i < 100; i += 1) sendWs(session.ws, 'room.peer.update', { ...SEAT, patch: { muted: i % 2 === 0 } });
+    while (updates < round * 100 && session.ws.readyState === 1) await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(session.ws.readyState, 1, `round ${round}`);
+    clock += 10_001;
+  }
+  assert.equal(updates, 400);
+});
+
+test('a flooding client that never reads does not keep its socket after the close', async (t) => {
+  const { closed, open, sockets } = await startSurface(t, 'main');
+  const deaf = await open();
+  deaf.ws.pause();
+  for (let i = 0; i < 1000; i += 1) sendWs(deaf.ws, 'ping', { at: i });
+  while (closed.length === 0) await new Promise((resolve) => setTimeout(resolve, 10));
+  const deadline = Date.now() + 5_000;
+  while ((await sockets()) > 0 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(await sockets(), 0);
 });
