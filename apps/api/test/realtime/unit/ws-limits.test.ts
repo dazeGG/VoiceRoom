@@ -148,7 +148,7 @@ test('a client that keeps reading gets more than the backlog limit in total', as
   assert.ok(connection);
   const text = 'x'.repeat(1024 * 1024);
   for (let i = 0; i < 12; i += 1) {
-    const received = once(session.ws, 'message');
+    const received: Promise<unknown[]> = once(session.ws, 'message');
     registry.sendToConnection(connection, buildServerEnvelope('pong', { at: i }, text));
     await received;
   }
