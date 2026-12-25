@@ -701,11 +701,13 @@ test(
           ),
           { releases: {} }
         );
-        assert.equal(events.filter((event) => event === 'compose-up').length, 1);
+        // The backend, then the edge.
+        assert.equal(events.filter((event) => event === 'compose-up').length, 2);
         if (driver === 'json-file') {
           assert.equal(events.filter((event) => event === 'metric').length, 2);
           assert.ok(events.indexOf('archive') < events.lastIndexOf('metric'));
           assert.ok(events.lastIndexOf('metric') < events.indexOf('compose-up'));
+          assert.ok(events.indexOf('docker compose run --rm') < events.lastIndexOf('metric'));
         } else {
           assert.equal(events.includes('metric'), false);
           assert.equal(events.includes('archive'), false);
