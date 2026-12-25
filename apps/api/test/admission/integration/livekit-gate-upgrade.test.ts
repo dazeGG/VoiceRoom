@@ -16,8 +16,7 @@ import { fake } from '../../fakes/index.ts';
 const SWITCHING = 'HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n';
 const HOST = '127.0.0.1';
 
-async function listen(t: TestContext, server: net.Server): Promise<number> {
-  const sockets = new Set<net.Socket>();
+async function listen(t: TestContext, server: net.Server, sockets = new Set<net.Socket>()): Promise<number> {
   server.on('connection', (socket: net.Socket) => {
     sockets.add(socket);
     socket.on('error', () => {});
@@ -73,8 +72,9 @@ async function setup(t: TestContext, answer: (socket: net.Socket) => void) {
     upstreamUrl: `ws://${HOST}:${upstreamPort}`,
     upgradeTimeoutMs: 300
   });
-  const gatePort = await listen(t, gate.createServer());
-  return { upstream, gatePort };
+  const gateSockets = new Set<net.Socket>();
+  const gatePort = await listen(t, gate.createServer(), gateSockets);
+  return { upstream, gatePort, gateSockets };
 }
 
 function upgrade(path = '/rtc'): string {
@@ -284,4 +284,55 @@ test('a request target that is not a URL gets 404 and the gate keeps serving', a
     await until(() => client.closed, 'the client must be closed');
     assert.match(client.received, /^HTTP\/1\.1 404 /);
   }
+});
+
+test('a request sent while a refusal body is still arriving never reaches LiveKit', async (t) => {
+  const { upstream, gatePort } = await setup(t, (socket) => socket.write('HTTP/1.1 401 Unauthorized\r\n\r\npartial'));
+  const client = connect(t, gatePort);
+  client.socket.write(upgrade());
+  await until(() => client.received.endsWith('partial'), 'the start of the refusal must reach the client');
+  client.socket.write('GET /rtc?access_token=revoked HTTP/1.1\r\nHost: livekit.example\r\n\r\n');
+  await until(() => client.closed && upstream.closed === 1, 'both sides must close');
+  assert.equal(upstream.received.includes('revoked'), false);
+});
+
+test('an endless refusal body is cut at its limit without waiting for the deadline', async (t) => {
+  const { upstream, gatePort } = await setup(t, (socket) =>
+    socket.write(`HTTP/1.1 401 Unauthorized\r\n\r\n${'z'.repeat(200_000)}`)
+  );
+  const client = connect(t, gatePort);
+  client.socket.write(upgrade());
+  await until(() => client.closed && upstream.closed === 1, 'both sides must close');
+  assert.equal(client.received.split('\r\n\r\n')[1]?.length, 64 * 1024);
+});
+
+test('a refused client that keeps its side open and its body unread is let go', async (t) => {
+  const { gatePort, gateSockets } = await setup(t, () => {});
+  for (const path of ['/x', '/rtc']) {
+    // Half-open: this client never closes by itself.
+    const socket = net.connect({ port: gatePort, host: HOST, allowHalfOpen: true });
+    t.after(() => socket.destroy());
+    socket.on('error', () => {});
+    socket.write(
+      `GET ${path} HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nContent-Length: 40000\r\n\r\n${'x'.repeat(40_000)}`
+    );
+  }
+  await until(() => gateSockets.size === 2, 'both must connect');
+  await until(() => gateSockets.size === 0, 'the gate must not keep refused sockets');
+});
+
+test('the validate probe goes upstream without the length of a body it does not carry', async (t) => {
+  const { upstream, gatePort } = await setup(t, (socket) =>
+    socket.write('HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\nsuccess')
+  );
+  const client = connect(t, gatePort);
+  client.socket.write(
+    upgrade('/rtc/validate').replace(
+      'Connection: Upgrade\r\nUpgrade: websocket\r\n',
+      'Connection: close\r\nContent-Length: 40\r\n'
+    )
+  );
+  await until(() => client.received.includes('success'), 'the answer must reach the client');
+  assert.match(upstream.received, /^GET \/rtc\/validate\?/);
+  assert.doesNotMatch(upstream.received, /content-length|transfer-encoding|gate_credential/i);
 });

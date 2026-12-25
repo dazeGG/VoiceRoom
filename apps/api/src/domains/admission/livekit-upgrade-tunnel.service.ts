@@ -19,6 +19,15 @@ export function destroySocket(socket: Duplex | null | undefined): void {
   if (socket && !socket.destroyed) socket.destroy();
 }
 
+// Says the last words and closes. What the client still sends is read and
+// dropped: a socket with unread bytes never closes by itself, and closing over
+// them would be a reset that can discard the answer.
+export function endSocket(socket: GateSocket, lastWords?: string): void {
+  socket.end(lastWords);
+  socket.resume();
+  setTimeout(() => destroySocket(socket), CLOSE_GRACE_MS).unref();
+}
+
 type UpstreamAnswer =
   | { kind: 'switched' }
   // `bodyBytes` is null when only the upstream closing marks the end of the body.
@@ -92,8 +101,6 @@ export function forwardUpgrade({
   }, timeoutMs);
   timer.unref();
 
-  // The client listener stays and drops what still arrives: unread bytes would
-  // turn the close into a reset that can discard the answer.
   function finish(lastWords?: string): void {
     phase = 'done';
     clearTimeout(timer);
@@ -102,8 +109,7 @@ export function forwardUpgrade({
       destroySocket(client);
       return;
     }
-    client.end(lastWords);
-    setTimeout(() => destroySocket(client), CLOSE_GRACE_MS).unref();
+    endSocket(client, lastWords);
   }
 
   function refuse(status: string): void {
