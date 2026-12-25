@@ -74,6 +74,13 @@ export interface Scenario {
   view: View;
 }
 
+const COLORS = ['blue', 'cyan', 'coral', 'magenta', 'olive', 'green', 'amber', 'teal', 'rose', 'indigo', 'sky', 'rust'];
+
+/** The same person keeps the same colour in every frame. */
+export function colorOf(name: string): string {
+  return COLORS[[...name].reduce((sum, letter) => sum + letter.charCodeAt(0), 0) % COLORS.length] ?? 'blue';
+}
+
 export function viewerOf(scenario: Scenario): Person {
   return CAST.find(({ person: { key } }) => key === scenario.who)?.person ?? (scenario.who === 'guest' ? IGOR : ALINA);
 }

@@ -5,7 +5,7 @@
  */
 import type { HatId, MyHats } from '@voiceroom/shared/contracts/hats';
 import { seasonNow, setSeasonClock } from '@/shared/season/clock';
-import { DEVICES, readScenario, viewerOf, type Scenario } from './scenario';
+import { DEVICES, readScenario, colorOf, viewerOf, type Scenario } from './scenario';
 import { frameTime, momentOf, type ClockState, type Zone } from './time';
 
 declare global {
@@ -65,7 +65,7 @@ function chatMessages() {
   return CHAT_LINES.map(([name, text], index) => ({
     authorUserId: null,
     avatarAccent: null,
-    avatarColorKey: '',
+    avatarColorKey: colorOf(name),
     avatarUrl: null,
     createdAt: seasonNow().getTime() - (CHAT_LINES.length - index) * 60_000,
     editedAt: null,
@@ -93,7 +93,7 @@ function chatHistory() {
         userId: null,
         peerId: message.peerId,
         name: message.name,
-        avatarColorKey: null,
+        avatarColorKey: colorOf(message.name),
         avatarUrl: null,
         avatarAccent: null
       }

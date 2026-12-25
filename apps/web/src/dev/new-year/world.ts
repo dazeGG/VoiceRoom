@@ -9,7 +9,7 @@ import { useRoomUiStore } from '@/features/room/room-ui.store';
 import { useMyHatsStore } from '@/entities/hats/my-hats.store';
 import { emptyHats, type FrameEnv } from './frame-env';
 import type { FakeMedia } from './fake-media';
-import { hatMoment, joinMoment, othersOf, viewerOf, type Person } from './scenario';
+import { hatMoment, joinMoment, othersOf, colorOf, viewerOf, type Person } from './scenario';
 import { frameTime, newYearAtFor } from './time';
 
 export interface World {
@@ -34,7 +34,7 @@ export function createWorld(env: FrameEnv, media: FakeMedia): World {
       analyser: null,
       audioElements: new Map(),
       avatarAccent: '',
-      avatarColorKey: '',
+      avatarColorKey: colorOf(person.name),
       avatarUrl: '',
       camera: cameras,
       cameraStream: cameras ? media.camera(isLocal ? '' : person.name, (index * 85 + 200) % 360) : null,
