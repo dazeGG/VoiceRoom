@@ -482,31 +482,22 @@ if not re.fullmatch(r"[1-9][0-9]*", available) or int(available) < int(required)
   # LiveKit carries the audio itself: Compose replaces it when its image or
   # settings change, and that does cut every call. The first logging activation
   # replaces it on purpose, under the idle check or the approval of its own below.
-  if [ "$component" = api ] && [ "$first_logging_activation" != true ]; then
+  check_livekit_replacement() {
+    if [ "$component" != api ] || [ "$first_logging_activation" = true ]; then return 0; fi
     local running_livekit running_hash target_hash voice_peers
     running_livekit=$(docker compose ps --quiet livekit)
-    if [ -n "$running_livekit" ]; then
-      running_hash=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$running_livekit")
-      target_hash=$(docker compose config --hash livekit)
-      if [ "$running_hash" != "${target_hash##* }" ]; then
-        voice_peers=$(api_metric voice_room_api_presence_peers)
-        if [ "$voice_peers" != 0 ]; then
-          echo "this release restarts LiveKit, which ends every call; people in voice: $voice_peers" >&2
-          false
-        fi
-      fi
-    fi
-  fi
+    if [ -z "$running_livekit" ]; then return 0; fi
+    running_hash=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$running_livekit")
+    target_hash=$(docker compose config --hash livekit)
+    if [ "$running_hash" = "${target_hash##* }" ]; then return 0; fi
+    voice_peers=$(api_metric voice_room_api_presence_peers)
+    if [ "$voice_peers" = 0 ]; then return 0; fi
+    echo "this release restarts LiveKit, which ends every call; people in voice: $voice_peers" >&2
+    return 1
+  }
+  check_livekit_replacement
   if [ "$persistent_logs" = true ]; then
     bash /etc/voiceroom/logging/preflight.sh "$PWD"
-  fi
-  if [ "$first_logging_activation" = true ]; then
-    # Capture succeeds before any old container is removed. Recheck voice after
-    # capture, so its duration does not extend the idle-check/rollout gap.
-    # Use the verified target release's helper so recovery fixes do not require
-    # replacing administrator-owned files during an application deployment.
-    python3 scripts/logging/archive-current.py "$PWD"
-    check_logging_activation_idle
   fi
   report_phase checkout-and-configure
 
@@ -519,6 +510,19 @@ if not re.fullmatch(r"[1-9][0-9]*", available) or int(available) < int(required)
     report_phase migrations
     start_gate_standby
     report_phase gate-standby
+    # Someone may have joined or called meanwhile.
+    check_livekit_replacement
+    if [ "$component" = api ] && [ -n "$previous_api" ]; then
+      wait_for_quiet "$((quiet_wait < 120 ? quiet_wait : 120))"
+    fi
+  fi
+  if [ "$first_logging_activation" = true ]; then
+    # Capture succeeds before any old container is removed. Recheck voice after
+    # capture, so its duration does not extend the idle-check/rollout gap.
+    # Use the verified target release's helper so recovery fixes do not require
+    # replacing administrator-owned files during an application deployment.
+    python3 scripts/logging/archive-current.py "$PWD"
+    check_logging_activation_idle
   fi
 
   echo "== rolling out"

@@ -181,4 +181,8 @@ Production waits up to 45 minutes for the first two (`DEPLOY_QUIET_WAIT_SECONDS`
 
 The rollout still reuses the running gate image when the images have equal gate signatures. Explicitly setting `VOICEROOM_GATE_IMAGE` for one deployment overrides automatic selection. An empty override refreshes the gate with the API image.
 
+A gate that Compose would replace gets a standby first: `remote-deploy.sh` runs the migrations, starts the new gate beside the running one under the same network name, waits until it is ready, and removes it once the replaced service is healthy. New signal connections always find a gate, and clients reconnect once to the standby and once to the new service. The API still goes away for its own restart. A migration or a gate that fails stops the rollout before any container is replaced. Measured on 2026-12-25 on one machine with the CPU limits of dev: the gate was unreachable for 9.9 s before this change and for no measurable time after it. A full rollout that also replaces Caddy interrupts it for about a second.
+
+Migrations therefore run while the previous API and gate still serve. They have to be compatible with that release, as "Component releases" already requires.
+
 On graceful shutdown the API saves display clocks under the private media volume for up to two minutes. Main and widget clients have one minute after startup to rejoin through normal authorization with the same seat. History records separate attendance intervals. Crashes, changes to LiveKit, gate configuration or media assignment, private calls and Meet are outside this handoff.
