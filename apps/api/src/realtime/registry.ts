@@ -19,9 +19,16 @@ export type RealtimeSocket = {
   bufferedAmount?: number;
   send(data: string): void;
   close(code?: number, reason?: string): void;
+  terminate?(): void;
 };
 
 const MEET_MAX_BUFFERED_BYTES = 64 * 1024;
+// What a socket may leave unread before it is dropped. The largest frame is a
+// room snapshot: 100 messages, usually tens of kilobytes and about 1 MB if
+// every message is as long as allowed. The backlog is read before a frame is
+// added, so no single frame trips this, and a client on a slow link has room
+// for several of the largest ones. A healthy client's backlog is near zero.
+const MAX_BUFFERED_BYTES = 4 * 1024 * 1024;
 /** The voice seat a socket holds. */
 export type ActiveVoice = { roomId: string; peerId: string; sessionToken: string; transportId: string };
 export type WsConnection = {
@@ -47,6 +54,12 @@ export type WsConnection = {
   /** The voice join this socket asked for last; a newer one supersedes it. */
   pendingVoiceJoin: { roomId: string; peerId: string } | null;
   inboundMessageQueue: Promise<unknown>;
+  /** Commands in inboundMessageQueue that have not finished. */
+  pendingCommands?: number;
+  /** Counts every frame the client sends. */
+  inboundFrames?: RateLimiter;
+  /** Cut off for not reading; its close event is on the way. */
+  dropped?: boolean;
   lastHeartbeatAt: number;
   openedAt: number;
   closed: boolean;
@@ -117,7 +130,7 @@ function createConnectionRegistry({
   onPresenceChange?: ((friendId: string, userId: string, online: boolean) => void) | null;
   onConnectionClose?: ((connection: WsConnection) => void) | null;
   getFriendIds?: (userId: string) => Promise<string[]>;
-  logger?: Pick<Logger, 'error'>;
+  logger?: Pick<Logger, 'error' | 'warn'>;
 }) {
   const userConnections = new Map<string, Set<WsConnection>>();
   const userPresenceStatuses = new Map<string, PresenceStatus>();
@@ -276,11 +289,32 @@ function createConnectionRegistry({
   }
 
   function sendToConnection(connection: WsConnection, envelope: ServerEnvelope): boolean {
-    return sendWsEnvelope(
-      connection.socket,
-      envelope,
-      connection.roomSurface === 'meet' ? MEET_MAX_BUFFERED_BYTES : undefined
+    if (connection.roomSurface === 'meet') {
+      return sendWsEnvelope(connection.socket, envelope, MEET_MAX_BUFFERED_BYTES);
+    }
+    if (!connection.dropped && (connection.socket.bufferedAmount ?? 0) > MAX_BUFFERED_BYTES) dropUnread(connection);
+    // A failed send ends a voice seat at once. This socket's close event is
+    // about to put the seat on its reconnect lease instead, as a lost network
+    // does, so until then its frames count as sent.
+    return connection.dropped || sendWsEnvelope(connection.socket, envelope);
+  }
+
+  // A close frame would only wait behind everything the client has not read,
+  // so the socket is cut, which also frees that memory now. Clients take it for
+  // a lost connection and reconnect.
+  function dropUnread(connection: WsConnection): void {
+    connection.dropped = true;
+    logger.warn(
+      {
+        evt: LOG_EVENTS.WS_DROPPED_OVER_LIMIT,
+        connId: connection.id,
+        userId: connection.userId || undefined,
+        limit: 'backlog'
+      },
+      'ws connection dropped: the client does not read'
     );
+    if (connection.socket.terminate) connection.socket.terminate();
+    else connection.socket.close();
   }
 
   function sendToUser(userId: string, envelope: ServerEnvelope): number {

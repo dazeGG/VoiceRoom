@@ -63,6 +63,21 @@ type WsSocket = RealtimeSocket & {
 // offline; more than this before the session resolves is not a client.
 const MAX_EARLY_FRAMES = 64;
 const MAX_PENDING_MEET_COMMANDS = 32;
+// Both limits sit far above a person using the app, because breaking one costs
+// the socket. In a call a client sends a voice poll every 3 s, a ping every
+// 15 s, a typing notice every 2.5 s and one frame per click on mute, camera,
+// screen or a room (speaking levels travel through LiveKit): about 10 frames in
+// 10 s, 30-60 with frantic clicking. A reconnect adds hello, the join, one to
+// three subscriptions and the commands queued offline, at most MAX_EARLY_FRAMES
+// before ready.
+const MAX_FRAMES_PER_WINDOW = 300;
+const FRAME_WINDOW_MS = 10_000;
+// Commands wait only while the database is slow. A minute of it, the statement
+// timeout, collects about 75 of them in a busy call.
+const MAX_PENDING_COMMANDS = 256;
+// "Try again later". Every client reconnects after it, while the widget takes
+// 1008 for the end of the call.
+const OVER_LIMIT_CLOSE_CODE = 1013;
 const GUEST_COMMANDS = new Set<ClientCommand['type']>([
   'hello',
   'ping',
@@ -122,7 +137,7 @@ function createWsHandler({
   logger?: Pick<Logger, 'info' | 'warn' | 'error'>;
 }) {
   const ceiling = ROOM_SURFACE_CEILINGS[surface];
-  const meetQueues = new WeakMap<WsConnection, { pending: number; overflowed: boolean }>();
+  const maxPendingCommands = surface === 'meet' ? MAX_PENDING_MEET_COMMANDS : MAX_PENDING_COMMANDS;
   // Every realtime failure is attributed to the connection and the message type
   // that caused it. Without both, a report of "the call keeps dropping" leaves
   // nothing to search: the socket is gone and the stack alone names no user.
@@ -185,12 +200,33 @@ function createWsHandler({
   }
 
   function enqueueMessage(connection: WsConnection, type: string, task: () => Promise<unknown>): void {
+    connection.pendingCommands = (connection.pendingCommands ?? 0) + 1;
     connection.inboundMessageQueue = connection.inboundMessageQueue
       .then(() => {
         if (connection.closed) return;
         return task();
       })
-      .catch((error: unknown) => reportMessageError(error, connection, type));
+      .catch((error: unknown) => reportMessageError(error, connection, type))
+      .finally(() => {
+        connection.pendingCommands = (connection.pendingCommands ?? 1) - 1;
+      });
+  }
+
+  // The connection leaves the registry at once: what it queued is not run, and
+  // a voice seat goes to its reconnect lease without waiting for the client to
+  // answer the close.
+  function dropOverLimit(connection: WsConnection, limit: 'rate' | 'queue', code: number, reason: string): void {
+    logger.warn(
+      {
+        evt: LOG_EVENTS.WS_DROPPED_OVER_LIMIT,
+        connId: connection.id,
+        userId: connection.userId || undefined,
+        limit,
+        code
+      },
+      'ws connection dropped over a limit'
+    );
+    registry.closeConnections([connection], code, reason);
   }
 
   async function handleMessage(
@@ -630,6 +666,11 @@ function createWsHandler({
 
   function handleRaw(connection: WsConnection, raw: unknown, req: IncomingMessage): void {
     if (connection.closed) return;
+    connection.inboundFrames ??= createRateLimiter({ limit: MAX_FRAMES_PER_WINDOW, windowMs: FRAME_WINDOW_MS });
+    if (!connection.inboundFrames.check('', now()).allowed) {
+      dropOverLimit(connection, 'rate', OVER_LIMIT_CLOSE_CODE, 'Too many commands');
+      return;
+    }
     const parsed = parseInboundMessage(String(raw));
     if (!parsed.ok) {
       registry.sendToConnection(connection, buildServerErrorEnvelope(parsed.code, 'Invalid WebSocket message'));
@@ -647,23 +688,9 @@ function createWsHandler({
     // or storage. Without this queue, JOIN→LEAVE and JOIN1→JOIN2 can execute
     // in reverse before the room runtime registers their intent.
     const envelope = parsed.envelope;
-    if (surface === 'meet') {
-      const queue = meetQueues.get(connection) ?? { pending: 0, overflowed: false };
-      if (queue.overflowed) return;
-      if (queue.pending >= MAX_PENDING_MEET_COMMANDS) {
-        queue.overflowed = true;
-        connection.socket.close(1008, 'Too many pending commands');
-        return;
-      }
-      queue.pending += 1;
-      meetQueues.set(connection, queue);
-      enqueueMessage(connection, envelope.type, async () => {
-        try {
-          if (!queue.overflowed) await handleMessage(connection, envelope, req);
-        } finally {
-          queue.pending -= 1;
-        }
-      });
+    if ((connection.pendingCommands ?? 0) >= maxPendingCommands) {
+      const code = surface === 'meet' ? 1008 : OVER_LIMIT_CLOSE_CODE;
+      dropOverLimit(connection, 'queue', code, 'Too many pending commands');
       return;
     }
     enqueueMessage(connection, envelope.type, () => handleMessage(connection, envelope, req));
