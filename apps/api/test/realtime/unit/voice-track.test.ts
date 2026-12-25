@@ -133,6 +133,46 @@ test('shadow compares clean supported polls and excludes discontinuous microphon
   assert.equal(listener.voice?.minutes[0]?.shadow?.unknown, 2);
 });
 
+/** Two native polls three seconds apart, `streams` speakers' worth of audio in each; the minute's shadow. */
+function nativeShadow(peers: Map<string, Peer>, streams: number, between?: () => void) {
+  const listener = peer(peers, 'a');
+  const native = {
+    ...poll([]),
+    receiveEngine: 'native' as const,
+    nativeHeard: { playedSamples: streams * 144_000, concealedSamples: 0, gaps: 0 }
+  };
+  noteVoiceReport(peers, listener, native, T);
+  between?.();
+  noteVoiceReport(peers, listener, native, T + 3000);
+  return listener.voice?.minutes[0]?.shadow;
+}
+
+test('shadow measures a native poll of as many speakers as the room holds', () => {
+  for (const ids of [
+    ['a'],
+    ['a', 'b'],
+    ['a', 'b', 'c'],
+    ['a', 'b', 'c', 'd'],
+    ['a', ...Array.from({ length: 11 }, (_, index) => `p${index}`)]
+  ]) {
+    const speakers = Math.max(1, ids.length - 1);
+    const shadow = nativeShadow(room(...ids), speakers);
+    assert.equal(shadow?.observed, 1, `${speakers}`);
+    assert.equal(shadow?.anomalous, 0, `${speakers}`);
+  }
+  // Twice the speakers is exactly what six seconds of them could play; past it is impossible.
+  assert.equal(nativeShadow(room('a', 'b', 'c'), 5)?.anomalous, 2);
+});
+
+test('shadow still allows for a speaker who left during the poll', () => {
+  const peers = room('a', 'b', 'c', 'd', 'e');
+  const shadow = nativeShadow(peers, 4, () => {
+    for (const id of ['c', 'd', 'e']) peers.delete(id);
+  });
+  assert.equal(shadow?.observed, 1);
+  assert.equal(shadow?.anomalous, 0);
+});
+
 test('diagnostic minutes count native coverage independently across fallback and receipt buckets', () => {
   const peers = room('self');
   const self = peer(peers, 'self');

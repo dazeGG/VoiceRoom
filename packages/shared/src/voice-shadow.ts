@@ -29,7 +29,13 @@ export type ShadowReading = {
   at: number;
   legacy: VoiceVerdict | null;
   heard: readonly HeardCounts[];
-  native?: { concealedSamples: number; playedSamples?: number | undefined } | null;
+  /**
+   * Native counts are one total over all receive streams. `streams` is the most
+   * that can have contributed, as the server knows it (no client reports it).
+   * Without it no amount of audio is impossible: the wire contract's cap is the
+   * only limit, and only concealing more than was played is refused.
+   */
+  native?: { concealedSamples: number; playedSamples?: number | undefined; streams?: number | undefined } | null;
   captureInterrupted: boolean;
   outputInterrupted: boolean;
   discontinuous?: boolean;
@@ -95,8 +101,8 @@ export function createVoiceShadow() {
     let measured = false;
     let anomaly = false;
     let peak = 0;
-    function observe(samples: number, concealed: number) {
-      if (concealed > samples || samples > MAX_INTERVAL_MS * SAMPLES_PER_MS) {
+    function observe(samples: number, concealed: number, streams: number) {
+      if (concealed > samples || samples > streams * MAX_INTERVAL_MS * SAMPLES_PER_MS) {
         anomaly = true;
         return;
       }
@@ -105,9 +111,9 @@ export function createVoiceShadow() {
       peak = Math.max(peak, concealed / SAMPLES_PER_MS);
     }
     if (native === undefined) {
-      for (const stream of reading.heard) observe(stream.packets * 960, stream.concealedSamples);
+      for (const stream of reading.heard) observe(stream.packets * 960, stream.concealedSamples, 1);
     } else if (native?.playedSamples !== undefined) {
-      observe(native.playedSamples, native.concealedSamples);
+      observe(native.playedSamples, native.concealedSamples, native.streams ?? Infinity);
     }
     if (anomaly) minute.anomalous++;
     if (native === undefined && !reading.concealmentAvailable && peak === 0) measured = false;
