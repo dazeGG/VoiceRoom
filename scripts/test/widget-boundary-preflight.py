@@ -55,7 +55,7 @@ class CompatibilityTest(unittest.TestCase):
 
 
 class DeploymentOrderingTest(unittest.TestCase):
-    def run_deploy(self, initial, activate_during_rollout=False, compatible=False, recovery_fails=False, proof_mode='', multiple_owner='', fence_fails=False, legacy_site=False, component='all', rollout_fails=True, edge_required='', edge_available='', services_fail=False, old_gate='', gate_override=None, native='0', private='0', peers='0', livekit_changes=False, quiet_wait=None):
+    def run_deploy(self, initial, activate_during_rollout=False, compatible=False, recovery_fails=False, proof_mode='', multiple_owner='', fence_fails=False, legacy_site=False, component='all', rollout_fails=True, edge_required='', edge_available='', services_fail=False, old_gate='', gate_override=None, native='0', private='0', peers='0', livekit_changes=False, quiet_wait=None, gate_changes=False, standby='running_healthy', migration_fails=False):
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)
             tools = root / 'bin'
@@ -99,7 +99,7 @@ next_count() {
   echo $((taken + 1)) > "count-$1"
   if [ "$taken" -ge "${#values[@]}" ]; then taken=$((${#values[@]} - 1)); fi
   if [ "${values[$taken]}" = unreadable ]; then exit 1; fi
-  echo "${values[$taken]}"
+  echo "${values[$taken]//_/ }"
 }
 case "$*" in
 *psql*information_schema*) echo boundary ;;
@@ -118,6 +118,10 @@ case "$*" in
 "compose config --format json caddy")
   if [ "$EDGE_AVAILABLE" = no-caddy ]; then echo 'no such service: caddy' >&2; exit 9; fi
   printf '{"services":{"caddy":{"labels":{"org.voiceroom.caddy-compose":"%s"}}}}\n' "$EDGE_AVAILABLE" ;;
+"compose run --rm"*migrate) exit "$MIGRATION_EXIT" ;;
+"compose config --hash livekit-gate") echo "livekit-gate $GATE_HASH" ;;
+"inspect --format"*State.Health*) next_count STANDBY ;;
+"inspect --format"*compose.project*) echo stack ;;
 "compose up"*)
   if [ "$ACTIVATE" = 1 ]; then echo t > "$FLOOR"; fi
   exit "$ROLLOUT_EXIT" ;;
@@ -152,7 +156,9 @@ esac
             env.update(PROOF_MODE=proof_mode, MULTIPLE_OWNER=multiple_owner, FENCE_FAILS='1' if fence_fails else '0')
             env.update(EDGE_REQUIRED=edge_required, EDGE_AVAILABLE=edge_available, SERVICES_FAIL='1' if services_fail else '0')
             env.update(NATIVE=native, PRIVATE=private, PEERS=peers,
-                       LIVEKIT_HASH='new-hash' if livekit_changes else 'running-hash')
+                       LIVEKIT_HASH='new-hash' if livekit_changes else 'running-hash',
+                       GATE_HASH='new-hash' if gate_changes else 'running-hash', STANDBY=standby,
+                       MIGRATION_EXIT='1' if migration_fails else '0')
             env.pop('DEPLOY_QUIET_WAIT_SECONDS', None)
             if quiet_wait is not None:
                 env['DEPLOY_QUIET_WAIT_SECONDS'] = quiet_wait
@@ -215,6 +221,61 @@ esac
                     self.assertIn('VOICEROOM_API_IMAGE=old-api', environment)
                     self.assertIn('git checkout --quiet --detach previous', events)
 
+    def test_the_new_gate_is_ready_before_any_container_stops(self):
+        for component in ['api', 'all']:
+            with self.subTest(component=component):
+                result, events, _ = self.run_deploy('t', compatible=True, component=component, gate_changes=True,
+                                                    standby='running_starting running_healthy', rollout_fails=False)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                migrated = events.index('docker compose run --rm --no-deps -T migrate\n')
+                started = events.index('docker compose run --detach --no-deps --use-aliases --name stack-livekit-gate-standby livekit-gate\n')
+                ready = events.rindex('State.Health.Status')
+                replaced = events.index('docker compose up')
+                self.assertEqual(sorted([migrated, started, ready, replaced]), [migrated, started, ready, replaced])
+                self.assertGreater(events.rindex('docker rm --force stack-livekit-gate-standby'), events.rindex('docker compose up'))
+
+    def test_a_gate_that_does_not_start_leaves_the_stack_running(self):
+        result, events, environment = self.run_deploy('t', compatible=True, component='api', gate_changes=True,
+                                                      standby='running_starting exited_unhealthy', rollout_fails=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('the running one was not touched', result.stderr)
+        self.assertNotIn('docker compose up', events)
+        self.assertGreater(events.rindex('docker rm --force stack-livekit-gate-standby'), events.index('--use-aliases'))
+        self.assertIn('VOICEROOM_API_IMAGE=old-api', environment)
+
+    def test_a_gate_compose_keeps_gets_no_standby(self):
+        result, events, _ = self.run_deploy('t', compatible=True, component='api', rollout_fails=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('--use-aliases', events)
+
+    def test_someone_joining_during_the_gate_boot_still_holds_a_livekit_replacement(self):
+        result, events, environment = self.run_deploy('t', compatible=True, component='api', peers='0 2',
+                                                      livekit_changes=True, gate_changes=True, rollout_fails=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('people in voice: 2', result.stderr)
+        self.assertNotIn('docker compose up', events)
+        self.assertIn('VOICEROOM_API_IMAGE=old-api', environment)
+
+    def test_a_call_started_during_the_gate_boot_is_waited_for(self):
+        result, events, _ = self.run_deploy('t', compatible=True, component='api', private='0 0 1 0', quiet_wait='600',
+                                            gate_changes=True, rollout_fails=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertLess(events.index('--use-aliases'), events.index('sleep 5'))
+        self.assertLess(events.index('sleep 5'), events.index('docker compose up'))
+
+    def test_failed_migration_leaves_the_stack_running(self):
+        result, events, environment = self.run_deploy('t', compatible=True, component='api', migration_fails=True,
+                                                      rollout_fails=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn('docker compose up', events)
+        self.assertIn('VOICEROOM_API_IMAGE=old-api', environment)
+
+    def test_a_full_rollout_replaces_the_edge_after_the_backend(self):
+        result, events, _ = self.run_deploy('t', compatible=True, component='all', rollout_fails=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        backend = events.index('docker compose up -d --wait --wait-timeout 300 --remove-orphans --no-deps postgres api livekit livekit-gate new-worker\n')
+        self.assertLess(backend, events.index('docker compose up -d --wait --wait-timeout 300 --no-deps caddy\n'))
+
     def test_explicit_gate_is_pulled_persisted_and_restored_on_failure(self):
         result, events, environment = self.run_deploy('t', compatible=True, old_gate='old-gate', gate_override='new-gate')
         self.assertNotEqual(result.returncode, 0)
@@ -236,13 +297,13 @@ esac
         self.assertIn('VOICEROOM_API_IMAGE=new-api', environment)
         self.assertNotIn('docker pull --quiet new-web', events)
         self.assertNotIn('seed client', events)
-        self.assertIn('docker compose up -d --wait --wait-timeout 300 --remove-orphans --no-deps migrate postgres api livekit livekit-gate new-worker\n', events)
+        self.assertIn('docker compose up -d --wait --wait-timeout 300 --remove-orphans --no-deps postgres api livekit livekit-gate new-worker\n', events)
 
     def test_api_rollback_rediscovers_services_in_the_restored_checkout(self):
         result, events, environment = self.run_deploy('f', component='api')
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('VOICEROOM_API_IMAGE=old-api', environment)
-        self.assertIn('docker compose up -d --wait --wait-timeout 300 --remove-orphans --no-deps migrate postgres api livekit livekit-gate new-worker\n', events)
+        self.assertIn('docker compose up -d --wait --wait-timeout 300 --remove-orphans --no-deps postgres api livekit livekit-gate new-worker\n', events)
         restore = events.index('git checkout --quiet --detach previous')
         rediscover = events.index('docker compose config --services', restore)
         self.assertIn('docker compose up -d --remove-orphans --no-deps migrate postgres api livekit livekit-gate old-worker\n', events[rediscover:])

@@ -335,6 +335,50 @@ if not re.fullmatch(r"[1-9][0-9]*", available) or int(available) < int(required)
     rm -f "$client_publisher"
   fi
 
+  # Runs the new gate beside the current one under the same network name while
+  # Compose replaces it. Docker's DNS then answers with both, so the edge always
+  # finds a gate that listens, and a client that lost its signal connection gets
+  # a new one at once. A gate keeps no room state of its own, and the widget
+  # owner lock in PostgreSQL lets only one of the two serve widgets.
+  local gate_standby=
+  remove_gate_standby() {
+    if [ -z "$gate_standby" ]; then return 0; fi
+    # Stopped first, so it closes its connections and hands the widgets over.
+    docker stop --time 15 "$gate_standby" > /dev/null 2>&1 || true
+    docker rm --force "$gate_standby" > /dev/null 2>&1 || true
+  }
+  start_gate_standby() {
+    local running running_hash target_hash project health= deadline
+    running=$(docker compose ps --quiet livekit-gate)
+    # A stopped gate has nobody to keep connected.
+    if [ -z "$running" ]; then return 0; fi
+    project=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "$running")
+    gate_standby="$project-livekit-gate-standby"
+    # One left by a rollout that was cut off.
+    remove_gate_standby
+    running_hash=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$running")
+    target_hash=$(docker compose config --hash livekit-gate)
+    if [ "$running_hash" = "${target_hash##* }" ]; then
+      gate_standby=
+      return 0
+    fi
+    docker compose run --detach --no-deps --use-aliases --name "$gate_standby" livekit-gate < /dev/null > /dev/null
+    deadline=$((SECONDS + 180))
+    while :; do
+      health=$(docker inspect --format '{{.State.Status}} {{.State.Health.Status}}' "$gate_standby")
+      case "$health" in
+        'running healthy') return 0 ;;
+        'running starting') ;;
+        *) break ;;
+      esac
+      if [ "$SECONDS" -ge "$deadline" ]; then break; fi
+      sleep 1
+    done
+    echo "the new gate did not become ready ($health); the running one was not touched" >&2
+    docker logs --tail 20 "$gate_standby" >&2 || true
+    return 1
+  }
+
   local rollout_args=()
   select_rollout_services() {
     case "$component" in
@@ -362,6 +406,8 @@ if not re.fullmatch(r"[1-9][0-9]*", available) or int(available) < int(required)
   rollback() {
     trap - ERR
     log_deploy deployment.rollback_requested
+    # Recovery asks the gate service itself to give up the widgets.
+    remove_gate_standby
     # Recheck persistent state even if the earlier preflight passed: a floor
     # activated during rollout must prevent restoration of legacy binaries.
     local recovery_args=()
@@ -423,26 +469,52 @@ if not re.fullmatch(r"[1-9][0-9]*", available) or int(available) < int(required)
   fi
   docker compose config --quiet
   select_rollout_services
+  local backend_services=()
+  if [ "$component" != web ]; then
+    local compose_services
+    compose_services=$(docker compose config --services)
+    mapfile -t backend_services < <(grep -vxE 'caddy|migrate|' <<< "$compose_services")
+    if [ "${#backend_services[@]}" -eq 0 ]; then
+      echo 'the rollout found no services to replace' >&2
+      false
+    fi
+  fi
   # LiveKit carries the audio itself: Compose replaces it when its image or
   # settings change, and that does cut every call. The first logging activation
   # replaces it on purpose, under the idle check or the approval of its own below.
-  if [ "$component" = api ] && [ "$first_logging_activation" != true ]; then
+  check_livekit_replacement() {
+    if [ "$component" != api ] || [ "$first_logging_activation" = true ]; then return 0; fi
     local running_livekit running_hash target_hash voice_peers
     running_livekit=$(docker compose ps --quiet livekit)
-    if [ -n "$running_livekit" ]; then
-      running_hash=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$running_livekit")
-      target_hash=$(docker compose config --hash livekit)
-      if [ "$running_hash" != "${target_hash##* }" ]; then
-        voice_peers=$(api_metric voice_room_api_presence_peers)
-        if [ "$voice_peers" != 0 ]; then
-          echo "this release restarts LiveKit, which ends every call; people in voice: $voice_peers" >&2
-          false
-        fi
-      fi
-    fi
-  fi
+    if [ -z "$running_livekit" ]; then return 0; fi
+    running_hash=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$running_livekit")
+    target_hash=$(docker compose config --hash livekit)
+    if [ "$running_hash" = "${target_hash##* }" ]; then return 0; fi
+    voice_peers=$(api_metric voice_room_api_presence_peers)
+    if [ "$voice_peers" = 0 ]; then return 0; fi
+    echo "this release restarts LiveKit, which ends every call; people in voice: $voice_peers" >&2
+    return 1
+  }
+  check_livekit_replacement
   if [ "$persistent_logs" = true ]; then
     bash /etc/voiceroom/logging/preflight.sh "$PWD"
+  fi
+  report_phase checkout-and-configure
+
+  # Everything slow comes before the first container stops: migrations, which
+  # the running release has to tolerate anyway (docs/GIT_FLOW.md), and the boot
+  # of the new gate.
+  if [ "$component" != web ]; then
+    echo "== migrating"
+    docker compose run --rm --no-deps -T migrate < /dev/null
+    report_phase migrations
+    start_gate_standby
+    report_phase gate-standby
+    # Someone may have joined or called meanwhile.
+    check_livekit_replacement
+    if [ "$component" = api ] && [ -n "$previous_api" ]; then
+      wait_for_quiet "$((quiet_wait < 120 ? quiet_wait : 120))"
+    fi
   fi
   if [ "$first_logging_activation" = true ]; then
     # Capture succeeds before any old container is removed. Recheck voice after
@@ -452,12 +524,19 @@ if not re.fullmatch(r"[1-9][0-9]*", available) or int(available) < int(required)
     python3 scripts/logging/archive-current.py "$PWD"
     check_logging_activation_idle
   fi
-  report_phase checkout-and-configure
 
   echo "== rolling out"
   rollout_started=true
-  docker compose up -d --wait --wait-timeout 300 "${rollout_args[@]}"
+  if [ "$component" = web ]; then
+    docker compose up -d --wait --wait-timeout 300 "${rollout_args[@]}"
+  else
+    # Not migrate again: the API would wait for it with its old container gone.
+    docker compose up -d --wait --wait-timeout 300 --remove-orphans --no-deps "${backend_services[@]}"
+    # The edge goes last, so it is away only for its own restart.
+    if [ "$component" = all ]; then docker compose up -d --wait --wait-timeout 300 --no-deps caddy; fi
+  fi
   trap - ERR
+  remove_gate_standby
   report_phase compose-rollout-and-health
   log_deploy deployment.completed
 
