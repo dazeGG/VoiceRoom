@@ -3,6 +3,11 @@
 
 import { afterEach, expect, test, vi } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
+import { createPinia, setActivePinia } from 'pinia';
+import { useCallPageStore } from '@voiceroom/call/engine/core/call-page.store';
+import { createFakeMedia } from '@/dev/new-year/fake-media';
+import { emptyHats } from '@/dev/new-year/frame-env';
+import { createWorld } from '@/dev/new-year/world';
 import { describeView, type FrameSnapshot } from '@/dev/new-year/describe';
 import {
   CAST,
@@ -95,4 +100,14 @@ test('the sandbox opens in a dev build and is unknown in production', async () =
       expect(router.resolve(path).matched[0]?.path === path).toBe(dev);
     }
   }
+});
+
+test('a frame opens its room with the summary hidden, as the call engine does, so the tiles keep their size', () => {
+  setActivePinia(createPinia());
+  const [alina] = CAST.map(castScenario);
+  if (!alina) throw new Error('cast');
+  const own = { at: 0, anchor: 0, speed: 1, playing: false, seek: 0 };
+  const env = { scenario: alina, zone: 'moscow' as const, clock: () => own, replayAt: null, hats: emptyHats() };
+  createWorld(env, createFakeMedia()).open();
+  expect(useCallPageStore()).toMatchObject({ screen: 'room', stageSummary: 'hidden' });
 });

@@ -89,7 +89,8 @@ export function createWorld(env: FrameEnv, media: FakeMedia): World {
       voiceConnection: 'connected'
     });
     env.hats = emptyHats();
-    useCallPageStore().screen = 'room';
+    // The call engine hides the summary on start; with its row left in, the tiles shrink without end.
+    useCallPageStore().$patch({ screen: 'room', stageSummary: 'hidden' });
   }
 
   function apply(t: number): void {

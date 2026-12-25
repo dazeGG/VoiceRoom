@@ -3,6 +3,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { Button, Card, SegmentControl, Select, Slider, Switch } from '@voiceroom/ui-kit/components';
+import { createRoom } from '@/api/rooms';
 import FramePreview from './FramePreview.vue';
 import { CALLS, CAST, DEVICES, HATS, JOINS, castScenario, readScenario, viewerOf, type Scenario } from './scenario';
 import { JUMPS, TIMELINE_END, TIMELINE_START, momentAt, momentOf, sliderOf, wallClock, type ClockState } from './time';
@@ -126,12 +127,21 @@ const guest = (view: Scenario['view']): Scenario => ({
   view
 });
 const lobby: Scenario = { ...guest('lobby'), who: 'account' };
-const rooms = 'newyear-test';
+const liveFailed = ref(false);
 // The large frame is seen whole on the owner's screen.
 const viewportHeight = Math.max(500, window.innerHeight - 120);
 
-function openLive(): void {
-  window.open(`/r/${rooms}?newyearMidnight=1`, '_blank', 'noopener');
+async function openLive(): Promise<void> {
+  liveFailed.value = false;
+  // Opened before the request: a browser blocks a window that comes later than the click.
+  const page = window.open('', '_blank');
+  try {
+    const roomId = await createRoom();
+    if (page) page.location.href = `/r/${encodeURIComponent(roomId)}?newyearMidnight=1`;
+  } catch {
+    page?.close();
+    liveFailed.value = true;
+  }
 }
 </script>
 
@@ -268,10 +278,10 @@ function openLive(): void {
     <Card as="section">
       <h2 class="ny-sandbox__heading">Проверить вживую</h2>
       <p>
-        Откройте настоящую комнату на этом стенде с подведёнными часами: <code>/r/{{ rooms }}?newyearMidnight=1</code>.
-        Зайдите в голос: полночь наступит через 15 секунд после входа. Чтобы увидеть себя не одного, откройте тот же
-        адрес во втором окне.
+        Кнопка создаст настоящую комнату на этом стенде с подведёнными часами. Зайдите в голос: полночь наступит через
+        15 секунд после входа. Чтобы увидеть себя не одного, откройте адрес той комнаты во втором окне.
       </p>
+      <p v-if="liveFailed" role="alert">Комната не создалась: проверьте, что сервер стенда запущен.</p>
       <Button variant="outline" @click="openLive">Открыть комнату</Button>
     </Card>
   </main>
