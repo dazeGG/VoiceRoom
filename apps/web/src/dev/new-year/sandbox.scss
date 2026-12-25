@@ -1,0 +1,106 @@
+// The dev-only New Year sandbox. It lays out kit components and the frames.
+.ny-sandbox {
+  display: flex;
+  height: 100dvh;
+  overflow: auto;
+  flex-direction: column;
+  gap: var(--space-16);
+  padding: var(--space-24);
+
+  p {
+    margin: 0;
+  }
+}
+
+.ny-sandbox__header,
+.ny-sandbox__clock,
+.ny-sandbox__big {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  align-items: flex-start;
+}
+
+.ny-sandbox__clock {
+  position: sticky;
+  z-index: 1;
+  top: calc(-1 * var(--space-24));
+  align-items: stretch;
+  background: var(--vr-surface);
+}
+
+.ny-sandbox__heading {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.ny-sandbox__muted {
+  color: var(--vr-text-muted);
+}
+
+.ny-sandbox__row {
+  display: flex;
+  flex-flow: row wrap;
+  gap: var(--space-8);
+  align-items: center;
+}
+
+.ny-sandbox__row--fields {
+  gap: var(--space-16);
+  align-items: flex-end;
+}
+
+.ny-sandbox__field {
+  display: flex;
+  min-width: 13rem;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.ny-sandbox__switch {
+  display: inline-flex;
+  gap: var(--space-8);
+  align-items: center;
+}
+
+.ny-sandbox__now {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ny-sandbox__grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-24);
+  align-items: flex-start;
+}
+
+.ny-sandbox__big > .ny-sandbox__preview {
+  align-self: stretch;
+}
+
+.ny-sandbox__preview {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.ny-sandbox__caption {
+  display: flex;
+  flex-direction: column;
+}
+
+.ny-sandbox__screen {
+  overflow: hidden;
+  border: 1px solid var(--vr-line-strong);
+  border-radius: var(--radius-md);
+}
+
+.ny-sandbox__frame {
+  display: block;
+  border: 0;
+  transform-origin: top left;
+}

@@ -31,8 +31,10 @@ const props = withDefaults(
     autoJoin?: boolean;
     explicitAutoJoin?: boolean;
     settingsOpen?: boolean;
+    /** Takes the place of the call engine: the dev New Year sandbox shows this page over a faked call. */
+    mountClient?: ((root: HTMLElement) => () => void) | undefined;
   }>(),
-  { embeddedRoomId: '', roomId: '', autoJoin: false }
+  { embeddedRoomId: '', roomId: '', autoJoin: false, mountClient: undefined }
 );
 const slots = defineSlots<{ callSettings?: (props: { open: boolean; close: () => void }) => unknown }>();
 
@@ -78,6 +80,11 @@ onMounted(() => {
   // Before the client loads: on a phone it opens the realtime socket only
   // while this page is marked active.
   setRoomRouteActive(true);
+
+  if (props.mountClient && roomRoot.value) {
+    cleanup = props.mountClient(roomRoot.value);
+    return;
+  }
 
   void import('@voiceroom/call/engine/main').then(({ mountRoomClient }) => {
     if (!mountedClient || !roomRoot.value) return;
