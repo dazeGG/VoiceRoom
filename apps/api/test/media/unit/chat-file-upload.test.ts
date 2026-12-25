@@ -45,9 +45,9 @@ function harness(savedBytes = input.bytes) {
     pressureService: { assertAcceptingUploads: async () => fake() },
     quotaService: fake<MediaQuotaService>({ reserve: async () => draft }),
     storage: fake<MediaStorage>({
-      async save(id, variant, _source, options) {
-        assert.deepEqual([id, variant, options?.maxBytes], [ID, 'original', CHAT_FILE_MAX_BYTES]);
-        return { key: `${ID}/original`, bytes: savedBytes };
+      async receive(id, variant, _source, options) {
+        assert.deepEqual([id, variant, options?.maxBytes], [ID, 'original', input.bytes]);
+        return { key: `${ID}/original`, bytes: savedBytes, commit: async () => {}, discard: async () => {} };
       },
       openRead: async () => assert.fail('A chat file must not be inspected'),
       async removeAttachment(id) {

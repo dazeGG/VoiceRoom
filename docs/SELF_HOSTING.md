@@ -156,7 +156,6 @@ The GitHub equivalent of GitLab CI/CD variables is here:
 | `VOICE_ROOM_CURSOR_HMAC_KEYS` | API production | Stable cursor-signing key. A fresh install can use a separate `openssl rand -hex 32` value. |
 | `VAPID_PRIVATE_KEY` | API / Web Push | Private half of a stable VAPID pair. Never publish it or store it in Git. |
 | `RUSTORE_PUSH_SERVICE_TOKEN` | API and notification worker / RuStore Push | Service key of the push-notification project from the RuStore console. Never publish it or store it in Git. |
-| `GITHUB_TOKEN` | API desktop release endpoint, optional | Needed only if you want to raise the GitHub API limit. |
 | `POW_SECRET` | API production/staging, optional | Stable secret for the proof-of-work challenge. If it is unset, one is generated per process and challenges are invalidated on restart. |
 
 **Variables** are not secrets, but they are environment-specific settings:
@@ -229,6 +228,7 @@ The GitHub equivalent of GitLab CI/CD variables is here:
 | `MAX_GUEST_STREAMS_PER_IP` | `8` | Max concurrent guest WebSocket streams per client IP. |
 | `MAX_ROOM_BANS` | `100` | Maximum active bans on a persistent room. |
 | `PLATFORM_ADMIN_USER_IDS` | empty | Comma-separated account ids that are always superadmins of the admin app. A superadmin gives everyone else their roles (moderator, administrator, superadmin) in the «Сотрудники» (Staff) section. Empty, and with no roles granted, nobody can open the admin app, and reports pile up unreviewed. See `docs/LEGAL.md`. |
+| `STAFF_ALERT_USER_IDS` | empty | Comma-separated account ids that get a direct message from VoiceRoom, with the usual notification and push, about each new support message and each «Как прошёл звонок?» (How was the call?) answer. An account is told only about what its staff role lets it read. Empty sends no alerts. |
 | `ADMIN_DOMAIN` | `admin.${DOMAIN}` | Admin app domain (`apps/admin`). It needs an A/AAAA DNS record pointing at this server, as `DOMAIN` does; Caddy obtains the certificate itself. Without the record the main site works, and the admin app simply does not open. The API receives `SITE_ORIGIN` and `ADMIN_ORIGIN` from compose; you do not set them. |
 | `REPORT_RATE_LIMIT` / `REPORT_RATE_WINDOW_MS` | `10` / `60000` | Limit of reports from one account per window. |
 | `CALL_FEEDBACK_RATE_LIMIT` / `CALL_FEEDBACK_RATE_WINDOW_MS` | `5` / `600000` | Limit of «Как прошёл звонок?» (How was the call?) answers from one account (a guest, from one address) per window. |
@@ -247,7 +247,7 @@ The GitHub equivalent of GitLab CI/CD variables is here:
 | `API_METRICS_ALLOWED_REMOTE` | `127.0.0.1` | Caddy allowlist for the public path `/api/metrics`. Set the address or range from which metrics are collected, or the endpoint is closed from outside. Several addresses are separated by a space. |
 | `CANONICAL_HOST` | `voiceroom.ru` | The only host search engines may index. On any other host (a dev stand, your own copy) Caddy adds `X-Robots-Tag: noindex` to every response. The public site (`apps/site`) points canonical addresses at `https://voiceroom.ru`. For your own copy that should be indexed, set your domain here and change `SITE_ORIGIN` in `apps/site/src/site.ts`. |
 | `ANDROID_RELEASE_CERT_SHA256` | empty | SHA-256 fingerprint of the Android app signing key (`AA:BB:…`, 32 bytes, uppercase, separated by colons; hexadecimal digits and colons only, or Caddy will not load the config). From it, Caddy serves `/.well-known/assetlinks.json` for the package `voiceroom.app`, and links `https://<DOMAIN>/r/<id>` open in the app. Empty or an invalid format means 404. On a dev stand, set the debug-key fingerprint: `FA:C6:17:45:DC:09:03:78:6F:B9:ED:E6:2A:96:2B:39:9F:73:48:F0:BB:6F:89:9B:83:32:66:75:91:03:3B:9C`. |
-| `DESKTOP_RELEASE_REPO` | `dazeGG/VoiceRoomDesktop` | Repo for the latest desktop release. |
+| `DESKTOP_RELEASE_URL` | `https://dl.voiceroom.ru/downloads.json` | List of the latest desktop builds. Only files of the same server are offered. |
 | `DESKTOP_RELEASE_CACHE_MS` | `600000` | Cache TTL for desktop release metadata. |
 | `GEOIP_DB_PATH` | empty (host) / `/data/geoip/dbip-city-lite.mmdb` (compose) | Local [DB-IP City Lite](https://db-ip.com) database (CC BY 4.0) for the city and country in the device list. Download it with `node scripts/geoip/fetch-dbip-city-lite.mjs geoip/dbip-city-lite.mmdb` into the deploy directory. Update it once a month. `api` picks up the new file on the next lookup, without a restart. Without the file, the device list is shown without a city. |
 

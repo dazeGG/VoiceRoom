@@ -2,11 +2,11 @@
 import { computed } from 'vue';
 import MetricExplorer from '../../charts/MetricExplorer.vue';
 import { withUnfinishedDay, type ExplorerMetric } from '../../charts/metric-explorer.ts';
-import { formatCount, formatDay, plural } from '../../format.ts';
+import { formatCount, formatDay } from '../../format.ts';
 import { usePeriod, useRefreshStatus } from '../../frame.ts';
 import Notice from '../../Notice.vue';
 import { PRODUCT_PRESETS } from '../../time-range.ts';
-import { BigNumber, EmptyState, PageSection, Stat, Stats } from '../../ui';
+import { EmptyState, PageSection, Stat, Stats } from '../../ui';
 import { endsToday } from '../day-series.ts';
 import { formatSpan, periodWords } from './acquisition-days.ts';
 import { desktopMetrics } from './desktop-metrics.ts';
@@ -87,7 +87,6 @@ const steps = computed(() => {
     : [];
 });
 
-const release = computed(() => data.value?.assetDownloads ?? null);
 const note = computed(() => {
   const own = lifecycle.value;
   if (!own) return '';
@@ -133,16 +132,6 @@ const note = computed(() => {
           Только установки, у которых 30 дней уже прошли. Доли считаются от первого шага и независимы друг от друга, это
           не воронка.
         </p>
-      </PageSection>
-      <PageSection title="Последний релиз">
-        <template v-if="release">
-          <BigNumber :value="release.version" />
-          <p class="admin-acq-release">
-            {{ formatCount(release.count) }} {{ plural(release.count, ['скачивание', 'скачивания', 'скачиваний']) }}
-          </p>
-        </template>
-        <p v-else class="admin-metric-note">Нет данных</p>
-        <p class="admin-metric-note">Счётчик GitHub. Выбранный период на него не влияет.</p>
       </PageSection>
     </div>
     <p v-if="note" class="admin-metric-note">{{ note }}</p>

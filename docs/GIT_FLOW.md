@@ -169,6 +169,16 @@ curl -fsSL https://get.voiceroom.ru | sudo sh -s -- upgrade
 
 ### API updates during calls
 
-The managed API rollout reuses the running LiveKit gate image when the images have equal gate signatures. The first rollout from an unsigned image needs an idle window. When the gate changes, verify zero presence peers. With a matching gate, native voice slots still have to be idle because their short heartbeat belongs to the API. The deploy script checks these metrics before checkout. Explicitly setting `VOICEROOM_GATE_IMAGE` for one deployment overrides automatic selection. An empty override refreshes the gate with the API image.
+People talking in rooms do not hold an API rollout. Their audio goes straight to LiveKit; a new API or gate only makes clients reconnect their signaling. Measured on 2026-12-25 with production images and two Chromium clients on one machine: replacing the gate paused the audio for 0.1–0.2 s, replacing the API for under 0.03 s, and the connection status showed «connecting» for a few seconds. Real networks and native clients were not measured.
+
+Three things do end calls, so `remote-deploy.sh` checks them:
+
+- Native desktop voice (`voice_room_api_native_voice_slots`): its lease needs a heartbeat every five seconds from the API process.
+- Private calls (open rows of `room_rings`): a new API process closes their seats and clients do not return by themselves.
+- A LiveKit container that Compose would replace, because its image or settings changed. That needs zero `voice_room_api_presence_peers`.
+
+Production waits up to 45 minutes for the first two (`DEPLOY_QUIET_WAIT_SECONDS`), before taking any lock or backup, and changes nothing if they do not end. A LiveKit change is refused at once and the checkout is restored.
+
+The rollout still reuses the running gate image when the images have equal gate signatures. Explicitly setting `VOICEROOM_GATE_IMAGE` for one deployment overrides automatic selection. An empty override refreshes the gate with the API image.
 
 On graceful shutdown the API saves display clocks under the private media volume for up to two minutes. Main and widget clients have one minute after startup to rejoin through normal authorization with the same seat. History records separate attendance intervals. Crashes, changes to LiveKit, gate configuration or media assignment, private calls and Meet are outside this handoff.

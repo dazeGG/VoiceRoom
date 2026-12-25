@@ -50,7 +50,7 @@ const adoption = (life: unknown, over = {}) => ({
   from: '2026-12-01',
   to: '2026-12-14',
   siteDownloadClicks: 5,
-  assetDownloads: { version: '2.1.0', count: 53 },
+  assetDownloads: null,
   lifecycle: life,
   ...over
 });
@@ -97,7 +97,7 @@ test('launches, updates and site clicks are one explorer, compared with a fully 
   });
 });
 
-test('the first 30 days are three independent shares of the first, and the last release is the GitHub count', async () => {
+test('the first 30 days are three independent shares of the first', async () => {
   stubDesktop({ body: adoption(lifecycle(currentDays)) }, noLifecycle);
   renderAsStaff(AcquisitionDesktopPage);
   const steps = await screen.findByRole('list', { name: 'Первые 30 дней после установки' });
@@ -106,10 +106,6 @@ test('the first 30 days are three independent shares of the first, and the last 
       .getAllByRole('listitem')
       .map((item) => item.textContent?.replace(/\s+/g, ' ').trim())
   ).toEqual(['10 Установили', '8 80% Вошли в аккаунт', '5 50% Пользовались']);
-  const release = screen.getByRole('region', { name: 'Последний релиз' });
-  expect(within(release).getByText('2.1.0')).toBeTruthy();
-  expect(within(release).getByText('53 скачивания')).toBeTruthy();
-  expect(within(release).getByText('Счётчик GitHub. Выбранный период на него не влияет.')).toBeTruthy();
   // Tracking start, partial and late records are one note.
   expect(screen.getAllByText(/Данные неполные/)).toHaveLength(1);
   expect(screen.getByText(/Учёт идёт с 2 декабря/)).toBeTruthy();
@@ -128,7 +124,7 @@ test('with no mature installations the shares are left out, not divided by zero'
   expect(steps.textContent).not.toMatch(/NaN|Infinity|%/);
 });
 
-test('without a report from the app, downloads and site clicks stay and one calm block explains', async () => {
+test('without a report from the app, the site clicks stay and one calm block explains', async () => {
   stubDesktop({ body: adoption(null) }, noLifecycle, unavailable);
   renderAsStaff(AcquisitionDesktopPage);
   expect(await screen.findByText('Приложение ещё не прислало данных за этот период')).toBeTruthy();
@@ -136,7 +132,6 @@ test('without a report from the app, downloads and site clicks stay and one calm
   const figures = screen.getByRole('list', { name: 'Показатели за период' });
   expect(within(figures).getByText('Нажали «Скачать» на сайте')).toBeTruthy();
   expect(within(figures).getByText('5')).toBeTruthy();
-  expect(screen.getByText('53 скачивания')).toBeTruthy();
   expect(screen.queryByRole('radiogroup')).toBeNull();
   expect(screen.queryByText('Первые 30 дней после установки')).toBeNull();
 });

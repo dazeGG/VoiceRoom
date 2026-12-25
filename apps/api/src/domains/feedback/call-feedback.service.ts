@@ -26,6 +26,8 @@ export interface CallFeedbackServiceDeps {
   staff: StaffCheck;
   /** Each answer's stay, in the order asked (admin-rooms.repository lastStays). */
   stays(asks: readonly StayAsk[]): Promise<(RoomStay | null)[]>;
+  /** An answer was stored. Must not throw; nobody waits for it. */
+  submitted?(answer: { rating: CallFeedbackRating; tags: CallFeedbackTag[]; comment: string }): void;
   now?: () => number;
 }
 
@@ -52,15 +54,19 @@ export function createCallFeedbackService(deps: CallFeedbackServiceDeps) {
 
   async function submit(userId: string | null, body: CallFeedbackBody): Promise<string | undefined> {
     const { guestId, ...call } = body.call;
+    const answer = {
+      rating: body.rating,
+      tags: tagsOfRating(body.rating, body.tags),
+      comment: cleanText(body.comment ?? '', CALL_FEEDBACK_COMMENT_MAX_LENGTH, true)
+    };
     const saved = await deps.repository().insert({
       userId,
       guestId: userId ? null : normalizeGuestId(guestId) || null,
-      rating: body.rating,
-      tags: tagsOfRating(body.rating, body.tags),
-      comment: cleanText(body.comment ?? '', CALL_FEEDBACK_COMMENT_MAX_LENGTH, true),
+      ...answer,
       call: { ...call, roomId: cleanText(call.roomId, 64, false) }
     });
     if (!saved) throw new DomainError('room_not_found', 404, 'Room not found');
+    deps.submitted?.(answer);
     return body.rating === 'bad' ? saved : undefined;
   }
 

@@ -1088,7 +1088,6 @@ export const english = {
   Выключен: 'Off',
   'В Push-to-talk микрофон открыт, пока вы удерживаете назначенную клавишу.':
     'In Push-to-talk, the microphone is open as long as you hold down the assigned key.',
-  'Не удалось получить релиз — откроем страницу загрузок.': 'Failed to receive the release - open the downloads page.',
   'Что нового в VoiceRoom ·': "What's new in VoiceRoom ·",
   из: 'from',
   Пропустить: 'Skip',
@@ -1838,7 +1837,6 @@ export const english = {
   'Проверьте подключение к серверу и повторите попытку. Мы не будем открывать комнату как гостевую, пока проверка не пройдет.':
     'Check your connection to the server and try again. We will not open the room as a guest room until the inspection has passed.',
   'Получаем последний релиз…': 'Getting the latest release...',
-  'Не удалось получить релиз — откройте страницу загрузок.': 'Failed to get the release - open the downloads page.',
   '~{p0} МБ': '~{p0} MB',
   'Устройство недоступно': 'Device unavailable',
   'Не удалось загрузить старые сообщения': 'Failed to load old messages',
@@ -3426,8 +3424,6 @@ export const french: Record<MessageKey, string> = {
   Выключен: 'Désactivé',
   'В Push-to-talk микрофон открыт, пока вы удерживаете назначенную клавишу.':
     'En Push-to-talk, le microphone est ouvert tant que vous maintenez enfoncée la touche attribuée.',
-  'Не удалось получить релиз — откроем страницу загрузок.':
-    'Échec de la réception de la version - ouvrez la page de téléchargement.',
   'Что нового в VoiceRoom ·': 'Quoi de neuf dans VoiceRoom ·',
   из: 'de',
   Пропустить: 'Sauter',
@@ -4191,8 +4187,6 @@ export const french: Record<MessageKey, string> = {
   'Проверьте подключение к серверу и повторите попытку. Мы не будем открывать комнату как гостевую, пока проверка не пройдет.':
     "Vérifiez votre connexion au serveur et réessayez. Nous n'ouvrirons pas le salon en tant que salon d'amis tant que l'inspection n'est pas passée.",
   'Получаем последний релиз…': 'Obtention de la dernière version...',
-  'Не удалось получить релиз — откройте страницу загрузок.':
-    "Échec de l'obtention de la version - ouvrez la page de téléchargement.",
   '~{p0} МБ': '~{p0} Mo',
   'Устройство недоступно': 'Appareil indisponible',
   'Не удалось загрузить старые сообщения': 'Échec du chargement des anciens messages',

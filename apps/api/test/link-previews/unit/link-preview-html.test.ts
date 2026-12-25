@@ -63,3 +63,33 @@ test('pages in windows-1251 are decoded from the header or the meta tag', () => 
     '<title>ok</title>'
   );
 });
+
+test('a crafted page is parsed in linear time, so one link cannot stall the API', () => {
+  const size = 256 * 1024;
+  const pages = {
+    'an unclosed run of meta tags': '<meta '.repeat(size / 6),
+    'an unclosed run of titles': '<title>'.repeat(size / 7),
+    'a meta tag full of spaces': `<meta${' '.repeat(size - 7)}x>`,
+    'attribute names without values': `<meta ${'a '.repeat(size / 2 - 4)}>`,
+    'unclosed quotes': `<meta ${`a="b='`.repeat(size / 6 - 2)}>`,
+    'unfinished entities': `<title>${'&a'.repeat(size / 2 - 8)}</title>`
+  };
+  for (const [name, page] of Object.entries(pages)) {
+    const started = performance.now();
+    extractLinkPreviewMetadata(page, 'https://example.com/');
+    decodeHtmlBody(Buffer.from(page), 'text/html');
+    const took = performance.now() - started;
+    assert.ok(took < 1000, `${name} took ${Math.round(took)} ms`);
+  }
+});
+
+test('self-closing and unusually spaced tags are still read', () => {
+  const html = `<head><META
+    property="og:title" content="a > b" / >
+    <meta property=og:site_name content=Site/>
+    <title lang="ru">Заголовок</title
+    ></head>`;
+  const { siteName } = extractLinkPreviewMetadata(html);
+  assert.equal(siteName, 'Site');
+  assert.equal(extractLinkPreviewMetadata('<title lang="ru">Заголовок</title >').title, 'Заголовок');
+});

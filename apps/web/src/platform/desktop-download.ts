@@ -1,18 +1,5 @@
 import { fetchDesktopRelease, type DesktopRelease } from '@/api/desktop';
-import { RELEASES_URL, detectDesktopBuildId, type DesktopBuildId } from './desktop-builds';
-
-const RELEASE_DOWNLOAD_PREFIX = `${new URL(RELEASES_URL).pathname.replace(/\/releases\/latest$/, '')}/releases/download/`;
-
-export function isDesktopReleaseAssetUrl(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return (
-      url.protocol === 'https:' && url.hostname === 'github.com' && url.pathname.startsWith(RELEASE_DOWNLOAD_PREFIX)
-    );
-  } catch {
-    return false;
-  }
-}
+import { DESKTOP_BUILDS, DOWNLOADS_ORIGIN, detectDesktopBuildId, type DesktopBuildId } from './desktop-builds';
 
 export function triggerDesktopDownload(url: string): void {
   const link = document.createElement('a');
@@ -23,19 +10,25 @@ export function triggerDesktopDownload(url: string): void {
   link.remove();
 }
 
+function isOurs(value: string): boolean {
+  try {
+    return new URL(value).origin === DOWNLOADS_ORIGIN;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Downloads one desktop build from the latest release, or opens the releases
- * page when the API could not return the release or has no asset for it.
+ * Downloads one desktop build: the file of the latest release, or the address
+ * of the latest build when the API could not return the release or its file.
  */
 export function startDesktopBuildDownload(release: DesktopRelease | null, buildId: DesktopBuildId): void {
-  const asset = release?.assets[buildId] ?? null;
-  // An installer the user will run: follow only GitHub's release-download path
-  // of the desktop repository, whatever the API answered.
-  if (asset && isDesktopReleaseAssetUrl(asset.url)) {
-    triggerDesktopDownload(asset.url);
-  } else {
-    window.open(RELEASES_URL, '_blank', 'noopener');
-  }
+  const asset = release?.assets[buildId];
+  // An installer the user will run: follow only our download server, whatever
+  // the API answered.
+  const latest = DESKTOP_BUILDS.find((build) => build.id === buildId)?.latestUrl;
+  const url = asset && isOurs(asset.url) ? asset.url : latest;
+  if (url) triggerDesktopDownload(url);
 }
 
 /**
