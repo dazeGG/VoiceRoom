@@ -41,8 +41,10 @@ export const GREETING_MS = 7_000;
 export const HAT_WAIT_MS = 2 * 60_000;
 /** After the pointer or focus leaves a greeting that was due to go, it stays this much longer. */
 const RELEASE_GRACE_MS = 2_000;
-/** A phone on its side has no height for the scene. */
-const SHORT_SCREEN = '(max-height: 480px)';
+/** A pointer that merely rests on the card must not keep the tiles covered: past this the greeting folds anyway. */
+export const HOLD_LIMIT_MS = 15_000;
+/** A small phone or a low window has no height for the scene; on a desktop the top bar and the dock take more of it. */
+const SHORT_SCREEN = '(max-height: 580px), (min-width: 768px) and (max-height: 640px)';
 /** Everyone in a zone shares one midnight: each browser fetches the goat at its own moment, 1 to 10 minutes before. */
 const PRELOAD_MS = 60_000 + Math.random() * 9 * 60_000;
 /** The grant is announced once; whoever missed it asks for the hats again at these moments of the wait. */
@@ -86,6 +88,7 @@ export const useMidnightStore = defineStore('midnight', () => {
   let preloaded = false;
   let greetingFrom = 0;
   let greetingEnds = 0;
+  let greetingLatest = 0;
   let bannerEnds = 0;
   let hatDeadline = 0;
   let hatChecks: number[] = [];
@@ -218,6 +221,7 @@ export const useMidnightStore = defineStore('midnight', () => {
     }
     greetingFrom = target.value;
     greetingEnds = target.value + GREETING_MS;
+    greetingLatest = greetingEnds + HOLD_LIMIT_MS;
     phase.value = 'greeting';
   }
 
@@ -236,6 +240,7 @@ export const useMidnightStore = defineStore('midnight', () => {
       reason.value = 'day';
       greetingFrom = at;
       greetingEnds = at + GREETING_MS;
+      greetingLatest = greetingEnds + HOLD_LIMIT_MS;
       phase.value = 'greeting';
     }
   }
@@ -310,9 +315,10 @@ export const useMidnightStore = defineStore('midnight', () => {
         wake.push(hatDeadline, ...hatChecks);
       }
     }
-    if (phase.value === 'greeting' && !held) {
-      if (at >= greetingEnds) toBanner(at);
-      else wake.push(greetingEnds);
+    if (phase.value === 'greeting') {
+      const ends = held ? greetingLatest : greetingEnds;
+      if (at >= ends) toBanner(at);
+      else wake.push(ends);
     }
     if (phase.value === 'banner') {
       // Put on here or on another device: nothing is left to offer.
@@ -320,7 +326,7 @@ export const useMidnightStore = defineStore('midnight', () => {
       else wake.push(bannerEnds);
     }
     if (phase.value === 'idle' && !armed) arriveLate(at);
-    if (phase.value === 'greeting' && !held) wake.push(greetingEnds);
+    if (phase.value === 'greeting') wake.push(held ? greetingLatest : greetingEnds);
     if (phase.value === 'banner') wake.push(bannerEnds);
     const day = newYearMidnight() + NEW_YEAR_NIGHT_MS;
     if (at < day) wake.push(day);
@@ -365,7 +371,8 @@ export const useMidnightStore = defineStore('midnight', () => {
     if (held === on) return;
     held = on;
     if (!on && phase.value === 'greeting') {
-      greetingEnds = Math.max(greetingEnds, seasonNow().getTime() + RELEASE_GRACE_MS);
+      const released = Math.max(greetingEnds, seasonNow().getTime() + RELEASE_GRACE_MS);
+      greetingEnds = Math.min(released, greetingLatest);
     }
     sync();
   }

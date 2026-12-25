@@ -3,8 +3,9 @@
 
 import { fireEvent, render, screen } from '@testing-library/vue';
 import { createPinia, setActivePinia } from 'pinia';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { defineComponent, h, nextTick, onBeforeUnmount, onMounted } from 'vue';
+import { setRoomEmbedded } from '@voiceroom/call/engine/core/embed';
 import { state as roomClientState } from '@voiceroom/call/engine/core/room-runtime.store';
 import type { Participant } from '@voiceroom/call/engine/core/types';
 import { createInitialRoomState } from '@voiceroom/call/engine/model/room-state';
@@ -16,7 +17,7 @@ import { useMyHatsStore } from '@/entities/hats/my-hats.store';
 import MidnightBanner from '@/features/room/components/MidnightBanner.vue';
 import MidnightScene from '@/features/room/new-year/MidnightScene.vue';
 import NewYearTimer from '@/features/room/new-year/NewYearTimer.vue';
-import { MET_STORAGE_KEY, useMidnightStore } from '@/features/room/new-year/midnight.store';
+import { GREETING_MS, HOLD_LIMIT_MS, MET_STORAGE_KEY, useMidnightStore } from '@/features/room/new-year/midnight.store';
 import { useMobileCallUiStore } from '@/features/room/mobile-call-ui.store';
 import { useRoomUiStore } from '@/features/room/room-ui.store';
 import { useAppearanceStore } from '@/shared/appearance/appearance.store';
@@ -228,7 +229,7 @@ test('a pointer on the card holds the greeting; the close button folds it at onc
   const card = screen.getByText('Шапка «Новогодняя ночь» — ваша').closest('.midnight-card');
   if (!card) throw new Error('no card');
   await fireEvent.pointerEnter(card);
-  await pass(minute);
+  await pass(15 * second);
   expect(scene()).toBeTruthy();
   await fireEvent.pointerLeave(card);
   await pass(1999);
@@ -238,6 +239,56 @@ test('a pointer on the card holds the greeting; the close button folds it at onc
   expect(midnight.phase).toBe('banner');
   await fireEvent.click(screen.getByRole('button', { name: 'Закрыть' }));
   expect(midnight.phase).toBe('idle');
+});
+
+test('a pointer resting on the card does not keep the tiles covered for good', async () => {
+  join();
+  const { midnight } = await mount({ at: before(second), hats: hatsOf({ earned: ['midnight'] }) });
+  await pass(second);
+  const card = screen.getByText('Шапка «Новогодняя ночь» — ваша').closest('.midnight-card');
+  if (!card) throw new Error('no card');
+  await fireEvent.pointerEnter(card);
+  await pass(GREETING_MS + HOLD_LIMIT_MS - 1);
+  expect(scene()).toBeTruthy();
+  await pass(1);
+  expect(scene()).toBeNull();
+  expect(midnight.phase).toBe('banner');
+});
+
+test('putting the hat on from the keyboard lets the greeting go, without a focusout from the browser', async () => {
+  join();
+  const { midnight, myHats } = await mount({ at: before(second), hats: hatsOf({ earned: ['midnight'] }) });
+  await pass(second);
+  vi.spyOn(myHats, 'wear').mockImplementation((hat) => {
+    myHats.hats = hatsOf({ earned: ['midnight'], worn: hat });
+    return Promise.resolve(true);
+  });
+  const wear = screen.getByRole('button', { name: 'Надеть шапку' });
+  wear.addEventListener('focusout', (event) => event.stopPropagation());
+  wear.focus();
+  await fireEvent.click(wear);
+  await pass(GREETING_MS);
+  expect(scene()).toBeNull();
+  expect(midnight.phase).toBe('idle');
+});
+
+test('a card that goes away under the pointer stops holding the greeting', async () => {
+  join();
+  const { midnight, myHats } = await mount({ at: before(second), hats: hatsOf({ earned: ['midnight'] }) });
+  await pass(second);
+  const card = screen.getByText('Шапка «Новогодняя ночь» — ваша').closest('.midnight-card');
+  if (!card) throw new Error('no card');
+  await fireEvent.pointerEnter(card);
+  // An embedded room offers a guest no hat, so signing out there removes the card.
+  setRoomEmbedded(true);
+  onTestFinished(() => setRoomEmbedded(false));
+  useSessionStore().user = null;
+  myHats.hats = null;
+  await nextTick();
+  expect(midnight.hat).toBe('none');
+  expect(card.isConnected).toBe(false);
+  await pass(GREETING_MS + 2 * second);
+  expect(scene()).toBeNull();
 });
 
 test('closing the countdown skips the scene and leaves the banner for 00:00', async () => {

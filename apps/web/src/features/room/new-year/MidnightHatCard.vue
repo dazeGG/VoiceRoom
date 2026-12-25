@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watchEffect } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watchEffect } from 'vue';
 import { Avatar, Button, Callout } from '@voiceroom/ui-kit/components';
 import { getAvatarPresentation } from '@voiceroom/ui/avatar-presentation';
 import { state as roomClientState } from '@voiceroom/call/engine/core/room-runtime.store';
@@ -45,6 +45,9 @@ async function wear(): Promise<void> {
   saving.value = true;
   await midnight.wear();
   saving.value = false;
+  // Firefox sends no focusout when the focused button is removed.
+  await nextTick();
+  focus.value = root.value?.contains(document.activeElement) ?? false;
 }
 
 function register(): void {
@@ -52,10 +55,13 @@ function register(): void {
   tryOn.startRegistration();
 }
 
-// A pointer or the focus inside the card keeps the greeting from folding away.
+// A pointer or the focus inside the card keeps the greeting from folding away for a while.
+const root = useTemplateRef<HTMLElement>('root');
 const pointer = ref(false);
 const focus = ref(false);
 watchEffect(() => midnight.hold(pointer.value || focus.value));
+// Removed under a resting pointer, the card gets no pointerleave.
+onBeforeUnmount(() => midnight.hold(false));
 
 function leaveFocus(event: FocusEvent): void {
   const card = event.currentTarget;
@@ -66,6 +72,7 @@ function leaveFocus(event: FocusEvent): void {
 
 <template>
   <div
+    ref="root"
     :class="['midnight-card', `midnight-card--${placement}`]"
     @pointerenter="pointer = true"
     @pointerleave="pointer = false"

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { RoomStage } from '@voiceroom/call/views';
-import { computed, watchEffect } from 'vue';
+import { computed, watch, watchEffect } from 'vue';
 import { useSessionStore } from '@/features/auth/session.store';
 import { state as roomClientState } from '@voiceroom/call/engine/core/room-runtime.store';
 import { useCallPageStore } from '@voiceroom/call/engine/core/call-page.store';
@@ -10,6 +10,7 @@ import { usePortraitCallLayout } from '../mobile-call-layout';
 import { useMobileCallUiStore } from '../mobile-call-ui.store';
 import MidnightScene from '../new-year/MidnightScene.vue';
 import { useMidnightStore } from '../new-year/midnight.store';
+import { useParticipantContextUiStore } from '../participant-context-ui.store';
 import { useDockAutoHide } from '../use-dock-auto-hide';
 import { useParticipantsUiStore } from '@voiceroom/call/engine/core/participants-ui.store';
 import RoomChat from './RoomChat.vue';
@@ -27,6 +28,14 @@ const mobileCallActive = computed(() => mobileCallUi.isMobileCallActive());
 const portrait = usePortraitCallLayout();
 const screenSource = useScreenSourceUiStore();
 const midnight = useMidnightStore();
+const participantMenu = useParticipantContextUiStore();
+// The greeting takes the tiles away with their menu: left open, it would come back later and take the focus.
+watch(
+  () => midnight.sceneActive,
+  (active) => {
+    if (active) participantMenu.closeParticipantContextMenu('', false);
+  }
+);
 const canAutoHideDock = useDockAutoHide(() => !session.user);
 const dockAutoHides = computed(
   () =>
