@@ -1,6 +1,7 @@
 // The client sets the pace of an upload body, so receiving it must not hold a database connection.
 
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,19 +25,22 @@ async function harness(t: TestContext, options: { uploadTimeoutMs?: number; lock
   const locks = { taken: 0 };
   let queue: Promise<unknown> = Promise.resolve();
   const failed: unknown[] = [];
-  let row: Attachment = attachment({
-    id: ID,
-    context: 'dm',
-    state: 'pending',
-    internalState: 'uploading',
-    reservedBytes: 100,
-    metadata: { kind: 'file' }
-  });
+  const rows = new Map<string, Attachment>();
+  const slot = (id: string) =>
+    rows.get(id) ??
+    attachment({
+      id,
+      context: 'dm',
+      state: 'pending',
+      internalState: 'uploading',
+      reservedBytes: 100,
+      metadata: { kind: 'file' }
+    });
+  let accepted = 0;
   const { uploadTimeoutMs } = options;
   const service = createMediaService({
     attachmentRepository: fake<AttachmentRepository>({
-      // Whoever asks owns the slot: the limits are what is tested.
-      findById: async () => row,
+      findById: async (id) => slot(id),
       async withAttachmentLock(_id, operation) {
         options.lock?.();
         locks.taken += 1;
@@ -44,14 +48,15 @@ async function harness(t: TestContext, options: { uploadTimeoutMs?: number; lock
         queue = run.catch(() => {});
         return run;
       },
-      async markFileReady(_id, { bytes }) {
-        row = attachment({ ...row, state: 'ready', internalState: 'ready', originalBytes: bytes });
-        return row;
+      async markFileReady(id, { bytes }) {
+        accepted += 1;
+        rows.set(id, attachment({ ...slot(id), state: 'ready', internalState: 'ready', originalBytes: bytes }));
+        return slot(id);
       },
-      async markFailed(_id, code) {
+      async markFailed(id, code) {
         failed.push(code);
-        row = attachment({ ...row, state: 'failed', internalState: 'failed' });
-        return row;
+        rows.set(id, attachment({ ...slot(id), state: 'failed', internalState: 'failed' }));
+        return slot(id);
       }
     }),
     jobRepository: fake<MediaJobRepository>(),
@@ -60,10 +65,17 @@ async function harness(t: TestContext, options: { uploadTimeoutMs?: number; lock
     storage,
     ...(uploadTimeoutMs !== undefined && { uploadTimeoutMs })
   });
-  const upload = (stream: PassThrough, ownerId = 'owner') =>
-    service.upload({ id: ID, ownerId, stream, originalName: 'a.bin' });
+  const upload = (stream: PassThrough, ownerId = 'owner', id = ID) =>
+    service.upload({ id, ownerId, stream, originalName: 'a.bin' });
+  /** Opens a body that stays open, of a slot of its own. */
+  const start = (ownerId: string) => {
+    const body = new PassThrough();
+    const id = crypto.randomUUID();
+    rows.set(id, { ...slot(id), ownerId });
+    return { body, result: upload(body, ownerId, id) };
+  };
   const files = () => fs.promises.readdir(path.join(root, ID)).catch(() => []);
-  return { upload, locks, failed, files };
+  return { upload, start, locks, failed, files, accepted: () => accepted };
 }
 
 test('a body that is still arriving takes no lock and no connection', async (t) => {
@@ -82,6 +94,8 @@ test('a body that is still arriving takes no lock and no connection', async (t) 
 test('a stalled body is dropped after the time limit and its slot fails', async (t) => {
   const { upload, failed, files } = await harness(t, { uploadTimeoutMs: 30 });
   const body = new PassThrough();
+  // The limit may pass before anything reads the body.
+  body.on('error', () => {});
   body.write('stalled');
   await assert.rejects(upload(body), { code: 'media_error', statusCode: 408 });
   assert.equal(body.destroyed, true);
@@ -105,17 +119,49 @@ test('an upload that breaks off does not harm the one accepted meanwhile', async
   assert.deepEqual(await files(), ['original']);
 });
 
-test('one account receives a limited number of bodies at once', async (t) => {
-  const { upload } = await harness(t);
-  const bodies = Array.from({ length: 16 }, () => new PassThrough());
-  const open = Promise.allSettled(bodies.map((body) => upload(body)));
+const refused = { code: 'upload_rate_limited', statusCode: 429 };
+
+test('one account receives a limited number of bodies at once and gets every place back', async (t) => {
+  const { start } = await harness(t);
+  for (let round = 0; round < 3; round += 1) {
+    const open = Array.from({ length: 16 }, () => start('owner'));
+    await tick();
+    await assert.rejects(start('owner').result, refused);
+    for (const { body } of open) body.end('done');
+    for (const { result } of open) assert.equal((await result)?.state, 'ready');
+  }
+});
+
+test('a few accounts cannot take every place, and all of them together have a limit', async (t) => {
+  const { start } = await harness(t);
+  const open = ['first', 'second'].flatMap((owner) => Array.from({ length: 16 }, () => start(owner)));
   await tick();
-  await assert.rejects(upload(new PassThrough()), { code: 'upload_rate_limited', statusCode: 429 });
+  for (let account = 0; account < 16; account += 1) {
+    open.push(start(`other-${account}`), start(`other-${account}`));
+    await tick();
+    if (account === 0) await assert.rejects(start('other-0').result, refused);
+  }
+  assert.equal(open.length, 64);
+  await assert.rejects(start('late').result, refused);
+  for (const { body } of open) body.end('done');
+  await Promise.all(open.map(({ result }) => result));
+  const late = start('late');
+  late.body.end('done');
+  assert.equal((await late.result)?.state, 'ready');
+});
+
+test('of two bodies for one attachment only the first is accepted', async (t) => {
+  const { upload, accepted, files } = await harness(t);
+  const bodies = [new PassThrough(), new PassThrough()];
+  const results = bodies.map((body) => upload(body));
+  await tick();
   for (const body of bodies) body.end('done');
-  assert.ok((await open).every(({ status }) => status === 'fulfilled'));
-  const next = new PassThrough();
-  next.end('again');
-  assert.equal((await upload(next))?.state, 'ready');
+  assert.deepEqual(
+    (await Promise.all(results)).map((result) => result?.state),
+    ['ready', 'ready']
+  );
+  assert.equal(accepted(), 1);
+  assert.deepEqual(await files(), ['original']);
 });
 
 test('a body is cut at its reserved size, not at the largest allowed one', async (t) => {

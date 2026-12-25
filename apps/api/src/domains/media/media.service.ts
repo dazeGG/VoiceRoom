@@ -41,6 +41,9 @@ type UploadStream = ByteChunks & { resume?: () => unknown; destroy?: (error?: Er
 // largest bodies together stay under the disk space that uploads must leave free.
 const MAX_RECEIVING_PER_OWNER = 16;
 const MAX_RECEIVING = 64;
+// Past half of the total each account is left with two, so that a few cannot take every place.
+const BUSY_RECEIVING = 32;
+const MAX_RECEIVING_PER_OWNER_WHEN_BUSY = 2;
 const UPLOAD_TIMEOUT_MS = 30 * 60 * 1000;
 
 export type PublicAttachment = Readonly<AttachmentDraft>;
@@ -240,7 +243,8 @@ function createMediaService({
 
   async function receiveBody(attachment: Attachment, ownerId: string, body: UploadStream): Promise<ReceivedMedia> {
     const active = receiving.get(ownerId) ?? 0;
-    if (active >= MAX_RECEIVING_PER_OWNER || receivingTotal >= MAX_RECEIVING) {
+    const allowed = receivingTotal >= BUSY_RECEIVING ? MAX_RECEIVING_PER_OWNER_WHEN_BUSY : MAX_RECEIVING_PER_OWNER;
+    if (active >= allowed || receivingTotal >= MAX_RECEIVING) {
       body.resume?.();
       throw new DomainError('upload_rate_limited', 429, 'Too many uploads at once');
     }
