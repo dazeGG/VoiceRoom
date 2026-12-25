@@ -72,7 +72,7 @@ let uninstallMidnight: (() => void) | undefined;
 
 onMounted(() => {
   uninstallGuestTryOn = guestTryOn.install();
-  uninstallMidnight = midnight.install();
+  uninstallMidnight = midnight.install(() => !roomRoot.value?.closest('[hidden]'));
   const policy = applyDesktopBoundaryToDocument();
   if (!policy.roomClientAllowed) return;
 

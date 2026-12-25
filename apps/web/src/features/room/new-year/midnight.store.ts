@@ -43,7 +43,10 @@ export const HAT_WAIT_MS = 2 * 60_000;
 const RELEASE_GRACE_MS = 2_000;
 /** A phone on its side has no height for the scene. */
 const SHORT_SCREEN = '(max-height: 480px)';
-const PRELOAD_MS = 2 * 60_000;
+/** Everyone in a zone shares one midnight: each browser fetches the goat at its own moment, 1 to 10 minutes before. */
+const PRELOAD_MS = 60_000 + Math.random() * 9 * 60_000;
+/** The grant is announced once; whoever missed it asks for the hats again at these moments of the wait. */
+const HAT_REFRESH_MS = [70_000, 100_000].map((delay) => delay + Math.random() * 10_000);
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
 /** More people than this and the row is cut, so whoever speaks goes first. */
@@ -85,6 +88,9 @@ export const useMidnightStore = defineStore('midnight', () => {
   let greetingEnds = 0;
   let bannerEnds = 0;
   let hatDeadline = 0;
+  let hatChecks: number[] = [];
+  /** The room page is on screen: in the lobby it stays mounted, but nobody sees it. */
+  let isShown = (): boolean => true;
 
   const guest = computed(() => session.loaded && !session.user);
   const worn = computed(() => myHats.hats?.worn === 'midnight');
@@ -204,7 +210,8 @@ export const useMidnightStore = defineStore('midnight', () => {
     celebrated.value = true;
     reason.value = 'midnight';
     hatDeadline = at + HAT_WAIT_MS;
-    writeStorage(MET_STORAGE_KEY, String(target.value));
+    hatChecks = HAT_REFRESH_MS.map((delay) => at + delay);
+    if (isShown()) writeStorage(MET_STORAGE_KEY, String(target.value));
     if (skipScene || at >= target.value + GREETING_MS) {
       toBanner(at);
       return;
@@ -292,10 +299,16 @@ export const useMidnightStore = defineStore('midnight', () => {
 
     if (celebrated.value && hatState.value === 'waiting') {
       if (at >= hatDeadline) {
+        // Not marked as seen: a hat that arrives later still gets its banner on the next visit.
         hatExpired.value = true;
-        markHatSeen();
         if (phase.value === 'banner') phase.value = 'idle';
-      } else wake.push(hatDeadline);
+      } else {
+        if (hatChecks.some((moment) => moment <= at)) {
+          hatChecks = hatChecks.filter((moment) => moment > at);
+          void myHats.refresh();
+        }
+        wake.push(hatDeadline, ...hatChecks);
+      }
     }
     if (phase.value === 'greeting' && !held) {
       if (at >= greetingEnds) toBanner(at);
@@ -314,7 +327,7 @@ export const useMidnightStore = defineStore('midnight', () => {
 
     // The card is on screen with the hat in it.
     const visible = phase.value === 'banner' || (phase.value === 'greeting' && layout.value === 'scene');
-    if (visible && hatState.value === 'ready') markHatSeen();
+    if (visible && isShown() && hatState.value === 'ready') markHatSeen();
     return wake;
   }
 
@@ -363,7 +376,8 @@ export const useMidnightStore = defineStore('midnight', () => {
     sync();
   }
 
-  function install(): () => void {
+  function install(shown: () => boolean = () => true): () => void {
+    isShown = shown;
     const media = (query: string) => (typeof matchMedia === 'function' ? matchMedia(query) : null);
     const motion = media('(prefers-reduced-motion: reduce)');
     const height = media(SHORT_SCREEN);

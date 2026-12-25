@@ -16,7 +16,7 @@ import { useMyHatsStore } from '@/entities/hats/my-hats.store';
 import MidnightBanner from '@/features/room/components/MidnightBanner.vue';
 import MidnightScene from '@/features/room/new-year/MidnightScene.vue';
 import NewYearTimer from '@/features/room/new-year/NewYearTimer.vue';
-import { useMidnightStore } from '@/features/room/new-year/midnight.store';
+import { MET_STORAGE_KEY, useMidnightStore } from '@/features/room/new-year/midnight.store';
 import { useMobileCallUiStore } from '@/features/room/mobile-call-ui.store';
 import { useRoomUiStore } from '@/features/room/room-ui.store';
 import { useAppearanceStore } from '@/shared/appearance/appearance.store';
@@ -93,10 +93,11 @@ function hatsOf(overrides: Partial<MyHats> = {}): MyHats {
 }
 
 const Harness = defineComponent({
-  setup() {
+  props: { shown: { type: Boolean, default: true } },
+  setup(props) {
     const midnight = useMidnightStore();
     let uninstall: (() => void) | undefined;
-    onMounted(() => (uninstall = midnight.install()));
+    onMounted(() => (uninstall = midnight.install(() => props.shown)));
     onBeforeUnmount(() => uninstall?.());
     return () => [
       h(NewYearTimer, { variant: 'topbar' }),
@@ -106,7 +107,7 @@ const Harness = defineComponent({
   }
 });
 
-async function mount(options: { at: Date; guest?: boolean; hats?: MyHats }) {
+async function mount(options: { at: Date; guest?: boolean; hats?: MyHats; shown?: boolean }) {
   vi.setSystemTime(options.at);
   const pinia = createPinia();
   setActivePinia(pinia);
@@ -115,7 +116,7 @@ async function mount(options: { at: Date; guest?: boolean; hats?: MyHats }) {
   if (!options.guest) session.user = authUser({ id: 'me' });
   const myHats = useMyHatsStore();
   if (!options.guest) myHats.hats = options.hats ?? hatsOf();
-  const view = render(Harness, { global: { plugins: [pinia] } });
+  const view = render(Harness, { props: { shown: options.shown ?? true }, global: { plugins: [pinia] } });
   await nextTick();
   return { view, midnight: useMidnightStore(), myHats };
 }
@@ -385,6 +386,29 @@ test('a hat that does not arrive in two minutes takes the card and the banner aw
   await pass(1);
   expect(button('Получаем…')).toBeNull();
   expect(midnight.phase).toBe('idle');
+});
+
+test('a hat whose event was missed is asked for again and still arrives', async () => {
+  join();
+  const { myHats } = await mount({ at: before(second) });
+  const answer = { ok: true, hats: hatsOf({ earned: ['midnight'] }) };
+  const fetched = vi.fn(() => Promise.resolve(new Response(JSON.stringify(answer))));
+  vi.stubGlobal('fetch', fetched);
+  await pass(second + 60 * second);
+  expect(fetched).not.toHaveBeenCalled();
+  expect(button('Получаем…')).toBeTruthy();
+  await pass(21 * second);
+  expect(fetched).toHaveBeenCalledOnce();
+  expect(myHats.hats?.earned).toContain('midnight');
+  expect(button('Надеть шапку')).toBeTruthy();
+});
+
+test('a greeting nobody could see behind the lobby is not remembered as met', async () => {
+  join();
+  const { midnight } = await mount({ at: before(minute), shown: false });
+  await pass(minute + second);
+  expect(midnight.phase).toBe('greeting');
+  expect(localStorage.getItem(MET_STORAGE_KEY)).toBeNull();
 });
 
 test('joining later on the night brings the banner once per account, a reload included', async () => {
