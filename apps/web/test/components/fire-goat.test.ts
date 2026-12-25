@@ -9,7 +9,8 @@ const play = vi.fn(() => Promise.reject(new Error('no video')));
 
 beforeEach(() => {
   vi.useFakeTimers();
-  play.mockClear();
+  play.mockReset();
+  play.mockImplementation(() => Promise.reject(new Error('no video')));
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(play);
 });
 
@@ -35,5 +36,16 @@ test('a video that fails to load leaves 2026 until the cue, then shows 2027', as
 test('a video that fails with no moment to wait for shows 2027 at once', async () => {
   const { container } = render(FireGoat);
   await vi.advanceTimersByTimeAsync(0);
+  expect(picture(container)).toContain('goat-2027');
+});
+
+test('a video still loading at the cue gives way to 2027', async () => {
+  play.mockImplementation(() => new Promise<never>(() => {}));
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  const start = Date.now();
+  const { container } = render(FireGoat, { props: { offset: () => (Date.now() - start) / 1000 } });
+  await vi.advanceTimersByTimeAsync(GOAT_CUE_SECONDS * 1000 - 100);
+  expect(picture(container)).toContain('goat-2026');
+  await vi.advanceTimersByTimeAsync(101);
   expect(picture(container)).toContain('goat-2027');
 });

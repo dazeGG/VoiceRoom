@@ -105,7 +105,8 @@ const snow = computed(() => appearance.festiveDecor && !midnight.still);
             <h2 class="midnight-scene__title">{{ t('С Новым годом') }}</h2>
             <p class="midnight-scene__text">{{ midnight.text }}</p>
           </div>
-          <MidnightHatCard v-if="midnight.hat !== 'none'" placement="scene" :large="narrow" />
+          <!-- Not a tap on the scene: on a phone that shows the dock, right under a finger about to tap again. -->
+          <MidnightHatCard v-if="midnight.hat !== 'none'" placement="scene" :large="narrow" @click.stop />
         </template>
       </div>
     </div>

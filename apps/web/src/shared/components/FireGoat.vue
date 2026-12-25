@@ -62,6 +62,13 @@ function playIntro(at: number): void {
     // Taking the video away rejects too; whatever replaced it has its own picture.
     if (intro.value === element) showStill();
   });
+  // Still loading when the seven is due: it does not wait, and the loop already has it.
+  later(GOAT_CUE_SECONDS - at, () => {
+    if (playing.value) return;
+    picture.value = GOAT.still2027;
+    element.pause();
+    startLoop();
+  });
 }
 
 function run(): void {
