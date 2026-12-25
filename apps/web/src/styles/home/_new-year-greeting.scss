@@ -1,0 +1,117 @@
+// NewYearLobbyGreeting (features/home/components/NewYearLobbyGreeting.vue): the full-screen
+// greeting of 1 January.
+
+@use 'pkg:@voiceroom/ui-kit/styles/mixins' as *;
+
+.new-year-greeting {
+  // The goat is 372 wide on a desktop and 265 on a phone.
+  --fire-goat-size: min(40.75rem, 119vw, 66dvh);
+  position: relative;
+  display: flex;
+  min-height: 100%;
+  box-sizing: border-box;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-24);
+  padding: var(--space-24);
+  text-align: center;
+  font-family: var(--font-ui);
+
+  @include below($bp-phone) {
+    gap: var(--space-16);
+  }
+}
+
+.new-year-greeting__kicker {
+  color: var(--vr-text-2);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  letter-spacing: 0.04em;
+}
+
+// The box is the goat itself; its drawing has empty margins that spill out of it.
+.new-year-greeting__goat {
+  position: relative;
+  flex: none;
+  width: calc(var(--fire-goat-size) * 0.571);
+  height: calc(var(--fire-goat-size) * 0.771);
+}
+
+.new-year-greeting__drawing {
+  position: absolute;
+  top: calc(var(--fire-goat-size) * -0.147);
+  left: calc(var(--fire-goat-size) * -0.1345);
+}
+
+.new-year-greeting__glow {
+  position: absolute;
+  top: calc(var(--fire-goat-size) * -0.129);
+  left: calc(var(--fire-goat-size) * -0.2725);
+  width: calc(var(--fire-goat-size) * 1.116);
+  height: calc(var(--fire-goat-size) * 0.862);
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in oklch, var(--vr-festive-warm), transparent 75%), transparent);
+  animation: new-year-greeting-glow 1.8s ease-in-out infinite alternate;
+  pointer-events: none;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+.new-year-greeting__glow--still {
+  animation: none;
+}
+
+@keyframes new-year-greeting-glow {
+  from {
+    opacity: 0.65;
+  }
+}
+
+.new-year-greeting__words {
+  position: relative;
+  display: grid;
+  gap: var(--space-8);
+}
+
+.new-year-greeting__title {
+  margin: 0;
+  color: var(--vr-text);
+  font-size: 2.5rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+
+  @include below($bp-phone) {
+    font-size: 2rem;
+  }
+}
+
+.new-year-greeting__text {
+  margin: 0;
+  color: var(--vr-text-2);
+  font-size: 1rem;
+  line-height: 1.45;
+  text-wrap: balance;
+}
+
+.new-year-greeting__action {
+  position: relative;
+
+  @include below($bp-phone) {
+    align-self: stretch;
+  }
+}
+
+.new-year-greeting__close {
+  position: absolute;
+  top: var(--space-24);
+  right: var(--space-24);
+
+  @include below($bp-phone) {
+    top: var(--space-16);
+    right: var(--space-16);
+  }
+}

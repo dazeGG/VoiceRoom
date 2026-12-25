@@ -127,6 +127,8 @@ test('the holiday announcement no longer promises the midnight greeting once the
   stubLobby();
   try {
     await renderLobby();
+    // The greeting of 1 January goes first; the announcement follows it.
+    await userEvent.click(await screen.findByRole('button', { name: 'Перейти к комнатам' }));
     const announcement = await screen.findByRole('dialog', { name: newYearTitle });
     expect(within(announcement).getByRole('heading', { name: 'Гирлянда и снег' })).toBeTruthy();
     expect(within(announcement).queryByRole('heading', { name: 'Полночь вместе' })).toBeNull();

@@ -13,6 +13,7 @@ import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { createLogger, errorContext } from '@/shared/log';
 import { readStorage, writeStorage } from '@/shared/storage';
 import { shouldShowRecoveryCodesReminder } from './account-security';
+import { LOBBY_GREETING_STORAGE_PREFIX, lobbyGreetingDue, markLobbyGreetingShown } from './new-year-greeting';
 import type { SettingsTab } from '../components/settings/types';
 
 export type SecurityHighlight = 'recovery-codes' | 'password' | null;
@@ -42,9 +43,23 @@ export function useAccountPrompts(options: {
   const lobbyBusy = computed(
     () => settingsOpen.value || loginAlertOpen.value || whatsNewOpen.value || options.lobbyDialogOpen()
   );
+  // The greeting of 1 January goes before every other prompt: while it is owed they wait.
+  const greetingDue = ref(false);
+  const greetingShown = ref(false);
+  const greetingOpen = computed(() => greetingShown.value && greetingDue.value && !options.voiceActive());
+  const greetingWanted = computed(
+    () =>
+      greetingDue.value && !greetingShown.value && !options.voiceActive() && !lobbyBusy.value && !appPromptOpen.value
+  );
+
+  function closeGreeting(): void {
+    greetingDue.value = false;
+  }
+
   const newYearOpen = computed(
     () =>
       started.value &&
+      !greetingDue.value &&
       Boolean(options.user()) &&
       appearance.newYearEventActive &&
       !newYearSeen.value &&
@@ -55,6 +70,8 @@ export function useAccountPrompts(options: {
 
   function syncNewYearSeen(event: StorageEvent): void {
     if (event.key === NEW_YEAR_SEEN_KEY && event.newValue === '1') newYearSeen.value = true;
+    // Shown in another tab: this one does not repeat it, unless it is already on screen.
+    if (event.key?.startsWith(LOBBY_GREETING_STORAGE_PREFIX) && !greetingShown.value) greetingDue.value = false;
   }
 
   function closeNewYear(): void {
@@ -74,7 +91,7 @@ export function useAccountPrompts(options: {
       appAvailable: appPromptAvailable.value,
       hasUsedDesktopApp: user.hasUsedDesktopApp,
       appPromptSeen: user.appPromptSeen,
-      otherDialogOpen: lobbyBusy.value || newYearOpen.value,
+      otherDialogOpen: lobbyBusy.value || newYearOpen.value || greetingDue.value,
       voiceActive: options.voiceActive()
     });
   });
@@ -86,8 +103,22 @@ export function useAccountPrompts(options: {
     { immediate: true }
   );
 
+  watch(greetingWanted, (wanted) => {
+    const user = options.user();
+    if (!wanted || !user) return;
+    // Asked again: midnight may have been met in a call since the lobby opened.
+    if (!lobbyGreetingDue(user.id)) {
+      greetingDue.value = false;
+      return;
+    }
+    markLobbyGreetingShown(user.id);
+    greetingShown.value = true;
+  });
+
   /** Runs once the lobby is mounted (reads the browser and the account's security). */
   function start(): void {
+    const user = options.user();
+    greetingDue.value = Boolean(user) && lobbyGreetingDue(user?.id ?? '');
     started.value = true;
     appPromptAvailable.value = shouldOfferOpenInApp(readOpenInAppSignals());
     void refreshRecoveryCodesReminder();
@@ -162,6 +193,9 @@ export function useAccountPrompts(options: {
     recoveryCodesReminder,
     loginAlertOpen,
     whatsNewOpen,
+    greetingDue,
+    greetingOpen,
+    closeGreeting,
     newYearOpen,
     closeNewYear,
     syncNewYearSeen,
