@@ -105,6 +105,11 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--space-16);
+
+  // The current password on its own row, the new one beside its repeat.
+  > :first-child {
+    grid-column: 1 / -1;
+  }
 }
 
 .settings__field-label {
