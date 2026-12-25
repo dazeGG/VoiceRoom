@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue';
 import { Avatar, IconButton, Snowfall } from '@voiceroom/ui-kit/components';
+import { paceDecorMotion } from '@voiceroom/ui-kit/decor-motion';
 import { MicOff, X } from '@lucide/vue';
 import { getAvatarPresentation } from '@voiceroom/ui/avatar-presentation';
 import { useAppearanceStore } from '@/shared/appearance/appearance.store';
@@ -51,7 +52,11 @@ const snow = computed(() => appearance.festiveDecor && !midnight.still);
     <div :class="['midnight-scene__body', { 'midnight-scene__body--crowd': narrow && midnight.people.length > 6 }]">
       <span class="midnight-scene__kicker">{{ kicker }}</span>
       <div class="midnight-scene__goat">
-        <div :class="['midnight-scene__glow', { 'midnight-scene__glow--still': midnight.still }]" aria-hidden="true" />
+        <div
+          :class="['midnight-scene__glow', { 'midnight-scene__glow--still': midnight.still }]"
+          aria-hidden="true"
+          @animationstart="paceDecorMotion"
+        />
         <div class="midnight-scene__drawing">
           <FireGoat :offset="midnight.videoOffset" :still="midnight.still" />
         </div>
