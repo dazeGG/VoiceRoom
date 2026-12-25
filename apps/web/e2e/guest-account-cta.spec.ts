@@ -27,7 +27,8 @@ async function joinAsGuest(
 ): Promise<Page> {
   const context = await browser.newContext(baseURL ? { baseURL } : {});
   const page = await context.newPage();
-  if (today) await page.clock.setFixedTime(today);
+  // The clock has to run: with a fixed one Vue takes a click for older than its handler and drops it.
+  if (today) await page.clock.install({ time: today });
   await page.addInitScript(
     (enabled) => localStorage.setItem('voiceroom.dockAutoHide', String(enabled)),
     preferredDockAutoHide
