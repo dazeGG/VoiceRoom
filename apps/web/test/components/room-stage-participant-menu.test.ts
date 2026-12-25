@@ -31,6 +31,8 @@ test('a participant menu left open does not come back after the greeting', async
   await nextTick();
   expect(midnight.sceneActive).toBe(true);
   expect(menu.open).toBe(false);
+  // From the chat, while the scene has no menu to show it in.
+  menu.openParticipantContextMenu('anna', 10, 10);
   midnight.phase = 'idle';
   await nextTick();
   expect(menu.open).toBe(false);

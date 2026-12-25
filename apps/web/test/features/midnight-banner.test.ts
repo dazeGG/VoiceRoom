@@ -21,6 +21,7 @@ import { GREETING_MS, HOLD_LIMIT_MS, MET_STORAGE_KEY, useMidnightStore } from '@
 import { useMobileCallUiStore } from '@/features/room/mobile-call-ui.store';
 import { useRoomUiStore } from '@/features/room/room-ui.store';
 import { useAppearanceStore } from '@/shared/appearance/appearance.store';
+import { setDesktopWindowVisible } from '@/platform/app-visibility';
 import { MIDNIGHT_BANNER_MS } from '@/shared/season/midnight';
 import { stubMatchMedia } from '../helpers/match-media';
 import { participant } from '../fixtures/participant';
@@ -48,6 +49,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setDesktopWindowVisible(true);
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
@@ -576,4 +578,36 @@ test('the dev switch puts midnight 15 s after joining', async () => {
   expect(midnight.phase).toBe('count');
   await pass(10 * second);
   expect(midnight.phase).toBe('greeting');
+});
+
+test('someone whose app was hidden at midnight gets the ten minutes of the banner on coming back', async () => {
+  join();
+  const { midnight } = await mount({ at: before(second), hats: hatsOf({ earned: ['midnight'] }) });
+  setDesktopWindowVisible(true, true);
+  await pass(45 * minute);
+  expect(midnight.phase).toBe('banner');
+  expect(localStorage.getItem(MET_STORAGE_KEY)).toBeNull();
+  setDesktopWindowVisible(true);
+  await pass(MIDNIGHT_BANNER_MS - 1);
+  expect(button('Надеть шапку')).toBeTruthy();
+  await pass(1);
+  expect(midnight.phase).toBe('idle');
+});
+
+test('a banner nobody came back to is gone at 8:00', async () => {
+  join();
+  const { midnight } = await mount({ at: before(second), hats: hatsOf({ earned: ['midnight'] }) });
+  setDesktopWindowVisible(false);
+  await pass(second + 8 * 60 * minute - 1);
+  expect(midnight.phase).toBe('banner');
+  await pass(1);
+  expect(midnight.phase).toBe('idle');
+});
+
+test('a window too low for the scene gets the one line', async () => {
+  stubMatchMedia(['(max-height: 660px)']);
+  join();
+  const { midnight } = await mount({ at: before(5 * second) });
+  expect(midnight.layout).toBe('strip');
+  expect(scene()).toBeNull();
 });

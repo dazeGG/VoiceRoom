@@ -10,6 +10,7 @@ import { decorMotionEnabled } from '@voiceroom/ui-kit/decor-motion';
 import { useGuestTryOnStore } from '@/entities/hats/guest-try-on.store';
 import { useMyHatsStore } from '@/entities/hats/my-hats.store';
 import { useSessionStore } from '@/features/auth/session.store';
+import { isAppVisible, onAppVisibilityChange } from '@/platform/app-visibility';
 import { t } from '@/shared/i18n';
 import { seasonNow } from '@/shared/season/clock';
 import { GOAT_CUE_SECONDS, preloadGoat } from '@/shared/season/goat-assets';
@@ -89,6 +90,7 @@ export const useMidnightStore = defineStore('midnight', () => {
   let greetingFrom = 0;
   let greetingEnds = 0;
   let greetingLatest = 0;
+  /** 0 while nobody has seen the banner yet: its ten minutes start with the first look. */
   let bannerEnds = 0;
   let hatDeadline = 0;
   let hatChecks: number[] = [];
@@ -196,7 +198,7 @@ export const useMidnightStore = defineStore('midnight', () => {
       return;
     }
     phase.value = 'banner';
-    bannerEnds = at + MIDNIGHT_BANNER_MS;
+    bannerEnds = isAppVisible() || at >= target.value + NEW_YEAR_NIGHT_MS ? at + MIDNIGHT_BANNER_MS : 0;
   }
 
   function celebrate(at: number): void {
@@ -322,8 +324,10 @@ export const useMidnightStore = defineStore('midnight', () => {
     }
     if (phase.value === 'banner') {
       // Put on here or on another device: nothing is left to offer.
-      if (at >= bannerEnds || (!guest.value && worn.value)) phase.value = 'idle';
-      else wake.push(bannerEnds);
+      const night = target.value + NEW_YEAR_NIGHT_MS;
+      if (!bannerEnds && at < night && isAppVisible()) bannerEnds = at + MIDNIGHT_BANNER_MS;
+      if (at >= (bannerEnds || night) || (!guest.value && worn.value)) phase.value = 'idle';
+      else wake.push(bannerEnds || night);
     }
     if (phase.value === 'idle' && !armed) arriveLate(at);
     if (phase.value === 'greeting') wake.push(held ? greetingLatest : greetingEnds);
@@ -384,7 +388,7 @@ export const useMidnightStore = defineStore('midnight', () => {
   }
 
   function install(shown: () => boolean = () => true): () => void {
-    isShown = shown;
+    isShown = () => isAppVisible() && shown();
     const media = (query: string) => (typeof matchMedia === 'function' ? matchMedia(query) : null);
     const motion = media('(prefers-reduced-motion: reduce)');
     const height = media(SHORT_SCREEN);
@@ -396,6 +400,8 @@ export const useMidnightStore = defineStore('midnight', () => {
     motion?.addEventListener('change', followMedia);
     height?.addEventListener('change', followMedia);
     document.addEventListener('visibilitychange', sync);
+    // The desktop app also reports its window in the tray or under a game.
+    const stopVisibility = onAppVisibilityChange(sync);
     const scope = effectScope(true);
     scope.run(() => {
       watch(
@@ -418,6 +424,7 @@ export const useMidnightStore = defineStore('midnight', () => {
       motion?.removeEventListener('change', followMedia);
       height?.removeEventListener('change', followMedia);
       document.removeEventListener('visibilitychange', sync);
+      stopVisibility();
       clearTimeout(timer);
       reset();
       tryOn.setPromptUp(false);

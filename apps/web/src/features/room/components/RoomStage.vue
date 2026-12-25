@@ -29,12 +29,11 @@ const portrait = usePortraitCallLayout();
 const screenSource = useScreenSourceUiStore();
 const midnight = useMidnightStore();
 const participantMenu = useParticipantContextUiStore();
-// The greeting takes the tiles away with their menu: left open, it would come back later and take the focus.
+// The greeting takes the tiles away with their menu: left open, or opened from the chat meanwhile,
+// it would come back with them and take the focus.
 watch(
   () => midnight.sceneActive,
-  (active) => {
-    if (active) participantMenu.closeParticipantContextMenu('', false);
-  }
+  () => participantMenu.closeParticipantContextMenu('', false)
 );
 const canAutoHideDock = useDockAutoHide(() => !session.user);
 const dockAutoHides = computed(
