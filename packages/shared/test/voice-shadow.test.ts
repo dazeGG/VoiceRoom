@@ -78,3 +78,67 @@ test('cap episode detail without dropping counts or treating missing samples as 
   assert.equal(m.unknown, 20);
   assert.equal(m.observed, 0);
 });
+
+/** A native poll: one total over all the helper's receive streams. */
+function nativeSample(at: number, playedSamples: number, concealedSamples = 0, streams?: number): ShadowReading {
+  return { ...sample(at, 0), heard: [], native: { playedSamples, concealedSamples, streams } };
+}
+
+/** The counts of the second of two adjacent polls, the only one that can be measured. */
+function second(reading: (at: number) => ShadowReading) {
+  const add = createVoiceShadow();
+  const minute = newShadowMinute();
+  add(minute, reading(0));
+  add(minute, reading(3000));
+  return { observed: minute.observed, anomalous: minute.anomalous };
+}
+
+const measured = { observed: 1, anomalous: 0 };
+const refused = { observed: 0, anomalous: 2 };
+
+test('a native total is bounded by all its streams, not by one', () => {
+  for (const streams of [1, 2, 3, 4, 11]) {
+    assert.deepEqual(
+      second((at) => nativeSample(at, streams * 144_000, 0, streams)),
+      measured,
+      `${streams}`
+    );
+    assert.deepEqual(
+      second((at) => nativeSample(at, streams * 288_000, 0, streams)),
+      measured,
+      `${streams}`
+    );
+    assert.deepEqual(
+      second((at) => nativeSample(at, streams * 288_000 + 1, 0, streams)),
+      refused,
+      `${streams}`
+    );
+  }
+  assert.deepEqual(
+    second((at) => nativeSample(at, 576_000, 576_001, 4)),
+    refused
+  );
+});
+
+test('a native total without a known stream count is refused only for concealing more than it played', () => {
+  assert.deepEqual(
+    second((at) => nativeSample(at, 576_000)),
+    measured
+  );
+  assert.deepEqual(
+    second((at) => nativeSample(at, 576_000, 576_001)),
+    refused
+  );
+});
+
+test('a browser speaker keeps the bound of one stream', () => {
+  const browser = (packets: number) => (at: number) => ({
+    ...sample(at, 0),
+    heard: [
+      { packets: 150, lost: 0, concealedSamples: 0, gaps: 0 },
+      { packets, lost: 0, concealedSamples: 0, gaps: 0 }
+    ]
+  });
+  assert.deepEqual(second(browser(300)), measured);
+  assert.deepEqual(second(browser(301)), refused);
+});
