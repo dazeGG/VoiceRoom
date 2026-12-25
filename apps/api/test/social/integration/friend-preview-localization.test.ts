@@ -58,7 +58,8 @@ test(
             };
           }
         }),
-        requestLimiter: { check: () => ({ allowed: true, retryAfterSeconds: 0 }) }
+        requestLimiter: { check: () => ({ allowed: true, retryAfterSeconds: 0 }) },
+        searchLimiter: { check: () => ({ allowed: true, retryAfterSeconds: 0 }) }
       }
     );
     const invitationResponse = await app.inject({ method: 'GET', url: '/api/friends' });

@@ -229,6 +229,7 @@ export function createDomainServices(deps: DomainServiceDeps) {
       return result;
     },
     contactStatus: services.contact.status,
+    contactStatuses: services.contact.statuses,
     callRefusal: services.callRefusal,
     invalidateTyping: hub.invalidateTyping,
     ringInvitation: rings.create,

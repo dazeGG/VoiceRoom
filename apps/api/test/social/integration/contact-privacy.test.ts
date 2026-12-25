@@ -22,9 +22,9 @@ import { countWsType, openWs, waitForWsType } from '../../ws-harness.ts';
 
 type Account = { id: string; cookie: string };
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext, env: Record<string, string> = {}) {
   const { socketPath, logs, databaseUrl, beforeCleanup } = await startApiServer(t, {
-    env: { AUTH_RATE_LIMIT: '0', DM_RATE_LIMIT: '0', VOICE_CALLS_ENABLED: 'true' }
+    env: { AUTH_RATE_LIMIT: '0', DM_RATE_LIMIT: '0', VOICE_CALLS_ENABLED: 'true', ...env }
   });
   async function account(login: string): Promise<Account> {
     const response = await request(
@@ -57,6 +57,19 @@ async function setup(t: TestContext) {
   }
   return { socketPath, account, url, settings, send, databaseUrl, beforeCleanup };
 }
+
+test('people search is limited per account', async (t) => {
+  const { account, socketPath } = await setup(t, { FRIEND_SEARCH_RATE_LIMIT: '2' });
+  const [alice, bob] = await Promise.all([account('alice'), account('bob')]);
+  const search = ({ cookie }: Account) => request(socketPath, { pathname: '/api/friends/search?q=o', cookie });
+  assert.equal((await search(alice)).status, 200);
+  assert.equal((await search(alice)).status, 200);
+  const refused = await search(alice);
+  assert.equal(refused.status, 429);
+  assert.equal(refused.body.code, 'rate_limited');
+  assert.ok(Number(refused.body.retryAfterSeconds) > 0);
+  assert.equal((await search(bob)).status, 200, 'another account keeps its own allowance');
+});
 
 test('privacy routes control open, history, send, search and room invitations in both directions', async (t) => {
   const lab = await setup(t);
