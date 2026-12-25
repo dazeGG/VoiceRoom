@@ -43,8 +43,8 @@ export const HAT_WAIT_MS = 2 * 60_000;
 const RELEASE_GRACE_MS = 2_000;
 /** A pointer that merely rests on the card must not keep the tiles covered: past this the greeting folds anyway. */
 export const HOLD_LIMIT_MS = 15_000;
-/** A small phone or a low window has no height for the scene; on a desktop the top bar and the dock take more of it. */
-const SHORT_SCREEN = '(max-height: 580px), (min-width: 768px) and (max-height: 640px)';
+/** Below this the scene does not fit between the top bar and the dock: the countdown or the hat card is cut off. */
+const SHORT_SCREEN = '(max-height: 660px)';
 /** Everyone in a zone shares one midnight: each browser fetches the goat at its own moment, 1 to 10 minutes before. */
 const PRELOAD_MS = 60_000 + Math.random() * 9 * 60_000;
 /** The grant is announced once; whoever missed it asks for the hats again at these moments of the wait. */

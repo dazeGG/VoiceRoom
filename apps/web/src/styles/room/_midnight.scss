@@ -88,7 +88,8 @@ body.screen-view--open .room-page__midnight {
 .midnight-scene__body {
   // The goat takes the height the people, the words and the card leave (its box is 0.771 of its width).
   --midnight-rest: 24.5rem;
-  --fire-goat-size: clamp(7rem, (100cqh - var(--midnight-rest)) / 0.771, min(25rem, 82cqw));
+  --midnight-goat-min: 7rem;
+  --fire-goat-size: clamp(var(--midnight-goat-min), (100cqh - var(--midnight-rest)) / 0.771, min(25rem, 82cqw));
   position: relative;
   display: flex;
   min-height: 100%;
@@ -107,6 +108,7 @@ body.screen-view--open .room-page__midnight {
 
   @container (width < 30rem) {
     --midnight-rest: 27.5rem;
+    --midnight-goat-min: 4.5rem;
     gap: var(--space-12);
     padding: 0 var(--space-16);
   }
