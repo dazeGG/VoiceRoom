@@ -44,8 +44,27 @@ function routesForHome(home: typeof APP_HOME): RouteRecordRaw[] {
 
 export const routes = routesForHome(APP_HOME);
 
+/**
+ * The New Year sandbox of the dev server. A production build folds the condition to `false`, so
+ * neither the addresses nor their code are in it. They stay out of `routes`, which the edge serves.
+ */
+function addDevRoutes(router: Router): void {
+  if (!import.meta.env.DEV) return;
+  router.addRoute({
+    path: '/dev/new-year',
+    component: () => import('./dev/new-year/SandboxView.vue'),
+    meta: { routeId: null }
+  });
+  router.addRoute({
+    path: '/dev/new-year/frame',
+    component: () => import('./dev/new-year/frame-route').then((route) => route.loadFrame()),
+    // The room's id, so a phone frame may open it.
+    meta: { routeId: '/r/[roomId]' }
+  });
+}
+
 export function createAppRouter(history: RouterHistory = createWebHistory(), home = APP_HOME): Router {
-  return createRouter({
+  const router = createRouter({
     history,
     routes: home === APP_HOME ? routes : routesForHome(home),
     // SvelteKit scrolled to the top on a navigation, kept the place on the back
@@ -57,6 +76,8 @@ export function createAppRouter(history: RouterHistory = createWebHistory(), hom
       return { top: 0 };
     }
   });
+  addDevRoutes(router);
+  return router;
 }
 
 /**

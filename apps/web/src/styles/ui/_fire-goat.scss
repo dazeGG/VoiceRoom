@@ -1,0 +1,18 @@
+// FireGoat (shared/components/FireGoat.vue): the greeting's drawing, 820 x 762 as drawn.
+
+.fire-goat {
+  position: relative;
+  width: var(--fire-goat-size, 25rem);
+  aspect-ratio: 820 / 762;
+}
+
+.fire-goat__layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.fire-goat__layer--idle {
+  visibility: hidden;
+}

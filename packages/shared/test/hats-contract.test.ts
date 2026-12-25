@@ -61,6 +61,8 @@ test('a profile from an older server without hat fields still validates, and hat
   assert.equal(Value.Check(PublicPeer, peer), true);
   assert.equal(Value.Check(PublicPeer, { ...peer, hat: 'party' }), true);
   assert.equal(Value.Check(PublicPeer, { ...peer, hat: 'nope' }), false);
+  assert.equal(Value.Check(PublicPeer, { ...peer, newYearAt: 1_798_750_800_000 }), true);
+  assert.equal(Value.Check(PublicPeer, { ...peer, newYearAt: 1.5 }), false);
 });
 
 test('request bodies take a hat or null, and the claim needs a hat', () => {

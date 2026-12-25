@@ -32,7 +32,8 @@ const emit = defineEmits<{
 
 const avatar = computed(() => getAvatarPresentation(participant));
 const tryOn = useGuestTryOnStore();
-const guestTile = computed(() => participant.isLocal && tryOn.available);
+const guestTile = computed(() => participant.isLocal && tryOn.onTile);
+const hat = computed(() => (guestTile.value ? tryOn.tileHat : participant.hat));
 // The kit Avatar draws the picture, the initials and the hat; a size per layout stands in for the old fluid one.
 const AVATAR_SIZES = { pip: 28, strip: 40, grid: 64, focus: 80, bleed: 96 } as const;
 const cameraStream = computed(() => participant.cameraStream);
@@ -168,14 +169,14 @@ function watchScreen(event: MouseEvent): void {
     </template>
     <div v-else class="mobile-call-tile__face">
       <Avatar
-        class="mobile-call-tile__avatar"
+        :class="['mobile-call-tile__avatar', { 'mobile-call-tile__avatar--hat': hat }]"
         data-vr-part="participant-avatar"
         :name="participant.name"
         :src="avatar.src"
         :size="AVATAR_SIZES[variant]"
         :background="avatar.background"
         :foreground="avatar.foreground"
-        :hat="guestTile ? tryOn.tileHat : participant.hat"
+        :hat="hat"
         :hat-motion="participant.hatDrop ? 'putOn' : undefined"
       >
         <template #fallback>{{ avatar.initials }}</template>

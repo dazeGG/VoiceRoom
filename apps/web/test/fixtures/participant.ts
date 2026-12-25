@@ -24,6 +24,7 @@ export function participant(overrides: Partial<Participant> = {}): Participant {
     meter: null,
     meterData: null,
     muted: false,
+    newYearAt: null,
     speaking: false,
     voiceDetected: false,
     speakingHoldUntil: 0,

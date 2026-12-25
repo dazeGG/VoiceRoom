@@ -1,6 +1,7 @@
 import type { HatId } from '@voiceroom/shared/contracts/hats';
 import { useSessionStore } from '@/features/auth/session.store';
 import { t } from '@/shared/i18n';
+import { useGuestTryOnStore } from './guest-try-on.store';
 import { useHatSectionStore } from './hat-section.store';
 
 export interface HatHintCopy {
@@ -35,10 +36,12 @@ export const hatRule = (hat: HatId): string => RULES[hat]();
 export function useHatHint() {
   const session = useSessionStore();
   const section = useHatSectionStore();
+  const tryOn = useGuestTryOnStore();
 
   function hatHint(hat: HatId | null | undefined): HatHintCopy | undefined {
     if (!hat) return undefined;
-    const actionLabel = session.user ? t('Выбрать свою шапку') : section.guestTryOn ? t('Примерить шапку') : undefined;
+    const canTry = section.guestTryOn && !tryOn.promptUp;
+    const actionLabel = session.user ? t('Выбрать свою шапку') : canTry ? t('Примерить шапку') : undefined;
     return { label: NAMES[hat](), rule: RULES[hat](), actionLabel };
   }
 

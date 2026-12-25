@@ -28,7 +28,7 @@ const props = withDefaults(defineProps<AvatarProps>(), {
 // An earned hat plays its effect wherever it is shown. `still` and `putOn` stay explicit.
 const shownHatMotion = computed(() => {
   if (props.hatMotion) return props.hatMotion;
-  if (props.hat && props.hat !== 'ghost' && EARNED_HAT_IDS.some((id) => id === props.hat)) return 'loop';
+  if (EARNED_HAT_IDS.some((id) => id === props.hat)) return 'loop';
   return 'still';
 });
 

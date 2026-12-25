@@ -15,14 +15,20 @@ import {
 const AVATAR_PNG =
   'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAACXBIWXMAAAPoAAAD6AG1e1JrAAAARUlEQVRYhe3XsREAMAhC0YzIOIzoVmaLpHmFvXcifE4z+3OOBeoEIcLxhsuIyoojjEYcLyApJAsoHVi+iklVsyin81wHF4vcPJcf4sTZAAAAAElFTkSuQmCC';
 
+// From 31 December until 8:00 on 1 January the offer speaks of the hat of the night in other, longer words.
+const ORDINARY_DAY = new Date(2026, 11, 20, 12);
+
 async function joinAsGuest(
   browser: Browser,
   baseURL: string | undefined,
   roomId: string,
-  preferredDockAutoHide = false
+  preferredDockAutoHide = false,
+  today?: Date
 ): Promise<Page> {
   const context = await browser.newContext(baseURL ? { baseURL } : {});
   const page = await context.newPage();
+  // The clock has to run: with a fixed one Vue takes a click for older than its handler and drops it.
+  if (today) await page.clock.install({ time: today });
   await page.addInitScript(
     (enabled) => localStorage.setItem('voiceroom.dockAutoHide', String(enabled)),
     preferredDockAutoHide
@@ -55,7 +61,7 @@ test('guest dock settings are separate and the account offer moves with the stag
 }) => {
   await registerViaUi(page, uniqueLogin('settingshost'));
   const roomId = await createPermanentRoom(page, `Settings ${uniqueLogin('room')}`);
-  const guest = await joinAsGuest(browser, baseURL, roomId, true);
+  const guest = await joinAsGuest(browser, baseURL, roomId, true, ORDINARY_DAY);
   const observer = await joinAsGuest(browser, baseURL, roomId);
   try {
     const offer = guest.getByRole('complementary', { name: 'Создать аккаунт' });
@@ -256,7 +262,9 @@ test('a guest creates an account from the room and is back in the same call as t
   try {
     const call = guest.getByRole('complementary', { name: 'Создать аккаунт' });
     // In the New Year season the offer is the hat instead.
-    await expect(call).toContainText(/Сохраните эту комнату за собой|Наденьте новогоднюю шапку/);
+    await expect(call).toContainText(
+      /Сохраните эту комнату за собой|Наденьте новогоднюю шапку|Успейте за шапкой|Шапка «Новогодняя ночь» ждёт/
+    );
     await call.getByRole('button', { name: 'Создать аккаунт' }).click();
 
     const login = uniqueLogin('ctaguest');

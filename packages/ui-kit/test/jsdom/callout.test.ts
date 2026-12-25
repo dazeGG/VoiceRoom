@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
-import { Callout } from '@voiceroom/ui-kit/components';
+import { Button, Callout } from '@voiceroom/ui-kit/components';
 
 afterEach(() => vi.useRealTimers());
 
@@ -73,4 +73,19 @@ test('the banner shows a title, a text, its own picture and a close button', asy
   expect(screen.getByTestId('picture')).toBeTruthy();
   await userEvent.click(screen.getByRole('button', { name: 'Закрыть' }));
   expect(view.emitted('dismiss')).toEqual([[]]);
+});
+
+test('a banner keeps its action beside the words, and it still works', async () => {
+  const clicked = vi.fn();
+  render({
+    components: { Button, Callout },
+    setup: () => ({ clicked }),
+    template: `<Callout layout="banner" title="Шапка ваша" text="За полночь в голосе.">
+      <template #actions><Button @click="clicked">Надеть шапку</Button></template>
+    </Callout>`
+  });
+  const action = screen.getByRole('button', { name: 'Надеть шапку' });
+  expect(screen.getByText('За полночь в голосе.').parentElement?.contains(action)).toBe(false);
+  await userEvent.click(action);
+  expect(clicked).toHaveBeenCalledOnce();
 });

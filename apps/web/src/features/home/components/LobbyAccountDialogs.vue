@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted } from 'vue';
+import { defineAsyncComponent, onMounted, onUnmounted } from 'vue';
 import type { AuthUser, OwnedRoom } from '@/api/auth';
 import type { PublicUser } from '@/api/friends';
 import { useHatSectionStore } from '@/entities/hats/hat-section.store';
@@ -11,6 +11,9 @@ import LoginAlertDialog from './LoginAlertDialog.vue';
 import NewYear2027Dialog from './NewYear2027Dialog.vue';
 import SettingsModal from './SettingsModal.vue';
 import WhatsNewDialog from './WhatsNewDialog.vue';
+
+// Its own chunk, fetched on 1 January only.
+const NewYearLobbyGreeting = defineAsyncComponent(() => import('./NewYearLobbyGreeting.vue'));
 
 const props = defineProps<{
   prompts: AccountPrompts;
@@ -55,7 +58,9 @@ function chooseNewYearHat(): void {
     @logout="emit('logout')"
     @write-developer="emit('writeDeveloper')"
   />
+  <NewYearLobbyGreeting v-if="prompts.greetingOpen.value" @close="prompts.closeGreeting" />
   <LoginAlertDialog
+    :paused="prompts.greetingOpen.value"
     @secure-account="(target: SecurityHighlight) => prompts.openSecuritySettings(target)"
     @open-change="(open: boolean) => (loginAlertOpen = open)"
     @toast="(message, options) => emit('toast', message, options)"
@@ -63,7 +68,7 @@ function chooseNewYearHat(): void {
   <WhatsNewDialog
     v-if="WHATS_NEW_SLIDES"
     :slides="WHATS_NEW_SLIDES"
-    :paused="prompts.loginAlertOpen.value || prompts.newYearOpen.value"
+    :paused="prompts.loginAlertOpen.value || prompts.newYearOpen.value || prompts.greetingDue.value"
     @act="openWhatsNew"
     @open-change="(open: boolean) => (whatsNewOpen = open)"
   />
