@@ -166,3 +166,14 @@ test('the ghost is the faded red hat: decorative, still and never swaying', () =
   expect(hat?.querySelector('img')?.getAttribute('src')).toBe(HAT_ART.santa);
   expect(hat?.querySelector('.ui-avatar-hat__img--sway')).toBeNull();
 });
+
+test('the midnight ghost is the faded «Новогодняя ночь», without its stars or sway', () => {
+  const { container } = render(Avatar, { props: { name: 'Гоша', hat: 'ghost-midnight', hatMotion: 'loop' } });
+  const hat = layer(container);
+
+  expect(hat?.getAttribute('data-hat')).toBe('ghost-midnight');
+  expect(hat?.classList.contains('ui-avatar-hat--ghost')).toBe(true);
+  expect(hat?.classList.contains('ui-avatar-hat--still')).toBe(true);
+  expect(hat?.querySelector('img')?.getAttribute('src')).toBe(HAT_ART.midnight);
+  expect(hat?.querySelector('.ui-avatar-hat__star')).toBeNull();
+});

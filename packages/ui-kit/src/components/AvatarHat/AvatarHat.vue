@@ -17,8 +17,12 @@ import type { AvatarHatProps } from './types';
 
 const props = withDefaults(defineProps<AvatarHatProps>(), { motion: 'still' });
 
-// The ghost is the red hat faded and grey; it never moves.
-const art = computed<HatId>(() => (props.hat === 'ghost' ? 'santa' : props.hat));
+// A ghost is a hat faded and grey, without its effect; it never moves.
+const ghost = computed(() => props.hat === 'ghost' || props.hat === 'ghost-midnight');
+const art = computed<HatId>(() => {
+  if (props.hat === 'ghost') return 'santa';
+  return props.hat === 'ghost-midnight' ? 'midnight' : props.hat;
+});
 const placement = computed(() => HAT_PLACEMENT[art.value]);
 const artStyle = computed(() => {
   const origin = hatOrigin(placement.value);
@@ -29,7 +33,7 @@ const artStyle = computed(() => {
     '--hat-origin': `${origin.x.toFixed(2)}% ${origin.y.toFixed(2)}%`
   };
 });
-const playedMotion = computed(() => (props.hat !== 'ghost' && decorMotionEnabled.value ? props.motion : 'still'));
+const playedMotion = computed(() => (!ghost.value && decorMotionEnabled.value ? props.motion : 'still'));
 const sways = computed(() => playedMotion.value === 'loop' && SWAYING_HATS.includes(art.value));
 const bulbs = computed(() =>
   ANTLER_BULBS.map(([x, y, tone], i) => ({ x: x * 100, y: y * 100, tone, delay: -((i * 0.37) % 1.4) }))
@@ -39,7 +43,7 @@ const stars = computed(() => MIDNIGHT_STARS.map((star) => ({ ...star, d: starPat
 
 <template>
   <span
-    :class="['ui-avatar-hat', `ui-avatar-hat--${playedMotion}`, { 'ui-avatar-hat--ghost': hat === 'ghost' }]"
+    :class="['ui-avatar-hat', `ui-avatar-hat--${playedMotion}`, { 'ui-avatar-hat--ghost': ghost }]"
     :data-hat="hat"
     aria-hidden="true"
     @animationstart="paceDecorMotion"
