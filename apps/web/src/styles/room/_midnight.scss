@@ -13,6 +13,18 @@
   margin: var(--space-12) auto 0;
 }
 
+// An opened screen starts right at the top of the stage.
+body.screen-view--open .room-page__midnight {
+  margin-bottom: var(--space-12);
+}
+
+// The chat of a phone lies over the call: it starts under the strip while there is one.
+@include below($bp-narrow) {
+  body.screen--room:has(.mobile-call__row .midnight-strip) .room-chat-rail {
+    top: calc(env(safe-area-inset-top) + 12rem);
+  }
+}
+
 .room-page__header--festive .room-page__midnight {
   margin-top: var(--vr-garland-height);
 }
@@ -74,8 +86,9 @@
 }
 
 .midnight-scene__body {
-  // The goat is 400 wide on a desktop, about 310 on a laptop and 320 on a phone.
-  --fire-goat-size: min(25rem, 82cqw, 55.5cqh);
+  // The goat takes the height the people, the words and the card leave (its box is 0.771 of its width).
+  --midnight-rest: 24.5rem;
+  --fire-goat-size: clamp(7rem, (100cqh - var(--midnight-rest)) / 0.771, min(25rem, 82cqw));
   position: relative;
   display: flex;
   min-height: 100%;
@@ -88,12 +101,21 @@
   text-align: center;
 
   @container (height < 40rem) {
+    --midnight-rest: 22.5rem;
     gap: var(--space-12);
   }
 
   @container (width < 30rem) {
+    --midnight-rest: 27.5rem;
     gap: var(--space-12);
     padding: 0 var(--space-16);
+  }
+}
+
+// Two rows of people on a phone.
+.midnight-scene__body--crowd {
+  @container (width < 30rem) {
+    --midnight-rest: 32rem;
   }
 }
 
@@ -299,32 +321,6 @@
   }
 }
 
-// A phone on its side: everything smaller, and the scene scrolls if it still does not fit.
-@container (height < 24rem) {
-  .midnight-scene__body {
-    --fire-goat-size: 42cqh;
-    gap: var(--space-8);
-  }
-
-  .midnight-scene__kicker,
-  .midnight-scene__name {
-    @include visually-hidden;
-  }
-
-  .midnight-scene__foot {
-    min-height: 0;
-    gap: var(--space-8);
-  }
-
-  .midnight-scene__title {
-    font-size: 1.5rem;
-  }
-
-  .midnight-scene__seconds {
-    font-size: 4rem;
-  }
-}
-
 .midnight-card {
   max-width: 100%;
   text-align: left;
@@ -422,5 +418,28 @@
 
   @include below($bp-phone) {
     align-self: flex-start;
+  }
+}
+
+// A phone on its side: the tiles need the height more.
+@media (max-height: 480px) {
+  .room-page__midnight:has(> .midnight-strip) {
+    margin-top: var(--space-4);
+  }
+
+  .midnight-strip {
+    min-height: 3.5rem;
+  }
+
+  .midnight-strip__goat {
+    --fire-goat-size: 4rem;
+  }
+
+  .midnight-strip__words {
+    padding-block: var(--space-4);
+  }
+
+  .midnight-strip__seconds {
+    font-size: 2rem;
   }
 }

@@ -167,3 +167,14 @@
     padding-bottom: calc(var(--space-64) + var(--space-32));
   }
 }
+
+// A phone on its side has room for one of the two.
+@media (max-height: 480px) {
+  .room-cta-slot__card ~ .room-cta-slot__hint {
+    display: none;
+  }
+
+  .room-layout > .stage:has(> .room-cta-slot--reserve) {
+    padding-bottom: calc(var(--space-64) * 2 + var(--space-24));
+  }
+}

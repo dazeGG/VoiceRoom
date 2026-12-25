@@ -48,7 +48,7 @@ const snow = computed(() => appearance.festiveDecor && !midnight.still);
 <template>
   <section ref="root" class="midnight-scene" :aria-label="t('Новогоднее поздравление')">
     <Snowfall v-if="snow" :count="narrow ? 14 : 30" :crystals="false" />
-    <div class="midnight-scene__body">
+    <div :class="['midnight-scene__body', { 'midnight-scene__body--crowd': narrow && midnight.people.length > 6 }]">
       <span class="midnight-scene__kicker">{{ kicker }}</span>
       <div class="midnight-scene__goat">
         <div :class="['midnight-scene__glow', { 'midnight-scene__glow--still': midnight.still }]" aria-hidden="true" />

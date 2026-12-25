@@ -41,6 +41,8 @@ export const GREETING_MS = 7_000;
 export const HAT_WAIT_MS = 2 * 60_000;
 /** After the pointer or focus leaves a greeting that was due to go, it stays this much longer. */
 const RELEASE_GRACE_MS = 2_000;
+/** A phone on its side has no height for the scene. */
+const SHORT_SCREEN = '(max-height: 480px)';
 const PRELOAD_MS = 2 * 60_000;
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -69,6 +71,7 @@ export const useMidnightStore = defineStore('midnight', () => {
   const celebrated = ref(false);
   const hatExpired = ref(false);
   const reducedMotion = ref(false);
+  const shortScreen = ref(false);
   const still = computed(() => reducedMotion.value || !decorMotionEnabled.value);
 
   // Plain bookkeeping of the schedule: nothing renders from it.
@@ -146,7 +149,7 @@ export const useMidnightStore = defineStore('midnight', () => {
     const sharing = roomClientState.localScreenStream || roomClientState.screenStarting;
     const local = roomClientState.localCameraStream;
     const phoneChat = mobileCall.enabled && roomUi.chatOpen;
-    return video || sharing || local || phoneChat || callPage.screenView ? 'strip' : 'scene';
+    return video || sharing || local || phoneChat || shortScreen.value || callPage.screenView ? 'strip' : 'scene';
   });
   const sceneActive = computed(
     () => (phase.value === 'count' || phase.value === 'greeting') && layout.value === 'scene'
@@ -361,12 +364,16 @@ export const useMidnightStore = defineStore('midnight', () => {
   }
 
   function install(): () => void {
-    const motion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
-    const followMotion = (): void => {
+    const media = (query: string) => (typeof matchMedia === 'function' ? matchMedia(query) : null);
+    const motion = media('(prefers-reduced-motion: reduce)');
+    const height = media(SHORT_SCREEN);
+    const followMedia = (): void => {
       reducedMotion.value = motion?.matches ?? false;
+      shortScreen.value = height?.matches ?? false;
     };
-    followMotion();
-    motion?.addEventListener('change', followMotion);
+    followMedia();
+    motion?.addEventListener('change', followMedia);
+    height?.addEventListener('change', followMedia);
     document.addEventListener('visibilitychange', sync);
     const scope = effectScope(true);
     scope.run(() => {
@@ -387,7 +394,8 @@ export const useMidnightStore = defineStore('midnight', () => {
     sync();
     return () => {
       scope.stop();
-      motion?.removeEventListener('change', followMotion);
+      motion?.removeEventListener('change', followMedia);
+      height?.removeEventListener('change', followMedia);
       document.removeEventListener('visibilitychange', sync);
       clearTimeout(timer);
       reset();

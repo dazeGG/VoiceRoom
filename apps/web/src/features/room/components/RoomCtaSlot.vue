@@ -68,6 +68,7 @@ const cta = computed(() =>
         dismissed: dismissed.value
       })
 );
+const hint = computed(() => mobile.value && roomClientState.joined && !greeting.value);
 // After midnight the card gets a room of its own under the tiles.
 const reserve = computed(() => cta.value === 'account' && (midnight.guestOffer || stage.value === 'night'));
 
@@ -173,10 +174,7 @@ function close(): void {
 </script>
 
 <template>
-  <div
-    v-if="cta || (mobile && roomClientState.joined)"
-    :class="['room-cta-slot', { 'room-cta-slot--reserve': reserve }]"
-  >
+  <div v-if="cta || hint" :class="['room-cta-slot', { 'room-cta-slot--reserve': reserve }]">
     <aside v-if="cta" :class="['room-cta-slot__card', `room-cta-slot__card--${cta}`]" :aria-label="copy.label">
       <span :class="['room-cta-slot__icon', { 'room-cta-slot__icon--hat': festive }]" aria-hidden="true">
         <Avatar v-if="festive" :name="roomClientState.self?.name || t('Гость')" :size="28" :hat="offerHat" />
@@ -201,7 +199,7 @@ function close(): void {
       </IconButton>
     </aside>
     <!-- A mobile browser suspends the microphone when it leaves the foreground. -->
-    <p v-if="mobile && roomClientState.joined" class="room-cta-slot__hint" role="note">
+    <p v-if="hint" class="room-cta-slot__hint" role="note">
       {{ t('Звонок идёт, пока браузер открыт и экран включён') }}
     </p>
   </div>
