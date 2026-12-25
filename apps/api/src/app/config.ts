@@ -160,6 +160,14 @@ export function readNewYearForce(env: Env = process.env): boolean {
   return env.NODE_ENV !== 'production' && readEnvBool('NEW_YEAR_FORCE', false, env);
 }
 
+/**
+ * NEW_YEAR_FORCE_MIDNIGHT=1, together with NEW_YEAR_FORCE=1, makes every moment part of the
+ * midnight hat window, so the minute check grants it. Production ignores it like the first switch.
+ */
+export function readNewYearForceMidnight(env: Env = process.env): boolean {
+  return readNewYearForce(env) && readEnvBool('NEW_YEAR_FORCE_MIDNIGHT', false, env);
+}
+
 /** What every logger of the process is built with. */
 export function readLogConfig(env: Env = process.env): { level: string; environment: string } {
   const configured = (env.LOG_LEVEL || '').trim();
@@ -359,6 +367,7 @@ export function readApiConfig(env: Env = process.env) {
     LINK_PREVIEWS_ENABLED: readEnvBool('LINK_PREVIEWS_ENABLED', false, env),
     VOICE_CALLS_ENABLED: readEnvBool('VOICE_CALLS_ENABLED', false, env),
     NEW_YEAR_FORCE: readNewYearForce(env),
+    NEW_YEAR_FORCE_MIDNIGHT: readNewYearForceMidnight(env),
     UPLOADS_DIR: readUploadsDir(env),
     MEDIA_STORAGE_DIR: readMediaStorageDir(env),
     MEDIA_MIN_FREE_BYTES: int('MEDIA_MIN_FREE_BYTES', 2 * 1024 * 1024 * 1024, 1),
