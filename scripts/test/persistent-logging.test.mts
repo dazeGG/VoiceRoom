@@ -434,6 +434,10 @@ elif args[:6] == ['compose', 'exec', '-T', 'api', 'node', '-e']:
     env['VR_METRIC_VALUE'] = os.environ.get('VR_METRIC_FIRST' if count == 0 else 'VR_METRIC_SECOND', 'voice_room_api_presence_peers 0')
     prelude = "globalThis.fetch = async (_url, options) => { if (!(options.signal instanceof AbortSignal)) throw new Error('timeout required'); return {ok: process.env.VR_HTTP_OK !== 'false', text: async () => process.env.VR_METRIC_VALUE}; };"
     sys.exit(subprocess.run(['node', '-e', prelude + args[6]], env=env).returncode)
+elif args[:6] == ['compose', 'exec', '-T', 'api', 'node', '--input-type=module'] and args[-1] == 'voice_room_api_native_voice_slots':
+    print(0)
+elif args[:4] == ['compose', 'exec', '-T', 'postgres'] and 'room_rings' in args[-1]:
+    print(0)
 elif args[:4] == ['compose', 'exec', '-T', 'postgres']:
     if 'pg_dump' in args[6]:
         note('database-backup')
