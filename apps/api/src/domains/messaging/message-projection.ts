@@ -17,6 +17,7 @@ export interface StoredAttachment {
   width?: number | null;
   height?: number | null;
   state: AttachmentState;
+  listenedAt?: Date | null;
   metadata?: unknown;
   [key: string]: unknown;
 }
@@ -60,7 +61,7 @@ export function publicAttachment(attachment: StoredAttachment): Attachment {
     url: attachmentUrl(attachment, kind),
     kind,
     name,
-    ...(voice && { voice })
+    ...(voice && { voice, voiceListened: attachment.listenedAt !== null })
   };
 }
 

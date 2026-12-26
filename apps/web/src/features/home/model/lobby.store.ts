@@ -45,6 +45,7 @@ import { startSystemPresenceIdleTracking } from '@/shared/presence-idle';
 import { useDmThread } from './use-dm-thread';
 import { Outbox } from '@/shared/chat/outbox';
 import { discardVoiceNote } from '@/shared/chat/voice-note-store';
+import { useVoiceStore } from '@/shared/chat/voice.store';
 import { useFriendPresence } from './use-friend-presence';
 import { useConversations } from './use-conversations';
 import { BrowserNotificationRouting } from './browser-notification-routing';
@@ -665,6 +666,10 @@ export const useLobbyStore = defineStore('lobby', () => {
           const now = Date.now();
           thread.markSentRead((message) => message.senderId === selfId, now);
         }
+        break;
+      }
+      case 'dm.voice.listened': {
+        useVoiceStore().noteListened(event.payload.attachmentId);
         break;
       }
       case 'dm.message.deleted': {

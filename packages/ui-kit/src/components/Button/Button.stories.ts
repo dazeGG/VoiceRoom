@@ -25,6 +25,7 @@ const meta = {
           '- Use `danger` to confirm something irreversible, in an AlertDialog.',
           '- Use `danger-ghost` for that same destructive action in lists.',
           '- Use `sm` in headers, cards and toasts.',
+          '- Use `xxs` only for a short monospace value inside a card, such as the playback speed «1,5×».',
           '- Use `md` as the default.',
           '- Use `lg` in dialogs, next to `lg` fields.',
           '- Use `xl` only for a call to action on the landing page and the start screen.',
@@ -140,3 +141,11 @@ export const Link: Story = { args: { variant: 'plain', href: '#rooms' } };
 export const WithHint: Story = { args: { variant: 'ghost', layout: 'start', fill: true, hint: 'Вы покинете «123»' } };
 export const Scrim: Story = { args: { scrim: true, pill: true } };
 export const Wrapping: Story = { args: { wrap: true, layout: 'spaced', fill: true } };
+export const Value: Story = {
+  args: { variant: 'ghost', size: 'xxs' },
+  render: (args) => ({
+    components: { Button },
+    setup: () => ({ args }),
+    template: '<Button v-bind="args" aria-label="Скорость 1,5×">1,5×</Button>'
+  })
+};

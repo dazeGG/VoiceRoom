@@ -1,11 +1,16 @@
-// A voice message (shared/chat/VoiceMessage.vue): the button, the waveform and the time.
+// A voice message (shared/chat/VoiceMessage.vue): a card with the button, the
+// waveform and the time under it. In a phone bubble the bubble is the card.
 
 .voice-message {
   display: flex;
   align-items: center;
-  gap: var(--space-8);
-  width: calc(var(--space-64) * 4);
+  gap: var(--space-12);
+  width: calc(var(--space-64) * 5);
   max-width: 100%;
+  padding: var(--space-8) var(--space-12) var(--space-8) var(--space-8);
+  border: 1px solid var(--vr-line);
+  border-radius: var(--radius-16);
+  background: var(--vr-surface-2);
 }
 
 .voice-message__body {
@@ -14,8 +19,15 @@
   min-width: 0;
 }
 
-.voice-message__wave {
-  width: 100%;
+.voice-message__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-height: var(--size-20);
+}
+
+.voice-message__speed {
+  margin-inline-start: auto;
 }
 
 .voice-message__time,
@@ -25,7 +37,17 @@
   font-size: 0.6875rem;
 }
 
+// Lightened: the plain danger colour is short of 4.5:1 as small text on a panel.
 .voice-message__error {
-  color: var(--vr-danger);
+  color: color-mix(in oklab, var(--vr-danger), var(--vr-text) 30%);
   font-family: var(--font-ui);
+  font-size: 0.75rem;
+}
+
+.phone-message .voice-message {
+  gap: var(--space-8);
+  width: calc(var(--space-64) * 4);
+  padding: 0;
+  border: 0;
+  background: none;
 }

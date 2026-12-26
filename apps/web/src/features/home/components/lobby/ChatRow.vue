@@ -2,7 +2,7 @@
 import { isOfficialAccount } from '@voiceroom/shared/official-account';
 import { AccountBadge, Avatar, Badge, ListItem } from '@voiceroom/ui-kit/components';
 import { iconStroke, iconXs } from '@voiceroom/ui-kit/icon-defaults';
-import { BellOff, Phone } from '@lucide/vue';
+import { BellOff, Mic, Phone } from '@lucide/vue';
 import { computed } from 'vue';
 import type { ConversationSummary } from '@voiceroom/shared/contracts/messages';
 import { badgeOf } from '@/shared/badges';
@@ -21,7 +21,7 @@ const { conversation, presence, muted, selected, inCall, manualUnread } = define
 }>();
 const emit = defineEmits<{ open: []; menu: [event: MouseEvent | KeyboardEvent] }>();
 const official = computed(() => isOfficialAccount(conversation.peer));
-const { name, dateTime, time, preview, missedCount, missedLabel } = useChatSummary(() => conversation);
+const { name, dateTime, time, preview, voice, missedCount, missedLabel } = useChatSummary(() => conversation);
 
 // Public hook for user CSS. A muted chat still counts as unread.
 const vrState = computed(
@@ -81,7 +81,9 @@ const vrState = computed(
       <span v-if="inCall" class="chat-row__live">
         <Phone v-bind="iconXs" aria-hidden="true" />{{ t('В звонке') }}
       </span>
-      <EmojiText v-else :text="preview" />
+      <template v-else
+        ><Mic v-if="voice" class="chat-row__voice" aria-hidden="true" /><EmojiText :text="preview"
+      /></template>
     </template>
     <template #meta>
       <span class="chat-row__activity">

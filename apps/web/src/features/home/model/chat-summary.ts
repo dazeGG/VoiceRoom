@@ -45,6 +45,8 @@ export function useChatSummary(conversation: () => ConversationSummary) {
     else if (lastMessage.kind === 'attachment') text = t('Вложение');
     return lastMessage.fromMe ? t('Вы: {p0}', { p0: text }) : text;
   });
+  /** The last message is a voice message: the row draws a microphone before the words. */
+  const voice = computed(() => Boolean(conversation().lastMessage.voice));
   const missedCount = computed(() => calls.missedForPeer(conversation().peer.id)?.count ?? 0);
   const missedLabel = computed(() => {
     const locale = getLocale();
@@ -54,5 +56,5 @@ export function useChatSummary(conversation: () => ConversationSummary) {
     if (locale === 'ru' && category === 'few') return t('{count} пропущенных звонка', params);
     return t('{count} пропущенных звонков', params);
   });
-  return { name, dateTime, time, preview, missedCount, missedLabel };
+  return { name, dateTime, time, preview, voice, missedCount, missedLabel };
 }

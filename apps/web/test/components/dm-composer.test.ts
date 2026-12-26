@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/vue';
+import { render, screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { defineComponent, h } from 'vue';
@@ -9,10 +9,13 @@ import type { DirectMessage } from '@/api/dm';
 import { AttachmentComposeStore } from '@/shared/chat/attachment-compose';
 import { useCallActivityStore } from '@/shared/call-activity.store';
 import { clearVoiceNoteStores } from '@/shared/chat/voice-note-store';
+import VoiceMessage from '@/shared/chat/VoiceMessage.vue';
+import { VOICE_MAX_DURATION_MS } from '@voiceroom/shared/contracts/media';
 import { stubFetch } from '../fixtures/fetch';
 import { FakeMediaStream, FakeMediaStreamTrack } from '../helpers/fake-media';
 import { stubMatchMedia } from '../helpers/match-media';
 import { renderWithApp } from '../helpers/render';
+import { accentBars, heard, stubPlayback, voiceAttachment } from '../helpers/voice';
 
 const PEER = '22222222-2222-4222-8222-222222222222';
 const SELF = '11111111-1111-4111-8111-111111111111';
@@ -48,7 +51,10 @@ async function mount(props: Props = {}) {
 
 let tracks: FakeMediaStreamTrack[] = [];
 let closed = 0;
-let uploads: Array<'ok' | 'fail'> = [];
+let uploads: Array<'ok' | 'fail' | 'hang'> = [];
+let aborted = 0;
+let objectUrls = 0;
+const revokeObjectUrl = vi.fn();
 
 function stubRecording({ permission = true } = {}): void {
   vi.stubGlobal(
@@ -83,6 +89,8 @@ function stubRecording({ permission = true } = {}): void {
       });
     }
   );
+  URL.createObjectURL = vi.fn(() => `blob:voice-${++objectUrls}`);
+  URL.revokeObjectURL = revokeObjectUrl;
   Object.defineProperty(navigator, 'mediaDevices', {
     configurable: true,
     value: {
@@ -120,9 +128,12 @@ function stubRecording({ permission = true } = {}): void {
       onerror?: () => void;
       open() {}
       setRequestHeader() {}
-      abort() {}
+      abort() {
+        aborted += 1;
+      }
       send() {
         const outcome = uploads.shift() ?? 'ok';
+        if (outcome === 'hang') return;
         queueMicrotask(() => {
           if (outcome === 'fail') return this.onerror?.();
           this.responseText = JSON.stringify({ ...slot, attachment: { ...slot.attachment, state: 'ready' } });
@@ -158,6 +169,8 @@ beforeEach(() => {
   tracks = [];
   closed = 0;
   uploads = [];
+  aborted = 0;
+  objectUrls = 0;
 });
 
 // A frozen clock left behind would make Vue drop later clicks.
@@ -395,4 +408,93 @@ test('phone attachments open a sheet with gallery, camera and file', async () =>
   expect(open).toHaveBeenCalledOnce();
   await userEvent.upload(camera, new File(['x'], 'shot.jpg', { type: 'image/jpeg' }));
   expect(addFiles).toHaveBeenCalledOnce();
+});
+
+async function record(milliseconds: number): Promise<void> {
+  await userEvent.click(screen.getByRole('button', { name: 'Записать голосовое' }));
+  await screen.findByRole('button', { name: 'Остановить и прослушать' });
+  later(milliseconds);
+}
+
+test('stop keeps the recording to be listened to, and it is sent from there', async () => {
+  stubRecording();
+  const { played, paused } = stubPlayback();
+  const view = await mount();
+  const enqueue = vi.spyOn(useLobbyStore().outboxFor(PEER), 'enqueue').mockImplementation(() => {});
+  await record(12_000);
+  await userEvent.click(screen.getByRole('button', { name: 'Остановить и прослушать' }));
+  const preview = await screen.findByRole('button', { name: 'Прослушать' });
+  expect(tracks[0]?.readyState).toBe('ended');
+  expect(screen.getByRole('timer').textContent?.trim()).toBe('0:12');
+  expect(view.container.querySelector('audio')?.getAttribute('src')).toBe('blob:voice-1');
+  const bars = view.container.querySelectorAll('.ui-waveform__bar').length;
+  expect(accentBars(view.container)).toBe(bars);
+  expect(screen.getByRole('slider', { name: 'Позиция в записи' })).toBeTruthy();
+
+  await userEvent.click(preview);
+  heard(played[0], 6);
+  await vi.waitFor(() => expect(screen.getByRole('timer').textContent?.trim()).toBe('0:06'));
+  expect(accentBars(view.container)).toBe(bars / 2);
+
+  await userEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+  expect(paused).toHaveLength(1);
+  await vi.waitFor(() => expect(enqueue).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(revokeObjectUrl).toHaveBeenCalledWith('blob:voice-1'));
+});
+
+test('stopping under a second drops the recording and says so', async () => {
+  stubRecording();
+  const { useToastsStore } = await import('@/features/home/model/toasts.store');
+  await mount();
+  await record(200);
+  await userEvent.click(screen.getByRole('button', { name: 'Остановить и прослушать' }));
+  await vi.waitFor(() =>
+    expect(useToastsStore().items.map((toast) => toast.message)).toContain('Запись слишком короткая')
+  );
+  expect(screen.getByRole('button', { name: 'Записать голосовое' })).toBeTruthy();
+});
+
+test('the last seconds count down and the recording is kept at the limit', async () => {
+  stubRecording();
+  stubPlayback();
+  await mount();
+  const started = Date.now();
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(started);
+  await userEvent.click(screen.getByRole('button', { name: 'Записать голосовое' }));
+  await screen.findByRole('button', { name: 'Остановить и прослушать' });
+  clock.mockReturnValue(started + VOICE_MAX_DURATION_MS - 18_000);
+  await vi.waitFor(() => expect(screen.getByRole('timer').textContent?.trim()).toBe('осталось 0:18'));
+  clock.mockReturnValue(started + VOICE_MAX_DURATION_MS);
+  expect(await screen.findByRole('button', { name: 'Прослушать' })).toBeTruthy();
+  expect(screen.getByRole('timer').textContent?.trim()).toBe('10:00');
+});
+
+test('delete cancels an upload on its way', async () => {
+  stubRecording();
+  stubPlayback();
+  uploads = ['hang'];
+  await mount();
+  const enqueue = vi.spyOn(useLobbyStore().outboxFor(PEER), 'enqueue').mockImplementation(() => {});
+  await record(3000);
+  await userEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+  await screen.findByRole('status', { name: 'Отправляем голосовое сообщение' });
+  await userEvent.click(screen.getByRole('button', { name: 'Удалить запись' }));
+  expect(aborted).toBe(1);
+  expect(screen.queryByRole('group', { name: 'Запись голосового сообщения' })).toBeNull();
+  expect(enqueue).not.toHaveBeenCalled();
+});
+
+test('one thing plays at a time, a message of the feed or the preview', async () => {
+  stubRecording();
+  const { played, paused } = stubPlayback();
+  await mount();
+  render(VoiceMessage, { props: { attachment: voiceAttachment('old'), own: false, messageId: 'm' } });
+  await record(3000);
+  await userEvent.click(screen.getByRole('button', { name: 'Остановить и прослушать' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Слушать' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Прослушать' }));
+  expect(paused).toEqual([played[0]]);
+  await userEvent.click(screen.getByRole('button', { name: 'Слушать' }));
+  expect(paused).toEqual([played[0], played[1]]);
+  expect(screen.getByRole('button', { name: 'Прослушать' })).toBeTruthy();
 });

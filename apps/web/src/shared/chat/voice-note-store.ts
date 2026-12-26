@@ -19,7 +19,9 @@ import { voicePeaks } from './voice-peaks';
 import { stopVoicePlayback } from './voice-player';
 
 export const VOICE_MIN_DURATION_MS = 1000;
-const LIVE_BARS = 40;
+// Enough to cross the widest composer.
+const LIVE_BARS = 260;
+const PREVIEW_BARS = 140;
 const TICK_MS = 100;
 
 export type VoicePhase = 'idle' | 'starting' | 'recording' | 'recorded' | 'uploading' | 'failed';
@@ -27,6 +29,8 @@ export type VoicePhase = 'idle' | 'starting' | 'recording' | 'recorded' | 'uploa
 interface Recording {
   file: File;
   note: VoiceNote;
+  /** A finer waveform than the message carries: the preview is as wide as the composer. */
+  previewPeaks: number[];
 }
 
 export type VoiceDeliver = (attachmentId: string, replyTo: ReplyPointer | undefined) => void;
@@ -70,7 +74,11 @@ export class VoiceNoteStore {
   }
   /** Bars 0..100 to draw: the latest loudness while recording, then the whole message. */
   get peaks(): number[] {
-    return this.#recording.value?.note.peaks ?? this.#live.value;
+    return this.#recording.value?.previewPeaks ?? this.#live.value;
+  }
+  /** The kept recording, for its preview. */
+  get file(): File | null {
+    return this.#recording.value?.file ?? null;
   }
   get error(): string {
     return this.#error.value;
@@ -139,7 +147,11 @@ export class VoiceNoteStore {
       this.discard();
       return 'short';
     }
-    this.#recording.value = { file, note: { durationMs, peaks: voicePeaks(this.#levels) } };
+    this.#recording.value = {
+      file,
+      note: { durationMs, peaks: voicePeaks(this.#levels) },
+      previewPeaks: voicePeaks(this.#levels, PREVIEW_BARS)
+    };
     this.#phase.value = 'recorded';
     return 'kept';
   }
