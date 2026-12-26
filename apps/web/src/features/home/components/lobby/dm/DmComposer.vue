@@ -202,6 +202,10 @@ async function sendVoice(): Promise<void> {
   if (result === 'short') pushToast(t('Запись слишком короткая'));
 }
 
+async function stopVoice(): Promise<void> {
+  if ((await voice.stop()) === 'short') pushToast(t('Запись слишком короткая'));
+}
+
 function onKeydown(event: KeyboardEvent): void {
   if (editing) {
     if (event.key === 'Escape') {
@@ -225,11 +229,10 @@ function insertEmoji(value: string): void {
   input.value?.insertText(value);
 }
 
-const replyText = computed(() => {
-  const target = replyTarget.value;
-  if (!target) return '';
-  return !target.body && target.attachments?.some((item) => item.voice) ? t('Голосовое сообщение') : target.body;
-});
+/** A reply to a voice message: it has no text to quote. */
+const replyVoice = computed(
+  () => !replyTarget.value?.body && replyTarget.value?.attachments?.some((item) => item.voice)
+);
 </script>
 
 <template>
@@ -242,7 +245,8 @@ const replyText = computed(() => {
           messageId: replyTarget.id,
           deleted: false,
           author: { id: replyTarget.senderId, name: replyTarget.senderId === selfId ? t('Вы') : peerName },
-          text: replyText
+          text: replyTarget.body,
+          voice: replyVoice || undefined
         }"
         :portrait="portrait"
         :on-jump="(messageId: string) => emit('jump', messageId)"
@@ -254,6 +258,7 @@ const replyText = computed(() => {
         :store="voice"
         :portrait="portrait"
         @send="void sendVoice()"
+        @stop="void stopVoice()"
         @delete="voice.discard()"
       />
       <div v-show="!recording" class="attachment-compose__controls">

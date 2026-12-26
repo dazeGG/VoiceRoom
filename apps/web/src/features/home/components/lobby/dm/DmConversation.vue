@@ -20,7 +20,7 @@ import { attachmentVariantUrl } from '@/api/attachments';
 // per peer, so opening another thread starts from a clean slate — no editing,
 // reply or menu carried over, the thread's own draft and reactions loaded.
 import { t } from '@/shared/i18n';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue';
 import type { AuthUser } from '@/api/auth';
 import type { DirectMessage } from '@/api/dm';
 import type { PublicUser } from '@/api/friends';
@@ -32,6 +32,7 @@ import EmojiText from '@/shared/chat/EmojiText.vue';
 import MessageBubble from '@/shared/chat/MessageBubble.vue';
 import MessageContextMenu from '@/shared/chat/MessageContextMenu.vue';
 import MessageState from '@/shared/chat/MessageState.vue';
+import { createVoiceThread, VOICE_THREAD } from '@/shared/chat/voice-thread';
 import PhoneMessageRow from '@/shared/chat/PhoneMessageRow.vue';
 import PhotoViewer, { type PhotoViewerItem } from '@/shared/chat/PhotoViewer.vue';
 import ReactionSheet from '@/shared/chat/ReactionSheet.vue';
@@ -159,6 +160,10 @@ const typingLabel = computed(() =>
 const pendingDeletes = usePendingDeletesStore();
 /** The thread as shown: without what was just deleted and can still be brought back. */
 const messages = computed(() => lobby.thread.messages.filter((message) => !pendingDeletes.hidden.has(message.id)));
+provide(
+  VOICE_THREAD,
+  createVoiceThread(peerId, () => messages.value)
+);
 
 // What was unread when the chat was opened, from the chat list: opening marks
 // it read, so it is read off before that. Phones only. A chat opened from a link

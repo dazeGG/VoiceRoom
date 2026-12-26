@@ -140,7 +140,13 @@ function downloadHandler(file: Attachment): (() => void) | undefined {
           :attachments="images"
           :on-open="phone && dm ? (attachmentId: string) => emit('openPhoto', attachmentId) : undefined"
         />
-        <VoiceMessage v-for="voice in voices" :key="voice.id" :attachment="voice" :own="author.own" />
+        <VoiceMessage
+          v-for="voice in voices"
+          :key="voice.id"
+          :attachment="voice"
+          :own="author.own"
+          :message-id="message.id"
+        />
         <template v-for="file in files" :key="file.id">
           <FileAttachment
             v-if="file.kind === 'file' || (file.name && file.bytes !== null)"
