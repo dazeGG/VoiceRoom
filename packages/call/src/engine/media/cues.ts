@@ -53,6 +53,8 @@ interface RecordedPlayback {
   offset?: () => number;
 }
 
+const TRACK_FADE_SECONDS = 0.5;
+
 // Recordings use the same mixer inputs and volume as the corresponding oscillators.
 // A loop and a track also follow the suppression state for as long as they play.
 function playBuffer(
@@ -81,7 +83,12 @@ function playBuffer(
       : undefined;
   const stop = () => {
     try {
-      source.stop();
+      if (offset) {
+        // Music that stops on a dead note sounds like a fault.
+        stopWatching?.();
+        gain.gain.setTargetAtTime(0, context.currentTime, TRACK_FADE_SECONDS / 4);
+        source.stop(context.currentTime + TRACK_FADE_SECONDS);
+      } else source.stop();
     } catch {
       // Already stopped.
     }
@@ -140,7 +147,7 @@ export function preloadNewYearTrack(): void {
 /** Seconds of the track before midnight: it starts with the countdown. */
 export const NEW_YEAR_TRACK_LEAD = 10;
 
-/** The countdown, midnight and the salute in one recording, from the second it is now. */
+/** The countdown, midnight and the song after it in one recording, from the second it is now. */
 export function playNewYearTrack(sinceMidnight: () => number, signal: AbortSignal): void {
   const offset = () => sinceMidnight() + NEW_YEAR_TRACK_LEAD;
   void playRecorded('new-year', () => {}, { signal, offset });

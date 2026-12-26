@@ -39,7 +39,10 @@ export const HAT_SEEN_STORAGE_PREFIX = 'voiceroom.newYearHatSeen.';
 export const DAY_CARD_STORAGE_KEY = 'voiceroom.newYearDayCard';
 
 export const COUNTDOWN_MS = 10_000;
-export const GREETING_MS = 7_000;
+/** The greeting goes on until it is closed; one that everybody left alone folds after this long. */
+export const GREETING_MS = 10 * 60_000;
+/** A guest who joins in the day came to talk: the card of 1 January does not keep the room covered. */
+const DAY_CARD_MS = 7_000;
 export const HAT_WAIT_MS = 2 * 60_000;
 /** After the pointer or focus leaves a greeting that was due to go, it stays this much longer. */
 const RELEASE_GRACE_MS = 2_000;
@@ -188,7 +191,7 @@ export const useMidnightStore = defineStore('midnight', () => {
     return (seasonNow().getTime() - from) / 1000;
   }
 
-  /** One recording goes from the countdown to the end of the salute; whoever is late hears the rest. */
+  /** One recording goes from the countdown to the end of the song; whoever is late hears the rest. */
   function followTrack(): void {
     const sounding = phase.value === 'count' || (phase.value === 'greeting' && reason.value === 'midnight');
     if (!sounding || track) return;
@@ -258,7 +261,7 @@ export const useMidnightStore = defineStore('midnight', () => {
       writeStorage(DAY_CARD_STORAGE_KEY, '1');
       reason.value = 'day';
       greetingFrom = at;
-      greetingEnds = at + GREETING_MS;
+      greetingEnds = at + DAY_CARD_MS;
       greetingLatest = greetingEnds + HOLD_LIMIT_MS;
       phase.value = 'greeting';
     }

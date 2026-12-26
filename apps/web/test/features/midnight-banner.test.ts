@@ -210,7 +210,7 @@ test('leaving the call takes the countdown and the greeting away', async () => {
   expect(announced()).toBe('');
 });
 
-test('the greeting stays seven seconds, folds into the banner and the banner lives ten minutes', async () => {
+test('the greeting stays until it is closed, folds into the banner and the banner lives ten minutes', async () => {
   join();
   add('Макс');
   add('Саша', { muted: true });
@@ -222,9 +222,9 @@ test('the greeting stays seven seconds, folds into the banner and the banner liv
   expect(screen.getByRole('list', { name: 'В звонке' }).textContent).toContain('Макс');
   expect(screen.getByRole('img', { name: 'Микрофон выключен' })).toBeTruthy();
   expect(screen.getByText('За то, что встретили полночь в голосе.')).toBeTruthy();
-  await pass(7 * second - 1);
+  await pass(5 * minute);
   expect(scene()).toBeTruthy();
-  await pass(1);
+  await fireEvent.click(screen.getByRole('button', { name: 'Закрыть поздравление' }));
   expect(scene()).toBeNull();
   expect(midnight.phase).toBe('banner');
   expect(screen.getByText('Шапка «Новогодняя ночь» — ваша')).toBeTruthy();
@@ -234,6 +234,16 @@ test('the greeting stays seven seconds, folds into the banner and the banner liv
   expect(button('Надеть шапку')).toBeNull();
 });
 
+test('a greeting that nobody closes folds after ten minutes', async () => {
+  join();
+  const { midnight } = await mount({ at: before(second), hats: hatsOf({ earned: ['midnight'] }) });
+  await pass(second + GREETING_MS - 1);
+  expect(scene()).toBeTruthy();
+  await pass(1);
+  expect(scene()).toBeNull();
+  expect(midnight.phase).toBe('banner');
+});
+
 test('a pointer on the card holds the greeting; the close button folds it at once', async () => {
   join();
   const { midnight } = await mount({ at: before(second), hats: hatsOf({ earned: ['midnight'] }) });
@@ -241,7 +251,7 @@ test('a pointer on the card holds the greeting; the close button folds it at onc
   const card = screen.getByText('Шапка «Новогодняя ночь» — ваша').closest('.midnight-card');
   if (!card) throw new Error('no card');
   await fireEvent.pointerEnter(card);
-  await pass(15 * second);
+  await pass(GREETING_MS + second);
   expect(scene()).toBeTruthy();
   await fireEvent.pointerLeave(card);
   await pass(1999);
@@ -328,7 +338,8 @@ test('a reconnect during the greeting does not restart it', async () => {
   roomClientState.connecting = false;
   await nextTick();
   await pass(5 * second);
-  expect(midnight.phase).toBe('banner');
+  expect(midnight.phase).toBe('greeting');
+  expect(track.plays).toHaveLength(1);
 });
 
 test('someone who wakes at 00:20 gets the banner, not a stale countdown', async () => {
@@ -427,6 +438,7 @@ test('the hat is awaited, then offered, and putting it on closes the banner', as
     return Promise.resolve(true);
   });
   await pass(8 * second);
+  await fireEvent.click(screen.getByRole('button', { name: 'Закрыть поздравление' }));
   await fireEvent.click(screen.getByRole('button', { name: 'Надеть шапку' }));
   await nextTick();
   expect(wear).toHaveBeenCalledWith('midnight');
@@ -444,7 +456,9 @@ test('a hat that is already on has no button', async () => {
 test('a hat that does not arrive in two minutes takes the card and the banner away', async () => {
   join();
   const { midnight } = await mount({ at: before(second) });
-  await pass(second + 2 * minute - 1);
+  await pass(second);
+  await fireEvent.click(screen.getByRole('button', { name: 'Закрыть поздравление' }));
+  await pass(2 * minute - 1);
   expect(button('Получаем…')).toBeTruthy();
   await pass(1);
   expect(button('Получаем…')).toBeNull();
@@ -518,6 +532,7 @@ test('a guest gets a quiet offer in the scene and then the offer in the CTA slot
   expect(register).toHaveBeenCalledOnce();
   expect(tryOn.pending).toBe('midnight');
   await pass(7 * second);
+  await fireEvent.click(screen.getByRole('button', { name: 'Закрыть поздравление' }));
   expect(midnight.guestOffer).toBe(true);
   expect(midnight.hat).toBe('guest');
   expect(screen.queryByText('Шапка «Новогодняя ночь» ждёт')).toBeNull();
@@ -637,12 +652,12 @@ test('one track sounds from the countdown over midnight, and closing the greetin
   expect(track.plays[0]?.signal.aborted).toBe(true);
 });
 
-test('a greeting that folds away by itself lets the track ring out, and leaving the call cuts it', async () => {
+test('the track goes on with the greeting, and leaving the call cuts it', async () => {
   join();
   await mount({ at: before(5 * second), hats: hatsOf({ earned: ['midnight'] }) });
   expect(track.plays[0]?.from).toBeCloseTo(-5, 1);
-  await pass(5 * second + GREETING_MS);
-  expect(scene()).toBeNull();
+  await pass(45 * second);
+  expect(scene()).toBeTruthy();
   expect(track.plays[0]?.signal.aborted).toBe(false);
   leave();
   await nextTick();

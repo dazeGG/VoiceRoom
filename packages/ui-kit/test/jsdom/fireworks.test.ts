@@ -2,7 +2,7 @@ import { render } from '@testing-library/vue';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Fireworks } from '@voiceroom/ui-kit/components';
 import { setDecorMotion } from '@voiceroom/ui-kit/decor-motion';
-import { BURSTS, SALUTE_FROM, SALUTE_TO, sparksAt } from '../../src/components/Fireworks/salute';
+import { BURSTS, SALUTE_FROM, sparksAt } from '../../src/components/Fireworks/salute';
 
 let time = 0;
 let arcs = 0;
@@ -40,14 +40,18 @@ function pass(seconds: number): void {
   }
 }
 
-test('the salute waits for its first rocket, draws, and stops once the sky is clear', () => {
-  const { container } = render(Fireworks, { props: { elapsed } });
-  expect(container.querySelector('canvas')?.getAttribute('aria-hidden')).toBe('true');
+test('the salute waits for its first rocket, goes on until it is taken away, and stops then', () => {
+  const view = render(Fireworks, { props: { elapsed } });
+  expect(view.container.querySelector('canvas')?.getAttribute('aria-hidden')).toBe('true');
   pass(1);
   expect(cleared).toBe(0);
   pass(2);
   expect(arcs).toBeGreaterThan(0);
-  pass(8);
+  pass(60);
+  arcs = 0;
+  pass(3);
+  expect(arcs).toBeGreaterThan(0);
+  view.unmount();
   const done = cleared;
   pass(2);
   expect(cleared).toBe(done);
@@ -68,7 +72,6 @@ test('decor that stands still has no salute', () => {
 
 test('a burst opens on its second at its place and burns out', () => {
   expect(sparksAt(SALUTE_FROM - 0.01, 900, 600)).toEqual([]);
-  expect(sparksAt(SALUTE_TO + 0.01, 900, 600)).toEqual([]);
   const [first] = BURSTS;
   if (!first) throw new Error('no bursts');
   const [at, x, y] = first;
@@ -77,4 +80,5 @@ test('a burst opens on its second at its place and burns out', () => {
   }
   const open = sparksAt(at + 0.5, 900, 600).filter(({ color }) => color === 'amber');
   expect(Math.max(...open.map((spark) => Math.hypot(spark.x - x * 900, spark.y - y * 600)))).toBeGreaterThan(80);
+  expect(sparksAt(at + 2, 900, 600).some(({ color }) => color === 'amber')).toBe(false);
 });

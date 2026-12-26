@@ -13,6 +13,7 @@ class FakeParam {
   setValueAtTime(): void {}
   exponentialRampToValueAtTime(): void {}
   cancelScheduledValues(): void {}
+  setTargetAtTime(): void {}
 }
 
 class FakeNode {
@@ -37,14 +38,16 @@ class FakeBufferSource extends FakeNode {
   loop = false;
   started = 0;
   stopped = 0;
+  stoppedAt = 0;
   private listeners = new Map<string, () => void>();
   startedWith: number[] = [];
   start(...when: number[]) {
     this.started += 1;
     this.startedWith = when;
   }
-  stop() {
+  stop(when = 0) {
     this.stopped += 1;
+    this.stoppedAt = when;
     this.listeners.get('ended')?.();
   }
   addEventListener(name: string, listener: () => void) {
@@ -324,7 +327,9 @@ test('the New Year track starts at the second it is now, once its file is there'
   // Three seconds before midnight is the seventh second of the recording.
   expect(created.buffers[0]?.startedWith).toEqual([0, 7]);
   control.abort();
+  // It fades out before it stops.
   expect(created.buffers[0]?.stopped).toBe(1);
+  expect(created.buffers[0]?.stoppedAt).toBeGreaterThan(0);
 });
 
 test('the New Year track is silent for the deafened and heard again with the sound', async () => {

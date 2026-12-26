@@ -34,9 +34,13 @@ const REACH = 0.24;
 const TRAIL_SECONDS = 0.045;
 const TRAIL = 4;
 
-/** The first rocket leaves the ground before midnight, the last spark goes out after it. */
+/** The first rocket leaves the ground before midnight. */
 export const SALUTE_FROM = 0.15 - RISE_SECONDS;
-export const SALUTE_TO = 5.8 + LIFE_SECONDS;
+
+/** After the volley of `BURSTS` a calmer salute goes on for as long as someone looks. */
+const CALM_FROM = 7;
+const CALM_STEP = 1.2;
+const CALM_COLORS: readonly FireworkColor[] = ['amber', 'ice', 'red', 'lime', 'violet'];
 
 /** Scattered, but the same with every drawing. */
 function scatter(index: number): number {
@@ -44,14 +48,34 @@ function scatter(index: number): number {
   return value - Math.floor(value);
 }
 
+/** A burst of the calm part: the sides take turns. */
+function calmBurst(turn: number): (typeof BURSTS)[number] {
+  return [
+    CALM_FROM + turn * CALM_STEP + scatter(turn + 0.3) * 0.5,
+    (turn % 2 ? 0.74 : 0.08) + 0.18 * scatter(turn + 0.6),
+    0.14 + 0.26 * scatter(turn + 0.7),
+    0.7 + 0.35 * scatter(turn + 0.8),
+    CALM_COLORS[turn % CALM_COLORS.length] ?? 'amber'
+  ];
+}
+
+/** Every burst that can be in the air at `time`, with its number. */
+function burstsAt(time: number): Array<[burst: number, (typeof BURSTS)[number]]> {
+  const bursts = [...BURSTS.entries()];
+  const last = Math.floor((time + RISE_SECONDS - CALM_FROM) / CALM_STEP);
+  const first = Math.max(0, Math.floor((time - LIFE_SECONDS - CALM_FROM) / CALM_STEP) - 1);
+  for (let turn = first; turn <= last; turn += 1) bursts.push([BURSTS.length + turn, calmBurst(turn)]);
+  return bursts;
+}
+
 /** The sparks in the air `time` seconds after midnight in a box of this size. */
 export function sparksAt(time: number, width: number, height: number): Spark[] {
   const sparks: Spark[] = [];
   const unit = Math.min(width, height);
-  BURSTS.forEach(([at, x, y, size, color], burst) => {
+  for (const [burst, [at, x, y, size, color]] of burstsAt(time)) {
     const age = time - at;
     const [middleX, middleY] = [x * width, y * height];
-    if (age < -RISE_SECONDS || age > LIFE_SECONDS) return;
+    if (age < -RISE_SECONDS || age > LIFE_SECONDS) continue;
     if (age < 0) {
       for (let step = 0; step < TRAIL; step += 1) {
         const left = Math.min(1, -(age - step * TRAIL_SECONDS) / RISE_SECONDS);
@@ -63,7 +87,7 @@ export function sparksAt(time: number, width: number, height: number): Spark[] {
           color
         });
       }
-      return;
+      continue;
     }
     for (let index = 0; index < SPARKS; index += 1) {
       const seed = burst * SPARKS + index;
@@ -85,6 +109,6 @@ export function sparksAt(time: number, width: number, height: number): Spark[] {
         });
       }
     }
-  });
+  }
   return sparks;
 }

@@ -2,7 +2,7 @@
 import { onBeforeUnmount, onMounted, useTemplateRef } from 'vue';
 
 import { decorMotionEnabled } from '../../decor-motion';
-import { SALUTE_FROM, SALUTE_TO, sparksAt, type FireworkColor } from './salute';
+import { SALUTE_FROM, sparksAt, type FireworkColor } from './salute';
 import type { FireworksProps } from './types';
 
 const props = defineProps<FireworksProps>();
@@ -54,8 +54,7 @@ function run(): void {
     drawnAt = now;
     draw(time);
   }
-  // The last call leaves the sky clear, and nothing runs after it.
-  if (time <= SALUTE_TO) frame = requestAnimationFrame(run);
+  frame = requestAnimationFrame(run);
 }
 
 onMounted(() => {
