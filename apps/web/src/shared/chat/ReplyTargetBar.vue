@@ -15,6 +15,7 @@ const props = withDefaults(
   defineProps<{
     target: ReplyTarget;
     onJump?: ((messageId: string) => void) | undefined;
+    portrait?: boolean;
   }>(),
   { onJump: undefined }
 );
@@ -30,7 +31,7 @@ const emit = defineEmits<{ cancel: [] }>();
       :interactive="Boolean(props.onJump) && !target.deleted"
       @jump="props.onJump?.($event)"
     />
-    <IconButton :label="t('Отменить ответ')" :size="28" @click="emit('cancel')">
+    <IconButton :label="t('Отменить ответ')" :size="props.portrait ? 44 : 28" @click="emit('cancel')">
       <X aria-hidden="true" />
     </IconButton>
   </div>

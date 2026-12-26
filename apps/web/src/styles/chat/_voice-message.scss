@@ -1,0 +1,31 @@
+// A voice message (shared/chat/VoiceMessage.vue): the button, the waveform and the time.
+
+.voice-message {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  width: calc(var(--space-64) * 4);
+  max-width: 100%;
+}
+
+.voice-message__body {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.voice-message__wave {
+  width: 100%;
+}
+
+.voice-message__time,
+.voice-message__error {
+  color: var(--vr-text-2);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+}
+
+.voice-message__error {
+  color: var(--vr-danger);
+  font-family: var(--font-ui);
+}

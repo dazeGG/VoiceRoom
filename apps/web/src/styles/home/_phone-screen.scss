@@ -1,0 +1,113 @@
+// PhoneHome (features/home/components/phone): a portrait phone's lists over the bottom bar. The page
+// itself never scrolls; only the list under the header does.
+@use 'pkg:@voiceroom/ui-kit/styles/mixins';
+
+.phone-screen {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding-top: env(safe-area-inset-top);
+}
+
+.phone-screen__header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--size-56);
+  padding: var(--space-4) calc(var(--space-8) + env(safe-area-inset-right)) var(--space-4)
+    calc(var(--space-16) + env(safe-area-inset-left));
+}
+
+.phone-screen__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 1.625rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.phone-screen__scroll {
+  flex: 1;
+  min-height: 0;
+  padding-bottom: var(--space-8);
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+
+.phone-screen__find {
+  width: calc(100% - 2 * var(--space-16));
+  margin: 0 var(--space-16) var(--space-12);
+}
+
+.phone-screen__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.phone-screen__label {
+  margin: 0;
+  padding: var(--space-16) var(--space-16) var(--space-6);
+  color: var(--vr-text-2);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.phone-screen__note {
+  margin: 0;
+  padding: var(--space-8) var(--space-16);
+  color: var(--vr-text-muted);
+  font-size: 0.875rem;
+}
+
+.phone-screen__state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-16);
+  text-align: center;
+}
+
+.phone-screen__skeleton-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  min-height: calc(var(--size-44) + var(--space-24));
+  padding: 0 var(--space-16);
+}
+
+.phone-screen__hidden {
+  @include mixins.visually-hidden;
+}
+
+.phone-strip {
+  display: flex;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-12) var(--space-12);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.phone-strip__person {
+  display: grid;
+  flex: none;
+  justify-items: center;
+  gap: var(--space-6);
+  width: calc(var(--size-48) + var(--space-20));
+  color: var(--vr-text-2);
+  font-size: 0.75rem;
+}
+
+.phone-strip__name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

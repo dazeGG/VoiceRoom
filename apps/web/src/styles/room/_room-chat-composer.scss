@@ -64,3 +64,16 @@
 .room-chat-composer__send {
   margin: var(--space-6) var(--space-6) var(--space-6) 0;
 }
+
+// Portrait phones share their layout with the direct composer (chat/_phone-composer.scss).
+.room-chat-composer.phone-composer {
+  padding: 0;
+
+  .attachment-upload {
+    margin: 0;
+  }
+
+  .room-chat-composer__send {
+    margin: 0 0 0 var(--space-4);
+  }
+}

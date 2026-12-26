@@ -65,6 +65,7 @@
 }
 
 .dm-view__head-name {
+  display: block;
   overflow: hidden;
   color: var(--vr-text);
   font-size: 16px;
@@ -75,6 +76,7 @@
 }
 
 .dm-view__head-status {
+  display: block;
   margin-top: var(--space-2);
   font-size: 0.75rem;
 }
@@ -103,8 +105,35 @@
   color: var(--vr-text-muted);
 }
 
+.dm-view__offline {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--size-44);
+  padding: 0 var(--space-12);
+  border-bottom: 1px solid var(--vr-line);
+  background: var(--vr-surface-2);
+  color: var(--vr-text-2);
+  font-size: 0.875rem;
+
+  svg {
+    width: var(--icon-18);
+    height: var(--icon-18);
+  }
+}
+
+.dm-view__call-bar {
+  flex: none;
+}
+
+.dm-view__head-status--typing {
+  color: var(--vr-accent);
+}
+
 .dm-view--portrait {
   padding-block-end: env(safe-area-inset-bottom, 0px);
+  overflow-x: hidden;
 
   .dm-view__header {
     padding-block-start: env(safe-area-inset-top, 0px);

@@ -1,0 +1,10 @@
+// PhoneMe: the account tab.
+
+.phone-me__callout,
+.phone-me__promo {
+  margin: var(--space-12) var(--space-16) 0;
+}
+
+.phone-me__promo:empty {
+  display: none;
+}

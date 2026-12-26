@@ -1,0 +1,217 @@
+// The compose form on a portrait phone, in a direct chat and in a room chat:
+// the reply and attachments above, then attach, a rounded field with the emoji
+// button inside and a round send, and the emoji panel in the keyboard's place.
+
+// On a desktop the wrapper is not there for layout.
+.phone-composer__field {
+  display: contents;
+}
+
+.phone-composer {
+  padding: 0;
+  border-top: 1px solid var(--vr-line);
+  background: var(--vr-surface);
+  --chat-typing-inset: var(--space-16);
+
+  // The field is the pill; the frame around the whole form goes away.
+  .attachment-compose,
+  .attachment-compose:has([role='textbox']:focus) {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .attachment-compose__controls {
+    align-items: flex-end;
+    gap: var(--space-2);
+    padding: var(--space-6);
+  }
+
+  .attachment-upload {
+    align-self: flex-end;
+    margin: 0;
+  }
+
+  .phone-composer__field {
+    display: flex;
+    flex: 1;
+    align-items: flex-end;
+    min-width: 0;
+    border: 1px solid var(--vr-line-strong);
+    border-radius: var(--radius-24);
+    padding-inline-start: var(--space-12);
+    background: var(--vr-bg);
+
+    &:has([role='textbox']:focus) {
+      border-color: var(--vr-accent-line);
+      box-shadow: 0 0 0 calc(var(--space-6) / 2) var(--vr-accent-soft);
+    }
+  }
+
+  .phone-composer__field [role='textbox'] {
+    flex: 1;
+    min-width: 0;
+    min-height: calc(var(--size-40) + var(--space-2));
+    // Five lines and the padding, then it scrolls.
+    max-height: calc(var(--size-20) * 5 + var(--space-24) - var(--space-2));
+    margin: 0;
+    // Its own fill must follow the pill's curve.
+    border-radius: var(--radius-20);
+    padding: calc(var(--space-12) - var(--space-2)) 0;
+    background: var(--vr-bg) !important;
+    // Safari zooms the page into a field with smaller text.
+    font-size: 1rem;
+    line-height: var(--size-20);
+    box-shadow: none;
+
+    &.emoji-composer--empty::before {
+      inset: calc(var(--space-12) - var(--space-2)) 0 auto;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  // Pictures to be sent: the remove button stays in sight, there is no hover.
+  .attachment-composer__remove {
+    opacity: 1;
+
+    &::after {
+      position: absolute;
+      inset: calc(-1 * var(--space-12));
+      content: '';
+    }
+  }
+
+  .reply-target {
+    padding-inline: var(--space-12) var(--space-6);
+  }
+
+  .typing-indicator {
+    padding-inline: var(--space-16);
+  }
+}
+
+.composer-edit {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-6) 0 var(--space-12);
+  color: var(--vr-accent);
+}
+
+.composer-edit__text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  color: var(--vr-text-2);
+  font-size: 0.8125rem;
+
+  strong {
+    color: var(--vr-text);
+    font-weight: 600;
+  }
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.composer-emoji-panel {
+  display: flex;
+  flex-direction: column;
+  // The keyboard's height, less the home indicator below; part of the screen
+  // stays free while its own search has the keyboard up.
+  height: min(
+    calc(var(--composer-panel-height) - env(safe-area-inset-bottom, 0px)),
+    calc(var(--vr-visual-height, 100dvh) * 0.55)
+  );
+  min-height: 0;
+
+  .emoji-picker {
+    height: 100%;
+    max-height: 100%;
+  }
+
+  .emoji-picker__body {
+    max-height: none;
+  }
+}
+
+.attachment-sheet {
+  display: grid;
+  padding: var(--space-8) var(--space-16) 0;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-8);
+}
+
+.attachment-sheet__choice {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-6);
+  padding: var(--space-12) var(--space-4);
+  border-radius: var(--radius-12);
+  background: var(--vr-surface-3);
+  font-size: 0.8125rem;
+
+  svg {
+    width: var(--icon-24);
+    height: var(--icon-24);
+  }
+}
+
+.attachment-sheet__diagnostics {
+  display: flex;
+  margin: var(--space-8) var(--space-16) 0;
+}
+
+.voice-recorder {
+  flex: 1;
+  min-width: 0;
+}
+
+.voice-recorder__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-6);
+}
+
+.voice-recorder__dot {
+  width: var(--space-8);
+  height: var(--space-8);
+  flex: none;
+  border-radius: var(--radius-pill);
+  background: var(--vr-text-3);
+}
+
+.voice-recorder__dot--live {
+  background: var(--vr-danger);
+}
+
+.voice-recorder__time {
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+}
+
+.voice-recorder__wave {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+// The newest loudness is at the send button's side.
+.voice-recorder__bars {
+  flex: 1;
+  justify-content: flex-end;
+}
+
+.voice-recorder__error {
+  margin: var(--space-6) var(--space-12) 0;
+  color: var(--vr-danger);
+  font-size: 0.8125rem;
+}

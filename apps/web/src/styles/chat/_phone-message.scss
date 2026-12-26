@@ -1,0 +1,179 @@
+// Phone bubbles of the direct and room chats (shared/chat/PhoneMessageRow.vue around a MessageBubble
+// in its phone form): own on the right, the other side's on the left, the time and the state inside.
+
+.phone-message {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.phone-message--own {
+  justify-content: flex-end;
+}
+
+// The bubble's box is as wide as it may get, so its own width follows the text.
+.phone-message__press {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  justify-content: inherit;
+
+  // A held message opens its menu: iOS must not answer with selection or the link callout.
+  @media (pointer: coarse) {
+    -webkit-touch-callout: none;
+    user-select: none;
+
+    img {
+      -webkit-touch-callout: none;
+    }
+  }
+}
+
+.phone-message__press {
+  justify-content: flex-start;
+}
+
+.phone-message--own .phone-message__press {
+  justify-content: flex-end;
+}
+
+.phone-message .message-bubble {
+  display: block;
+  width: auto;
+  max-width: 82%;
+  margin: 0;
+  padding: var(--space-6) var(--space-12);
+  border-radius: var(--radius-20);
+  background: var(--vr-surface-3);
+  font-size: 1rem;
+  line-height: 1.36;
+
+  &::before {
+    content: none;
+  }
+
+  &--highlighted,
+  &--context {
+    outline: var(--space-2) solid var(--vr-accent-line);
+  }
+
+  &--mentions-me {
+    box-shadow: inset 0 0 0 1px var(--vr-accent-line);
+  }
+}
+
+.phone-message--own .message-bubble {
+  background: color-mix(in oklab, var(--vr-accent) 14%, var(--vr-surface-3));
+}
+
+.phone-message--last .message-bubble {
+  border-end-start-radius: var(--radius-6);
+}
+
+.phone-message--own.phone-message--last .message-bubble {
+  border-end-start-radius: var(--radius-20);
+  border-end-end-radius: var(--radius-6);
+}
+
+.phone-message .message-bubble__body {
+  display: flow-root;
+  min-width: 0;
+  max-width: 100%;
+
+  > .reply-preview,
+  > .attachment-mosaic,
+  > .voice-message,
+  > .message-bubble__file,
+  > .theme-card,
+  > .link-preview {
+    margin-block: var(--space-2) var(--space-6);
+  }
+
+  .attachment-mosaic {
+    width: calc(var(--space-64) * 4);
+    max-width: 100%;
+  }
+
+  .message-bubble__file {
+    width: 100%;
+  }
+
+  .reaction-summary {
+    clear: both;
+    margin-top: var(--space-4);
+  }
+}
+
+// Unwrapped, so a short text and the time share the line.
+.phone-message .dm-group__content,
+.phone-message .room-chat-group__content {
+  display: contents;
+}
+
+.phone-message__meta {
+  display: flex;
+  float: right;
+  align-items: center;
+  gap: var(--space-4);
+  margin: var(--space-6) calc(-1 * var(--space-2)) 0 var(--space-8);
+  color: var(--vr-text-2);
+  font: 500 0.6875rem/1 var(--font-mono);
+  white-space: nowrap;
+}
+
+// A card (a room invitation) is its own surface.
+.phone-message .message-bubble:has(> .dm-invite) {
+  display: grid;
+  justify-items: end;
+  padding: 0;
+  background: none;
+
+  .phone-message__meta {
+    float: none;
+  }
+}
+
+.message-state {
+  display: inline-flex;
+
+  &--read {
+    color: var(--vr-accent);
+  }
+
+  &--failed {
+    color: var(--vr-danger);
+  }
+}
+
+.outgoing-messages--phone {
+  padding: 0;
+
+  .outgoing-messages__item {
+    align-items: flex-end;
+  }
+
+  .outgoing-messages__bubble {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: flex-end;
+    gap: var(--space-8);
+    max-width: 82%;
+    padding: var(--space-6) var(--space-12);
+    border-radius: var(--radius-20) var(--radius-20) var(--radius-6) var(--radius-20);
+    background: color-mix(in oklab, var(--vr-accent) 14%, var(--vr-surface-3));
+    opacity: 1;
+  }
+
+  .outgoing-messages__text {
+    font-size: 1rem;
+    line-height: 1.36;
+  }
+
+  .outgoing-messages__status {
+    justify-content: flex-end;
+
+    button {
+      border: 0;
+    }
+  }
+}

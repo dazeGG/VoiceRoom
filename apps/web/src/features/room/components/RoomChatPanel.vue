@@ -16,9 +16,16 @@ import type { AttachmentComposeStore } from '@/shared/chat/attachment-compose';
 import { getAttachmentComposeStore } from '@/shared/chat/attachment-compose-stores';
 import { AttachmentDrop } from '@/shared/chat/attachment-drop';
 import { copyMessageImage, copyMessageText } from '@/shared/chat/use-chat-scroll';
-import { DEFAULT_FREQUENT_REACTIONS, loadFrequentReactions } from '@/shared/chat/frequent-reactions';
+import {
+  DEFAULT_FREQUENT_REACTIONS,
+  loadFrequentReactions,
+  phoneQuickReactions
+} from '@/shared/chat/frequent-reactions';
 import { MessageMenuState } from '@/shared/chat/message-menu-state';
+import MessageBubble from '@/shared/chat/MessageBubble.vue';
 import MessageContextMenu from '@/shared/chat/MessageContextMenu.vue';
+import ReactionSheet from '@/shared/chat/ReactionSheet.vue';
+import StructuredMessageContent from '@/shared/chat/StructuredMessageContent.vue';
 import OutgoingMessages from '@/shared/chat/OutgoingMessages.vue';
 import ReportMessageDialog from '@/shared/chat/ReportMessageDialog.vue';
 import { useChatDraft } from '@/shared/chat/use-chat-draft';
@@ -27,6 +34,8 @@ import { getParticipantById } from '@voiceroom/call/engine/room/participants';
 import { state as roomState } from '@voiceroom/call/engine/core/room-runtime.store';
 import { mentionProfilePerson, participantProfilePerson, roomMessageProfilePerson } from '../profile-card-adapter';
 import { buildChatDays, type ChatGroup } from '../room-chat-view';
+import { MAX_ROOM_MESSAGE_LENGTH } from '@voiceroom/shared/room-message-content';
+import { usePortraitCallLayout } from '../mobile-call-layout';
 import { useRoomSocial } from '../social';
 import { useRoomPinsStore } from '../pins.store';
 import { useRoomChatSession, type OutgoingRoomMessage } from '../use-room-chat-session';
@@ -99,6 +108,7 @@ const emit = defineEmits<{
 defineSlots<{ participants?(): unknown }>();
 
 const social = useRoomSocial();
+const phone = usePortraitCallLayout();
 const sessionStore = useSessionStore();
 const roomPins = useRoomPinsStore();
 const membership = useRoomMembershipStore();
@@ -277,6 +287,18 @@ function openUserMenu(group: ChatGroup, event: MouseEvent): void {
   props.onAuthorContextMenu(group.peerId, event);
 }
 
+/** The message the full emoji picker was opened for, on a phone. */
+const pickingFor = ref('');
+function openPicker(messageId: string): void {
+  if (phone.value) pickingFor.value = messageId;
+  else scroll.openReactionPicker(messageId);
+}
+function pickReaction(emoji: string): void {
+  const messageId = pickingFor.value;
+  pickingFor.value = '';
+  void reactions.toggle(messageId, emoji);
+}
+
 // The context menu acts on the message it was opened on.
 const menuMessage = computed(() => menu.opened?.message ?? null);
 const menuImage = computed(() => menu.opened?.image ?? null);
@@ -339,6 +361,7 @@ const canReport = computed(() =>
         :id="chatPanelId"
         ref="bodyPanel"
         class="room-chat-panel__body"
+        :class="{ 'room-chat-panel__body--phone': phone }"
         :role="showParticipants ? 'tabpanel' : 'region'"
         :aria-labelledby="chatTabId"
         @scroll="scroll.onScroll(chat.loadOlder)"
@@ -374,6 +397,9 @@ const canReport = computed(() =>
               :reactions="reactions"
               :on-save-edit="(messageId: string, text: string) => chat.saveEdit(messageId, text)"
               :on-mention="openMentionProfile"
+              :phone="phone"
+              @menu="(message: ChatMessage, event: MouseEvent) => menu.open(message, event)"
+              @heart="(messageId: string) => void reactions.toggle(messageId, '❤️')"
               @open-profile="(event: MouseEvent) => openUserProfile(group, event)"
               @author-menu="(event: MouseEvent) => openUserMenu(group, event)"
               @jump="chat.jumpTo"
@@ -388,6 +414,7 @@ const canReport = computed(() =>
           :items="outbox.items"
           :text-of="(outgoing: OutgoingRoomMessage) => outgoing.text"
           :attachments-of="(outgoing: OutgoingRoomMessage) => outgoing.attachmentIds?.length ?? 0"
+          :phone="phone"
           @retry="(localId: string) => outbox.retry(localId)"
           @discard="(localId: string) => outbox.discard(localId)"
         />
@@ -423,7 +450,7 @@ const canReport = computed(() =>
     open
     :x="menu.opened.x"
     :y="menu.opened.y"
-    :quick-reactions="quickReactions"
+    :quick-reactions="phone ? phoneQuickReactions(quickReactions) : quickReactions"
     :active-reactions="menu.activeReactions"
     :can-react="Boolean(sessionStore.user?.id)"
     :can-pin="Boolean(sessionStore.user?.id)"
@@ -433,7 +460,8 @@ const canReport = computed(() =>
     :on-copy-image="onMenuImage((image) => void copyMessageImage(image, toast))"
     :on-download-image="onMenuImage((image) => downloadAttachment(image))"
     :on-react="(emoji: string) => onMenuMessage((message) => void reactions.toggle(message.id, emoji))()"
-    :on-open-reaction-picker="() => onMenuMessage((message) => scroll.openReactionPicker(message.id))()"
+    :sheet="phone"
+    :on-open-reaction-picker="() => onMenuMessage((message) => openPicker(message.id))()"
     :on-reply="onMenuMessage((message) => menu.replyTo(message))"
     :on-copy="onMenuMessage((message) => void copyMessageText(message.text, toast))"
     :on-toggle-pin="onMenuMessage((message) => void chat.togglePinned(message.id))"
@@ -441,7 +469,34 @@ const canReport = computed(() =>
     :on-delete="onMenuMessage((message) => void chat.deleteMessage(message.id))"
     :on-report="canReport ? onMenuMessage((message) => menu.report(message.id)) : undefined"
     @close="menu.close()"
-  />
+  >
+    <template v-if="phone && menuMessage" #preview>
+      <div class="phone-message phone-message--last" :class="{ 'phone-message--own': isOwnMessage(menuMessage) }">
+        <MessageBubble
+          phone
+          :message="menuMessage"
+          :text="menuMessage.text"
+          :author="{ name: menuMessage.name, own: isOwnMessage(menuMessage) }"
+          variant="chat-msg"
+          :maxlength="MAX_ROOM_MESSAGE_LENGTH"
+          first
+          :editing="false"
+          :menu-open="false"
+          :reactions="reactions"
+          :user-id="undefined"
+          :on-save-edit="(text: string) => chat.saveEdit(menuMessage?.id ?? '', text)"
+        >
+          <template #content="{ shown }">
+            <div v-if="!shown.codeOnly" class="room-chat-group__content">
+              <StructuredMessageContent :content="shown.content" :fallback="shown.text" />
+            </div>
+          </template>
+        </MessageBubble>
+      </div>
+    </template>
+  </MessageContextMenu>
+
+  <ReactionSheet v-if="pickingFor" :frequent-emoji="quickReactions" @pick="pickReaction" @close="pickingFor = ''" />
 
   <ReportMessageDialog
     v-if="menu.reportedId && roomId"

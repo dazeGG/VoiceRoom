@@ -1,0 +1,25 @@
+// The phone conversation while the on-screen keyboard is up
+// (shared/chat/use-visual-viewport.ts): it fills only what can be seen, so the
+// composer sits on the keyboard and the thread stays in view.
+
+html.keyboard--open {
+  .lobby-shell--portrait {
+    --splitter-height: var(--vr-visual-height);
+    position: fixed;
+    inset-inline: 0;
+    top: var(--vr-visual-top);
+    height: var(--vr-visual-height);
+  }
+
+  // The keyboard covers the home indicator, so nothing is left to keep clear.
+  .dm-view--portrait {
+    padding-block-end: 0;
+  }
+
+  body .room-chat-rail {
+    position: fixed;
+    top: var(--vr-visual-top);
+    bottom: auto;
+    height: var(--vr-visual-height);
+  }
+}

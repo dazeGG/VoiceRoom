@@ -20,11 +20,14 @@ const target = defineModel<FriendMenuTarget | null>({ required: true });
 const {
   onMarkRead = null,
   onMarkUnread = null,
-  isUnread = null
+  isUnread = null,
+  presentation = 'popover'
 } = defineProps<{
   onMarkRead?: ((userId: string) => Promise<void>) | null;
   onMarkUnread?: ((userId: string) => void) | null;
   isUnread?: ((userId: string) => boolean) | null;
+  /** `sheet` on phones. */
+  presentation?: 'popover' | 'sheet';
 }>();
 const emit = defineEmits<{ toast: [message: string] }>();
 const lobby = useLobby();
@@ -154,6 +157,7 @@ function confirmDelete(): void {
     :y="target.y"
     v-bind="{ ariaLabel: t('Действия для {p0}', { p0: name }) }"
     :restore-focus="target.anchor"
+    :presentation="presentation"
     @close="target = null"
   >
     <template #default="{ close }">
