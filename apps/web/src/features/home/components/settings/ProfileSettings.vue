@@ -10,6 +10,7 @@ import { AvatarCropDialog } from '@/shared/components/AvatarCropDialog';
 import { ProfileCard, type ProfileCardPerson } from '@/shared/components/profile-card';
 import { copyText } from '@/shared/utils/clipboard';
 import { displayNameOf } from '@/shared/utils/display-name';
+import { useProfileActions } from '../../model/use-profile-actions';
 import type { useProfileDraft } from '../../model/use-profile-draft';
 import type { ToastOptions } from '../../model/toasts.store';
 import HatSettings from './HatSettings.vue';
@@ -69,38 +70,11 @@ async function copyLogin(login: string): Promise<void> {
   }
 }
 
-function onAvatarFile([selected]: File[]): void {
-  if (!selected || props.draft.saving) return;
-  const problem = props.draft.pickFile(selected);
-  if (problem) emit('toast', problem);
-}
-
-// The card shows the new name, so a saved name needs no toast.
-async function saveName(): Promise<boolean> {
-  try {
-    return await props.draft.saveName(props.user);
-  } catch (error) {
-    emit(
-      'toast',
-      !props.draft.guestProfile && error instanceof Error && error.message ? error.message : t('Не удалось сохранить')
-    );
-    return false;
-  }
-}
-
-async function saveAvatar(blob: Blob, accent: string | null): Promise<void> {
-  if ((await props.draft.saveAvatar(props.user, blob, accent)) && !props.draft.guestProfile)
-    emit('toast', t('Изменения сохранены'));
-}
-
-async function removeAvatar(): Promise<void> {
-  try {
-    if ((await props.draft.saveAvatar(props.user, null)) && !props.draft.guestProfile)
-      emit('toast', t('Изменения сохранены'));
-  } catch (error) {
-    emit('toast', error instanceof Error && error.message ? error.message : t('Не удалось сохранить'));
-  }
-}
+const { onAvatarFile, saveName, saveAvatar, removeAvatar } = useProfileActions(
+  props.draft,
+  () => props.user,
+  (...args) => emit('toast', ...args)
+);
 </script>
 
 <template>

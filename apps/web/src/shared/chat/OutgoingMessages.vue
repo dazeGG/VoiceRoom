@@ -3,6 +3,7 @@
 // way, and with their error and a way to send again or drop when they fail.
 import { Button } from '@voiceroom/ui-kit/components';
 import { t } from '@/shared/i18n';
+import { usePhoneTextSizeStore } from './phone-text-size.store';
 import MessageState from './MessageState.vue';
 import type { Outgoing } from './outbox';
 
@@ -22,6 +23,7 @@ withDefaults(
   { attachmentsOf: () => 0, states: undefined, phone: false }
 );
 
+const textSize = usePhoneTextSizeStore();
 const emit = defineEmits<{ retry: [localId: string]; discard: [localId: string] }>();
 </script>
 
@@ -30,6 +32,7 @@ const emit = defineEmits<{ retry: [localId: string]; discard: [localId: string] 
     v-if="items.length"
     class="outgoing-messages"
     :class="{ 'outgoing-messages--phone': phone }"
+    :style="phone ? textSize.style : undefined"
     :aria-label="t('Неотправленные сообщения')"
   >
     <li

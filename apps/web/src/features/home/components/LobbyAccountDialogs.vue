@@ -39,7 +39,6 @@ function openWhatsNew(action: WhatsNewAction): void {
 }
 
 function chooseNewYearHat(): void {
-  props.prompts.openSettings();
   hatSection.request();
   props.prompts.closeNewYear();
 }

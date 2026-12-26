@@ -129,11 +129,25 @@ export function useLobbyRouting(
     const linkedRoomId = initialParams.get('room');
     const linkedMessageId = initialParams.get('message');
     if (!initialRoomId && linkedRoomId && linkedMessageId) {
-      replaceState(APP_HOME);
-      openRoomMessage(linkedRoomId, linkedMessageId);
+      if (phone() && router.options.history.state.back !== APP_HOME) {
+        void shallowReplace(router, APP_HOME).then(() => openRoomMessage(linkedRoomId, linkedMessageId));
+      } else {
+        if (!phone()) replaceState(APP_HOME);
+        openRoomMessage(linkedRoomId, linkedMessageId);
+      }
     }
 
     const stopDmHandoff = router.afterEach((to, from, failure) => {
+      if (
+        !failure &&
+        phone() &&
+        typeof to.query.room === 'string' &&
+        typeof to.query.message === 'string' &&
+        (to.query.room !== from.query.room || to.query.message !== from.query.message) &&
+        (previewAnchor.value?.roomId !== to.query.room || previewAnchor.value.messageId !== to.query.message)
+      ) {
+        openRoomMessage(to.query.room, to.query.message);
+      }
       if (
         !failure &&
         typeof to.query.dm === 'string' &&
@@ -202,15 +216,18 @@ export function useLobbyRouting(
   };
 
   const previewRoom = (roomId: string): void => {
+    previewAnchor.value = null;
     navigation.selectRoomPreview(roomId);
     lobby.mode = 'rooms';
     replaceUrlWithActiveVoiceRoom();
   };
 
   const closeViewedRoom = (): void => {
+    const returningFromMention = phone() && Boolean(router.currentRoute.value.query.message);
+    previewAnchor.value = null;
     const transition = navigation.routeToHome();
     if (transition.closeEmbeddedRoom) closeEmbeddedRoom({ replaceUrl: false });
-    replaceUrlWithActiveVoiceRoom();
+    if (!returningFromMention) replaceUrlWithActiveVoiceRoom();
   };
 
   const goHome = (): void => {
@@ -253,6 +270,7 @@ export function useLobbyRouting(
   const openRoomMessage = (roomId: string, messageId: string): void => {
     lobby.mode = 'rooms';
     if (navigation.getActiveVoiceRoomId() === roomId) {
+      if (phone()) previewAnchor.value = { roomId, messageId };
       // Already in that room: its own chat is the one to show.
       navigation.openActiveVoiceRoom();
       useRoomUiStore().openChat();
@@ -304,18 +322,21 @@ export function useLobbyRouting(
   };
 
   const onPopState = (): void => {
+    // The account stack can sit over a live room or a DM without changing its selection.
+    if (router.currentRoute.value.query.phone || new URLSearchParams(window.location.search).has('phone')) return;
     const roomId = extractRoomId(window.location.pathname);
     // The back button out of the lobby (to /login, /privacy, ...): that page
     // takes over, and rewriting its entry would swallow the move.
     if (!roomId && window.location.pathname !== APP_HOME) return;
     const params = new URLSearchParams(window.location.search);
-    if (!roomId && params.has('dm')) return;
+    if (!roomId && (params.has('dm') || (phone() && params.has('room') && params.has('message')))) return;
     if (roomId) {
       navigation.setViewedRoomFromRoute(roomId);
       lobby.mode = 'rooms';
       replaceUrlWithActiveVoiceRoom();
       return;
     }
+    previewAnchor.value = null;
     const transition = navigation.routeToHome();
     if (transition.closeEmbeddedRoom) closeEmbeddedRoom({ replaceUrl: false });
     replaceUrlWithActiveVoiceRoom();

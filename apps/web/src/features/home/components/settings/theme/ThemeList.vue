@@ -8,6 +8,7 @@ import { standardClass } from '@/shared/theme/theme-match';
 import { useThemeStore } from '@/shared/theme/theme.store';
 import ThemePreview from '@/shared/theme/ThemePreview.vue';
 
+defineProps<{ phone?: boolean }>();
 const emit = defineEmits<{ select: [id: string]; add: [] }>();
 
 const theme = useThemeStore();
@@ -25,9 +26,9 @@ defineExpose({
 </script>
 
 <template>
-  <div ref="root" class="theme-list">
+  <div ref="root" class="theme-list" :class="{ 'theme-list--phone': phone }">
     <RadioGroup
-      variant="card"
+      :variant="phone ? 'tile' : 'card'"
       class="theme-list__radios"
       :aria-label="t('Цветовая тема')"
       :model-value="theme.active.id"
@@ -38,16 +39,31 @@ defineExpose({
           v-for="item in theme.themes"
           :key="item.id"
           :option="{ value: item.id, label: item.name }"
-          variant="card"
+          :variant="phone ? 'tile' : 'card'"
         >
           <template #preview>
             <ThemePreview size="card" :seed="item.seed" :theme-class="standardClass(item.seed)" />
           </template>
-          <span class="theme-list__name">{{ item.name }}</span>
+          <span
+            v-if="phone"
+            class="theme-list__swatch"
+            :style="{ '--vr-theme-swatch': item.seed.accent }"
+            aria-hidden="true"
+          />
+          <span class="theme-list__name">{{
+            phone && item.standard ? item.name.replace(/^Graphite /, '') : item.name
+          }}</span>
         </RadioGroupItem>
       </template>
     </RadioGroup>
-    <Button ref="addTile" class="theme-list__add" variant="dashed" layout="tile" @click="emit('add')">
+    <Button
+      ref="addTile"
+      class="theme-list__add"
+      variant="dashed"
+      layout="tile"
+      :size="phone ? 'lg' : undefined"
+      @click="emit('add')"
+    >
       <template #icon><Plus aria-hidden="true" /></template>
       {{ t('Добавить') }}
     </Button>

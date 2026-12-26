@@ -1,122 +1,48 @@
 <script setup lang="ts">
 import { isOfficialAccount } from '@voiceroom/shared/official-account';
-import { Switch, SettingRow, SettingsGroup, Avatar } from '@voiceroom/ui-kit/components';
+import { Switch, SettingRow, SettingsGroup, Avatar, Callout } from '@voiceroom/ui-kit/components';
 import { t } from '@/shared/i18n';
 import { BellOff } from '@lucide/vue';
-import { computed, ref } from 'vue';
 import type { OwnedRoom } from '@/api/auth';
 import type { PublicUser } from '@/api/friends';
-import { useNotificationPreferencesStore } from '@/shared/notifications/preferences.store';
-import { showBrowserNotification } from '@/shared/notifications/router';
 import EmojiText from '@/shared/chat/EmojiText.vue';
 import { iconSm } from '@voiceroom/ui-kit/icon-defaults';
 import { displayNameOf } from '@/shared/utils/display-name';
-import { usePushNotificationsStore } from '../../model/push-notifications.store';
+import { useNotificationSettings } from '../../model/use-notification-settings';
 import type { SettingsSupport } from '../../model/settings-support';
 import type { ToastOptions } from '../../model/toasts.store';
 
 const props = defineProps<{
   support: SettingsSupport;
+  phone?: boolean;
   users: PublicUser[];
   rooms: OwnedRoom[];
 }>();
 
 const emit = defineEmits<{ toast: [message: string, options?: ToastOptions] }>();
 
-const preferences = useNotificationPreferencesStore();
-const { notificationPreferences } = preferences;
-const pushNotifications = usePushNotificationsStore();
-
-const notificationSaving = ref(false);
-const notificationTargetSaving = ref('');
-
-const showSystemNotifications = computed(
-  () =>
-    !props.support.mac && (props.support.desktopApp || (pushNotifications.supported && pushNotifications.serverEnabled))
-);
-const browserNotificationsEnabled = computed(() =>
-  pushNotifications.supported
-    ? pushNotifications.active
-    : notificationPreferences.notificationsEnabled && notificationPreferences.deliveryPermission === 'granted'
-);
-const notificationToggleLabel = computed(() =>
-  props.support.desktopApp ? t('Уведомления приложения') : t('Push этого браузера')
-);
-
-async function toggleBrowserNotifications(): Promise<void> {
-  try {
-    if (pushNotifications.supported) {
-      await pushNotifications.setPushNotificationsEnabled(!pushNotifications.active);
-      preferences.syncNotificationPermission();
-      return;
-    }
-    if (browserNotificationsEnabled.value) {
-      preferences.setNotificationsEnabled(false);
-      return;
-    }
-    const permission = await preferences.requestNotificationsFromUiAction();
-    if (permission === 'granted') {
-      if (props.support.desktopApp) {
-        void showBrowserNotification({
-          body: t('VoiceRoom сможет показывать уведомления, пока приложение открыто.'),
-          dedupeKey: `settings-notifications-enabled:${Date.now()}`,
-          tag: 'settings-notifications-enabled',
-          title: t('Уведомления VoiceRoom включены')
-        });
-      }
-    } else if (permission === 'denied') emit('toast', t('Разрешите уведомления в настройках браузера'));
-    else emit('toast', t('Системные уведомления недоступны'));
-  } catch {
-    emit('toast', t('Не удалось изменить push-уведомления'), { variant: 'error' });
-  }
-}
-
-async function togglePrivateNotifications(): Promise<void> {
-  if (notificationSaving.value) return;
-  notificationSaving.value = true;
-  try {
-    await preferences.updatePrivateNotifications(!notificationPreferences.privateNotifications);
-  } catch {
-    emit('toast', t('Не удалось сохранить настройки уведомлений'));
-  } finally {
-    notificationSaving.value = false;
-  }
-}
-
-async function toggleTarget(key: string, save: () => Promise<unknown>, failureText: string): Promise<void> {
-  if (notificationTargetSaving.value) return;
-  notificationTargetSaving.value = key;
-  try {
-    await save();
-  } catch {
-    emit('toast', failureText);
-  } finally {
-    notificationTargetSaving.value = '';
-  }
-}
-
-function togglePeerNotifications(userId: string): Promise<void> {
-  const muted = !notificationPreferences.mutedPeerIds.includes(userId);
-  return toggleTarget(
-    `user:${userId}`,
-    () => preferences.updatePeerNotificationsMuted(userId, muted),
-    t('Не удалось изменить уведомления пользователя')
-  );
-}
-
-function toggleRoomNotifications(roomId: string): Promise<void> {
-  const muted = !notificationPreferences.mutedRoomIds.includes(roomId);
-  return toggleTarget(
-    `room:${roomId}`,
-    () => preferences.updateRoomNotificationsMuted(roomId, muted),
-    t('Не удалось изменить уведомления комнаты')
-  );
-}
+const {
+  notificationPreferences,
+  pushNotifications,
+  notificationSaving,
+  notificationTargetSaving,
+  showSystemNotifications,
+  browserNotificationsEnabled,
+  notificationToggleLabel,
+  toggleBrowserNotifications,
+  togglePrivateNotifications,
+  togglePeerNotifications,
+  toggleRoomNotifications
+} = useNotificationSettings(props.support, (...args) => emit('toast', ...args));
 </script>
 
 <template>
-  <div class="settings__sound">
-    <SettingsGroup v-if="pushNotifications.needsHomeScreen" :heading="t('Системные уведомления')">
+  <div :class="phone ? 'phone-settings' : 'settings__sound'">
+    <SettingsGroup
+      v-if="pushNotifications.needsHomeScreen"
+      :variant="phone ? 'card' : 'plain'"
+      :heading="phone ? undefined : t('Системные уведомления')"
+    >
       <SettingRow
         :label="t('Уведомления на iPhone и iPad')"
         :description="
@@ -127,7 +53,39 @@ function toggleRoomNotifications(roomId: string): Promise<void> {
       />
     </SettingsGroup>
 
-    <SettingsGroup v-if="showSystemNotifications" :heading="t('Системные уведомления')">
+    <Callout
+      v-if="phone && notificationPreferences.browserPermission === 'denied'"
+      tone="warning"
+      :title="t('Уведомления запрещены браузером')"
+      :text="t('Разрешите уведомления в настройках браузера')"
+    />
+    <SettingsGroup v-else-if="phone && showSystemNotifications" variant="card">
+      <SettingRow :label="t('Уведомления на этом телефоне')" :description="t('Приходят, даже когда VoiceRoom закрыт')">
+        <template #control>
+          <Switch
+            :model-value="browserNotificationsEnabled"
+            v-bind="{ ariaLabel: t('Уведомления на этом телефоне') }"
+            :disabled="pushNotifications.busy"
+            @update:model-value="void toggleBrowserNotifications()"
+          />
+        </template>
+      </SettingRow>
+      <SettingRow
+        :label="t('Показывать текст сообщений')"
+        :description="t('Если выключить, на экране блокировки не видно, что вам написали')"
+      >
+        <template #control>
+          <Switch
+            :model-value="!notificationPreferences.privateNotifications"
+            v-bind="{ ariaLabel: t('Показывать текст сообщений') }"
+            :disabled="notificationSaving || !browserNotificationsEnabled"
+            @update:model-value="void togglePrivateNotifications()"
+          />
+        </template>
+      </SettingRow>
+    </SettingsGroup>
+
+    <SettingsGroup v-if="!phone && showSystemNotifications" :heading="t('Системные уведомления')">
       <!-- The desktop app keeps this switch in «Приложение». -->
       <SettingRow v-if="!(support.desktopApp && support.autostart)" :label="notificationToggleLabel">
         <template #description>
@@ -179,9 +137,14 @@ function toggleRoomNotifications(roomId: string): Promise<void> {
       </SettingRow>
     </SettingsGroup>
 
-    <SettingsGroup :heading="t('От кого получать')" :description="t('Системные уведомления и звуковые сигналы.')">
-      <div class="settings__notification-targets">
-        <SettingsGroup :heading="t('Пользователи')">
+    <component
+      :is="phone ? 'div' : SettingsGroup"
+      v-bind="
+        phone ? {} : { heading: t('От кого получать'), description: t('Системные уведомления и звуковые сигналы.') }
+      "
+    >
+      <div :class="phone ? 'phone-settings' : 'settings__notification-targets'">
+        <SettingsGroup :variant="phone ? 'card' : 'plain'" :heading="phone ? t('Люди') : t('Пользователи')">
           <template v-if="users.length > 0">
             <SettingRow v-for="peer in users" :key="peer.id">
               <template #leading>
@@ -222,7 +185,11 @@ function toggleRoomNotifications(roomId: string): Promise<void> {
           <div v-else class="settings__notification-empty">{{ t('Диалогов пока нет.') }}</div>
         </SettingsGroup>
 
-        <SettingsGroup :heading="t('Комнаты')">
+        <SettingsGroup
+          :variant="phone ? 'card' : 'plain'"
+          :heading="t('Комнаты')"
+          :description="phone ? t('Выключенные чаты приходят без уведомлений и звука.') : undefined"
+        >
           <template v-if="rooms.length > 0">
             <SettingRow v-for="room in rooms" :key="room.roomId">
               <template #leading>
@@ -264,6 +231,6 @@ function toggleRoomNotifications(roomId: string): Promise<void> {
           <div v-else class="settings__notification-empty">{{ t('Сохранённых комнат пока нет.') }}</div>
         </SettingsGroup>
       </div>
-    </SettingsGroup>
+    </component>
   </div>
 </template>

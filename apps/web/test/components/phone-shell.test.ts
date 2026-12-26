@@ -119,7 +119,8 @@ test('the bottom bar replaces the sidebar and switches the lists', async () => {
   await user.click(tab(/Друзья/));
   expect(screen.getByRole('heading', { name: 'Друзья', level: 1 })).toBeTruthy();
   await user.click(tab(/Вы$/));
-  expect(screen.getByRole('button', { name: /Внешний вид/ })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Настройки/ })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /Написать разработчику/ })).toBeTruthy();
 });
 
 test('a chat row shows a voice message and this device’s draft; deleting asks first', async () => {

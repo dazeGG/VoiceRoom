@@ -4,9 +4,11 @@
 // SvelteKit's synchronous replaceState did, and a back button out of the lobby
 // is left alone.
 
+import { reactive } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import { createRouter, createWebHistory, type Router } from 'vue-router';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { followPhoneHistory } from '@/features/home/model/use-phone-history';
 import { useLobbyRouting } from '../../src/features/home/model/use-lobby-routing.ts';
 import type { LobbyStore } from '../../src/features/home/model/lobby.store.ts';
 import { useRoomNavigationStore } from '../../src/features/home/model/room-navigation.store.ts';
@@ -18,7 +20,11 @@ let router: Router;
 let voiceSession: ReturnType<typeof useVoiceSessionStore>;
 let stop = (): void => {};
 
-async function openAt(...paths: string[]) {
+function openAt(...paths: string[]) {
+  return openLobby(paths, false);
+}
+
+async function openLobby(paths: string[], phone: boolean) {
   window.history.replaceState(null, '', '/app');
   router = createRouter({
     history: createWebHistory(),
@@ -26,7 +32,7 @@ async function openAt(...paths: string[]) {
   });
   for (const path of paths) await router.push(path);
   await router.isReady();
-  const lobby: Pick<LobbyStore, 'mode' | 'openDm' | 'showHome' | 'view' | 'selectedFriendId'> = {
+  const lobby: Pick<LobbyStore, 'mode' | 'openDm' | 'showHome' | 'view' | 'selectedFriendId'> = reactive({
     mode: 'friends',
     view: 'home',
     selectedFriendId: null,
@@ -37,8 +43,8 @@ async function openAt(...paths: string[]) {
     showHome: vi.fn(() => {
       lobby.view = 'home';
     })
-  };
-  const routing = useLobbyRouting(lobby, { left: vi.fn() }, router);
+  });
+  const routing = useLobbyRouting(lobby, { left: vi.fn() }, router, () => phone);
   stop = routing.start();
   return { ...routing, lobby };
 }
@@ -140,4 +146,33 @@ test('a notification link keeps its DM open after removing the initial handoff q
     expect(lobby.view).toBe('dm');
     expect(lobby.selectedFriendId).toBe('call-peer');
   });
+});
+
+test('the phone can return from a mention and Forward opens its original room message', async () => {
+  const routing = await openLobby(['/app'], true);
+  const stopPhone = followPhoneHistory(
+    {
+      screen: () => {
+        const anchor = routing.previewAnchor.value;
+        return anchor ? ['mention', anchor.roomId, anchor.messageId].join(':') : null;
+      },
+      close: routing.goHome
+    },
+    router
+  );
+  const mention = '/app?room=abc123&message=mention-id';
+  try {
+    routing.openRoomMessage('abc123', 'mention-id');
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe(mention));
+
+    routing.goHome();
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/app'));
+    expect(routing.previewAnchor.value).toBeNull();
+
+    window.history.forward();
+    await vi.waitFor(() => expect(routing.previewAnchor.value).toEqual({ roomId: 'abc123', messageId: 'mention-id' }));
+    expect(router.currentRoute.value.fullPath).toBe(mention);
+  } finally {
+    stopPhone();
+  }
 });

@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { Button, Card, SettingRow, SettingsGroup, Switch } from '@voiceroom/ui-kit/components';
+import { Button, Card, Dialog, SettingRow, SettingsGroup, Switch } from '@voiceroom/ui-kit/components';
 // The colour theme: the cards, the row of the one that is on, and the editor
 // that takes the place of this section; then the other appearance options.
-import { computed, nextTick, ref, shallowRef, useTemplateRef } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef } from 'vue';
 import type { ToastOptions } from '@/features/home/model/toasts.store';
 import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { t } from '@/shared/i18n';
+import { useLeaveGuard, useUnsavedDraft } from '@/features/home/model/use-leave-guard';
 import LanguageControl from '@/shared/i18n/LanguageControl.vue';
 import { useThemeStore, type Theme } from '@/shared/theme/theme.store';
 import GlobalCss from './theme/GlobalCss.vue';
@@ -13,7 +14,7 @@ import ThemeEditor from './theme/ThemeEditor.vue';
 import ThemeList from './theme/ThemeList.vue';
 import ThemeSelected from './theme/ThemeSelected.vue';
 
-const props = defineProps<{ guest?: boolean }>();
+const props = defineProps<{ guest?: boolean; phone?: boolean }>();
 const emit = defineEmits<{ toast: [message: string, options?: ToastOptions] }>();
 const theme = useThemeStore();
 const appearance = useAppearanceStore();
@@ -39,6 +40,11 @@ const openedFrom = ref<'add' | 'edit'>('add');
 
 const list = useTemplateRef<{ focusSelected(): void; focusAdd(): void }>('list');
 const selected = useTemplateRef<{ focusCopy(): void; focusEdit(): void }>('selected');
+const editor = useTemplateRef<{ changed: boolean }>('editor');
+const release = props.phone ? useUnsavedDraft(() => Boolean(editor.value?.changed)) : undefined;
+const guard = props.phone ? useLeaveGuard() : undefined;
+onBeforeUnmount(() => release?.());
+
 const restoreButton = useTemplateRef<{ button: HTMLElement | null }>('restoreButton');
 
 // The choice holds until the app is closed even when the device refuses to keep it.
@@ -58,6 +64,7 @@ function openEditor(target?: Theme): void {
 }
 
 async function closeEditor(outcome: 'cancelled' | 'added' | 'updated', stored: boolean): Promise<void> {
+  if (outcome === 'cancelled' && guard && !(await guard.confirmLeave())) return;
   editing.value = undefined;
   report(stored);
   await nextTick();
@@ -91,25 +98,28 @@ async function reset(): Promise<void> {
 </script>
 
 <template>
-  <ThemeEditor v-if="editing" :theme="editing.theme" @close="closeEditor" />
-  <div v-else class="settings__appearance">
-    <LanguageControl />
+  <ThemeEditor v-if="editing" ref="editor" :theme="editing.theme" :phone="phone" @close="closeEditor" />
+  <div v-else :class="phone ? 'phone-settings__appearance' : 'settings__appearance'">
+    <LanguageControl v-if="!phone" />
+    <slot />
     <SettingsGroup :heading="t('Тема')">
       <div class="settings__theme">
-        <ThemeList ref="list" @select="select" @add="openEditor()" />
+        <ThemeList ref="list" :phone="phone" @select="select" @add="openEditor()" />
         <ThemeSelected ref="selected" @edit="openEditor(theme.active)" @remove="remove" @reset="reset" />
         <div role="status" class="settings__theme-status">
           <Card v-if="removed" class="settings__theme-removed">
             <span class="settings__theme-removed-text">{{
               t('Тема «{name}» удалена', { name: removed.theme.name })
             }}</span>
-            <Button ref="restoreButton" variant="ghost" size="sm" @click="restore">{{ t('Вернуть') }}</Button>
+            <Button ref="restoreButton" variant="ghost" :size="phone ? 'lg' : 'sm'" @click="restore">{{
+              t('Вернуть')
+            }}</Button>
           </Card>
         </div>
         <GlobalCss />
       </div>
     </SettingsGroup>
-    <SettingsGroup v-if="appearance.newYearSeason" :heading="t('Новый год')">
+    <SettingsGroup v-if="appearance.newYearSeason" :variant="phone ? 'card' : 'plain'" :heading="t('Новый год')">
       <SettingRow
         :label="t('Новогоднее оформление')"
         :description="t('Шапка у маскота, гирлянда и снег. Само выключится 15 января.')"
@@ -119,15 +129,15 @@ async function reset(): Promise<void> {
         </template>
       </SettingRow>
       <SettingRow
-        :label="t('Новогодние анимации')"
+        :label="phone ? t('Анимации') : t('Новогодние анимации')"
         :description="t('Шапки, снег и огоньки двигаются. Выключите, если VoiceRoom тормозит или нагружает процессор.')"
       >
         <template #control>
-          <Switch v-model="decorAnimations" v-bind="{ ariaLabel: t('Новогодние анимации') }" />
+          <Switch v-model="decorAnimations" v-bind="{ ariaLabel: phone ? t('Анимации') : t('Новогодние анимации') }" />
         </template>
       </SettingRow>
     </SettingsGroup>
-    <SettingsGroup :heading="t('Звонок')">
+    <SettingsGroup v-if="!phone" :heading="t('Звонок')">
       <SettingRow
         :class="{ 'guest-call-settings__dock-option': guest }"
         :label="t('Скрывать панель звонка')"
@@ -139,4 +149,17 @@ async function reset(): Promise<void> {
       </SettingRow>
     </SettingsGroup>
   </div>
+  <Dialog
+    v-if="guard"
+    :open="Boolean(guard.leaving.value)"
+    layout="sheet"
+    :title="t('Отменить изменения темы?')"
+    :description="t('Изменения не сохранены.')"
+    @close="guard.answer(false)"
+  >
+    <template #footer>
+      <Button size="lg" @click="guard.answer(false)">{{ t('Продолжить редактирование') }}</Button>
+      <Button variant="danger" size="lg" @click="guard.answer(true)">{{ t('Отменить изменения') }}</Button>
+    </template>
+  </Dialog>
 </template>

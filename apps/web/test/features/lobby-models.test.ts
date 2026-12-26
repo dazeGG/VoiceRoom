@@ -6,6 +6,8 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { useLobbyRooms } from '../../src/features/home/model/use-lobby-rooms.ts';
 import { useAccountPrompts } from '../../src/features/home/model/use-account-prompts.ts';
 import type { OwnedRoom } from '../../src/api/auth';
+import type { PhoneScreenName } from '@/features/home/model/phone-screens';
+import { useHatSectionStore } from '@/entities/hats/hat-section.store';
 import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { stubFetch } from '../fixtures/fetch.ts';
 import { authUser } from '../fixtures/users.ts';
@@ -153,6 +155,53 @@ test('the event waits for a quiet lobby and an urgent dialog can pause it withou
     expect(prompts.newYearOpen.value).toBe(true);
     prompts.closeNewYear();
     expect(prompts.newYearOpen.value).toBe(false);
+  } finally {
+    scope.stop();
+  }
+});
+
+test('portrait account shortcuts target their corresponding screens while desktop settings still use tabs', async () => {
+  const scope = effectScope();
+  const open = vi.fn<(name: PhoneScreenName) => void>();
+  const portrait = ref(true);
+  const prompts = scope.run(() =>
+    useAccountPrompts({
+      user: () => authUser(),
+      voiceActive: () => false,
+      lobbyDialogOpen: () => false,
+      phoneSettings: { active: () => portrait.value, open, busy: () => false },
+      onToast: vi.fn()
+    })
+  );
+  if (!prompts) throw new Error('the prompts were not created');
+  try {
+    prompts.openSettings();
+    prompts.openSettings('profile');
+    prompts.openSettings('notifications');
+    prompts.openAppearanceSettings();
+    prompts.openPrivacySettings();
+    prompts.openSecuritySettings('recovery-codes');
+    expect(prompts.securityHighlight.value).toBe('recovery-codes');
+    prompts.openSecuritySettings('password');
+    useHatSectionStore().request();
+    await nextTick();
+    expect(open.mock.calls).toEqual([
+      ['settings'],
+      ['profile'],
+      ['notifications'],
+      ['appearance'],
+      ['privacy'],
+      ['security'],
+      ['password'],
+      ['hats']
+    ]);
+    expect(prompts.settingsOpen.value).toBe(false);
+    expect(useHatSectionStore().pending).toBe(false);
+
+    portrait.value = false;
+    prompts.openSettings('notifications');
+    expect(prompts.settingsOpen.value).toBe(true);
+    expect(prompts.settingsTab.value).toBe('notifications');
   } finally {
     scope.stop();
   }

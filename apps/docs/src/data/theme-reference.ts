@@ -152,6 +152,7 @@ export const COLOR_GROUPS = [
     id: 'accent',
     variables: [
       ['--vr-accent', 'Главные кнопки и выбранное', 'oklch(90% 0.19 125)'],
+      ['--vr-accent-gradient-end', 'Второй цвет яркой кнопки', 'oklch(84% 0.13 175)'],
       ['--vr-accent-hover', 'Главная кнопка под курсором', 'oklch(94% 0.16 125)'],
       ['--vr-accent-ink', 'Текст на акценте', 'oklch(20% 0.04 125)'],
       ['--vr-accent-soft', 'Слабая заливка акцентом', 'oklch(90% 0.19 125 / 0.09)'],

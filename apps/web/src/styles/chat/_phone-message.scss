@@ -44,8 +44,9 @@
   padding: var(--space-6) var(--space-12);
   border-radius: var(--radius-20);
   background: var(--vr-surface-3);
-  font-size: 1rem;
+  font-size: var(--phone-message-text-size, 1rem);
   line-height: 1.36;
+  overflow-wrap: anywhere;
 
   &::before {
     content: none;
@@ -165,8 +166,9 @@
   }
 
   .outgoing-messages__text {
-    font-size: 1rem;
+    font-size: var(--phone-message-text-size, 1rem);
     line-height: 1.36;
+    min-width: 0;
   }
 
   .outgoing-messages__status {
