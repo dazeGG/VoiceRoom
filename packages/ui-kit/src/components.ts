@@ -75,3 +75,8 @@ export * from './components/AccountBadge';
 export * from './components/BrandIcon';
 export * from './components/WidgetLauncher';
 export * from './components/TableScroll';
+export * from './components/BottomNav';
+export * from './components/SwipeActions';
+export * from './components/SwipeReply';
+export * from './components/WaveformBars';
+export * from './components/gestures';

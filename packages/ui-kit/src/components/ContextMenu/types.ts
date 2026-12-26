@@ -10,4 +10,6 @@ export type ContextMenuProps = {
   ariaLabel: string;
   restoreFocus?: HTMLElement | null;
   headerLabel?: string;
+  /** `sheet`: a bottom sheet for phones; `x` and `y` are then ignored. */
+  presentation?: 'popover' | 'sheet';
 };

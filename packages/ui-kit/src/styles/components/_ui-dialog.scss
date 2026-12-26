@@ -180,6 +180,83 @@
   box-shadow: none;
 }
 
+.ui-overlay--sheet {
+  align-items: flex-end;
+  overflow: hidden;
+  padding: 0;
+  overscroll-behavior: contain;
+}
+
+.ui-dialog--sheet {
+  width: 100%;
+  max-height: 88dvh;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-width: 1px 0 0;
+  border-radius: var(--radius-20) var(--radius-20) 0 0;
+
+  // A bare sheet hides its header but stays a surface.
+  &.ui-dialog--bare {
+    background: var(--vr-surface);
+    box-shadow: var(--vr-shadow-modal);
+
+    .ui-dialog__body {
+      flex: 0 1 auto;
+    }
+  }
+
+  .ui-dialog__head {
+    align-items: center;
+    padding: var(--space-4) var(--space-16) 0 var(--space-20);
+    touch-action: none;
+  }
+
+  .ui-dialog__titles {
+    padding-top: 0;
+  }
+
+  .ui-dialog__body {
+    padding: var(--space-16) var(--space-20);
+  }
+
+  &.ui-dialog--bare .ui-dialog__body {
+    padding: 0;
+  }
+
+  .ui-dialog__foot {
+    padding: 0 var(--space-20) var(--space-20);
+  }
+}
+
+.ui-dialog__grab {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  padding-block: var(--space-8);
+  cursor: grab;
+  touch-action: none;
+
+  &::before {
+    width: var(--size-36);
+    height: var(--space-4);
+    border-radius: var(--radius-pill);
+    background: var(--vr-line-strong);
+    content: '';
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ui-dialog--sheet {
+    animation: ui-sheet-in 200ms var(--ease-out);
+    transition: transform 180ms var(--ease-out);
+  }
+}
+
+@keyframes ui-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
 .ui-dialog__head--hidden {
   @include visually-hidden;
 }
@@ -263,7 +340,7 @@
     padding: var(--space-8);
   }
 
-  .ui-dialog:not(.ui-dialog--alert, .ui-dialog--media, .ui-dialog--panel) {
+  .ui-dialog:not(.ui-dialog--alert, .ui-dialog--media, .ui-dialog--panel, .ui-dialog--sheet) {
     width: 100%;
     height: 100%;
     max-height: none;
@@ -271,7 +348,7 @@
     border-radius: 0;
   }
 
-  .ui-dialog:not(.ui-dialog--alert, .ui-dialog--media, .ui-dialog--panel) .ui-dialog__body {
+  .ui-dialog:not(.ui-dialog--alert, .ui-dialog--media, .ui-dialog--panel, .ui-dialog--sheet) .ui-dialog__body {
     flex: 1;
   }
 }
