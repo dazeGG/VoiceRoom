@@ -430,6 +430,17 @@ function createAttachmentRepository({ pool: base }: { pool: AttachmentPool }) {
         );
       }
     }
+    if (ids.length > 1) {
+      const voice = await on(client)
+        .selectFrom('message_attachments')
+        .select('id')
+        .where('id', 'in', ids)
+        .where('owner_id', '=', ownerId)
+        .where(sql<boolean>`metadata->'voice' IS NOT NULL`)
+        .limit(1)
+        .executeTakeFirst();
+      if (voice) throw new DomainError('invalid_attachments', 400, 'A voice message cannot carry other attachments');
+    }
     const result = await sql<AttachmentRow>`
       WITH requested AS MATERIALIZED (
         SELECT id::uuid, ordinality - 1 AS attachment_order

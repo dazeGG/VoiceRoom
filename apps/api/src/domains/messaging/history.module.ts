@@ -7,6 +7,8 @@ import type { CursorCodec } from '../../platform/cursor-codec.ts';
 import type { createMessageProjection } from './message-projection.ts';
 import { createDmHistoryRepository } from './dm-history.repository.ts';
 import { createDmHistoryService } from './dm-history.service.ts';
+import { createDmSearchRepository } from './dm-search.repository.ts';
+import { createDmSearchService } from './dm-search.service.ts';
 import { createMessageReadRepository } from './message-read.repository.ts';
 import { createMessageReadService } from './message-read.service.ts';
 import { createMessageVisibilityService } from './message-visibility.service.ts';
@@ -33,11 +35,12 @@ export function createHistoryModule(deps: HistoryModuleDeps) {
   const visibilityPolicy = createMessageVisibilityService();
   const replies = createReplyRepository({ client: pool });
   const reactions = createReactionRepository({ client: pool });
+  const dmHistory = createDmHistoryRepository({ pool, limits: deps.contactLimits });
   return {
     cursorCodec,
     dm: createDmHistoryService({
       cursorCodec,
-      repository: createDmHistoryRepository({ pool, limits: deps.contactLimits }),
+      repository: dmHistory,
       projectMessages: async ({ messages, peerId, userId }) => {
         const messageIds = messages.map((message) => message.id);
         const [projected, previews, summaries] = await Promise.all([
@@ -53,6 +56,7 @@ export function createHistoryModule(deps: HistoryModuleDeps) {
       },
       visibilityPolicy
     }),
+    dmSearch: createDmSearchService({ cursorCodec, access: dmHistory, repository: createDmSearchRepository({ pool }) }),
     room: createRoomHistoryService({
       cursorCodec,
       repository: createRoomHistoryRepository({ pool }),

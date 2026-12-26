@@ -402,7 +402,9 @@ export const NotificationMessageBrief = Type.Object({
   body: Type.String(),
   createdAt: Type.Number(),
   /** App-generated invitation copy is rendered locally instead of translating its stored body. */
-  invite: Type.Optional(DirectMessageInvite)
+  invite: Type.Optional(DirectMessageInvite),
+  /** A voice message without text. */
+  voice: Type.Optional(Type.Literal(true))
 });
 export type NotificationMessageBrief = Static<typeof NotificationMessageBrief>;
 

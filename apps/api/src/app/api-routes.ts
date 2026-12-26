@@ -24,6 +24,7 @@ import { registerAvatarRoutes } from '../domains/media/avatars.routes.ts';
 import { registerMediaRoutes } from '../domains/media/media.routes.ts';
 import { registerMembershipRoutes } from '../domains/membership/membership.routes.ts';
 import { registerDirectMessageRoutes } from '../domains/messaging/direct-messages.routes.ts';
+import { registerDmSearchRoutes } from '../domains/messaging/dm-search.routes.ts';
 import { registerHistoryRoutes } from '../domains/messaging/history.routes.ts';
 import { registerPinRoutes } from '../domains/messaging/pins.routes.ts';
 import { registerReactionRoutes } from '../domains/messaging/reactions.routes.ts';
@@ -264,6 +265,11 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
     rooms: deps.services.getHistoryServices().room,
     directs: deps.services.getHistoryServices().dm,
     canReadRoom: (roomId, userId) => deps.services.getRoomStore().canUserReadRoomChat(roomId, userId)
+  });
+
+  registerDmSearchRoutes(app, ctx, {
+    searches: deps.services.getHistoryServices().dmSearch,
+    limiter: deps.limits.dmSearch
   });
 
   registerReactionRoutes(app, ctx, { reactions: database.reactions.service });

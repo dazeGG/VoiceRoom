@@ -39,6 +39,23 @@ export function isRiskyFileName(name: string): boolean {
   return dot >= 0 && RISKY_FILE_EXTENSIONS.has(normalized.slice(dot + 1).toLowerCase());
 }
 
+/**
+ * A voice message is a `file` attachment of a direct message that also carries
+ * `voice`, so clients that do not know the field show an ordinary file.
+ */
+export const VOICE_MIME_TYPES = ['audio/mp4', 'audio/webm', 'audio/ogg'] as const;
+export const VOICE_MAX_DURATION_MS = 10 * 60 * 1000;
+export const VOICE_MAX_PEAKS = 64;
+export const VOICE_PEAK_MAX = 100;
+
+/**
+ * The recorder's description of a voice message: 1..VOICE_MAX_DURATION_MS
+ * milliseconds and 1..VOICE_MAX_PEAKS integer loudness peaks 0..VOICE_PEAK_MAX.
+ * The media service enforces the bounds and names what is wrong.
+ */
+export const VoiceNote = Type.Object({ durationMs: Type.Number(), peaks: Type.Array(Type.Number()) });
+export type VoiceNote = Static<typeof VoiceNote>;
+
 /** The diagnostics file: plain text, at most 512 KiB, named by the moment it was built. */
 export const DIAGNOSTICS_MIME_TYPE = 'text/plain';
 export const DIAGNOSTICS_MAX_BYTES = 512 * 1024;
@@ -67,7 +84,9 @@ export const AttachmentDraft = Type.Object({
   /** Absent from servers before 1.6.0, which take images only. */
   kind: Type.Optional(AttachmentKind),
   /** The stored file name; null for an image or a file without a name yet. */
-  name: Type.Optional(Nullable(Type.String()))
+  name: Type.Optional(Nullable(Type.String())),
+  /** Present on a voice message only. */
+  voice: Type.Optional(VoiceNote)
 });
 export type AttachmentDraft = Static<typeof AttachmentDraft>;
 
@@ -83,8 +102,13 @@ export const CreateAttachmentBody = Type.Object({
   kind: Type.Optional(Type.String()),
   /** The original file name, supplied by the browser. */
   name: Type.Optional(Type.String()),
-  /** The browser's claimed MIME type, for display only. */
-  mimeType: Type.Optional(Type.String())
+  /**
+   * The browser's claimed MIME type. For display only, except on a voice
+   * message, where it must be one of VOICE_MIME_TYPES and match the bytes.
+   */
+  mimeType: Type.Optional(Type.String()),
+  /** Marks a `file` in a direct message as a voice message. */
+  voice: Type.Optional(VoiceNote)
 });
 
 export const AttachmentVariantParams = Type.Object({ id: Type.String(), variant: Type.String() });
