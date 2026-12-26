@@ -90,3 +90,20 @@ test('a burst opens on its second at its place and burns out', () => {
   expect(spread(at + 0.5)).toBeGreaterThan(80);
   expect(strokesAt(at + 0.5, 900, 600).every(({ alpha }) => alpha > 0 && alpha <= 1)).toBe(true);
 });
+
+test('every burst opens with its shot in the sound', () => {
+  // The seconds of the shots in new-year.ogg, after the first volley.
+  const shots = [
+    4.55, 6.3, 7.7, 9.1, 9.8, 11.2, 12.95, 14.7, 15.75, 16.8, 18.9, 19.95, 21.35, 23.1, 24.15, 25.2, 26.6, 28.7, 30.1,
+    31.15, 32.2, 33.6, 35, 36.4, 38.5
+  ];
+  const hot = (time: number) => strokesAt(time, 900, 600).some(({ color, alpha }) => color === 'white' && alpha > 0.8);
+  const opened: number[] = [];
+  for (let step = 390; step < 3860; step += 1) {
+    // Between the hundredths, where rounding cannot count a burst twice.
+    const time = (step + 0.5) / 100;
+    if (hot(time) && !hot(time - 0.01)) opened.push(time);
+  }
+  expect(opened).toHaveLength(shots.length);
+  opened.forEach((time, index) => expect(Math.abs(time - (shots[index] ?? 0))).toBeLessThan(0.03));
+});
