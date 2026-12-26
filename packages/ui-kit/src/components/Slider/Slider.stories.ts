@@ -77,4 +77,5 @@ export const Bare: Story = {
 export const SnapToDefault: Story = {
   args: { defaultValue: 50, modelValue: 50, snap: true, snapThreshold: 8 }
 };
+export const Touch: Story = { args: { size: 'lg' } };
 export const Stepped: Story = { args: { step: 10 } };

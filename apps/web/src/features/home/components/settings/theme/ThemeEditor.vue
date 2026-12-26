@@ -25,7 +25,7 @@ import CustomCssField from './CustomCssField.vue';
 import ThemeColorRows from './ThemeColorRows.vue';
 
 /** Without a theme the editor adds a new one. */
-const props = defineProps<{ theme?: Theme | undefined }>();
+const props = defineProps<{ theme?: Theme | undefined; phone?: boolean }>();
 const emit = defineEmits<{ close: [outcome: 'cancelled' | 'added' | 'updated', stored: boolean] }>();
 
 const {
@@ -38,6 +38,7 @@ const {
   tinted,
   changedColors,
   cssProblem,
+  changed,
   setSeed,
   setAccent,
   setTinted,
@@ -48,6 +49,8 @@ const {
   applyCode,
   save
 } = useThemeEditor(props.theme);
+
+defineExpose({ changed });
 
 // The name it had when opened: the draft must not rename the title.
 const title = computed(() => props.theme?.name ?? t('Добавить тему'));
@@ -183,6 +186,7 @@ function submit(): void {
             <template #control>
               <Slider
                 :model-value="seed.radius"
+                :size="phone ? 'lg' : 'md'"
                 :min="0"
                 :max="15"
                 :aria-label="t('Скругление')"

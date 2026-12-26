@@ -15,7 +15,8 @@ export interface SegmentControlProps<T extends string> {
   ariaLabel: string;
   /** `tabs` for panel switchers, `radio` for choosing a setting. */
   kind?: 'tabs' | 'radio';
-  size?: 'sm' | 'md';
+  /** `lg` is the touch size: a segment is 44 high. */
+  size?: 'sm' | 'md' | 'lg';
 }
 
 export interface ControlGroupProps {

@@ -34,6 +34,7 @@
   --vr-text-muted: oklch(71% 0.006 260);
 
   --vr-accent: oklch(90% 0.19 125);
+  --vr-accent-gradient-end: oklch(84% 0.13 175);
   --vr-accent-hover: oklch(94% 0.16 125);
   --vr-accent-ink: oklch(20% 0.04 125);
   --vr-accent-soft: oklch(90% 0.19 125 / 0.09);
@@ -97,6 +98,7 @@
 
 .theme--graphite-ice {
   --vr-accent: oklch(84% 0.12 220);
+  --vr-accent-gradient-end: oklch(83% 0.1 275);
   --vr-speaking: var(--vr-accent);
   --vr-accent-hover: oklch(89% 0.1 220);
   --vr-accent-ink: oklch(20% 0.04 230);
@@ -108,6 +110,7 @@
 
 .theme--graphite-coral {
   --vr-accent: oklch(75% 0.15 35);
+  --vr-accent-gradient-end: oklch(84% 0.14 78);
   --vr-speaking: var(--vr-accent);
   --vr-accent-hover: oklch(80% 0.13 35);
   --vr-accent-ink: oklch(20% 0.05 35);

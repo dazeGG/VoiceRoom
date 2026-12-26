@@ -331,3 +331,9 @@ test('a chat opened at one message marks it and leads back to the newest', async
   expect(latest).toHaveBeenCalled();
   Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
 });
+
+test('a chat that could not be loaded still has its way back', async () => {
+  const { lobby } = await renderPhone([], { prepare: (store) => (store.thread.peer = null) });
+  expect(lobby.thread.peer).toBeNull();
+  expect(screen.getByRole('button', { name: 'Назад' })).toBeTruthy();
+});

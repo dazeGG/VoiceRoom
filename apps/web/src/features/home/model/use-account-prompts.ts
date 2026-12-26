@@ -6,7 +6,13 @@ import { t } from '@/shared/i18n';
 import { computed, ref, watch } from 'vue';
 import { NEW_YEAR_2027_ID } from '@voiceroom/shared/new-year-2027';
 import { useHatSectionStore } from '@/entities/hats/hat-section.store';
-import { fetchAccountSecurity, markAppPromptSeen, snoozeRecoveryCodesReminder, type AuthUser } from '@/api/auth';
+import {
+  fetchAccountSecurity,
+  markAppPromptSeen,
+  snoozeRecoveryCodesReminder,
+  type AuthUser,
+  type RecoveryCodesStatus
+} from '@/api/auth';
 import { shouldOpenAppPrompt } from '@/features/room/room-cta';
 import { readOpenInAppSignals, shouldOfferOpenInApp } from '@/platform/open-in-app';
 import { useAppearanceStore } from '@/shared/appearance/appearance.store';
@@ -16,6 +22,7 @@ import { shouldShowRecoveryCodesReminder } from './account-security';
 import { LOBBY_GREETING_STORAGE_PREFIX, lobbyGreetingDue, markLobbyGreetingShown } from './new-year-greeting';
 import { usePushNotificationsStore } from './push-notifications.store';
 import { duePushPrompt, snoozePushPrompt, type PushPromptKind } from './push-prompt';
+import type { PhoneScreenName } from './phone-screens';
 import type { SettingsTab } from '../components/settings/types';
 
 export type SecurityHighlight = 'recovery-codes' | 'password' | null;
@@ -30,12 +37,14 @@ export function useAccountPrompts(options: {
   voiceActive: () => boolean;
   /** A lobby dialog of its own (the new room) is open: the app prompt waits for it. */
   lobbyDialogOpen: () => boolean;
+  phoneSettings?: { active: () => boolean; open: (name: PhoneScreenName) => void; busy: () => boolean };
   onToast: (message: string, options?: { variant?: 'error' }) => void;
 }) {
   const settingsOpen = ref(false);
   const settingsTab = ref<SettingsTab>('profile');
   const securityHighlight = ref<SecurityHighlight>(null);
   const recoveryCodesReminder = ref(false);
+  const recoveryCodes = ref<RecoveryCodesStatus>();
   const loginAlertOpen = ref(false);
   const whatsNewOpen = ref(false);
   const appPromptOpen = ref(false);
@@ -45,7 +54,12 @@ export function useAccountPrompts(options: {
   const started = ref(false);
   const newYearSeen = ref(readStorage(NEW_YEAR_SEEN_KEY) === '1');
   const lobbyBusy = computed(
-    () => settingsOpen.value || loginAlertOpen.value || whatsNewOpen.value || options.lobbyDialogOpen()
+    () =>
+      settingsOpen.value ||
+      options.phoneSettings?.busy() ||
+      loginAlertOpen.value ||
+      whatsNewOpen.value ||
+      options.lobbyDialogOpen()
   );
   // The greeting of 1 January goes before every other prompt: while it is owed they wait.
   const greetingDue = ref(false);
@@ -148,35 +162,30 @@ export function useAccountPrompts(options: {
     void refreshRecoveryCodesReminder();
   }
 
-  const openSettings = (tab: SettingsTab = 'profile'): void => {
-    settingsTab.value = tab;
+  const openSettings = (tab?: SettingsTab): void => {
+    if (options.user() && options.phoneSettings?.active()) {
+      options.phoneSettings.open(tab === 'app' ? 'about' : !tab || tab === 'hotkeys' ? 'settings' : tab);
+      return;
+    }
+    settingsTab.value = tab ?? 'profile';
     settingsOpen.value = true;
   };
 
   // Something offered hats («Выбрать шапку»): the profile settings open and the hat section scrolls itself into view.
   const hatSection = useHatSectionStore();
-  watch(
-    () => hatSection.pending,
-    (pending) => {
-      if (pending) openSettings();
-    },
-    { immediate: true }
-  );
-
   const openSecuritySettings = (highlight: SecurityHighlight = null): void => {
     securityHighlight.value = highlight;
-    settingsTab.value = 'security';
-    settingsOpen.value = true;
+    if (highlight === 'password' && options.user() && options.phoneSettings?.active()) {
+      options.phoneSettings.open('password');
+    } else openSettings('security');
   };
 
   const openPrivacySettings = (): void => {
-    settingsTab.value = 'privacy';
-    settingsOpen.value = true;
+    openSettings('privacy');
   };
 
   const openAppearanceSettings = (): void => {
-    settingsTab.value = 'appearance';
-    settingsOpen.value = true;
+    openSettings('appearance');
   };
 
   const closeSettings = (): void => {
@@ -189,7 +198,9 @@ export function useAccountPrompts(options: {
 
   const refreshRecoveryCodesReminder = async (): Promise<void> => {
     try {
-      recoveryCodesReminder.value = shouldShowRecoveryCodesReminder(await fetchAccountSecurity());
+      const security = await fetchAccountSecurity();
+      recoveryCodes.value = security.recoveryCodes;
+      recoveryCodesReminder.value = shouldShowRecoveryCodesReminder(security);
     } catch {
       // The reminder is optional; keep whatever was shown.
     }
@@ -210,11 +221,24 @@ export function useAccountPrompts(options: {
     void markAppPromptSeen().catch((error: unknown) => log.warn('app prompt was not recorded', errorContext(error)));
   };
 
+  watch(
+    () => hatSection.pending,
+    (pending) => {
+      if (!pending) return;
+      if (options.user() && options.phoneSettings?.active()) {
+        options.phoneSettings.open('hats');
+        hatSection.consume();
+      } else openSettings();
+    },
+    { immediate: true }
+  );
+
   return {
     settingsOpen,
     settingsTab,
     securityHighlight,
     recoveryCodesReminder,
+    recoveryCodes,
     loginAlertOpen,
     whatsNewOpen,
     greetingDue,

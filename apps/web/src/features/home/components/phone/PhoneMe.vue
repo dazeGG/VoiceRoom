@@ -4,26 +4,35 @@ import {
   Badge,
   Button,
   Callout,
-  ContextMenu,
-  ListItem,
-  MenuItem,
-  MenuRadioGroup,
-  MenuRadioItem,
-  MenuSeparator,
-  Pressable
+  Dialog,
+  RadioGroup,
+  SettingRow,
+  SettingsGroup
 } from '@voiceroom/ui-kit/components';
 import { iconSm } from '@voiceroom/ui-kit/icon-defaults';
-import { Bell, ChevronRight, Inbox, LayoutDashboard, Lock, Mic, Palette, ShieldCheck, Smile } from '@lucide/vue';
-import { computed, ref, shallowRef, type Component } from 'vue';
+import {
+  AtSign,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Languages,
+  LayoutDashboard,
+  MessageSquare,
+  Pencil,
+  Settings,
+  Snowflake
+} from '@lucide/vue';
+import { computed, shallowRef } from 'vue';
 import type { AuthUser } from '@/api/auth';
-import { useHatSectionStore } from '@/entities/hats/hat-section.store';
 import { useMyHatsStore } from '@/entities/hats/my-hats.store';
 import EmojiText from '@/shared/chat/EmojiText.vue';
 import { formatNumber, t } from '@/shared/i18n';
-import type { SettingsTab } from '../settings/types';
+import { useLanguageOptions } from '@/shared/i18n/use-language-options';
+import { isNewYearSeason } from '@/shared/season/new-year';
+import { copyText } from '@/shared/utils/clipboard';
+import { hatLabel } from '../../model/hat-label';
+import type { PhoneScreenName } from '../../model/phone-screens';
 import { useSelfStatus } from '../../model/use-self-status';
-import SidebarPromo from '../lobby/SidebarPromo.vue';
-import PhoneHeader from './PhoneHeader.vue';
 
 const props = defineProps<{
   user: AuthUser;
@@ -33,150 +42,176 @@ const props = defineProps<{
   recoveryCodesReminder: boolean;
 }>();
 const emit = defineEmits<{
-  openSettings: [tab: SettingsTab];
-  openNotifications: [];
+  open: [name: PhoneScreenName];
   openRecoveryCodes: [];
   snoozeRecoveryCodes: [];
+  writeDeveloper: [];
   toast: [message: string];
 }>();
 
 const myHats = useMyHatsStore();
-const hatSection = useHatSectionStore();
 const { selfName, selfPresence, statusOptions, statusSaving, selectStatus } = useSelfStatus(
   () => props.user,
   (message) => emit('toast', message)
 );
+const { locale, names, options: languages, select: selectLanguage } = useLanguageOptions();
 const statusLabel = computed(
   () => statusOptions.value.find((option) => option.value === selfPresence.value)?.label ?? ''
 );
-const statusOpen = ref(false);
-const statusTrigger = shallowRef<HTMLElement | null>(null);
+const sheet = shallowRef<'status' | 'language'>();
+const statusChoices = computed(() =>
+  statusOptions.value.map(({ value, label, note }) => ({ value, label, description: note }))
+);
 
-function openStatus(event: MouseEvent): void {
-  statusTrigger.value = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
-  statusOpen.value = true;
+function closeSheet(): void {
+  sheet.value = undefined;
+}
+
+async function changeLanguage(value: string | null): Promise<void> {
+  if (!value) return;
+  await selectLanguage(value);
+  if (locale.saveFailed) emit('toast', t('Не удалось сохранить язык'));
+  closeSheet();
+}
+
+async function copyLogin(): Promise<void> {
+  try {
+    await copyText('@' + props.user.login);
+    emit('toast', t('Скопировано'));
+  } catch {
+    emit('toast', t('Не удалось скопировать'));
+  }
 }
 
 function openAdmin(): void {
-  window.open(props.adminUrl ?? '', '_blank', 'noopener');
+  if (props.adminUrl) window.open(props.adminUrl, '_blank', 'noopener');
 }
-
-const settings = computed<{ tab: SettingsTab; label: string; icon: Component }[]>(() => [
-  { tab: 'notifications', label: t('Настройки уведомлений'), icon: Bell },
-  { tab: 'appearance', label: t('Внешний вид'), icon: Palette },
-  { tab: 'sound', label: t('Звук'), icon: Mic },
-  { tab: 'privacy', label: t('Конфиденциальность'), icon: Lock },
-  { tab: 'security', label: t('Безопасность'), icon: ShieldCheck }
-]);
 </script>
 
 <template>
-  <PhoneHeader :title="t('Вы')" />
-  <div class="phone-screen__scroll">
-    <Pressable class="phone-row" display="flex" inset hoverable @click="emit('openSettings', 'profile')">
+  <div class="phone-screen__scroll phone-me">
+    <div class="phone-me__hero">
       <Avatar
         :name="selfName"
         :src="user.avatarUrl"
         :color-key="user.avatarColorKey"
         :background="user.avatarAccent || undefined"
         :hat="myHats.shownHat"
-        :size="56"
+        :size="96"
         :online="selfPresence === 'online'"
         :afk="selfPresence === 'away'"
         :dnd="selfPresence === 'dnd'"
         show-dot
         ring="var(--vr-bg)"
       />
-      <span class="phone-row__text">
-        <span class="phone-row__title"
-          ><span class="phone-row__name"><EmojiText :text="selfName" /></span
-        ></span>
-        <span class="phone-row__caption">@{{ user.login }} · {{ t('Профиль') }}</span>
-      </span>
-      <ChevronRight v-bind="iconSm" aria-hidden="true" />
-    </Pressable>
+      <h2 class="phone-me__name"><EmojiText :text="selfName" /></h2>
+      <Button variant="plain" size="lg" :aria-label="t('Скопировать логин')" @click="copyLogin">
+        @{{ user.login }} <Copy v-bind="iconSm" aria-hidden="true" />
+      </Button>
+    </div>
 
-    <ListItem interactive :caption="statusLabel" :text="t('Статус')" aria-haspopup="menu" @activate="openStatus">
-      <template #leading><Smile v-bind="iconSm" aria-hidden="true" /></template>
-    </ListItem>
+    <div class="phone-me__actions">
+      <Button variant="outline" size="lg" fill wrap aria-haspopup="dialog" @click="sheet = 'status'">
+        <template #icon
+          ><span :class="['sidebar__status-dot', 'sidebar__status-dot--' + selfPresence]"></span
+        ></template>
+        {{ statusLabel }} <ChevronDown v-bind="iconSm" aria-hidden="true" />
+      </Button>
+      <Button variant="outline" size="lg" fill @click="emit('open', 'profile')">
+        <template #icon><Pencil v-bind="iconSm" aria-hidden="true" /></template>
+        {{ t('Профиль') }}
+      </Button>
+    </div>
 
     <Callout
       v-if="recoveryCodesReminder"
-      class="phone-me__callout"
       tone="warning"
       :title="t('Защитите аккаунт')"
-      :text="t('Создайте коды восстановления — без них забытый пароль не вернуть')"
+      :text="t('Создайте коды восстановления: без них забытый пароль не вернуть.')"
     >
       <Button variant="primary" size="lg" @click="emit('openRecoveryCodes')">{{ t('Создать коды') }}</Button>
-      <Button variant="ghost" size="lg" @click="emit('snoozeRecoveryCodes')">{{ t('Напомнить через 3 дня') }}</Button>
+      <Button variant="ghost" size="lg" @click="emit('snoozeRecoveryCodes')">{{ t('Позже') }}</Button>
     </Callout>
 
-    <h2 class="phone-screen__label">{{ t('Переписка') }}</h2>
-    <ListItem interactive :text="t('Упоминания и ответы')" @activate="emit('openNotifications')">
-      <template #leading><Inbox v-bind="iconSm" aria-hidden="true" /></template>
-      <template v-if="unreadNotifications > 0" #meta>
-        <Badge
-          :count="unreadNotifications"
-          :label="t('{p0} непрочитанных', { p0: formatNumber(unreadNotifications) })"
-        />
-      </template>
-    </ListItem>
+    <SettingsGroup variant="card">
+      <SettingRow
+        interactive
+        :label="t('Упоминания и ответы')"
+        :chevron="!unreadNotifications"
+        @activate="emit('open', 'mentions')"
+      >
+        <template #leading><AtSign v-bind="iconSm" aria-hidden="true" /></template>
+        <template v-if="unreadNotifications" #control>
+          <Badge
+            :count="unreadNotifications"
+            :label="t('{p0} непрочитанных', { p0: formatNumber(unreadNotifications) })"
+          />
+        </template>
+      </SettingRow>
+      <SettingRow
+        v-if="myHats.hats?.season || isNewYearSeason()"
+        interactive
+        :label="t('Новогодняя шапка')"
+        :value="hatLabel(myHats.hats?.worn ?? null)"
+        @activate="emit('open', 'hats')"
+      >
+        <template #leading><Snowflake v-bind="iconSm" aria-hidden="true" /></template>
+      </SettingRow>
+    </SettingsGroup>
 
-    <h2 class="phone-screen__label">{{ t('Настройки') }}</h2>
-    <ListItem
-      v-for="item in settings"
-      :key="item.tab"
-      interactive
-      :text="item.label"
-      @activate="emit('openSettings', item.tab)"
-    >
-      <template #leading><component :is="item.icon" v-bind="iconSm" aria-hidden="true" /></template>
-      <template #meta><ChevronRight v-bind="iconSm" aria-hidden="true" /></template>
-    </ListItem>
-    <ListItem v-if="adminUrl" interactive :text="t('Открыть админку')" @activate="openAdmin">
-      <template #leading><LayoutDashboard v-bind="iconSm" aria-hidden="true" /></template>
-      <template v-if="adminBadge > 0" #meta>
-        <Badge :count="adminBadge" :label="t('открытых жалоб: {p0}', { p0: adminBadge })" />
-      </template>
-    </ListItem>
+    <SettingsGroup variant="card">
+      <SettingRow
+        interactive
+        :label="t('Язык')"
+        :value="names[locale.current]"
+        aria-haspopup="dialog"
+        @activate="sheet = 'language'"
+      >
+        <template #leading><Languages v-bind="iconSm" aria-hidden="true" /></template>
+      </SettingRow>
+      <SettingRow interactive :label="t('Настройки')" @activate="emit('open', 'settings')">
+        <template #leading><Settings v-bind="iconSm" aria-hidden="true" /></template>
+      </SettingRow>
+      <SettingRow v-if="adminUrl" interactive :label="t('Открыть админку')" @activate="openAdmin">
+        <template #leading><LayoutDashboard v-bind="iconSm" aria-hidden="true" /></template>
+        <template v-if="adminBadge > 0" #control>
+          <Badge :count="adminBadge" :label="t('открытых жалоб: {p0}', { p0: adminBadge })" />
+        </template>
+      </SettingRow>
+    </SettingsGroup>
 
-    <div class="phone-me__promo"><SidebarPromo :user="user" phone /></div>
+    <Button variant="gradient" size="lg" :hint="t('Вопрос, идея или ошибка')" @click="emit('writeDeveloper')">
+      <template #icon><MessageSquare aria-hidden="true" /></template>
+      {{ t('Написать разработчику') }}
+      <template #trailing><ChevronRight aria-hidden="true" /></template>
+    </Button>
   </div>
 
-  <ContextMenu
-    v-if="statusOpen"
-    open
-    presentation="sheet"
-    :x="0"
-    :y="0"
-    v-bind="{ ariaLabel: t('Статус пользователя') }"
-    :restore-focus="statusTrigger"
-    @close="statusOpen = false"
+  <Dialog
+    :open="sheet !== undefined"
+    layout="sheet"
+    :title="sheet === 'status' ? t('Статус') : t('Язык')"
+    :on-close="closeSheet"
   >
-    <template #default="{ close }">
-      <MenuRadioGroup
-        :model-value="selfPresence"
-        :aria-label="t('Статус')"
-        @update:model-value="(value) => selectStatus(value, close)"
-      >
-        <MenuRadioItem
-          v-for="option in statusOptions"
-          :key="option.value"
-          :value="option.value"
-          :label="option.label"
-          :description="option.note"
-          :disabled="Boolean(statusSaving)"
-          @select.prevent
-        >
-          <template #icon
-            ><span :class="['sidebar__status-dot', `sidebar__status-dot--${option.value}`]"></span
-          ></template>
-        </MenuRadioItem>
-      </MenuRadioGroup>
-      <template v-if="myHats.hats?.season">
-        <MenuSeparator />
-        <MenuItem :label="t('Новогодняя шапка')" @select="hatSection.request" />
+    <RadioGroup
+      v-if="sheet === 'status'"
+      :options="statusChoices"
+      :model-value="selfPresence"
+      :disabled="Boolean(statusSaving)"
+      :aria-label="t('Статус')"
+      @update:model-value="(value) => selectStatus(value ?? undefined, closeSheet)"
+    >
+      <template #item="{ option }">
+        <span v-if="option" :class="['sidebar__status-dot', 'sidebar__status-dot--' + option.value]"></span>
+        {{ option?.label }}
       </template>
-    </template>
-  </ContextMenu>
+    </RadioGroup>
+    <RadioGroup
+      v-else
+      :options="languages"
+      :model-value="locale.current"
+      :aria-label="t('Язык')"
+      @update:model-value="changeLanguage"
+    />
+  </Dialog>
 </template>

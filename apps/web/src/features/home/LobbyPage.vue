@@ -67,7 +67,7 @@ provideLobby(lobby);
 // From the settings: close them and open the chat with the developer.
 function writeDeveloper(): void {
   prompts.closeSettings();
-  void lobby.openDm(OFFICIAL_ACCOUNT_ID);
+  phone.leaveScreens(() => void lobby.openDm(OFFICIAL_ACCOUNT_ID));
 }
 
 // Rooms shown inside the lobby see the account's friends through this.
@@ -116,7 +116,7 @@ const { open: notificationsOpen } = notifications;
 const { profileCardUi } = useProfileCardUiStore();
 const chatMenu = shallowRef<FriendMenuTarget | null>(null);
 const newChatOpen = ref(false);
-const phone = usePhoneShell(lobby);
+const phone = usePhoneShell(lobby, router, () => portrait.value);
 const { searching } = phone;
 const sidebar = useLobbySidebar(
   () =>
@@ -175,9 +175,16 @@ const prompts = useAccountPrompts({
     Boolean(createButton.value) ||
     newChatOpen.value ||
     Boolean(previewSettingsRoomId.value || pendingRoomSwitchId.value || openInAppRoomId.value),
+  phoneSettings: { active: () => portrait.value, open: phone.openScreen, busy: () => phone.screens.value.length > 0 },
   onToast: (message, options) => toast(message, options)
 });
 const { recoveryCodesReminder } = prompts;
+watch(phone.screens, (next, previous) => {
+  if (previous.includes('security') && !next.includes('security')) {
+    prompts.securityHighlight.value = null;
+    void prompts.refreshRecoveryCodesReminder();
+  }
+});
 
 const selectedRoom = computed(() => rooms.find(selectedRoomId.value));
 const previewSettingsRoom = computed(() => rooms.find(previewSettingsRoomId.value));
@@ -233,10 +240,14 @@ const phoneLists = computed(
     !(lobby.mode === 'rooms' && selectedRoom.value) &&
     !(lobby.mode === 'friends' && lobby.view === 'dm')
 );
+const phoneVisible = computed(() => portrait.value && (phoneLists.value || phone.screens.value.length > 0));
 /** What a phone has opened over its lists; each has a history entry. */
 function phoneScreen(): string | null | undefined {
-  if (!portrait.value) return undefined;
+  if (!portrait.value || phone.screens.value.length) return undefined;
   if (lobby.mode === 'friends' && lobby.view === 'dm') return `dm:${lobby.selectedFriendId ?? ''}`;
+  const anchor = previewAnchor.value;
+  if (lobby.mode === 'rooms' && anchor && anchor.roomId === selectedRoomId.value)
+    return 'mention:' + anchor.roomId + ':' + anchor.messageId;
   if (lobby.mode === 'rooms' && selectedRoomId.value) return `room:${selectedRoomId.value}`;
   if (notificationsOpen.value) return 'notifications';
   return searching.value ? 'search' : null;
@@ -349,7 +360,7 @@ function openNewChat(userId: string): void {
 
 function openNotification(item: InboxItem): void {
   notificationsOpen.value = false;
-  routing.openRoomMessage(item.roomId, item.sourceMessageId);
+  phone.leaveScreens(() => routing.openRoomMessage(item.roomId, item.sourceMessageId));
 }
 
 function openSettingsOf(room: OwnedRoom): (() => void) | undefined {
@@ -450,7 +461,7 @@ function roomDeleted(): void {
     </template>
 
     <main class="lobby-shell__main" :aria-label="t('Главная VoiceRoom')">
-      <div v-if="embeddedRoomId" class="lobby-shell__room" :hidden="!embeddedRoomVisible">
+      <div v-if="embeddedRoomId" class="lobby-shell__room" :hidden="!embeddedRoomVisible || phoneVisible">
         <RoomPage
           :key="embeddedRoomId"
           :embedded-room-id="embeddedRoomId"
@@ -461,7 +472,8 @@ function roomDeleted(): void {
       </div>
 
       <PhoneHome
-        v-if="phoneLists"
+        v-if="phoneVisible || phone.screens.value.length"
+        v-show="phoneVisible"
         :shell="phone"
         :user="user"
         :active-voice="activeVoice"
@@ -470,76 +482,88 @@ function roomDeleted(): void {
         :admin-badge="openReports"
         :unread-notifications="notifications.inbox.unreadCount"
         :recovery-codes-reminder="recoveryCodesReminder"
+        :recovery-codes="prompts.recoveryCodes.value"
+        :settings-users="notificationUsers"
+        :security-highlight="prompts.securityHighlight.value"
+        :inbox="notifications.inbox"
+        :room-label="roomLabel"
+        :logging-out="loggingOut"
         @new-chat="newChatOpen = true"
         @open-room="routing.previewRoom"
         @create-room="createButton = 'lobby'"
         @join-code="handleJoin"
         @rooms-changed="rooms.refresh"
         @open-room-settings="(roomId: string) => (previewSettingsRoomId = roomId)"
-        @open-settings="prompts.openSettings"
-        @open-notifications="notifications.toggle"
+        @open-mention="openNotification"
+        @write-developer="writeDeveloper"
+        @logout="emit('logout')"
         @open-recovery-codes="prompts.openSecuritySettings('recovery-codes')"
         @snooze-recovery-codes="prompts.snoozeRecoveryCodes"
-        @toast="(message: string) => toast(message)"
+        @toast="toast"
       />
-      <RoomBrowseView
-        v-else-if="
-          lobby.mode === 'rooms' && selectedRoom && connectedVoiceRoomId && selectedRoom.roomId !== connectedVoiceRoomId
-        "
-        :user="user"
-        :room="selectedRoom"
-        :on-open-settings="openSettingsOf(selectedRoom)"
-        @header-resize="pageHeaderHeight = $event"
-        @enter="routing.requestEnterRoom(selectedRoom.roomId)"
-        @back="routing.closeViewedRoom"
-        @rooms-changed="closeViewedRoomAndRefresh"
-        @toast="(message: string) => toast(message)"
-      />
-      <!-- Keyed on the anchor so a second mention in a room already on screen
+      <template v-if="!phoneVisible">
+        <RoomBrowseView
+          v-if="
+            lobby.mode === 'rooms' &&
+            selectedRoom &&
+            connectedVoiceRoomId &&
+            selectedRoom.roomId !== connectedVoiceRoomId
+          "
+          :user="user"
+          :room="selectedRoom"
+          :on-open-settings="openSettingsOf(selectedRoom)"
+          @header-resize="pageHeaderHeight = $event"
+          @enter="routing.requestEnterRoom(selectedRoom.roomId)"
+          @back="routing.closeViewedRoom"
+          @rooms-changed="closeViewedRoomAndRefresh"
+          @toast="(message: string) => toast(message)"
+        />
+        <!-- Keyed on the anchor so a second mention in a room already on screen
            still reopens its chat on the new message. -->
-      <RoomPreviewView
-        v-else-if="lobby.mode === 'rooms' && selectedRoom && (!embeddedRoomId || !embeddedRoomVisible)"
-        :key="previewAnchorOfSelected?.messageId ?? ''"
-        :user="user"
-        :room="selectedRoom"
-        :initial-panel="previewAnchorOfSelected ? 'chat' : null"
-        :around-message-id="previewAnchorOfSelected?.messageId"
-        :on-open-settings="openSettingsOf(selectedRoom)"
-        @header-resize="pageHeaderHeight = $event"
-        @enter="routing.requestEnterRoom(selectedRoom.roomId)"
-        @back="routing.closeViewedRoom"
-        @rooms-changed="closeViewedRoomAndRefresh"
-        @toast="(message: string) => toast(message)"
-      />
-      <DmView
-        v-else-if="lobby.mode === 'friends' && lobby.view === 'dm'"
-        :key="lobby.selectedFriendId ?? ''"
-        :self="user"
-        :portrait="portraitDm"
-        :mobile-chat="route.hash === DM_CALL_CHAT_HASH"
-        @update:mobile-chat="routing.setMobileCallChat"
-        @back="routing.goHome"
-        @search="searchConversation"
-      />
-      <PeopleView
-        v-else-if="lobby.mode === 'friends' && lobby.view === 'people'"
-        :user="user"
-        @toast="(message: string) => toast(message)"
-      />
-      <VoiceHome
-        v-else-if="(lobby.mode === 'rooms' && !embeddedRoomVisible) || lobby.mode === 'friends'"
-        :rooms="roomList"
-        :recovery-codes-reminder="recoveryCodesReminder"
-        @header-resize="pageHeaderHeight = $event"
-        @open-room="routing.previewRoom"
-        @create-room="createButton = 'lobby'"
-        @join-code="handleJoin"
-        @rooms-changed="rooms.refresh"
-        @open-room-settings="(roomId: string) => (previewSettingsRoomId = roomId)"
-        @open-recovery-codes="prompts.openSecuritySettings('recovery-codes')"
-        @snooze-recovery-codes="prompts.snoozeRecoveryCodes"
-        @toast="(message: string) => toast(message)"
-      />
+        <RoomPreviewView
+          v-else-if="lobby.mode === 'rooms' && selectedRoom && (!embeddedRoomId || !embeddedRoomVisible)"
+          :key="previewAnchorOfSelected?.messageId ?? ''"
+          :user="user"
+          :room="selectedRoom"
+          :initial-panel="previewAnchorOfSelected ? 'chat' : null"
+          :around-message-id="previewAnchorOfSelected?.messageId"
+          :on-open-settings="openSettingsOf(selectedRoom)"
+          @header-resize="pageHeaderHeight = $event"
+          @enter="routing.requestEnterRoom(selectedRoom.roomId)"
+          @back="routing.closeViewedRoom"
+          @rooms-changed="closeViewedRoomAndRefresh"
+          @toast="(message: string) => toast(message)"
+        />
+        <DmView
+          v-else-if="lobby.mode === 'friends' && lobby.view === 'dm'"
+          :key="lobby.selectedFriendId ?? ''"
+          :self="user"
+          :portrait="portraitDm"
+          :mobile-chat="route.hash === DM_CALL_CHAT_HASH"
+          @update:mobile-chat="routing.setMobileCallChat"
+          @back="routing.goHome"
+          @search="searchConversation"
+        />
+        <PeopleView
+          v-else-if="lobby.mode === 'friends' && lobby.view === 'people'"
+          :user="user"
+          @toast="(message: string) => toast(message)"
+        />
+        <VoiceHome
+          v-else-if="(lobby.mode === 'rooms' && !embeddedRoomVisible) || lobby.mode === 'friends'"
+          :rooms="roomList"
+          :recovery-codes-reminder="recoveryCodesReminder"
+          @header-resize="pageHeaderHeight = $event"
+          @open-room="routing.previewRoom"
+          @create-room="createButton = 'lobby'"
+          @join-code="handleJoin"
+          @rooms-changed="rooms.refresh"
+          @open-room-settings="(roomId: string) => (previewSettingsRoomId = roomId)"
+          @open-recovery-codes="prompts.openSecuritySettings('recovery-codes')"
+          @snooze-recovery-codes="prompts.snoozeRecoveryCodes"
+          @toast="(message: string) => toast(message)"
+        />
+      </template>
     </main>
     <aside v-if="notificationsOpen" class="lobby-shell__inbox" :aria-label="t('Панель уведомлений')">
       <NotificationInbox

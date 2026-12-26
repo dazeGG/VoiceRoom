@@ -4,8 +4,10 @@
 import { isRecord } from '@voiceroom/shared/guards';
 import { createRouter, createWebHistory, type Router } from 'vue-router';
 import { afterEach, expect, test, vi } from 'vitest';
-import { nextTick, ref } from 'vue';
-import { followPhoneHistory } from '../../src/features/home/model/use-phone-history.ts';
+import { render } from '@testing-library/vue';
+import { defineComponent, h, nextTick, ref } from 'vue';
+import { useUnsavedDraft } from '@/features/home/model/use-leave-guard';
+import { followPhoneHistory, usePhoneScreenHistory } from '../../src/features/home/model/use-phone-history.ts';
 
 let stop = (): void => {};
 afterEach(() => {
@@ -105,4 +107,101 @@ test('a screen opened while the previous one is still closing stays open', async
   await vi.waitFor(() => expect(address()).toBe('/app?dm=eve'));
   expect(screen.value).toBe('dm:eve');
   expect(close).not.toHaveBeenCalled();
+});
+
+function mountAccountStack(router: Router, portrait = ref(true), dirty = ref(false)) {
+  function Draft(): null {
+    useUnsavedDraft(() => dirty.value);
+    return null;
+  }
+  const result: { stack?: ReturnType<typeof usePhoneScreenHistory> } = {};
+  const page = render(
+    defineComponent({
+      setup() {
+        result.stack = usePhoneScreenHistory(
+          router,
+          () => portrait.value,
+          () => {}
+        );
+        return () => h(Draft);
+      }
+    })
+  );
+  if (!result.stack) throw new Error('missing phone stack');
+  return { ...result.stack, unmount: () => page.unmount() };
+}
+
+test('nested account screens survive rotation and reload and back or forward moves one level', async () => {
+  const { router } = await start();
+  const portrait = ref(true);
+  let page = mountAccountStack(router, portrait);
+  page.openScreen('microphone');
+  await vi.waitFor(() => expect(page.screens.value).toEqual(['settings', 'sound', 'microphone']));
+  portrait.value = false;
+  await nextTick();
+  expect(page.screens.value).toEqual(['settings', 'sound', 'microphone']);
+  portrait.value = true;
+  await nextTick();
+  page.unmount();
+  stop();
+  router.options.history.destroy();
+  const reloadedRouter = createRouter({
+    history: createWebHistory(),
+    routes: [{ path: '/:pathMatch(.*)*', component: { render: () => null } }]
+  });
+  await reloadedRouter.push(address());
+  page = mountAccountStack(reloadedRouter, portrait);
+  expect(page.screens.value).toEqual(['settings', 'sound', 'microphone']);
+
+  window.history.back();
+  await vi.waitFor(() => expect(page.screens.value).toEqual(['settings', 'sound']));
+  page.closeScreen();
+  await vi.waitFor(() => expect(page.screens.value).toEqual(['settings']));
+  window.history.forward();
+  await vi.waitFor(() => expect(page.screens.value).toEqual(['settings', 'sound']));
+  reloadedRouter.options.history.destroy();
+});
+
+test('a pasted screen address builds its parent entries before going back', async () => {
+  const { router } = await start();
+  await router.replace('/app?phone=settings.security.password');
+  const page = mountAccountStack(router);
+  await vi.waitFor(() => expect(router.options.history.state.back).toBe('/app?phone=settings.security'));
+  window.history.back();
+  await vi.waitFor(() => expect(page.screens.value).toEqual(['settings', 'security']));
+  window.history.back();
+  await vi.waitFor(() => expect(page.screens.value).toEqual(['settings']));
+});
+
+test('jumping from a nested account screen replaces its forward history with the chat', async () => {
+  const { router, screen } = await start();
+  const page = mountAccountStack(router);
+  page.openScreen('about');
+  await vi.waitFor(() => expect(page.screens.value).toEqual(['settings', 'about']));
+  page.leaveScreens(() => (screen.value = 'dm:bob'));
+  await vi.waitFor(() => expect(address()).toBe('/app?dm=bob'));
+  screen.value = null;
+  await vi.waitFor(() => expect(address()).toBe('/app'));
+  expect(page.screens.value).toEqual([]);
+  window.history.forward();
+  await vi.waitFor(() => expect(address()).toBe('/app?dm=bob'));
+  expect(page.screens.value).toEqual([]);
+});
+
+test('browser back respects the unsaved theme draft before changing levels', async () => {
+  const { router } = await start();
+  const dirty = ref(false);
+  const page = mountAccountStack(router, ref(true), dirty);
+  page.openScreen('appearance');
+  await vi.waitFor(() => expect(page.screens.value).toEqual(['settings', 'appearance']));
+  dirty.value = true;
+  window.history.back();
+  await vi.waitFor(() => expect(page.leaving.value).toBeDefined());
+  page.answerLeave(false);
+  await vi.waitFor(() => expect(address()).toBe('/app?phone=settings.appearance'));
+  expect(page.screens.value).toEqual(['settings', 'appearance']);
+  window.history.back();
+  await vi.waitFor(() => expect(page.leaving.value).toBeDefined());
+  page.answerLeave(true);
+  await vi.waitFor(() => expect(page.screens.value).toEqual(['settings']));
 });

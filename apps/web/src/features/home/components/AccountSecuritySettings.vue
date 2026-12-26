@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { Field, Spinner, SettingRow, SettingsGroup, TextField, Button } from '@voiceroom/ui-kit/components';
 import { t } from '@/shared/i18n';
-import { KeyRound, Laptop, MonitorSmartphone } from '@lucide/vue';
-import { computed, onMounted, ref, watch } from 'vue';
+import { KeyRound, Laptop, Lock, MonitorSmartphone } from '@lucide/vue';
+import { computed, onMounted, ref, useTemplateRef, watch } from 'vue';
 import {
-  changePassword,
   fetchAccountSecurity,
   fetchAccountSessions,
   revokeAccountSession,
@@ -12,10 +11,15 @@ import {
   type AccountSession,
   type RecoveryCodesStatus
 } from '@/api/auth';
-import { isValidPassword, PASSWORD_MIN_LENGTH } from '@/features/auth/account';
-import { useSessionStore } from '@/features/auth/session.store';
+import { PASSWORD_MIN_LENGTH } from '@/features/auth/account';
+import { usePasswordSettings } from '../model/use-password-settings';
 import { iconMd } from '@voiceroom/ui-kit/icon-defaults';
-import { formatLastSeen, recoveryCodesSummary, sessionDeviceLabel } from '../model/account-security';
+import {
+  formatLastSeen,
+  recoveryCodesSummary,
+  securityErrorMessage,
+  sessionDeviceLabel
+} from '../model/account-security';
 import type { ToastOptions } from '../model/toasts.store';
 import RecoveryCodesDialog from './RecoveryCodesDialog.vue';
 import DeleteAccountDialog from './DeleteAccountDialog.vue';
@@ -23,6 +27,7 @@ import DeleteAccountDialog from './DeleteAccountDialog.vue';
 const props = withDefaults(
   defineProps<{
     login: string;
+    phone?: boolean;
     // Set when the lobby reminder brought the user here.
     highlightRecoveryCodes?: boolean;
     // Set after "Это не я" on a new sign-in.
@@ -31,11 +36,13 @@ const props = withDefaults(
   { highlightRecoveryCodes: false, highlightPassword: false }
 );
 
-const emit = defineEmits<{ toast: [message: string, options?: ToastOptions] }>();
+const emit = defineEmits<{ open: [screen: 'password']; toast: [message: string, options?: ToastOptions] }>();
 
-const { expectSessionEnd, clearSession } = useSessionStore();
+const { currentPassword, newPassword, newPasswordConfirm, changingPassword, submitPasswordChange } =
+  usePasswordSettings((...args) => emit('toast', ...args));
 
 const recoveryCodesButton = ref<{ button: HTMLElement | null }>();
+const phoneRecoveryRow = useTemplateRef<{ $el: HTMLElement }>('phoneRecoveryRow');
 const currentPasswordInput = ref<{ input: HTMLInputElement | null }>();
 
 const recoveryCodes = ref<RecoveryCodesStatus | null>(null);
@@ -45,11 +52,6 @@ const endingSessionId = ref('');
 const endingOthers = ref(false);
 const codesDialogOpen = ref(false);
 const deleteDialogOpen = ref(false);
-const currentPassword = ref('');
-const newPassword = ref('');
-const newPasswordConfirm = ref('');
-const changingPassword = ref(false);
-
 const hasOtherSessions = computed(() => sessions.value.some((session) => !session.current));
 const lowOnCodes = computed(() =>
   Boolean(recoveryCodes.value && recoveryCodes.value.remaining > 0 && recoveryCodes.value.remaining <= 2)
@@ -60,7 +62,10 @@ const recoveryCodesHighlighted = computed(() => props.highlightRecoveryCodes && 
 watch(
   recoveryCodesHighlighted,
   (highlighted) => {
-    if (highlighted) recoveryCodesButton.value?.button?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (highlighted) {
+      const row = props.phone ? phoneRecoveryRow.value?.$el : recoveryCodesButton.value?.button;
+      row?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
   },
   { flush: 'post' }
 );
@@ -84,10 +89,6 @@ onMounted(() => {
   void load();
 });
 
-function errorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message ? error.message : fallback;
-}
-
 async function load(): Promise<void> {
   loading.value = true;
   try {
@@ -95,42 +96,9 @@ async function load(): Promise<void> {
     recoveryCodes.value = security.recoveryCodes;
     sessions.value = list;
   } catch (error) {
-    emit('toast', errorMessage(error, t('Не удалось загрузить настройки безопасности')), { variant: 'error' });
+    emit('toast', securityErrorMessage(error, t('Не удалось загрузить настройки безопасности')), { variant: 'error' });
   } finally {
     loading.value = false;
-  }
-}
-
-async function submitPasswordChange(): Promise<void> {
-  if (changingPassword.value) return;
-  if (!currentPassword.value) {
-    emit('toast', t('Введите текущий пароль'));
-    return;
-  }
-  if (!isValidPassword(newPassword.value)) {
-    emit('toast', t('Новый пароль: минимум {p0} символов', { p0: PASSWORD_MIN_LENGTH }));
-    return;
-  }
-  // A typo would lock the account for good: the recovery codes go with the old password.
-  if (newPassword.value !== newPasswordConfirm.value) {
-    emit('toast', t('Пароли не совпадают'));
-    return;
-  }
-  changingPassword.value = true;
-  // The server ends every session of the account, this one included.
-  expectSessionEnd();
-  try {
-    await changePassword(currentPassword.value, newPassword.value);
-    currentPassword.value = '';
-    newPassword.value = '';
-    newPasswordConfirm.value = '';
-    clearSession();
-    emit('toast', t('Пароль изменён, войдите снова'));
-  } catch (error) {
-    expectSessionEnd(false);
-    emit('toast', errorMessage(error, t('Не удалось сменить пароль')), { variant: 'error' });
-  } finally {
-    changingPassword.value = false;
   }
 }
 
@@ -142,7 +110,7 @@ async function endSession(session: AccountSession): Promise<void> {
     sessions.value = sessions.value.filter((entry) => entry.id !== session.id);
     emit('toast', t('Сеанс завершён'));
   } catch (error) {
-    emit('toast', errorMessage(error, t('Не удалось завершить сеанс')), { variant: 'error' });
+    emit('toast', securityErrorMessage(error, t('Не удалось завершить сеанс')), { variant: 'error' });
   } finally {
     endingSessionId.value = '';
   }
@@ -156,7 +124,7 @@ async function endOtherSessions(): Promise<void> {
     sessions.value = sessions.value.filter((session) => session.current);
     emit('toast', ended > 0 ? t('Завершено сеансов: {p0}', { p0: ended }) : t('Других сеансов нет'));
   } catch (error) {
-    emit('toast', errorMessage(error, t('Не удалось завершить сеансы')), { variant: 'error' });
+    emit('toast', securityErrorMessage(error, t('Не удалось завершить сеансы')), { variant: 'error' });
   } finally {
     endingOthers.value = false;
   }
@@ -164,8 +132,12 @@ async function endOtherSessions(): Promise<void> {
 </script>
 
 <template>
-  <div class="account-security">
-    <SettingsGroup :heading="t('Пароль')" :description="t('После смены пароля завершатся все сеансы, включая этот.')">
+  <div :class="phone ? 'phone-settings' : 'account-security'">
+    <SettingsGroup
+      v-if="!phone"
+      :heading="t('Пароль')"
+      :description="t('После смены пароля завершатся все сеансы, включая этот.')"
+    >
       <form class="account-security__password" @submit.prevent="submitPasswordChange">
         <div class="settings__password-fields">
           <Field :label="t('Текущий пароль')">
@@ -211,7 +183,24 @@ async function endOtherSessions(): Promise<void> {
       </form>
     </SettingsGroup>
 
-    <SettingsGroup :heading="t('Коды восстановления')">
+    <SettingsGroup v-if="phone" variant="card" :heading="t('Вход')">
+      <SettingRow interactive :label="t('Сменить пароль')" @activate="emit('open', 'password')">
+        <template #leading><Lock v-bind="iconMd" aria-hidden="true" /></template>
+      </SettingRow>
+      <SettingRow
+        ref="phoneRecoveryRow"
+        interactive
+        :disabled="!recoveryCodes"
+        :label="t('Коды восстановления')"
+        :description="recoveryCodes ? recoveryCodesSummary(recoveryCodes) : undefined"
+        :value="recoveryCodes?.remaining === 0 ? t('Создать') : undefined"
+        @activate="codesDialogOpen = true"
+      >
+        <template #leading><KeyRound v-bind="iconMd" aria-hidden="true" /></template>
+      </SettingRow>
+    </SettingsGroup>
+
+    <SettingsGroup v-else :heading="t('Коды восстановления')">
       <div v-if="loading && !recoveryCodes" class="settings__notification-empty" role="status">
         {{ t('Загружаем…') }}
       </div>
@@ -243,10 +232,11 @@ async function endOtherSessions(): Promise<void> {
     </SettingsGroup>
 
     <SettingsGroup
+      :variant="phone ? 'card' : 'plain'"
       :heading="t('Устройства')"
       :description="t('Где открыт ваш аккаунт. Незнакомый сеанс завершите — пароль после этого лучше сменить.')"
     >
-      <template v-if="hasOtherSessions" #actions>
+      <template v-if="hasOtherSessions && !phone" #actions>
         <Button
           variant="ghost"
           size="sm"
@@ -280,8 +270,8 @@ async function endOtherSessions(): Promise<void> {
           </template>
           <template v-if="!session.current" #control>
             <Button
-              variant="ghost"
-              size="sm"
+              :variant="phone ? 'danger-ghost' : 'ghost'"
+              :size="phone ? 'lg' : 'sm'"
               class="settings__unblock-button"
               :disabled="endingOthers || Boolean(endingSessionId)"
               @click="void endSession(session)"
@@ -292,13 +282,31 @@ async function endOtherSessions(): Promise<void> {
         </SettingRow>
       </template>
       <div v-else class="settings__notification-empty">{{ t('Активных сеансов нет.') }}</div>
+      <SettingRow
+        v-if="phone && hasOtherSessions"
+        interactive
+        centered
+        tone="danger"
+        :disabled="endingOthers || Boolean(endingSessionId)"
+        :label="endingOthers ? t('Завершаем…') : t('Выйти на других устройствах')"
+        @activate="void endOtherSessions()"
+      />
       <div v-if="sessions.some((session) => session.location)" class="settings__gate-hint">
         {{ t('Город определяется по IP-адресу с помощью') }}
         <a href="https://db-ip.com" target="_blank" rel="noreferrer">DB-IP</a>{{ t('; сам адрес не сохраняется.') }}
       </div>
     </SettingsGroup>
 
-    <SettingsGroup :heading="t('Удаление аккаунта')">
+    <SettingsGroup v-if="phone" variant="card">
+      <SettingRow
+        interactive
+        centered
+        tone="danger"
+        :label="t('Удалить аккаунт')"
+        @activate="deleteDialogOpen = true"
+      />
+    </SettingsGroup>
+    <SettingsGroup v-else :heading="t('Удаление аккаунта')">
       <SettingRow
         :description="
           t('Аккаунт скроется сразу и удалится через 7 дней. До этого его можно восстановить, войдя с паролем.')

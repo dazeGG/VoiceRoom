@@ -5,6 +5,9 @@
 import { Reply } from '@lucide/vue';
 import { SwipeReply, usePress } from '@voiceroom/ui-kit/components';
 
+import { usePhoneTextSizeStore } from './phone-text-size.store';
+
+const textSize = usePhoneTextSizeStore();
 const props = defineProps<{
   own: boolean;
   /** The last message of its author's run, which gets the tail corner. */
@@ -31,7 +34,11 @@ function onContextmenu(event: MouseEvent): void {
 
 <template>
   <SwipeReply :disabled="inert || !canReply" @trigger="emit('reply')">
-    <div class="phone-message" :class="{ 'phone-message--own': own, 'phone-message--last': last }">
+    <div
+      class="phone-message"
+      :style="textSize.style"
+      :class="{ 'phone-message--own': own, 'phone-message--last': last }"
+    >
       <div class="phone-message__press" v-bind="{ ...press, onContextmenu }">
         <slot />
       </div>

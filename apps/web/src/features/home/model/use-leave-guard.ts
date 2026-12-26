@@ -30,7 +30,8 @@ export function useLeaveGuard() {
   });
 
   function leave(go: () => void, stay?: () => void): void {
-    if (unsaved?.()) leaving.value = { go, stay };
+    if (leaving.value) stay?.();
+    else if (unsaved?.()) leaving.value = { go, stay };
     else go();
   }
 
@@ -41,7 +42,16 @@ export function useLeaveGuard() {
     else waiting?.stay?.();
   }
 
-  return { leaving, leave, answer };
+  function confirmLeave(): Promise<boolean> {
+    return new Promise((resolve) =>
+      leave(
+        () => resolve(true),
+        () => resolve(false)
+      )
+    );
+  }
+
+  return { leaving, leave, answer, confirmLeave };
 }
 
 /** For the part with the draft; outside a guard nothing asks. */

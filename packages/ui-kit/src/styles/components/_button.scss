@@ -262,6 +262,57 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.ui-button--gradient {
+  justify-content: flex-start;
+  gap: var(--space-12);
+  height: auto;
+  min-height: calc(var(--size-48) + var(--space-12));
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-16);
+  background: linear-gradient(100deg, var(--vr-accent), var(--vr-accent-gradient-end));
+  color: var(--vr-accent-ink);
+  text-align: start;
+  font-size: 1rem;
+  line-height: 1.25;
+  white-space: normal;
+
+  &:hover:not(:disabled) {
+    background: linear-gradient(100deg, var(--vr-accent-hover), var(--vr-accent-gradient-end));
+  }
+
+  &:focus-visible {
+    outline-color: var(--vr-text);
+  }
+
+  .ui-button__icon {
+    display: grid;
+    width: var(--size-40);
+    height: var(--size-40);
+    place-items: center;
+    border-radius: var(--radius-pill);
+    background: color-mix(in oklab, var(--vr-accent-ink) 14%, transparent);
+  }
+
+  .ui-button__label {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .ui-button__hint {
+    display: block;
+    margin: var(--space-2) 0 0;
+    padding: 0;
+    color: inherit;
+    font-size: 0.8125rem;
+    white-space: normal;
+  }
+}
+
+.ui-button__trailing {
+  display: flex;
+  flex: none;
+}
+
 .ui-button--pill {
   border-radius: var(--radius-pill);
 }

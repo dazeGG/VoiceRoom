@@ -324,6 +324,13 @@ const drop = new AttachmentDrop({
         </IconButton>
       </div>
 
+      <!-- The chat could not be loaded: a phone still needs its way out. -->
+      <div v-else-if="portrait" class="dm-view__header">
+        <IconButton :label="t('Назад')" :size="44" @click="back">
+          <ChevronLeft aria-hidden="true" />
+        </IconButton>
+      </div>
+
       <Garland v-if="headerPeer && appearance.festiveDecor && !mobileStage" :seed="11" />
       <div v-if="portrait && offline && !mobileStage" class="dm-view__offline" role="status">
         <WifiOff aria-hidden="true" />
