@@ -11,8 +11,8 @@ export interface ButtonProps {
     | 'danger'
     | 'danger-ghost'
     | undefined;
-  /** Control heights: xs 28, sm 32, md 40, lg 44, xl 48. */
-  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'inline' | undefined;
+  /** Control heights: xxs 20 (a monospace value inside a card), xs 28, sm 32, md 40, lg 44, xl 48. */
+  size?: 'xxs' | 'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'inline' | undefined;
   type?: 'button' | 'submit' | undefined;
   href?: string;
   to?: string;

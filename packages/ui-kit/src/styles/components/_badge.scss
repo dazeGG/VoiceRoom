@@ -77,6 +77,10 @@
     height: var(--space-8);
     padding: 0;
   }
+  &--dot.ui-badge--xs {
+    width: var(--space-6);
+    height: var(--space-6);
+  }
   &--dot:is(.ui-badge--slate, .ui-badge--indigo) {
     border: 0;
     background: var(--vr-badge-category);

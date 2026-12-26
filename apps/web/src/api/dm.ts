@@ -1,7 +1,7 @@
 // Direct (one-to-one) messages. Mirrors the /api/dm/:userId routes.
 
 import { t } from '@/shared/i18n';
-import { NoContent } from '@voiceroom/shared/contracts/http';
+import { Done, NoContent } from '@voiceroom/shared/contracts/http';
 import {
   ConversationList,
   DirectHistoryPage,
@@ -144,6 +144,11 @@ export async function markThreadRead(userId: string, cursor?: string): Promise<n
     bodySchema: ReadBody
   });
   return payload.count ?? 0;
+}
+
+/** The recipient started a voice message; `userId` is the other person of the chat. */
+export async function markVoiceListened(userId: string, attachmentId: string): Promise<void> {
+  await api.post(`/api/dm/${encodeURIComponent(userId)}/voice/${encodeURIComponent(attachmentId)}/listened`, Done);
 }
 
 export async function deleteDirectMessage(userId: string, messageId: string): Promise<MessageDeleted> {

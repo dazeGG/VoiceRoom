@@ -1,105 +1,55 @@
 <script setup lang="ts">
-// A voice message: play or pause, the waveform that also seeks, and the time.
-import { IconButton, Slider, WaveformBars } from '@voiceroom/ui-kit/components';
+// A voice message: play or pause, the waveform that also seeks, the time with
+// the unheard dot, and the speed once it has been started.
+import { Badge, Button, IconButton, Slider, WaveformBars } from '@voiceroom/ui-kit/components';
 import { Pause, Play, RotateCcw } from '@lucide/vue';
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, inject, onBeforeUnmount, useTemplateRef } from 'vue';
 import type { Attachment } from '@voiceroom/shared/contracts/messages';
-import { useCallActivityStore } from '@/shared/call-activity.store';
-import { t } from '@/shared/i18n';
+import { formatNumber, t } from '@/shared/i18n';
+import { useVoicePlayback } from './use-voice-playback';
 import { voiceTime } from './voice-format';
-import { claimPlayback, releasePlayback } from './voice-player';
+import { VOICE_THREAD } from './voice-thread';
+import { useVoiceStore } from './voice.store';
 
-const { attachment, own } = defineProps<{ attachment: Attachment; own: boolean }>();
+const { attachment, own, messageId } = defineProps<{ attachment: Attachment; own: boolean; messageId: string }>();
 
-const audio = ref<HTMLAudioElement | null>(null);
-const playing = ref(false);
-const failed = ref(false);
-/** Milliseconds into the recording. */
-const position = ref(0);
 const touch = window.matchMedia?.('(pointer: coarse)').matches ?? false;
-const callActivity = useCallActivityStore();
+const thread = inject(VOICE_THREAD, null);
+const voice = useVoiceStore();
 
-// The recorder's own measure: a recorded stream often has no length of its own.
 const duration = computed(() => attachment.voice?.durationMs ?? 0);
 const peaks = computed(() => attachment.voice?.peaks ?? []);
-const progress = computed(() => (duration.value ? position.value / duration.value : 0));
-const time = computed(() => voiceTime(playing.value || position.value ? position.value : duration.value));
 
-function pause(): void {
-  if (!playing.value) return;
-  playing.value = false;
-  audio.value?.pause();
-}
-
-async function play(): Promise<void> {
-  const element = audio.value;
-  if (!element) return;
-  claimPlayback(pause);
-  playing.value = true;
-  try {
-    await element.play();
-  } catch (error) {
-    // A pause that came before playback began rejects too; that is no failure.
-    if (!playing.value || (error instanceof DOMException && error.name === 'AbortError')) return;
-    fail();
-  }
-}
-
-function toggle(): void {
-  if (playing.value) pause();
-  else void play();
-}
-
-function fail(): void {
-  playing.value = false;
-  failed.value = true;
-  releasePlayback(pause);
-}
-
-function retry(): void {
-  failed.value = false;
-  audio.value?.load();
-  void play();
-}
-
-function applyPosition(): void {
-  const element = audio.value;
-  if (element && position.value && Math.abs(element.currentTime * 1000 - position.value) > 500) {
-    element.currentTime = position.value / 1000;
-  }
-}
-
-function seek(milliseconds: number): void {
-  position.value = milliseconds;
-  if (audio.value) audio.value.currentTime = milliseconds / 1000;
-}
-
-function onTimeUpdate(): void {
-  if (!playing.value || !audio.value) return;
-  position.value = Math.min(duration.value, audio.value.currentTime * 1000);
-}
-
-function onEnded(): void {
-  playing.value = false;
-  position.value = 0;
-  releasePlayback(pause);
-}
-
-watch(
-  () => callActivity.active,
-  (active) => {
-    if (active) pause();
-  }
-);
-
-onBeforeUnmount(() => {
-  pause();
-  releasePlayback(pause);
+const { playing, failed, position, started, progress, play, toggle, retry, seek, events } = useVoicePlayback({
+  audio: useTemplateRef<HTMLAudioElement>('audio'),
+  duration: () => duration.value,
+  rate: () => voice.speed,
+  // Only the person it was sent to takes the dot away.
+  onStarted: () => {
+    if (!own && thread) voice.listen(thread.peerId, attachment);
+  },
+  onEnded: () => thread?.ended(messageId)
 });
+
+const time = computed(() =>
+  started.value ? `${voiceTime(position.value)} / ${voiceTime(duration.value)}` : voiceTime(duration.value)
+);
+const unheard = computed(() => voice.isUnheard(attachment));
+const speedLabel = computed(() => t('Скорость {p0}×', { p0: voice.speed }));
+const speedText = computed(() => `${formatNumber(voice.speed)}×`);
+
+const withdraw = thread?.register(messageId, () => void play());
+onBeforeUnmount(() => withdraw?.());
 </script>
 
 <template>
-  <div class="voice-message" :class="{ 'voice-message--own': own }" role="group" :aria-label="t('Голосовое сообщение')">
+  <div
+    class="voice-message"
+    :class="{ 'voice-message--own': own }"
+    role="group"
+    :aria-label="t('Голосовое сообщение')"
+    data-vr-part="attachment"
+  >
     <IconButton
       v-if="failed"
       pill
@@ -113,7 +63,7 @@ onBeforeUnmount(() => {
     <IconButton
       v-else
       pill
-      variant="primary"
+      :variant="playing ? 'primary' : 'filled'"
       :size="touch ? 44 : 40"
       :label="playing ? t('Пауза') : t('Слушать')"
       @click="toggle"
@@ -126,6 +76,7 @@ onBeforeUnmount(() => {
       <Slider
         v-model="position"
         variant="bare"
+        :size="touch ? 'lg' : 'md'"
         :max="Math.max(1, duration)"
         :show-fill="false"
         :aria-label="t('Позиция в записи')"
@@ -133,22 +84,31 @@ onBeforeUnmount(() => {
         @value-change="seek"
       >
         <template #background>
-          <WaveformBars class="voice-message__wave" :peaks="peaks" :progress="progress" />
+          <WaveformBars fill :peaks="peaks" :progress="progress" />
         </template>
       </Slider>
-      <span v-if="failed" class="voice-message__error" role="alert">{{ t('Не удалось воспроизвести') }}</span>
-      <span v-else class="voice-message__time">{{ time }}</span>
+      <div class="voice-message__foot">
+        <span v-if="failed" class="voice-message__error" role="alert">{{ t('Не удалось воспроизвести') }}</span>
+        <template v-else>
+          <span class="voice-message__time">{{ time }}</span>
+          <Badge
+            v-if="unheard"
+            variant="dot"
+            size="xs"
+            :label="own ? t('Собеседник ещё не прослушал') : t('Не прослушано')"
+          />
+          <Button
+            v-if="started"
+            class="voice-message__speed"
+            size="xxs"
+            :aria-label="speedLabel"
+            @click="voice.nextSpeed()"
+          >
+            {{ speedText }}
+          </Button>
+        </template>
+      </div>
     </div>
-    <audio
-      ref="audio"
-      :src="attachment.url ?? undefined"
-      preload="none"
-      @timeupdate="onTimeUpdate"
-      @loadedmetadata="applyPosition"
-      @playing="applyPosition"
-      @pause="playing = false"
-      @ended="onEnded"
-      @error="fail"
-    ></audio>
+    <audio ref="audio" :src="attachment.url ?? undefined" preload="none" v-on="events"></audio>
   </div>
 </template>
