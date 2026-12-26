@@ -9,6 +9,7 @@ import type { ToastOptions } from '../model/toasts.store';
 import { WHATS_NEW_SLIDES, type WhatsNewAction } from '../model/whats-new';
 import LoginAlertDialog from './LoginAlertDialog.vue';
 import NewYear2027Dialog from './NewYear2027Dialog.vue';
+import PushPromptDialog from './PushPromptDialog.vue';
 import SettingsModal from './SettingsModal.vue';
 import WhatsNewDialog from './WhatsNewDialog.vue';
 
@@ -77,6 +78,12 @@ function chooseNewYearHat(): void {
     :user="user"
     @close="prompts.closeNewYear"
     @choose-hat="chooseNewYearHat"
+  />
+  <PushPromptDialog
+    v-if="prompts.pushPrompt.value"
+    :kind="prompts.pushPrompt.value"
+    @close="prompts.closePushPrompt"
+    @toast="(message, options) => emit('toast', message, options)"
   />
   <AppBenefitsModal :open="prompts.appPromptOpen.value" @close="prompts.closeAppPrompt" />
 </template>

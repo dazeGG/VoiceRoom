@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
 import { onScopeDispose, reactive, toRefs, watch } from 'vue';
+import { isRecord } from '@voiceroom/shared/guards';
 import {
   deletePushSubscription,
   fetchPushConfig,
@@ -9,10 +10,23 @@ import {
 } from '@/api/push';
 import { pushNeedsHomeScreen } from '@/platform/ios-home-screen';
 import { useLocaleStore } from '@/shared/i18n';
+import { readStorage, removeStorage, writeStorage } from '@/shared/storage';
 import { ApiError } from '@/api/client';
 
 // Vite has no `$app/environment`: the runtime says whether this is a browser.
 const browser = typeof window !== 'undefined' && typeof document !== 'undefined';
+
+const CONFIRMED_KEY = 'voiceroom.push-confirmed';
+
+/** The endpoint the server last accepted for this account in this browser. */
+function readConfirmedEndpoint(userId: string): string | null {
+  try {
+    const stored: unknown = JSON.parse(readStorage(CONFIRMED_KEY) ?? 'null');
+    return isRecord(stored) && stored.userId === userId && typeof stored.endpoint === 'string' ? stored.endpoint : null;
+  } catch {
+    return null;
+  }
+}
 
 function decodeVapidKey(value: string): Uint8Array<ArrayBuffer> {
   const padding = '='.repeat((4 - (value.length % 4)) % 4);
@@ -66,6 +80,18 @@ export const usePushNotificationsStore = defineStore('push-notifications', () =>
   let confirmedUserId: string | null = null;
   let confirmedEndpoint: string | null = null;
 
+  function confirm(userId: string | null, endpoint: string): void {
+    confirmedUserId = userId;
+    confirmedEndpoint = endpoint;
+    if (userId) writeStorage(CONFIRMED_KEY, JSON.stringify({ userId, endpoint }));
+  }
+
+  function forgetConfirmed(): void {
+    confirmedUserId = null;
+    confirmedEndpoint = null;
+    removeStorage(CONFIRMED_KEY);
+  }
+
   function isDesktopRuntime(): boolean {
     return browser && Boolean(window.voiceRoomRuntime?.isDesktop);
   }
@@ -115,9 +141,16 @@ export const usePushNotificationsStore = defineStore('push-notifications', () =>
     let subscription: PushSubscription | null | undefined;
     let registration: ServiceWorkerRegistration | null = null;
     const current = (): boolean => generation === syncGeneration && pushNotifications.userId === userId;
+    // The app may open offline: a confirmation from an earlier launch keeps its subscription.
+    if (confirmedUserId === null) {
+      const stored = readConfirmedEndpoint(userId);
+      if (stored) {
+        confirmedUserId = userId;
+        confirmedEndpoint = stored;
+      }
+    }
     const rejectTarget = (): void => {
-      confirmedUserId = null;
-      confirmedEndpoint = null;
+      forgetConfirmed();
       pushNotifications.active = false;
       pushNotifications.localeSyncPending = false;
     };
@@ -155,8 +188,7 @@ export const usePushNotificationsStore = defineStore('push-notifications', () =>
           pushNotifications.localeSyncPending = true;
           return;
         }
-        confirmedUserId = userId;
-        confirmedEndpoint = subscription.endpoint;
+        confirm(userId, subscription.endpoint);
         pushNotifications.localeSyncPending = locale.current !== 'ru' && pushLocaleCapability() === false;
       } else {
         rejectTarget();
@@ -208,8 +240,7 @@ export const usePushNotificationsStore = defineStore('push-notifications', () =>
     pushNotifications.active = false;
     pushNotifications.userId = null;
     pushNotifications.localeSyncPending = false;
-    confirmedUserId = null;
-    confirmedEndpoint = null;
+    forgetConfirmed();
     resetPushLocaleRegistration();
     if (!browser || !('serviceWorker' in navigator)) return;
     try {
@@ -227,8 +258,7 @@ export const usePushNotificationsStore = defineStore('push-notifications', () =>
         pushNotifications.active = false;
         pushNotifications.userId = null;
         pushNotifications.localeSyncPending = false;
-        confirmedUserId = null;
-        confirmedEndpoint = null;
+        forgetConfirmed();
       }
     }
   }
@@ -244,6 +274,10 @@ export const usePushNotificationsStore = defineStore('push-notifications', () =>
     const current = (): boolean => generation === syncGeneration && pushNotifications.userId === userId;
     pushNotifications.busy = true;
     try {
+      // Safari asks only straight from the tap; a request before it can outlast the gesture.
+      if (enabled && Notification.permission !== 'granted' && (await Notification.requestPermission()) !== 'granted') {
+        throw new Error('Notification permission was not granted');
+      }
       const config = await fetchPushConfig();
       pushNotifications.serverEnabled = config.enabled;
       if (!config.enabled) throw new Error('Push notifications are disabled');
@@ -255,12 +289,11 @@ export const usePushNotificationsStore = defineStore('push-notifications', () =>
           await deletePushSubscription(existing.endpoint);
           await existing.unsubscribe();
         }
+        forgetConfirmed();
         pushNotifications.active = false;
         pushNotifications.localeSyncPending = false;
         return false;
       }
-      const permission = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
-      if (permission !== 'granted') throw new Error('Notification permission was not granted');
       let subscription =
         existing ||
         (await registration.pushManager.subscribe({
@@ -285,8 +318,7 @@ export const usePushNotificationsStore = defineStore('push-notifications', () =>
       }
       if (!current()) return false;
       pushNotifications.active = true;
-      confirmedUserId = userId;
-      confirmedEndpoint = subscription.endpoint;
+      confirm(userId, subscription.endpoint);
       pushNotifications.localeSyncPending = locale.current !== 'ru' && pushLocaleCapability() === false;
       return true;
     } finally {

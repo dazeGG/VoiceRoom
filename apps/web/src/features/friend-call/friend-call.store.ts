@@ -246,7 +246,11 @@ export const useFriendCallStore = defineStore('friend-call', () => {
         enabled.value = false;
       }
     } finally {
-      if (epoch === session && request === resync) missedLoaded.value = true;
+      if (epoch === session && request === resync) {
+        missedLoaded.value = true;
+        // A phone's chats live on this socket too, whatever the calls answered.
+        if (navigation?.retainMobileRealtime) connectAccountEvents();
+      }
     }
   }
 

@@ -101,7 +101,7 @@ lobby.configure({ onEnterRoom: routing.requestEnterRoom, onBrowse: routing.brows
 const calls = useFriendCallStore();
 const route = useRoute();
 const portrait = usePortraitCallLayout();
-const portraitDm = computed(() => portrait.value && lobby.mode === 'friends' && lobby.view === 'dm' && calls.enabled);
+const portraitDm = computed(() => portrait.value && lobby.mode === 'friends' && lobby.view === 'dm');
 const staff = useStaffAccess(toast);
 const notifications = useLobbyNotifications();
 const { list: roomList } = rooms;

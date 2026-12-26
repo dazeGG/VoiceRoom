@@ -36,6 +36,7 @@ const load = async () => {
 
 beforeEach(() => stubNotification('granted'));
 afterEach(() => {
+  localStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   Reflect.deleteProperty(navigator, 'serviceWorker');
@@ -388,4 +389,47 @@ test('an auth config rejection wins over a simultaneous subscription read failur
   expect(push.active).toBe(false);
   expect(push.localeSyncPending).toBe(false);
   push.$dispose();
+});
+
+test('the permission is asked straight from the tap, before any request', async () => {
+  const requestPermission = vi.fn(async () => 'granted');
+  vi.stubGlobal('Notification', { permission: 'default', requestPermission });
+  fakePushManager(false);
+  const { calls } = stubFetch({
+    '/api/push/config': { body: { enabled: true, vapidPublicKey: 'BAAA' } },
+    'POST /api/push/subscriptions': { body: { ok: true } }
+  });
+  const push = await load();
+  const enabling = push.setPushNotificationsEnabled(true);
+  expect(requestPermission).toHaveBeenCalledOnce();
+  expect(calls).toHaveLength(0);
+  await expect(enabling).resolves.toBe(true);
+});
+
+test('opening the app offline keeps the subscription this account confirmed on an earlier launch', async () => {
+  const { subscription } = fakePushManager(true);
+  let offline = false;
+  stubFetch({
+    '/api/push/config': () => {
+      if (offline) throw new TypeError('offline');
+      return { body: { enabled: true, vapidPublicKey: 'BAAA' } };
+    },
+    'POST /api/push/subscriptions': { body: { ok: true } }
+  });
+  const first = await load();
+  await first.syncPushNotificationState('alice');
+  first.$dispose();
+
+  offline = true;
+  const relaunched = await load();
+  await relaunched.syncPushNotificationState('alice');
+  expect(relaunched.active).toBe(true);
+  expect(subscription.unsubscribe).not.toHaveBeenCalled();
+  relaunched.$dispose();
+
+  const other = await load();
+  await other.syncPushNotificationState('bob');
+  expect(other.active).toBe(false);
+  expect(subscription.unsubscribe).toHaveBeenCalled();
+  other.$dispose();
 });

@@ -982,3 +982,11 @@ test('a portrait call shows the compact header, opens chat over the call, and re
   expect(composer()).toBeTruthy();
   expect(countdown?.contains(within(stage()).getByRole('button', { name: 'Позвонить снова' }))).toBe(true);
 });
+
+test('a phone keeps its realtime socket when the calls service fails, so chats stay live', async () => {
+  stubFetch({ '/api/call-rings': { status: 503, body: { ok: false, error: 'down', code: 'unavailable' } } });
+  const retainMobileRealtime = vi.fn(() => () => {});
+  stop = calls.startSession(self.id, { prepareVoice, openCall, retainMobileRealtime });
+  await flush();
+  expect(retainMobileRealtime).toHaveBeenCalledOnce();
+});
