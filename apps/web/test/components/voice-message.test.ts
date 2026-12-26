@@ -2,6 +2,7 @@ import { screen } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, test, vi } from 'vitest';
 import type { Attachment } from '@voiceroom/shared/contracts/messages';
+import { OFFICIAL_ACCOUNT_ID } from '@voiceroom/shared/official-account';
 import { useCallActivityStore } from '@/shared/call-activity.store';
 import { useLocaleStore } from '@/shared/i18n';
 import { createVoiceThread, VOICE_THREAD } from '@/shared/chat/voice-thread';
@@ -19,12 +20,12 @@ beforeEach(() => {
   ({ played, paused } = stubPlayback());
 });
 
-const mount = (props: { attachment?: Attachment; own?: boolean } = {}) =>
+const mount = (props: { attachment?: Attachment; own?: boolean; phone?: boolean } = {}) =>
   renderWithApp(VoiceMessage, { props: { attachment, own: false, messageId: 'm1', ...props } });
 
 /** The message inside a direct thread with `peer-1`, which the server mark needs. */
-function mountInThread(props: { attachment: Attachment; own: boolean }) {
-  const thread = createVoiceThread('peer-1', () => []);
+function mountInThread(props: { attachment: Attachment; own: boolean }, peerId = 'peer-1') {
+  const thread = createVoiceThread(peerId, () => []);
   return renderWithApp(VoiceMessage, {
     props: { messageId: 'm1', ...props },
     global: { provide: { [VOICE_THREAD]: thread } }
@@ -205,4 +206,18 @@ test('a start the browser refuses leaves the message ready, without an error', a
   await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Слушать' })).toBeTruthy());
   expect(screen.queryByRole('alert')).toBeNull();
   expect(accentBars(view.container)).toBe(3);
+});
+
+test('a message to support has no dot, as nobody there can take it away', async () => {
+  await mountInThread(
+    { attachment: voiceAttachment('voice-9', { voiceListened: false }), own: true },
+    OFFICIAL_ACCOUNT_ID
+  );
+  expect(screen.queryByRole('img', { name: 'Собеседник ещё не прослушал' })).toBeNull();
+  expect(screen.queryByLabelText('Собеседник ещё не прослушал')).toBeNull();
+});
+
+test('the neutral button stands out from a phone bubble', async () => {
+  await mount({ phone: true });
+  expect(screen.getByRole('button', { name: 'Слушать' }).classList).toContain('ui-icon-button--outline');
 });

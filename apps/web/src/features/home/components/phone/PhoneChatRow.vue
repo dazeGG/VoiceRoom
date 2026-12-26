@@ -3,7 +3,7 @@ import { isOfficialAccount } from '@voiceroom/shared/official-account';
 import { AccountBadge, Avatar, Badge, Pressable, SwipeActions, usePress } from '@voiceroom/ui-kit/components';
 import type { SwipeAction } from '@voiceroom/ui-kit/components';
 import { iconSm, iconStroke, iconXs } from '@voiceroom/ui-kit/icon-defaults';
-import { BellOff, Phone } from '@lucide/vue';
+import { BellOff, Mic, Phone } from '@lucide/vue';
 import { computed, useId, useTemplateRef } from 'vue';
 import type { ConversationSummary } from '@voiceroom/shared/contracts/messages';
 import { badgeOf } from '@/shared/badges';
@@ -26,7 +26,7 @@ const props = defineProps<{
 const open = defineModel<boolean>('swiped', { required: true });
 const emit = defineEmits<{ open: []; menu: [anchor: HTMLElement]; action: [id: string] }>();
 
-const { name, dateTime, time, preview, missedCount, missedLabel } = useChatSummary(() => props.conversation);
+const { name, dateTime, time, preview, voice, missedCount, missedLabel } = useChatSummary(() => props.conversation);
 const official = computed(() => isOfficialAccount(props.conversation.peer));
 const captionId = useId();
 const root = useTemplateRef<HTMLElement>('root');
@@ -84,7 +84,9 @@ const press = usePress({ onLongPress: openMenu });
             <template v-else-if="draft">
               <span class="phone-chat-row__draft">{{ t('Черновик:') }}</span> <EmojiText :text="draft" />
             </template>
-            <EmojiText v-else :text="preview" />
+            <template v-else
+              ><Mic v-if="voice" class="phone-chat-row__voice" aria-hidden="true" /><EmojiText :text="preview"
+            /></template>
           </span>
         </span>
         <span class="phone-chat-row__meta">

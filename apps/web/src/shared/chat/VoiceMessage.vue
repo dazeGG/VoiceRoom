@@ -5,13 +5,20 @@ import { Badge, Button, IconButton, Slider, WaveformBars } from '@voiceroom/ui-k
 import { Pause, Play, RotateCcw } from '@lucide/vue';
 import { computed, inject, onBeforeUnmount, useTemplateRef } from 'vue';
 import type { Attachment } from '@voiceroom/shared/contracts/messages';
+import { isOfficialAccount } from '@voiceroom/shared/official-account';
 import { formatNumber, t } from '@/shared/i18n';
 import { useVoicePlayback } from './use-voice-playback';
 import { voiceTime } from './voice-format';
 import { VOICE_THREAD } from './voice-thread';
 import { useVoiceStore } from './voice.store';
 
-const { attachment, own, messageId } = defineProps<{ attachment: Attachment; own: boolean; messageId: string }>();
+const { attachment, own, messageId, phone } = defineProps<{
+  attachment: Attachment;
+  own: boolean;
+  messageId: string;
+  /** Inside a phone bubble, whose fill is the one a neutral button has. */
+  phone?: boolean;
+}>();
 
 const touch = window.matchMedia?.('(pointer: coarse)').matches ?? false;
 const thread = inject(VOICE_THREAD, null);
@@ -34,7 +41,12 @@ const { playing, failed, position, started, progress, play, toggle, retry, seek,
 const time = computed(() =>
   started.value ? `${voiceTime(position.value)} / ${voiceTime(duration.value)}` : voiceTime(duration.value)
 );
-const unheard = computed(() => voice.isUnheard(attachment));
+const neutral = computed(() => (phone ? 'outline' : 'filled'));
+const unheard = computed(() => {
+  // Support answers from the staff console, which marks nothing: the dot would stay for good.
+  if (own && thread && isOfficialAccount({ id: thread.peerId })) return false;
+  return voice.isUnheard(attachment);
+});
 const speedLabel = computed(() => t('Скорость {p0}×', { p0: voice.speed }));
 const speedText = computed(() => `${formatNumber(voice.speed)}×`);
 
@@ -53,7 +65,7 @@ onBeforeUnmount(() => withdraw?.());
     <IconButton
       v-if="failed"
       pill
-      variant="filled"
+      :variant="neutral"
       :size="touch ? 44 : 40"
       :label="t('Повторить воспроизведение')"
       @click="retry"
@@ -63,7 +75,7 @@ onBeforeUnmount(() => withdraw?.());
     <IconButton
       v-else
       pill
-      :variant="playing ? 'primary' : 'filled'"
+      :variant="playing ? 'primary' : neutral"
       :size="touch ? 44 : 40"
       :label="playing ? t('Пауза') : t('Слушать')"
       @click="toggle"
@@ -101,6 +113,7 @@ onBeforeUnmount(() => withdraw?.());
             v-if="started"
             class="voice-message__speed"
             size="xxs"
+            :variant="phone ? 'outline' : undefined"
             :aria-label="speedLabel"
             @click="voice.nextSpeed()"
           >

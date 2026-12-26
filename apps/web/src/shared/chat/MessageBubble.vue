@@ -146,6 +146,7 @@ function downloadHandler(file: Attachment): (() => void) | undefined {
           :attachment="voice"
           :own="author.own"
           :message-id="message.id"
+          :phone="phone"
         />
         <template v-for="file in files" :key="file.id">
           <FileAttachment

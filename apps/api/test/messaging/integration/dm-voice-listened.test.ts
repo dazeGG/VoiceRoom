@@ -235,6 +235,18 @@ test('the recipient of a voice message marks it as listened', { skip }, async (t
     }
   });
 
+  await t.test('the empty object a browser client sends is accepted', async () => {
+    const third = await sentVoice();
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/dm/${alice.id}/voice/${third.attachmentId}/listened`,
+      headers: { cookie: bob.cookie },
+      payload: {}
+    });
+    assert.equal(response.statusCode, 200, response.body);
+    assert.notEqual(await storedAt(third.attachmentId), null);
+  });
+
   await t.test('a deleted message cannot be marked', async () => {
     const gone = await sentVoice();
     const removed = await app.inject({
