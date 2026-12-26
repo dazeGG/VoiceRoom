@@ -84,3 +84,16 @@ test('a live background stays present when the standard fill is hidden', async (
   expect(screen.getByText('Уровень сигнала')).toBeTruthy();
   expect(view.container.querySelector('.vr-slider__fill')).toBeNull();
 });
+
+test('the bare variant draws only its background and still seeks by keyboard', async () => {
+  const onValueChange = vi.fn();
+  const { container } = render(Slider, {
+    props: { modelValue: 50, variant: 'bare', showFill: false, ariaLabel: 'Позиция', onValueChange },
+    slots: { background: '<span>wave</span>' }
+  });
+  expect(screen.getByText('wave')).toBeTruthy();
+  expect(container.querySelector('.vr-slider__thumb')).toBeNull();
+  (await screen.findByRole('slider', { name: 'Позиция' })).focus();
+  await userEvent.keyboard('{ArrowRight}');
+  expect(onValueChange).toHaveBeenLastCalledWith(55);
+});

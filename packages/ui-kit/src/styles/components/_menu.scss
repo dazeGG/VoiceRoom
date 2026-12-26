@@ -272,6 +272,7 @@
 // Reka places menu content at a point with inline styles. A sheet sits at the
 // bottom of the window whatever the point, so its wrapper is pinned over them.
 div:has(> .ui-menu-sheet) {
+  z-index: var(--vr-layer-floating) !important;
   position: fixed !important;
   inset: 0 !important;
   display: flex;

@@ -9,6 +9,8 @@ export type SliderProps = {
   disabled?: boolean;
   /** Hide the default value-proportion fill; use when the `background` slot draws its own (e.g. a live level meter). */
   showFill?: boolean;
+  /** `bare`: no track or thumb of its own; the `background` slot draws the value (e.g. a waveform that seeks). */
+  variant?: 'track' | 'bare';
   ariaLabel?: string;
   ariaValueText?: string;
 };

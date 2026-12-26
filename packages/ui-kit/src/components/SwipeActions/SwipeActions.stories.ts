@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
-import { BellOff, Trash2 } from '@lucide/vue';
-import { markRaw, ref } from 'vue';
+import { h, ref } from 'vue';
+import StoryIcon from '../../../.storybook/StoryIcon.vue';
 import Button from '../Button/Button.vue';
 import ListItem from '../ListItem/ListItem.vue';
 import SwipeActions from './SwipeActions.vue';
@@ -24,8 +24,8 @@ const meta = {
   },
   args: {
     actions: [
-      { id: 'mute', label: 'Без звука', icon: markRaw(BellOff) },
-      { id: 'delete', label: 'Удалить', icon: markRaw(Trash2), tone: 'danger' }
+      { id: 'mute', label: 'Без звука', icon: () => h(StoryIcon, { name: 'bell-off' }) },
+      { id: 'delete', label: 'Удалить', icon: () => h(StoryIcon, { name: 'trash-2' }), tone: 'danger' }
     ]
   },
   render: (args) => ({

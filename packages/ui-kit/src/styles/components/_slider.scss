@@ -98,3 +98,21 @@
     cursor: not-allowed;
   }
 }
+
+// The track is only a hit zone here: what the `background` slot draws is the value.
+.vr-slider--bare {
+  --slider-track-h: var(--size-28);
+
+  .vr-slider__track,
+  .vr-slider__control:focus-within .vr-slider__track {
+    display: grid;
+    align-items: center;
+    border-radius: var(--radius-6);
+    background: transparent;
+  }
+
+  .vr-slider__control:has(:focus-visible) .vr-slider__track {
+    outline: var(--space-2) solid var(--vr-accent);
+    outline-offset: var(--space-2);
+  }
+}

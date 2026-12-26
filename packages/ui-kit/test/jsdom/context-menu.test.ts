@@ -191,6 +191,10 @@ describe('ContextMenu as a sheet', () => {
     const reaction = screen.getByRole('button', { name: 'Поддержать' });
     expect(reaction.classList.contains('ui-icon-button--size-44')).toBe(true);
     expect(screen.getByText('Текст сообщения').closest('[inert]')).not.toBeNull();
+    // A finger has no hover: a sheet's reactions open no tooltip over themselves.
+    reaction.focus();
+    await settle();
+    expect(screen.queryByRole('tooltip')).toBeNull();
     screen.getByRole('menuitem', { name: 'Ответить' }).focus();
     await userEvent.keyboard('{ArrowDown}');
     expect(focused()).toBe('Удалить');

@@ -17,6 +17,7 @@ const sheet = inject(contextMenuSheetKey, undefined);
       :disabled="disabled"
       :aria-pressed="pressed"
       :size="sheet ? 44 : 32"
+      :tooltip="!sheet"
       @click="emit('click', $event)"
       ><slot
     /></IconButton>
