@@ -5,6 +5,7 @@ import { useCallPageStore } from '@voiceroom/call/engine/core/call-page.store';
 import { useParticipantsUiStore } from '@voiceroom/call/engine/core/participants-ui.store';
 import { state as roomClientState } from '@voiceroom/call/engine/core/room-runtime.store';
 import type { Participant } from '@voiceroom/call/engine/core/types';
+import { playNewYearTrack, preloadNewYearTrack } from '@voiceroom/call/engine/media/cues';
 import { showToast } from '@voiceroom/call/engine/ui/toast';
 import { decorMotionEnabled } from '@voiceroom/ui-kit/decor-motion';
 import { useGuestTryOnStore } from '@/entities/hats/guest-try-on.store';
@@ -87,6 +88,9 @@ export const useMidnightStore = defineStore('midnight', () => {
   let skipScene = false;
   let held = false;
   let preloaded = false;
+  let trackReady = false;
+  /** The sound of the countdown and the greeting, until it is cut short. */
+  let track: AbortController | undefined;
   let greetingFrom = 0;
   let greetingEnds = 0;
   let greetingLatest = 0;
@@ -184,6 +188,19 @@ export const useMidnightStore = defineStore('midnight', () => {
     return (seasonNow().getTime() - from) / 1000;
   }
 
+  /** One recording goes from the countdown to the end of the salute; whoever is late hears the rest. */
+  function followTrack(): void {
+    const sounding = phase.value === 'count' || (phase.value === 'greeting' && reason.value === 'midnight');
+    if (!sounding || track) return;
+    track = new AbortController();
+    playNewYearTrack(() => (seasonNow().getTime() - target.value) / 1000, track.signal);
+  }
+
+  function cutTrack(): void {
+    track?.abort();
+    track = undefined;
+  }
+
   function seenKey(): string {
     return `${HAT_SEEN_STORAGE_PREFIX}${session.user?.id ?? ''}`;
   }
@@ -248,6 +265,7 @@ export const useMidnightStore = defineStore('midnight', () => {
   }
 
   function reset(): void {
+    cutTrack();
     presentRoom = '';
     armed = false;
     skipScene = false;
@@ -291,9 +309,15 @@ export const useMidnightStore = defineStore('midnight', () => {
     if (left > 0) {
       armed = true;
       if (left > PRELOAD_MS) wake.push(midnight - PRELOAD_MS);
-      else if (!preloaded && !still.value) {
-        preloaded = true;
-        preloadGoat();
+      else {
+        if (!trackReady) {
+          trackReady = true;
+          preloadNewYearTrack();
+        }
+        if (!preloaded && !still.value) {
+          preloaded = true;
+          preloadGoat();
+        }
       }
       if (left <= COUNTDOWN_MS) {
         secondsLeft.value = Math.ceil(left / 1000);
@@ -347,10 +371,12 @@ export const useMidnightStore = defineStore('midnight', () => {
     now.value = at;
     const next = Math.min(...advance(at).filter((moment) => moment > at));
     tryOn.setPromptUp(guestOffer.value);
+    followTrack();
     if (Number.isFinite(next)) timer = setTimeout(sync, Math.min(next - at, MAX_TIMER_MS));
   }
 
   function collapse(): void {
+    cutTrack();
     if (phase.value === 'count') {
       skipScene = true;
       phase.value = 'idle';

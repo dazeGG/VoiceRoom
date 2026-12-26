@@ -27,6 +27,15 @@ import { stubMatchMedia } from '../helpers/match-media';
 import { participant } from '../fixtures/participant';
 import { authUser } from '../fixtures/users';
 
+const track = vi.hoisted(() => ({
+  plays: Array<{ from: number; signal: AbortSignal }>()
+}));
+vi.mock('@voiceroom/call/engine/media/cues', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  preloadNewYearTrack: () => {},
+  playNewYearTrack: (since: () => number, signal: AbortSignal) => track.plays.push({ from: since(), signal })
+}));
+
 const second = 1000;
 const minute = 60 * second;
 const MIDNIGHT = new Date(2027, 0, 1).getTime();
@@ -40,6 +49,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   localStorage.clear();
   played = [];
+  track.plays.length = 0;
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (this: HTMLMediaElement) {
     played.push(this);
     return Promise.resolve();
@@ -610,4 +620,41 @@ test('a window too low for the scene gets the one line', async () => {
   const { midnight } = await mount({ at: before(5 * second) });
   expect(midnight.layout).toBe('strip');
   expect(scene()).toBeNull();
+});
+
+test('one track sounds from the countdown over midnight, and closing the greeting cuts it', async () => {
+  join();
+  await mount({ at: before(11 * second) });
+  expect(track.plays).toHaveLength(0);
+  await pass(second);
+  expect(track.plays).toHaveLength(1);
+  expect(track.plays[0]?.from).toBeCloseTo(-10, 1);
+  await pass(11 * second);
+  expect(scene()).toBeTruthy();
+  expect(track.plays).toHaveLength(1);
+  expect(track.plays[0]?.signal.aborted).toBe(false);
+  await fireEvent.click(button('Закрыть поздравление') ?? document.body);
+  expect(track.plays[0]?.signal.aborted).toBe(true);
+});
+
+test('a greeting that folds away by itself lets the track ring out, and leaving the call cuts it', async () => {
+  join();
+  await mount({ at: before(5 * second), hats: hatsOf({ earned: ['midnight'] }) });
+  expect(track.plays[0]?.from).toBeCloseTo(-5, 1);
+  await pass(5 * second + GREETING_MS);
+  expect(scene()).toBeNull();
+  expect(track.plays[0]?.signal.aborted).toBe(false);
+  leave();
+  await nextTick();
+  expect(track.plays[0]?.signal.aborted).toBe(true);
+  expect(track.plays).toHaveLength(1);
+});
+
+test('a closed countdown stays silent at midnight', async () => {
+  join();
+  await mount({ at: before(8 * second) });
+  await fireEvent.click(button('Закрыть отсчёт') ?? document.body);
+  await pass(10 * second);
+  expect(track.plays).toHaveLength(1);
+  expect(track.plays[0]?.signal.aborted).toBe(true);
 });

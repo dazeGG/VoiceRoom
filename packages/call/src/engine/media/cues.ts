@@ -49,16 +49,19 @@ interface RecordedPlayback {
   loop?: boolean;
   signal?: AbortSignal | undefined;
   allowDeafened?: boolean;
+  /** Seconds into the recording right now, negative while it is still to start; read once the file is there. */
+  offset?: () => number;
 }
 
 // Recordings use the same mixer inputs and volume as the corresponding oscillators.
-// A loop also follows the suppression state for as long as it plays.
+// A loop and a track also follow the suppression state for as long as they play.
 function playBuffer(
   context: AudioContext,
   buffer: AudioBuffer,
-  { loop = false, signal, allowDeafened = false }: RecordedPlayback
+  { loop = false, signal, allowDeafened = false, offset }: RecordedPlayback
 ): void {
-  if (signal?.aborted) return;
+  const from = offset?.() ?? 0;
+  if (signal?.aborted || from >= buffer.duration) return;
   const source = context.createBufferSource();
   const gain = context.createGain();
   source.buffer = buffer;
@@ -66,15 +69,16 @@ function playBuffer(
   gain.gain.value = RECORDED_CUE_GAIN;
   source.connect(gain);
   gain.connect(getAudioBusInput(allowDeafened ? 'outputCue' : 'sfx'));
-  const stopWatching = loop
-    ? watch(
-        isCuePlaybackSuppressed,
-        (suppressed) => {
-          gain.gain.value = suppressed ? 0 : RECORDED_CUE_GAIN;
-        },
-        { immediate: true }
-      )
-    : undefined;
+  const stopWatching =
+    loop || offset
+      ? watch(
+          isCuePlaybackSuppressed,
+          (suppressed) => {
+            gain.gain.value = suppressed ? 0 : RECORDED_CUE_GAIN;
+          },
+          { immediate: true }
+        )
+      : undefined;
   const stop = () => {
     try {
       source.stop();
@@ -89,7 +93,8 @@ function playBuffer(
     source.disconnect();
     gain.disconnect();
   });
-  source.start();
+  if (offset) source.start(context.currentTime + Math.max(0, -from), Math.max(0, from));
+  else source.start();
 }
 
 async function playRecorded(id: CueFileId, fallback: () => void, options: RecordedPlayback = {}): Promise<void> {
@@ -121,6 +126,24 @@ async function playRecorded(id: CueFileId, fallback: () => void, options: Record
   } catch (error) {
     log.warn(`${id} recording unavailable`, errorContext(error));
   }
+}
+
+/** Gets the track of the New Year greeting ready, so that it starts on time. */
+export function preloadNewYearTrack(): void {
+  try {
+    getCueBuffer(getSharedAudioContext(), 'new-year');
+  } catch (error) {
+    log.warn('new-year preload unavailable', errorContext(error));
+  }
+}
+
+/** Seconds of the track before midnight: it starts with the countdown. */
+export const NEW_YEAR_TRACK_LEAD = 10;
+
+/** The countdown, midnight and the salute in one recording, from the second it is now. */
+export function playNewYearTrack(sinceMidnight: () => number, signal: AbortSignal): void {
+  const offset = () => sinceMidnight() + NEW_YEAR_TRACK_LEAD;
+  void playRecorded('new-year', () => {}, { signal, offset });
 }
 
 /** Starts a loop once the context is running and the decoded buffer is available. */

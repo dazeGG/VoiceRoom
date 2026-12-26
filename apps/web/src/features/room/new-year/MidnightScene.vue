@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue';
-import { Avatar, IconButton, Snowfall } from '@voiceroom/ui-kit/components';
+import { Avatar, Fireworks, IconButton, Snowfall } from '@voiceroom/ui-kit/components';
 import { paceDecorMotion } from '@voiceroom/ui-kit/decor-motion';
 import { MicOff, X } from '@lucide/vue';
 import { getAvatarPresentation } from '@voiceroom/ui/avatar-presentation';
 import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import FireGoat from '@/shared/components/FireGoat.vue';
+import { GOAT_CUE_SECONDS } from '@/shared/season/goat-assets';
 import { t } from '@/shared/i18n';
 import MidnightHatCard from './MidnightHatCard.vue';
 import { useMidnightStore } from './midnight.store';
@@ -44,11 +45,16 @@ const shown = computed(() =>
 );
 const hidden = computed(() => midnight.people.length - shown.value.length);
 const snow = computed(() => appearance.festiveDecor && !midnight.still);
+/** The seven lands at midnight, and the salute begins with it. */
+const sinceSeven = () => midnight.videoOffset() - GOAT_CUE_SECONDS;
 </script>
 
 <template>
   <section ref="root" class="midnight-scene" :aria-label="t('Новогоднее поздравление')">
-    <Snowfall v-if="snow" :count="narrow ? 14 : 30" :crystals="false" />
+    <template v-if="snow">
+      <Snowfall :count="narrow ? 14 : 30" :crystals="false" />
+      <Fireworks :elapsed="sinceSeven" />
+    </template>
     <div :class="['midnight-scene__body', { 'midnight-scene__body--crowd': narrow && midnight.people.length > 6 }]">
       <span class="midnight-scene__kicker">{{ kicker }}</span>
       <div class="midnight-scene__goat">
