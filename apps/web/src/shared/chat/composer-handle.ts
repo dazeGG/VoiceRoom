@@ -8,8 +8,12 @@ export interface TextSelection {
 
 export interface ComposerHandle {
   focus(): void;
+  blur(): void;
   getSelection(): TextSelection;
   setSelection(start: number, end?: number): void;
-  /** Puts text where the caret was; false when the field refused it. */
-  insertText(text: string): boolean;
+  /**
+   * Puts text where the caret was; false when the field refused it. `focus: false`
+   * leaves the field unfocused, so a phone keyboard stays down.
+   */
+  insertText(text: string, options?: { focus?: boolean }): boolean;
 }

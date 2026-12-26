@@ -19,6 +19,11 @@ import { chunkBuffer, type ByteChunks, type MediaStorage, type ReceivedMedia } f
 import {
   attachmentFileName,
   attachmentKind,
+  attachmentVoice,
+  matchesVoiceContainer,
+  parseVoiceNote,
+  voiceFileName,
+  voiceMimeType,
   chatFileMimeType,
   chatFileName,
   ownsAttachment
@@ -52,12 +57,15 @@ const diagnosticsTooLarge = () => new DomainError('media_too_large', 413, 'The d
 const chatFileTooLarge = () => new DomainError('media_too_large', 413, 'Chat file exceeds 25 MiB');
 const imageTooLarge = () =>
   new DomainError('media_too_large', 413, `Image exceeds ${MAX_UPLOAD_BYTES / (1024 * 1024)} MiB`);
+const invalidVoice = () => new DomainError('media_error', 400, 'Invalid voice message description');
 const invalidDiagnostics = (message: string) => new DomainError('media_diagnostics_invalid', 400, message);
 const strictUtf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 function publicAttachment(attachment: Attachment | null | undefined): PublicAttachment | null {
   if (!attachment) return null;
+  const voice = attachmentVoice(attachment);
   return Object.freeze({
+    ...(voice && { voice }),
     id: attachment.id,
     context: attachment.context,
     state: attachment.state,
@@ -141,7 +149,8 @@ function createMediaService({
     bytes,
     kind = 'image',
     name,
-    mimeType
+    mimeType,
+    voice
   }: {
     ownerId: string;
     context?: unknown;
@@ -150,6 +159,7 @@ function createMediaService({
     kind?: unknown;
     name?: string | undefined;
     mimeType?: string | undefined;
+    voice?: unknown;
   }): Promise<PublicAttachment | null> {
     await pressureService.assertAcceptingUploads();
     if (context !== 'room' && context !== 'dm')
@@ -165,6 +175,7 @@ function createMediaService({
     if (kind === 'diagnostics' && Number(bytes) > DIAGNOSTICS_MAX_BYTES) throw diagnosticsTooLarge();
     if (kind === 'file' && Number(bytes) > CHAT_FILE_MAX_BYTES) throw chatFileTooLarge();
     if (kind === 'image' && Number(bytes) > maxUploadBytes) throw imageTooLarge();
+    const voiceMetadata = voice === undefined ? null : voiceSlot({ context, kind, name, mimeType, voice });
     const attachment = await quotas.reserve({
       ownerId,
       context,
@@ -176,7 +187,8 @@ function createMediaService({
           : {
               kind,
               ...(kind === 'file' && name !== undefined && { originalName: chatFileName(name) }),
-              ...(kind === 'file' && mimeType !== undefined && { claimedMimeType: chatFileMimeType(mimeType) })
+              ...(kind === 'file' && mimeType !== undefined && { claimedMimeType: chatFileMimeType(mimeType) }),
+              ...voiceMetadata
             }
     });
     const reservedKind = attachment && attachmentKind(attachment);
@@ -184,6 +196,32 @@ function createMediaService({
       throw new DomainError('media_state_conflict', 409, 'Attachment request was already used for a different kind');
     }
     return publicAttachment(attachment);
+  }
+
+  // What a voice message adds to its slot, or why it cannot be one.
+  function voiceSlot(input: {
+    context: 'room' | 'dm';
+    kind: unknown;
+    name: string | undefined;
+    mimeType: string | undefined;
+    voice: unknown;
+  }) {
+    if (input.context !== 'dm')
+      throw new DomainError('media_context_invalid', 400, 'A voice message belongs in a direct message');
+    const voice = input.kind === 'file' ? parseVoiceNote(input.voice) : null;
+    if (!voice) throw invalidVoice();
+    const type = voiceMimeType(input.mimeType);
+    if (!type) throw new DomainError('media_type_unsupported', 415, 'This audio type is unavailable');
+    // A claim with codecs is no storable MIME type, so the bare type replaces it.
+    return { voice, claimedMimeType: type, ...(input.name === undefined && { originalName: voiceFileName(type) }) };
+  }
+
+  async function assertVoiceContainer(id: string, claimed: unknown): Promise<void> {
+    const type = typeof claimed === 'string' ? voiceMimeType(claimed) : null;
+    const opened = await files.openRead(id, 'original', { start: 0, end: 63 });
+    const head = await readBounded(opened.stream, 64);
+    if (!type || !matchesVoiceContainer(type, head))
+      throw new DomainError('media_type_mismatch', 415, 'Audio content does not match its MIME type');
   }
 
   async function inspectOriginal(
@@ -323,6 +361,7 @@ function createMediaService({
       throw new DomainError('media_size_mismatch', 413, 'The file exceeds its reserved size');
     }
     await received.commit();
+    if (attachmentVoice(attachment)) await assertVoiceContainer(id, attachment.metadata.claimedMimeType);
     const name = diagnostics
       ? await validateDiagnostics(id, mimeType, originalName)
       : (attachmentFileName(attachment) ?? chatFileName(originalName));

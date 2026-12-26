@@ -49,3 +49,10 @@ test('the avatar variant exposes upload and remove actions', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Удалить' }));
   expect(onRemove).toHaveBeenCalledOnce();
 });
+
+test('capture asks the input for the camera', () => {
+  const { container } = render(FileDrop, {
+    props: { variant: 'trigger', accept: 'image/*', capture: 'environment', inputLabel: 'Снимок' }
+  });
+  expect(container.querySelector('input[type="file"]')?.getAttribute('capture')).toBe('environment');
+});

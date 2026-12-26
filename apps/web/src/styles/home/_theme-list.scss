@@ -28,3 +28,21 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.theme-list--phone {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+
+  .theme-list__name {
+    align-self: center;
+    font-size: 0.8125rem;
+    text-align: center;
+  }
+}
+
+.theme-list__swatch {
+  justify-self: center;
+  width: var(--size-32);
+  height: var(--size-32);
+  border-radius: var(--radius-pill);
+  background: var(--vr-theme-swatch);
+}

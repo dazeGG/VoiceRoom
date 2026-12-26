@@ -1,8 +1,18 @@
 export interface ButtonProps {
   variant?:
-    'primary' | 'ghost' | 'outline' | 'dashed' | 'plain' | 'soft' | 'highlight' | 'danger' | 'danger-ghost' | undefined;
-  /** Control heights: xs 28, sm 32, md 40, lg 44, xl 48. */
-  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'inline' | undefined;
+    | 'primary'
+    | 'ghost'
+    | 'outline'
+    | 'dashed'
+    | 'plain'
+    | 'soft'
+    | 'highlight'
+    | 'gradient'
+    | 'danger'
+    | 'danger-ghost'
+    | undefined;
+  /** Control heights: xxs 20 (a monospace value inside a card), xs 28, sm 32, md 40, lg 44, xl 48. */
+  size?: 'xxs' | 'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'inline' | undefined;
   type?: 'button' | 'submit' | undefined;
   href?: string;
   to?: string;
@@ -14,6 +24,6 @@ export interface ButtonProps {
   wrap?: boolean;
   fill?: boolean;
   busy?: boolean | undefined;
-  /** A quiet note at the end of the button, such as what pressing it also does («Вы покинете «123»»). */
+  /** A supporting note. The gradient variant puts it beneath the label. */
   hint?: string | undefined;
 }

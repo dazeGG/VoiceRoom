@@ -18,17 +18,17 @@ import {
   Ticket,
   User
 } from '@lucide/vue';
-import { computed, onBeforeUnmount, onMounted, reactive, ref, useId, watch, type Component } from 'vue';
+import { computed, onMounted, reactive, ref, useId, watch, type Component } from 'vue';
 import type { AuthUser, OwnedRoom } from '@/api/auth';
 import type { PublicUser } from '@/api/friends';
 import LegalLinks from '@/shared/components/LegalLinks.vue';
 import { useNotificationPreferencesStore } from '@/shared/notifications/preferences.store';
-import { readStorage, writeStorage } from '@/shared/storage';
 import { displayNameOf } from '@/shared/utils/display-name';
 import { usePushNotificationsStore } from '../../model/push-notifications.store';
 import { readSettingsSupport } from '../../model/settings-support';
 import { useLeaveGuard } from '../../model/use-leave-guard';
 import type { ToastOptions } from '../../model/toasts.store';
+import { usePromoReveal } from '../../model/use-promo-reveal';
 import { useProfileDraft } from '../../model/use-profile-draft';
 import AccountSecuritySettings from '../AccountSecuritySettings.vue';
 import DesktopAppCard from '../DesktopAppCard.vue';
@@ -65,14 +65,9 @@ const support = readSettingsSupport();
 // On the web the tab offers the desktop builds; in the app, its own settings.
 const appTab =
   !support.desktopApp || support.autostart || support.overlay || Boolean(readDesktopRuntime()?.version || props.user);
-const PROMO_PRESS_COUNT = 10;
-const PROMO_PRESS_WINDOW_MS = 3000;
 const appNavId = useId();
-const promoKey = props.user && !props.guest ? `voiceroom.promoEntry.${props.user.id}` : null;
-const promoRevealed = ref(promoKey !== null && readStorage(promoKey) === '1');
+const { promoRevealed, revealPress } = usePromoReveal(props.guest ? null : (props.user?.id ?? null), appNavId);
 const promoOpen = ref(false);
-let promoPresses = 0;
-let firstPromoPress = 0;
 // The dialog remounts for another account, so the first user is the one.
 const profile = reactive(useProfileDraft(props.user, props.guest));
 // Who the overlay preview shows as the user: the account, or the guest's own name and picture.
@@ -162,10 +157,6 @@ const visibleNavItems = computed(() => (props.guest ? navItems.filter(({ id }) =
 
 const toast = (...args: [message: string, options?: ToastOptions]): void => emit('toast', ...args);
 
-function resetOnOtherClick(event: MouseEvent): void {
-  if (!event.composedPath().some((target) => target instanceof Element && target.id === appNavId)) promoPresses = 0;
-}
-
 // Closing the settings or going to another section asks before a draft is lost.
 const { leaving, leave, answer } = useLeaveGuard();
 // The section on screen; it follows the model once leaving the previous one is agreed.
@@ -180,28 +171,14 @@ watch(tab, (next) => {
 
 function selectTab(id: SettingsTab): void {
   tab.value = id;
-  if (id !== 'app' || promoKey === null || promoRevealed.value) return;
-
-  const now = performance.now();
-  if (promoPresses === 0 || now - firstPromoPress > PROMO_PRESS_WINDOW_MS) {
-    firstPromoPress = now;
-    promoPresses = 0;
-  }
-  promoPresses += 1;
-  if (promoPresses === PROMO_PRESS_COUNT) {
-    promoRevealed.value = true;
-    writeStorage(promoKey, '1');
-    window.removeEventListener('click', resetOnOtherClick, true);
-  }
+  if (id === 'app') revealPress();
 }
 
 onMounted(() => {
-  if (promoKey !== null && !promoRevealed.value) window.addEventListener('click', resetOnOtherClick, true);
   if (props.guest) return;
   preferences.syncNotificationPermission();
   void push.syncPushNotificationState(props.user?.id ?? null);
 });
-onBeforeUnmount(() => window.removeEventListener('click', resetOnOtherClick, true));
 </script>
 
 <template>
@@ -255,7 +232,7 @@ onBeforeUnmount(() => window.removeEventListener('click', resetOnOtherClick, tru
           v-if="!guest"
           class="settings__nav-logout"
           tone="danger"
-          :label="loggingOut ? t('Выходим…') : t('Выйти из аккаунта')"
+          :label="loggingOut ? t('Выходим…') : t('Выход из аккаунта')"
           :disabled="loggingOut"
           @click="emit('logout')"
         >

@@ -1,5 +1,6 @@
 .vr-slider {
   --slider-thumb: var(--size-16);
+  --slider-hit-size: var(--size-32);
   --slider-track-h: var(--space-8);
   --slider-position: calc(var(--slider-thumb) / 2 + (100% - var(--slider-thumb)) * var(--slider-fraction));
   display: grid;
@@ -13,7 +14,7 @@
   display: grid;
   align-items: center;
   min-width: 0;
-  height: var(--size-32);
+  height: var(--slider-hit-size);
   cursor: pointer;
 }
 
@@ -47,16 +48,23 @@
 .vr-slider__input {
   display: block;
   width: var(--slider-thumb);
-  height: var(--size-32);
+  height: var(--slider-hit-size);
   border-radius: var(--radius-pill);
   background: transparent;
   outline: none;
 }
 
+// For fingers.
+.vr-slider--lg {
+  --slider-thumb: var(--size-24);
+  --slider-hit-size: var(--size-44);
+  --slider-track-h: var(--space-4);
+}
+
 .vr-slider--vertical {
   .vr-slider__control {
     justify-items: center;
-    width: var(--size-32);
+    width: var(--slider-hit-size);
     height: 100%;
   }
 
@@ -77,7 +85,7 @@
   }
 
   .vr-slider__input {
-    width: var(--size-32);
+    width: var(--slider-hit-size);
     height: var(--slider-thumb);
   }
 }
@@ -96,5 +104,23 @@
 
   .vr-slider__control {
     cursor: not-allowed;
+  }
+}
+
+// The track is only a hit zone here: what the `background` slot draws is the value.
+.vr-slider--bare {
+  --slider-track-h: var(--size-28);
+
+  .vr-slider__track,
+  .vr-slider__control:focus-within .vr-slider__track {
+    display: grid;
+    align-items: center;
+    border-radius: var(--radius-6);
+    background: transparent;
+  }
+
+  .vr-slider__control:has(:focus-visible) .vr-slider__track {
+    outline: var(--space-2) solid var(--vr-accent);
+    outline-offset: var(--space-2);
   }
 }

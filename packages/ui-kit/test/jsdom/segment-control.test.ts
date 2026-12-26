@@ -65,3 +65,10 @@ test('displays a count alongside the option name', () => {
   });
   expect(screen.getByRole('radio', { name: 'Чат', description: '0' })).toBeTruthy();
 });
+
+test('the touch size stays a radio group that reports the choice', async () => {
+  const onChange = vi.fn();
+  render(SegmentControl, { props: { options, value: 'chat', size: 'lg', onChange, ariaLabel: 'Режим' } });
+  await userEvent.click(screen.getByRole('radio', { name: 'Участники' }));
+  expect(onChange).toHaveBeenCalledWith('people');
+});

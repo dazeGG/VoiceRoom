@@ -23,7 +23,12 @@ export interface MediaRoutesDeps {
   media: MediaService;
   /** Opens a variant the viewer may see; without it the variant route is not served. */
   visibility?: {
-    open(input: { attachmentId: string; variant: unknown; viewerId: string }): Promise<OpenedMedia>;
+    open(input: {
+      attachmentId: string;
+      variant: unknown;
+      viewerId: string;
+      range?: string | undefined;
+    }): Promise<OpenedMedia>;
   } | null;
 }
 
@@ -79,7 +84,7 @@ export function registerMediaRoutes(root: FastifyInstance, ctx: ApiContext, deps
     async (request, reply) => {
       const ownerId = await signedIn(request, reply);
       if (!ownerId) return reply;
-      const { context, clientRequestId, bytes, kind, name, mimeType } = request.body;
+      const { context, clientRequestId, bytes, kind, name, mimeType, voice } = request.body;
       return answer(
         reply,
         () =>
@@ -90,7 +95,8 @@ export function registerMediaRoutes(root: FastifyInstance, ctx: ApiContext, deps
             bytes,
             ...(kind !== undefined && { kind }),
             ...(name !== undefined && { name }),
-            ...(mimeType !== undefined && { mimeType })
+            ...(mimeType !== undefined && { mimeType }),
+            ...(voice !== undefined && { voice })
           }),
         201
       );
@@ -160,7 +166,8 @@ export function registerMediaRoutes(root: FastifyInstance, ctx: ApiContext, deps
   const { visibility } = deps;
   if (!visibility) return;
   // The image or file itself is binary, so the route has no response schema.
-  // The `file` variant is always sent as a download.
+  // The `file` variant is sent as a download, except a voice message, which
+  // plays inline and serves single byte ranges (Safari asks for them).
   app.get(
     '/api/media/attachments/:id/:variant',
     {
@@ -175,17 +182,30 @@ export function registerMediaRoutes(root: FastifyInstance, ctx: ApiContext, deps
       if (!viewerId) return reply;
       const id = attachmentId(request.params.id, reply);
       if (!id) return reply;
-      const opened = await visibility.open({ attachmentId: id, variant: request.params.variant, viewerId });
+      const etag = `"${id}-${request.params.variant}"`;
+      // A range of another representation is no use: If-Range then asks for all of it.
+      const ifRange = request.headers['if-range'];
+      const opened = await visibility.open({
+        attachmentId: id,
+        variant: request.params.variant,
+        viewerId,
+        range: ifRange === undefined || ifRange === etag ? request.headers.range : undefined
+      });
       // A variant never changes once made. The browser keeps it but asks each
       // time, so a viewer who lost access or a deleted image still gets the 404
       // above, and an unchanged image costs a round trip instead of a download.
-      const etag = `"${id}-${request.params.variant}"`;
       reply.header('Cache-Control', 'private, no-cache').header('ETag', etag);
       if (request.headers['if-none-match'] === etag) {
         opened.stream.destroy();
         return reply.code(304).send();
       }
-      return reply.headers(openedMediaHeaders(opened, request.query.download === '1')).send(opened.stream);
+      if (opened.extension === 'audio' && opened.range) reply.code(opened.range === 'unsatisfiable' ? 416 : 206);
+      reply.headers(openedMediaHeaders(opened, request.query.download === '1'));
+      if (opened.extension === 'audio' && opened.range === 'unsatisfiable') {
+        opened.stream.destroy();
+        return reply.send();
+      }
+      return reply.send(opened.stream);
     }
   );
 }

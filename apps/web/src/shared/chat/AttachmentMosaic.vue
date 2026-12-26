@@ -6,10 +6,17 @@ import type { Attachment } from '@voiceroom/shared/contracts/messages';
 import { attachmentVariantUrl } from '@/api/attachments';
 import AttachmentLightbox from './AttachmentLightbox.vue';
 
-const { attachments = [] } = defineProps<{ attachments?: Attachment[] }>();
+// A callback prop: without one the mosaic opens its own viewer.
+const props = withDefaults(
+  defineProps<{
+    attachments?: Attachment[];
+    onOpen?: ((attachmentId: string) => void) | undefined;
+  }>(),
+  { attachments: () => [], onOpen: undefined }
+);
 
 const selected = ref(-1);
-const ready = computed(() => attachments.filter((attachment) => attachment.state === 'ready'));
+const ready = computed(() => props.attachments.filter((attachment) => attachment.state === 'ready'));
 const items = computed(() =>
   ready.value.map((attachment) => ({
     src: attachmentVariantUrl(attachment.id, 'processed'),
@@ -18,6 +25,11 @@ const items = computed(() =>
     height: attachment.height ?? undefined
   }))
 );
+
+function open(attachmentId: string): void {
+  if (props.onOpen) props.onOpen(attachmentId);
+  else selected.value = ready.value.findIndex((item) => item.id === attachmentId);
+}
 </script>
 
 <template>
@@ -38,7 +50,7 @@ const items = computed(() =>
         :data-attachment-id="attachment.id"
         :aria-label="t('Открыть изображение {p0} из {p1}', { p0: index + 1, p1: attachments.length })"
         :style="{ '--attachment-aspect': `${attachment.width}/${attachment.height}` }"
-        @click="selected = ready.findIndex((item) => item.id === attachment.id)"
+        @click="open(attachment.id)"
       >
         <img
           class="attachment-mosaic__image"

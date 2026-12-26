@@ -1,6 +1,8 @@
 // The notifications tab asks for the browser's permission only when its switch
 // is pressed, stays quiet when that works, and reports why when it does not.
 
+import PhoneNotificationSettings from '@/features/home/components/phone/settings/PhoneNotificationSettings.vue';
+import { notificationPreferences } from '../fixtures/users';
 import { screen } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import type { Pinia } from 'pinia';
@@ -10,6 +12,7 @@ import { usePushNotificationsStore } from '@/features/home/model/push-notificati
 import type { SettingsSupport } from '@/features/home/model/settings-support';
 import { useNotificationPreferencesStore } from '@/shared/notifications/preferences.store';
 import { stubFetch } from '../fixtures/fetch.ts';
+import { stubMatchMedia } from '../helpers/match-media.ts';
 import { renderWithApp } from '../helpers/render.ts';
 
 const browserTab: SettingsSupport = {
@@ -39,6 +42,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   Reflect.deleteProperty(navigator, 'serviceWorker');
 });
 
@@ -115,4 +119,81 @@ test('a server without push hides both delivery settings and keeps the notificat
   expect(screen.getByRole('region', { name: 'Комнаты' })).toBeTruthy();
   expect(requestPermission).not.toHaveBeenCalled();
   expect(onToast).not.toHaveBeenCalled();
+});
+
+for (const enabled of [true, false]) {
+  test(`an iPhone browser tab ${enabled ? 'explains how to get push' : 'stays quiet when the server has no push'}`, async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 Version/17.6 Mobile/15E148 Safari/604.1'
+    );
+    stubMatchMedia();
+    stubFetch({ 'GET /api/push/config': { body: { enabled, vapidPublicKey: enabled ? 'BAAA' : '' } } });
+    await renderTab((pinia) => usePushNotificationsStore(pinia).syncPushNotificationState('user'));
+
+    expect(Boolean(screen.queryByText('Уведомления на iPhone и iPad'))).toBe(enabled);
+    expect(screen.queryByRole('switch', { name: 'Push этого браузера' })).toBeNull();
+  });
+}
+
+test('the phone toggle exposes the inverse of notification privacy', async () => {
+  const { calls } = stubFetch({
+    'GET /api/push/config': { body: { enabled: true, vapidPublicKey: 'BAAA' } },
+    'POST /api/push/subscriptions': { body: { ok: true } },
+    'PUT /api/notifications/privacy': {
+      body: { ok: true, preferences: notificationPreferences({ privateNotifications: true }) }
+    }
+  });
+  stubPushBrowser();
+  stubNotification('granted');
+  const { pinia } = await renderWithApp(PhoneNotificationSettings, { props: { users: [], rooms: [] } });
+  useNotificationPreferencesStore(pinia).prepareNotificationPreferences('user', false);
+  await usePushNotificationsStore(pinia).syncPushNotificationState('user');
+  const delivery = await screen.findByRole('switch', { name: 'Уведомления на этом телефоне' });
+  await userEvent.click(delivery);
+  await vi.waitFor(() => expect(delivery.getAttribute('aria-checked')).toBe('true'));
+  const text = screen.getByRole('switch', { name: 'Показывать текст сообщений' });
+  expect(text.getAttribute('aria-checked')).toBe('true');
+  await userEvent.click(text);
+  await vi.waitFor(() =>
+    expect(calls).toContainEqual({
+      method: 'PUT',
+      url: '/api/notifications/privacy',
+      body: { privateNotifications: true }
+    })
+  );
+  await vi.waitFor(() => expect(text.getAttribute('aria-checked')).toBe('false'));
+});
+
+test('the phone explains a denied permission and offers the Home Screen instructions on iPhone', async () => {
+  vi.stubGlobal(
+    'Notification',
+    class {
+      static permission = 'denied';
+    }
+  );
+  const denied = await renderWithApp(PhoneNotificationSettings, { props: { users: [], rooms: [] } });
+  expect(await screen.findByText('Уведомления запрещены браузером')).toBeTruthy();
+  denied.unmount();
+
+  stubNotification('granted');
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 Version/17.6 Mobile/15E148 Safari/604.1'
+  );
+  stubMatchMedia();
+  stubFetch({ 'GET /api/push/config': { body: { enabled: true, vapidPublicKey: 'BAAA' } } });
+  const iphone = await renderWithApp(PhoneNotificationSettings, { props: { users: [], rooms: [] } });
+  await usePushNotificationsStore(iphone.pinia).syncPushNotificationState('user');
+  expect(await screen.findByText('Уведомления на iPhone и iPad')).toBeTruthy();
+});
+
+test('denying the phone permission replaces the delivery toggle with help', async () => {
+  stubFetch({ 'GET /api/push/config': { body: { enabled: true, vapidPublicKey: 'BAAA' } } });
+  stubPushBrowser();
+  stubNotification('denied');
+  const { pinia } = await renderWithApp(PhoneNotificationSettings, { props: { users: [], rooms: [] } });
+  await usePushNotificationsStore(pinia).syncPushNotificationState('user');
+
+  await userEvent.click(await screen.findByRole('switch', { name: 'Уведомления на этом телефоне' }));
+  expect(await screen.findByText('Уведомления запрещены браузером')).toBeTruthy();
+  expect(screen.queryByRole('switch', { name: 'Уведомления на этом телефоне' })).toBeNull();
 });

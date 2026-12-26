@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Pressable } from '@voiceroom/ui-kit/components';
+import { Mic } from '@lucide/vue';
 import { t } from '@/shared/i18n';
 import { computed } from 'vue';
 import EmojiText from './EmojiText.vue';
@@ -16,7 +17,12 @@ const props = withDefaults(
 const emit = defineEmits<{ jump: [messageId: string] }>();
 
 const author = computed(() => props.preview.author?.name || (props.preview.deleted ? '' : t('Сообщение')));
-const text = computed(() => (props.preview.deleted ? t('Сообщение недоступно') : props.preview.text || t('Вложение')));
+const text = computed(() => {
+  if (props.preview.deleted) return t('Сообщение недоступно');
+  return props.preview.text || (props.preview.voice ? t('Голосовое сообщение') : t('Вложение'));
+});
+
+const voice = computed(() => !props.preview.deleted && !props.preview.text && props.preview.voice);
 
 function jump(): void {
   if (!props.interactive || props.preview.deleted) return;
@@ -33,7 +39,7 @@ function jump(): void {
     @click="jump"
   >
     <strong v-if="author"><EmojiText :text="author" /></strong>
-    <span><EmojiText :text="text" /></span>
+    <span><Mic v-if="voice" class="reply-preview__voice" aria-hidden="true" /><EmojiText :text="text" /></span>
   </Pressable>
   <div
     v-else
@@ -43,6 +49,6 @@ function jump(): void {
     :aria-label="t('Ответ на сообщение')"
   >
     <strong v-if="author"><EmojiText :text="author" /></strong>
-    <span><EmojiText :text="text" /></span>
+    <span><Mic v-if="voice" class="reply-preview__voice" aria-hidden="true" /><EmojiText :text="text" /></span>
   </div>
 </template>

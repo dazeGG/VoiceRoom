@@ -4,6 +4,7 @@
 import { shallowRef } from 'vue';
 import type { AttachmentContext } from '../../api/attachments';
 import { AttachmentComposeStore } from './attachment-compose';
+import { clearVoiceNoteStores } from './voice-note-store';
 
 const stores = shallowRef(new Map<string, AttachmentComposeStore>());
 
@@ -24,6 +25,7 @@ export function getAttachmentComposeStore(
 export function clearAttachmentComposeStores(clearStorage = true): void {
   for (const store of stores.value.values()) store.invalidate();
   stores.value = new Map();
+  clearVoiceNoteStores();
   if (!clearStorage) return;
   try {
     for (let index = localStorage.length - 1; index >= 0; index -= 1) {

@@ -1,0 +1,40 @@
+.ui-swipe-reply {
+  position: relative;
+  touch-action: pan-y;
+
+  @media (pointer: coarse) {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+}
+
+.ui-swipe-reply__mark {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: var(--size-32);
+  height: var(--size-32);
+  margin-top: calc(-1 * var(--space-16));
+  border-radius: var(--radius-pill);
+  background: var(--vr-surface-3);
+  color: var(--vr-text);
+  pointer-events: none;
+
+  svg {
+    width: var(--icon-16);
+    height: var(--icon-16);
+  }
+
+  &--armed {
+    background: var(--vr-accent);
+    color: var(--vr-accent-ink);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ui-swipe-reply:not(.ui-swipe-reply--dragging) > .ui-swipe-reply__content {
+    transition: transform 160ms var(--ease-out);
+  }
+}

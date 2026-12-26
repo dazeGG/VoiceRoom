@@ -137,7 +137,8 @@ test('at midnight the card gives way to the night offer, the only prompt on the 
   await pass(10 * second);
   expect(midnight.phase).toBe('greeting');
   expect(card()).toBeNull();
-  await pass(7 * second);
+  midnight.collapse();
+  await nextTick();
   expect(midnight.guestOffer).toBe(true);
   expect(screen.getByText(NIGHT_TITLE)).toBeTruthy();
   expect(screen.getByText('Создайте аккаунт и вернитесь в звонок до 8:00.')).toBeTruthy();
@@ -158,10 +159,12 @@ test('at midnight the card gives way to the night offer, the only prompt on the 
 });
 
 test('a card closed on 31 December comes back once after midnight', async () => {
-  await room(at(-hour));
+  const { midnight } = await room(at(-hour));
   await user().click(screen.getByRole('button', { name: 'Скрыть до следующего захода' }));
   expect(card()).toBeNull();
   await pass(hour + 30 * second);
+  midnight.collapse();
+  await nextTick();
   expect(screen.getByText(NIGHT_TITLE)).toBeTruthy();
   await user().click(screen.getByRole('button', { name: 'Скрыть до следующего захода' }));
   expect(card()).toBeNull();

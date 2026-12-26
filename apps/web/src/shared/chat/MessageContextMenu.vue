@@ -18,6 +18,8 @@ const props = withDefaults(
     onDownloadImage?: (() => void) | undefined;
     x: number;
     y: number;
+    /** A bottom sheet on phones, with the pressed message above it. */
+    sheet?: boolean | undefined;
     quickReactions?: readonly string[] | undefined;
     /** The emoji the viewer has already put on the message. */
     activeReactions?: readonly string[] | undefined;
@@ -38,6 +40,7 @@ const props = withDefaults(
     onReport?: (() => void) | undefined;
   }>(),
   {
+    sheet: false,
     onCopyImage: undefined,
     onDownloadImage: undefined,
     quickReactions: () => [],
@@ -60,11 +63,13 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{ close: [] }>();
+defineSlots<{ preview?(): unknown }>();
 
 const menuProps = computed(() => ({
   open: props.open,
-  x: props.x,
-  y: props.y,
+  x: props.sheet ? 0 : props.x,
+  y: props.sheet ? 0 : props.y,
+  presentation: props.sheet ? ('sheet' as const) : ('popover' as const),
   ariaLabel: t('Действия с сообщением')
 }));
 
@@ -115,7 +120,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleShortcut));
           close();
         "
       >
-        <Emoji :emoji="emoji" :size="20" decorative />
+        <Emoji :emoji="emoji" :size="sheet ? 26 : 20" decorative />
       </ContextMenuHeaderButton>
       <ContextMenuHeaderButton
         :disabled="busy"
@@ -132,12 +137,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleShortcut));
       </ContextMenuHeaderButton>
     </template>
 
+    <template v-if="$slots.preview" #preview><slot name="preview" /></template>
+
     <template #default="{ close }">
       <MenuItem v-if="onReply" :label="t('Ответить')" :disabled="busy" @select.prevent="pick(onReply, close)">
         <template #icon><Reply v-bind="iconMd" aria-hidden="true" /></template>
       </MenuItem>
 
-      <MenuItem :label="t('Скопировать текст')" :disabled="busy" @select.prevent="pick(onCopy, close)">
+      <MenuItem v-if="onCopy" :label="t('Скопировать текст')" :disabled="busy" @select.prevent="pick(onCopy, close)">
         <template #icon><Copy v-bind="iconMd" aria-hidden="true" /></template>
       </MenuItem>
 
@@ -176,7 +183,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleShortcut));
       <MenuItem
         v-if="canEdit"
         :label="t('Изменить')"
-        shortcut="E"
+        :shortcut="sheet ? undefined : 'E'"
         :disabled="busy"
         @select.prevent="pick(onEdit, close)"
       >
@@ -202,7 +209,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleShortcut));
       <MenuItem
         v-if="canDelete"
         :label="t('Удалить')"
-        shortcut="⌫"
+        :shortcut="sheet ? undefined : '⌫'"
         tone="danger"
         :disabled="busy"
         @select.prevent="pick(onDelete, close)"

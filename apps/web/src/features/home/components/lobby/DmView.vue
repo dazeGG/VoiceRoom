@@ -3,7 +3,7 @@ import { isDeletedAccountLogin } from '@voiceroom/shared/account-security';
 import { isOfficialAccount } from '@voiceroom/shared/official-account';
 import { badgeOf } from '@/shared/badges';
 import { t } from '@/shared/i18n';
-import { ChevronLeft, User } from '@lucide/vue';
+import { ChevronLeft, Phone, User, WifiOff } from '@lucide/vue';
 import { computed, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import type { AuthUser } from '@/api/auth';
 import { useAppearanceStore } from '@/shared/appearance/appearance.store';
@@ -11,9 +11,22 @@ import AttachmentDropOverlay from '@/shared/chat/AttachmentDropOverlay.vue';
 import { getAttachmentComposeStore } from '@/shared/chat/attachment-compose-stores';
 import { AttachmentDrop } from '@/shared/chat/attachment-drop';
 import EmojiText from '@/shared/chat/EmojiText.vue';
-import { DEFAULT_FREQUENT_REACTIONS, loadFrequentReactions } from '@/shared/chat/frequent-reactions';
+import {
+  DEFAULT_FREQUENT_REACTIONS,
+  loadFrequentReactions,
+  phoneQuickReactions
+} from '@/shared/chat/frequent-reactions';
 import { effectivePresenceStatus, presenceStatusLabel } from '@/shared/presence';
-import { AccountBadge, Avatar, Dialog, Garland, IconButton, Splitter } from '@voiceroom/ui-kit/components';
+import {
+  AccountBadge,
+  Avatar,
+  Button,
+  Dialog,
+  Garland,
+  IconButton,
+  Pressable,
+  Splitter
+} from '@voiceroom/ui-kit/components';
 import { useCallEntry } from '@/features/friend-call/use-call-entry';
 import CallEntryIcon from '@/features/friend-call/CallEntryIcon.vue';
 import FriendCallStage from '@/features/friend-call/FriendCallStage.vue';
@@ -23,6 +36,7 @@ import { displayNameOf } from '@/shared/utils/display-name';
 import { useLobby } from '../../model/lobby-context';
 import { useToastsStore } from '../../model/toasts.store';
 import { useDmCallHeight } from '../../model/use-dm-call-height';
+import { useOffline } from '../../model/use-offline';
 import DmConversation from './dm/DmConversation.vue';
 import DmProfilePanel from './dm/DmProfilePanel.vue';
 
@@ -31,7 +45,11 @@ const appearance = useAppearanceStore();
 const { pushToast } = useToastsStore();
 
 const { self, portrait } = defineProps<{ self: AuthUser; portrait?: boolean }>();
-const emit = defineEmits<{ back: [] }>();
+const emit = defineEmits<{
+  back: [];
+  /** A phone profile asked to search this chat. */
+  search: [peerId: string];
+}>();
 const mobileChat = defineModel<boolean>('mobileChat', { default: false });
 
 const quickReactions = ref<string[]>([...DEFAULT_FREQUENT_REACTIONS]);
@@ -159,6 +177,41 @@ function back(): void {
   }
 }
 
+const offline = useOffline();
+const typing = computed(() => Boolean(portrait && peer.value && lobby.dmTyping.activityOf(peer.value.id)));
+const inCall = computed(() => status.value?.subtitle || (call.value.visible && call.value.peerInCall));
+const statusText = computed(() => {
+  if (typing.value) return t('печатает…');
+  if (status.value?.subtitle) return status.value.subtitle;
+  if (official.value) return t('Отвечает разработчик');
+  if (call.value.visible && call.value.peerInCall) return t('в звонке');
+  if (portrait && offline.value) return t('ждём сеть…');
+  if (stranger.value && peer.value) return strangerLabel.value;
+  return presenceStatusLabel(presence.value).toLowerCase();
+});
+const statusTone = computed(() => {
+  if (typing.value) return 'typing';
+  if (inCall.value) return 'in-call';
+  return portrait && offline.value ? 'offline' : presence.value;
+});
+// A phone opens the profile from the name itself.
+const headProfile = computed(() => Boolean(portrait && !official.value && !deleted.value));
+
+function searchChat(): void {
+  closeProfile();
+  emit('search', peerId.value);
+}
+
+function openFoundMessage(messageId: string): void {
+  const id = peerId.value;
+  closeProfile();
+  void lobby.openDmAt(id, messageId);
+}
+
+function returnToCall(): void {
+  mobileChat.value = false;
+}
+
 function openCall(): void {
   if (portrait && activeCall.value) mobileChat.value = false;
   else void call.value.open();
@@ -204,7 +257,22 @@ const drop = new AttachmentDrop({
         <IconButton v-if="portrait" :label="t('Назад')" :size="44" @click="back">
           <ChevronLeft aria-hidden="true" />
         </IconButton>
-        <div class="dm-view__head">
+        <component
+          :is="headProfile ? Pressable : 'div'"
+          class="dm-view__head"
+          v-bind="
+            headProfile
+              ? {
+                  display: 'flex',
+                  'aria-label': t('Профиль'),
+                  'aria-pressed': profileVisible,
+                  'aria-haspopup': 'dialog',
+                  disabled: !peer
+                }
+              : {}
+          "
+          @click="headProfile && toggleProfile()"
+        >
           <Avatar
             :name="peerName"
             :src="headerPeer.avatarUrl"
@@ -219,31 +287,19 @@ const drop = new AttachmentDrop({
             :show-dot="!official"
             ring="var(--vr-bg)"
           />
-          <div class="dm-view__head-text">
-            <div class="dm-view__head-name">
+          <span class="dm-view__head-text">
+            <span class="dm-view__head-name">
               <EmojiText :text="peerName" /><AccountBadge :badge="official ? 'official' : badgeOf(headerPeer.id)" />
-            </div>
-            <div
+            </span>
+            <span
               v-if="!deleted"
-              :class="[
-                'dm-view__head-status',
-                `dm-view__head-status--${status || (call.visible && call.peerInCall) ? 'in-call' : presence}`
-              ]"
+              :class="['dm-view__head-status', `dm-view__head-status--${statusTone}`]"
               :role="status?.timed ? 'timer' : undefined"
             >
-              {{
-                status?.subtitle ??
-                (official
-                  ? t('Отвечает разработчик')
-                  : call.visible && call.peerInCall
-                    ? t('в звонке')
-                    : stranger && peer
-                      ? strangerLabel
-                      : presenceStatusLabel(presence).toLowerCase())
-              }}
-            </div>
-          </div>
-        </div>
+              {{ statusText }}
+            </span>
+          </span>
+        </component>
         <IconButton
           v-if="!official && call.visible && (canCall || call.mode !== 'start')"
           :label="call.label"
@@ -256,11 +312,11 @@ const drop = new AttachmentDrop({
           <CallEntryIcon :mode="call.mode" />
         </IconButton>
         <IconButton
-          v-if="!official && !deleted"
+          v-if="!portrait && !official && !deleted"
           :label="t('Профиль')"
           :aria-pressed="profileVisible"
           :aria-haspopup="compactProfile ? 'dialog' : undefined"
-          :size="portrait ? 44 : 40"
+          :size="40"
           :disabled="!peer"
           @click="toggleProfile"
         >
@@ -268,7 +324,29 @@ const drop = new AttachmentDrop({
         </IconButton>
       </div>
 
+      <!-- The chat could not be loaded: a phone still needs its way out. -->
+      <div v-else-if="portrait" class="dm-view__header">
+        <IconButton :label="t('Назад')" :size="44" @click="back">
+          <ChevronLeft aria-hidden="true" />
+        </IconButton>
+      </div>
+
       <Garland v-if="headerPeer && appearance.festiveDecor && !mobileStage" :seed="11" />
+      <div v-if="portrait && offline && !mobileStage" class="dm-view__offline" role="status">
+        <WifiOff aria-hidden="true" />
+        <span>{{ t('Нет сети, отправим позже') }}</span>
+      </div>
+      <Button
+        v-if="portrait && activeCall && !mobileStage"
+        variant="soft"
+        layout="start"
+        fill
+        class="dm-view__call-bar"
+        @click="returnToCall"
+      >
+        <template #icon><Phone aria-hidden="true" /></template>
+        {{ t('Вернуться к звонку') }}
+      </Button>
       <div ref="panes" class="dm-view__panes">
         <Splitter
           direction="vertical"
@@ -300,8 +378,9 @@ const drop = new AttachmentDrop({
             :peer="peer"
             :presence="presence"
             :media="media"
-            :quick-reactions="quickReactions"
+            :quick-reactions="portrait ? phoneQuickReactions(quickReactions) : quickReactions"
             :visible="chatVisible"
+            :portrait="Boolean(portrait)"
           />
         </Splitter>
       </div>
@@ -311,7 +390,7 @@ const drop = new AttachmentDrop({
       <Dialog
         v-if="compactProfile"
         open
-        layout="panel"
+        :layout="portrait ? 'sheet' : 'panel'"
         trim="bare"
         :closable="false"
         :title="t('Профиль {name}', { name: peerName })"
@@ -322,11 +401,21 @@ const drop = new AttachmentDrop({
           :key="profile.peer.id"
           v-bind="profile"
           class="dm-profile--in-dialog"
+          :sheet="Boolean(portrait)"
+          @search="searchChat"
+          @open-message="openFoundMessage"
           @close="closeProfile"
           @toast="pushToast()"
         />
       </Dialog>
-      <DmProfilePanel v-else :key="profile.peer.id" v-bind="profile" @close="closeProfile" @toast="pushToast()" />
+      <DmProfilePanel
+        v-else
+        :key="profile.peer.id"
+        v-bind="profile"
+        :sheet="false"
+        @close="closeProfile"
+        @toast="pushToast()"
+      />
     </template>
   </div>
 </template>

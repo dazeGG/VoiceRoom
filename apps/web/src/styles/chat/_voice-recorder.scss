@@ -1,0 +1,76 @@
+// The voice message being recorded or waiting to be sent
+// (shared/chat/VoiceRecorderBar.vue), in the composer's place.
+
+.voice-recorder {
+  flex: 1;
+  min-width: 0;
+}
+
+.voice-recorder__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--size-48);
+  padding: var(--space-8);
+}
+
+.voice-recorder--portrait .voice-recorder__row {
+  padding: var(--space-6);
+}
+
+// What stands where the preview button or the send button is in other states.
+.voice-recorder__slot {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--size-32);
+}
+
+.voice-recorder--portrait .voice-recorder__slot {
+  width: var(--size-44);
+}
+
+.voice-recorder__dot {
+  width: var(--space-8);
+  height: var(--space-8);
+  border-radius: var(--radius-pill);
+  background: var(--vr-text-3);
+}
+
+.voice-recorder__dot--live {
+  background: var(--vr-danger);
+}
+
+.voice-recorder__time {
+  flex: none;
+  min-width: var(--size-40);
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+// Lightened: the plain danger colour is short of 4.5:1 as small text on a panel.
+.voice-recorder__time--ending {
+  color: color-mix(in oklab, var(--vr-danger), var(--vr-text) 30%);
+}
+
+.voice-recorder__wave {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+}
+
+// The focus outline of the waveform lies outside its box, which the row clips.
+.voice-recorder__seek {
+  flex: 1;
+  padding-inline: var(--space-4);
+}
+
+.voice-recorder__error {
+  margin: 0;
+  padding: var(--space-8) var(--space-16) 0;
+  color: color-mix(in oklab, var(--vr-danger), var(--vr-text) 30%);
+  font-size: 0.8125rem;
+}

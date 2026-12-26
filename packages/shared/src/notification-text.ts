@@ -4,6 +4,7 @@ import { resolveLocale, type AppLocale } from './localization.ts';
 const TEXT_KEYS = [
   'newMessage',
   'privateMessage',
+  'voiceMessage',
   'newNotification',
   'privateNotification',
   'privateEvent',
@@ -38,6 +39,7 @@ const texts: Record<AppLocale, Texts> = {
   ru: {
     newMessage: () => 'Новое сообщение',
     privateMessage: () => 'Откройте VoiceRoom, чтобы прочитать сообщение.',
+    voiceMessage: () => 'Голосовое сообщение',
     newNotification: () => 'У вас новое уведомление',
     privateNotification: () => 'Откройте VoiceRoom, чтобы посмотреть уведомление.',
     privateEvent: () => 'Откройте VoiceRoom, чтобы посмотреть событие.',
@@ -63,6 +65,7 @@ const texts: Record<AppLocale, Texts> = {
   en: {
     newMessage: () => 'New message',
     privateMessage: () => 'Open VoiceRoom to read the message.',
+    voiceMessage: () => 'Voice message',
     newNotification: () => 'You have a new notification',
     privateNotification: () => 'Open VoiceRoom to view the notification.',
     privateEvent: () => 'Open VoiceRoom to view the event.',
@@ -88,6 +91,7 @@ const texts: Record<AppLocale, Texts> = {
   fr: {
     newMessage: () => 'Nouveau message',
     privateMessage: () => 'Ouvrez VoiceRoom pour lire le message.',
+    voiceMessage: () => 'Message vocal',
     newNotification: () => 'Vous avez une nouvelle notification',
     privateNotification: () => 'Ouvrez VoiceRoom pour voir la notification.',
     privateEvent: () => 'Ouvrez VoiceRoom pour voir l’événement.',

@@ -1,0 +1,46 @@
+.ui-waveform {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  height: var(--size-28);
+  overflow: hidden;
+
+  &--sm {
+    height: var(--size-20);
+  }
+}
+
+.ui-waveform__bar {
+  flex: 0 1 var(--space-2);
+  min-height: var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--vr-text-3);
+
+  &--played {
+    background: var(--vr-accent);
+  }
+}
+
+.ui-waveform--fill {
+  display: flex;
+  width: 100%;
+
+  .ui-waveform__bar {
+    flex: 1 1 0;
+    min-width: 1px;
+  }
+}
+
+// What does not fit leaves at the start: the newest bar is always in sight.
+.ui-waveform--live {
+  display: flex;
+  justify-content: flex-end;
+  width: 100%;
+
+  .ui-waveform__bar {
+    flex: none;
+    width: var(--space-2);
+    background: var(--vr-text);
+  }
+}

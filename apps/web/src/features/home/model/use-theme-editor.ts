@@ -158,6 +158,7 @@ export function useThemeEditor(source: Theme | undefined) {
     tinted,
     changedColors,
     cssProblem,
+    changed,
     setSeed,
     setAccent,
     setTinted,

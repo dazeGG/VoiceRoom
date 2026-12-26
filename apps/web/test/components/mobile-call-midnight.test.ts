@@ -27,6 +27,15 @@ beforeEach(() => {
   localStorage.clear();
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
   vi.stubGlobal('fetch', () => Promise.reject(new Error('offline')));
+  // The slider of the volume measures its thumb.
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+  );
   stubMatchMedia([PORTRAIT_PHONE_QUERY]);
   Object.assign(state, createInitialRoomState());
 });
@@ -55,6 +64,8 @@ test('a tap on the scene brings the hidden controls back', async () => {
   const hidden = () => document.querySelector('.mobile-call--chrome-hidden') !== null;
 
   await vi.advanceTimersByTimeAsync(CHROME_HIDE_DELAY_MS);
+  expect(hidden()).toBe(true);
+  await fireEvent.click(screen.getByRole('button', { name: 'Выключить звук поздравления' }));
   expect(hidden()).toBe(true);
   await fireEvent.click(scene);
   expect(hidden()).toBe(false);
