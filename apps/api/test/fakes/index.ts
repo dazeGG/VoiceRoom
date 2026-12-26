@@ -129,6 +129,7 @@ export function attachment(overrides: Partial<Attachment> = {}): Attachment {
     readyAt: null,
     failedAt: null,
     boundAt: null,
+    listenedAt: null,
     deletedAt: null,
     ...overrides
   };
