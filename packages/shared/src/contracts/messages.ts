@@ -46,7 +46,12 @@ export const Attachment = Type.Object({
   /** The stored file name; null for an image. */
   name: Type.Optional(Nullable(Type.String())),
   /** Present on a voice message only; `url` then plays with `<audio>`. */
-  voice: Type.Optional(VoiceNote)
+  voice: Type.Optional(VoiceNote),
+  /**
+   * On a voice message only: whether the person it was sent to has started
+   * playing it. Absent from older servers, which reads as listened.
+   */
+  voiceListened: Type.Optional(Type.Boolean())
 });
 export type Attachment = Static<typeof Attachment>;
 
