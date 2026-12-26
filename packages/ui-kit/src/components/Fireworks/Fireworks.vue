@@ -2,12 +2,12 @@
 import { onBeforeUnmount, onMounted, useTemplateRef } from 'vue';
 
 import { decorMotionEnabled } from '../../decor-motion';
-import { SALUTE_FROM, sparksAt, type FireworkColor } from './salute';
+import { SALUTE_FROM, strokesAt, type FireworkColor } from './salute';
 import type { FireworksProps } from './types';
 
 const props = defineProps<FireworksProps>();
 
-const COLORS: readonly FireworkColor[] = ['red', 'amber', 'ice', 'lime', 'violet'];
+const COLORS: ReadonlyArray<Exclude<FireworkColor, 'white'>> = ['red', 'amber', 'ice', 'lime', 'violet'];
 /** Sharper than this costs a phone more than it shows. */
 const MAX_DENSITY = 2;
 /** The film of the goat has as many. */
@@ -32,13 +32,20 @@ function draw(time: number): void {
   context.setTransform(density, 0, 0, density, 0, 0);
   context.clearRect(0, 0, width, height);
   const style = getComputedStyle(element);
-  const paint = new Map(COLORS.map((color) => [color, style.getPropertyValue(`--vr-festive-bulb-${color}`).trim()]));
-  for (const { x, y, radius, alpha, color } of sparksAt(time, width, height)) {
+  const paint = new Map<FireworkColor, string>(
+    COLORS.map((color) => [color, style.getPropertyValue(`--vr-festive-bulb-${color}`).trim()])
+  );
+  context.lineCap = 'round';
+  for (const { points, width: thickness, alpha, color } of strokesAt(time, width, height)) {
     context.globalAlpha = alpha;
-    context.fillStyle = paint.get(color) || 'white';
+    context.strokeStyle = paint.get(color) || 'white';
+    context.lineWidth = thickness;
     context.beginPath();
-    context.arc(x, y, radius, 0, 2 * Math.PI);
-    context.fill();
+    for (let index = 0; index < points.length; index += 4) {
+      context.moveTo(points[index] ?? 0, points[index + 1] ?? 0);
+      context.lineTo(points[index + 2] ?? 0, points[index + 3] ?? 0);
+    }
+    context.stroke();
   }
   context.globalAlpha = 1;
 }

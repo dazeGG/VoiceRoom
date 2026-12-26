@@ -18,7 +18,7 @@ const still = computed(() => reducedMotion || !decorMotionEnabled.value);
 const snow = computed(() => !still.value && appearance.festiveDecor);
 // Without a sound: the page may be the first thing someone opens in the morning.
 const openedAt = performance.now();
-const sinceSeven = () => (performance.now() - openedAt) / 1000 - GOAT_CUE_SECONDS;
+const sinceMidnight = () => (performance.now() - openedAt) / 1000 - GOAT_CUE_SECONDS;
 </script>
 
 <template>
@@ -34,7 +34,7 @@ const sinceSeven = () => (performance.now() - openedAt) / 1000 - GOAT_CUE_SECOND
     <div class="new-year-greeting">
       <template v-if="snow">
         <Snowfall :count="30" />
-        <Fireworks :elapsed="sinceSeven" />
+        <Fireworks :elapsed="sinceMidnight" />
       </template>
       <span class="new-year-greeting__kicker">{{ t('1 января') }}</span>
       <div class="new-year-greeting__goat">

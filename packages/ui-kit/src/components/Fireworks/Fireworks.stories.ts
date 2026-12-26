@@ -10,12 +10,12 @@ const meta = {
     docs: {
       description: {
         component: [
-          'The salute of the New Year greeting: eleven bursts in seven seconds. Decorative: `aria-hidden`, no pointer events.',
+          'The salute of the New Year greeting: a volley of ten bursts, then a calmer one that goes on. Decorative: `aria-hidden`, no pointer events.',
           '',
           '- It fills the nearest positioned parent and sits behind the content; give the content its own stacking above it.',
           '- `elapsed` is the clock: seconds since midnight. The bursts stand on the seconds of the `new-year` sound.',
           '- The bursts keep to the sides, where the greeting has no words.',
-          '- It draws only while something is in the air, then stops for good.',
+          '- It goes on for as long as it is mounted; whoever shows it takes it away.',
           '- `prefers-reduced-motion` or `setDecorMotion(false)` shows nothing.'
         ].join('\n')
       }

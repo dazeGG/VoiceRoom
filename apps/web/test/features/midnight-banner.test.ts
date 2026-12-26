@@ -164,7 +164,7 @@ test('31 December counts hours and minutes, then minutes and seconds, and hides 
   expect(timer()).toBeNull();
 });
 
-test('the last ten seconds are counted for someone in a call and the goat starts 4.1 s before midnight', async () => {
+test('the last ten seconds are counted for someone in a call and the goat knocks the six out at midnight', async () => {
   join();
   const { view } = await mount({ at: before(11 * second) });
   expect(scene()).toBeNull();
@@ -175,20 +175,21 @@ test('the last ten seconds are counted for someone in a call and the goat starts
   expect(goatPicture(view.container)).toContain('goat-2026');
   await pass(5 * second);
   expect(digits()).toBe('5');
+  await pass(3 * second);
   expect(played).toEqual([]);
-  await pass(900);
+  await pass(567);
   expect(played).toHaveLength(1);
   expect(played[0]?.currentTime).toBeCloseTo(0, 1);
   expect(button('Закрыть отсчёт')).toBeTruthy();
 });
 
 test('someone joining late in the countdown gets the intro from the right second', async () => {
-  await mount({ at: before(2 * second) });
+  await mount({ at: before(second) });
   join();
   await nextTick();
   await nextTick();
-  expect(screen.getByRole('timer', { name: 'До Нового года 2 с' })).toBeTruthy();
-  expect(played[0]?.currentTime).toBeCloseTo(2.1, 1);
+  expect(screen.getByRole('timer', { name: 'До Нового года 1 с' })).toBeTruthy();
+  expect(played[0]?.currentTime).toBeCloseTo(0.43, 1);
 });
 
 test('nobody outside a call gets anything, and leaving cancels it all', async () => {
@@ -589,9 +590,13 @@ test('a browser without transparent WebM gets the animated pictures', async () =
   join();
   const { view } = await mount({ at: before(5 * second) });
   expect(view.container.querySelector('video')).toBeNull();
-  await pass(900);
+  await pass(3567);
   expect(goatPicture(view.container)).toContain('goat-intro');
-  await pass(5680);
+  await pass(4234);
+  expect(goatPicture(view.container)).toContain('goat-cheer');
+  await pass(23_801);
+  expect(goatPicture(view.container)).toContain('goat-rest');
+  await pass(1401);
   expect(goatPicture(view.container)).toContain('goat-loop');
 });
 

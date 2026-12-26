@@ -45,15 +45,15 @@ const shown = computed(() =>
 );
 const hidden = computed(() => midnight.people.length - shown.value.length);
 const snow = computed(() => appearance.festiveDecor && !midnight.still);
-/** The seven lands at midnight, and the salute begins with it. */
-const sinceSeven = () => midnight.videoOffset() - GOAT_CUE_SECONDS;
+/** The six is knocked out at midnight, and the salute begins with it. */
+const sinceMidnight = () => midnight.videoOffset() - GOAT_CUE_SECONDS;
 </script>
 
 <template>
   <section ref="root" class="midnight-scene" :aria-label="t('Новогоднее поздравление')">
     <template v-if="snow">
       <Snowfall :count="narrow ? 14 : 30" :crystals="false" />
-      <Fireworks :elapsed="sinceSeven" />
+      <Fireworks :elapsed="sinceMidnight" />
     </template>
     <div :class="['midnight-scene__body', { 'midnight-scene__body--crowd': narrow && midnight.people.length > 6 }]">
       <span class="midnight-scene__kicker">{{ kicker }}</span>
