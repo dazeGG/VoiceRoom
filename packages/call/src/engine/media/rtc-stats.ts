@@ -16,6 +16,7 @@ export interface RtcStat {
   readonly codecId: string | undefined;
   readonly packetsLost: number | undefined;
   readonly packetsReceived: number | undefined;
+  readonly lastPacketReceivedTimestamp: number | undefined;
   readonly packetsSent: number | undefined;
   /** inbound-rtp: packets that came too late to be played. */
   readonly packetsDiscarded: number | undefined;
@@ -196,6 +197,7 @@ function toRtcStat(value: unknown): RtcStat | null {
     selected: boolean('selected'),
     state: string('state'),
     timestamp: nonnegative('timestamp'),
+    lastPacketReceivedTimestamp: nonnegative('lastPacketReceivedTimestamp'),
     type: string('type') ?? ''
   };
 }
