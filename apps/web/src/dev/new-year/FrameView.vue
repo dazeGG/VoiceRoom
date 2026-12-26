@@ -15,7 +15,7 @@ import { useRoomUiStore } from '@/features/room/room-ui.store';
 import RoomPage from '@/features/room/RoomPage.vue';
 import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { useLocaleStore } from '@/shared/i18n';
-import { GOAT_CUE_SECONDS, GOAT_INTRO_SECONDS } from '@/shared/season/goat-assets';
+import { GOAT_CUE_SECONDS, goatMoment } from '@/shared/season/goat-assets';
 import { newYearMidnight } from '@/shared/season/midnight';
 import { seasonNow } from '@/shared/season/clock';
 import { OUTSIDE_LINES, describeView } from './describe';
@@ -61,7 +61,7 @@ const alive = ref(false);
 const lobbyClosed = ref(false);
 let seek = 0;
 let building = false;
-let goatStage = -1;
+let goatStage = '';
 let ticker: number | undefined;
 
 /** The room chat takes its room from the address, so the page is opened under a room's address. */
@@ -105,7 +105,7 @@ async function rebuild(): Promise<void> {
   building = true;
   lobbyClosed.value = false;
   seek = env.clock().seek;
-  goatStage = -1;
+  goatStage = '';
   alive.value = false;
   await nextTick();
   media.stop();
@@ -131,13 +131,14 @@ async function rebuild(): Promise<void> {
 function followGoat(): void {
   const clock = env.clock();
   const offset = midnight.videoOffset();
-  const stage = [0, GOAT_CUE_SECONDS, GOAT_INTRO_SECONDS].filter((edge) => offset >= edge).length;
+  const { clip, from } = goatMoment(Math.max(0, offset));
+  const stage = offset < 0 ? 'before' : offset < GOAT_CUE_SECONDS ? 'six' : clip;
   // Its own timers run on the real clock: tell it to look again when the moment it waits for passes.
   if (stage !== goatStage) {
     goatStage = stage;
     document.dispatchEvent(new Event('visibilitychange'));
   }
-  for (const [index, video] of document.querySelectorAll<HTMLVideoElement>('.fire-goat video').entries()) {
+  for (const video of document.querySelectorAll<HTMLVideoElement>('.fire-goat video')) {
     if (video.classList.contains('fire-goat__layer--idle')) continue;
     video.playbackRate = clock.speed;
     if (clock.playing) {
@@ -145,9 +146,8 @@ function followGoat(): void {
       continue;
     }
     video.pause();
-    const loop = index % 2 === 1;
-    const at = loop ? Math.max(0, offset - GOAT_INTRO_SECONDS) % (video.duration || 1) : Math.max(0, offset);
-    const wanted = Math.min(at, video.duration || at);
+    if (video.dataset.clip !== clip) continue;
+    const wanted = clip === 'loop' ? from % (video.duration || 1) : Math.min(from, video.duration || from);
     if (Math.abs(video.currentTime - wanted) > 0.05) video.currentTime = wanted;
   }
 }

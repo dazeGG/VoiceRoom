@@ -192,7 +192,8 @@ test('a chat garland stops at the profile panel and stays out of the profile she
 
     await page.setViewportSize({ width: 390, height: 844 });
     // The phone header is a new element, and Vue drops a click from the millisecond its listener was added in.
-    await page.clock.setFixedTime(inSeason.getTime() + 1000);
+    // It may come at any moment after the resize, so the clock has to run.
+    await page.clock.setSystemTime(inSeason);
     await page.getByRole('button', { name: 'Профиль', exact: true }).click();
     const sheet = page.getByRole('dialog', { name: `Профиль ${peer}` });
     await expect(sheet).toBeVisible();

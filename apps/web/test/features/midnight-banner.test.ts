@@ -17,7 +17,13 @@ import { useMyHatsStore } from '@/entities/hats/my-hats.store';
 import MidnightBanner from '@/features/room/components/MidnightBanner.vue';
 import MidnightScene from '@/features/room/new-year/MidnightScene.vue';
 import NewYearTimer from '@/features/room/new-year/NewYearTimer.vue';
-import { GREETING_MS, HOLD_LIMIT_MS, MET_STORAGE_KEY, useMidnightStore } from '@/features/room/new-year/midnight.store';
+import {
+  GREETING_MS,
+  HOLD_LIMIT_MS,
+  MET_STORAGE_KEY,
+  VOLUME_STORAGE_KEY,
+  useMidnightStore
+} from '@/features/room/new-year/midnight.store';
 import { useMobileCallUiStore } from '@/features/room/mobile-call-ui.store';
 import { useRoomUiStore } from '@/features/room/room-ui.store';
 import { useAppearanceStore } from '@/shared/appearance/appearance.store';
@@ -26,6 +32,16 @@ import { MIDNIGHT_BANNER_MS } from '@/shared/season/midnight';
 import { stubMatchMedia } from '../helpers/match-media';
 import { participant } from '../fixtures/participant';
 import { authUser } from '../fixtures/users';
+
+const track = vi.hoisted(() => ({
+  plays: Array<{ from: number; volume: () => number; signal: AbortSignal }>()
+}));
+vi.mock('@voiceroom/call/engine/media/cues', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  preloadNewYearTrack: () => {},
+  playNewYearTrack: (since: () => number, volume: () => number, signal: AbortSignal) =>
+    track.plays.push({ from: since(), volume, signal })
+}));
 
 const second = 1000;
 const minute = 60 * second;
@@ -40,11 +56,21 @@ beforeEach(() => {
   vi.useFakeTimers();
   localStorage.clear();
   played = [];
+  track.plays.length = 0;
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (this: HTMLMediaElement) {
     played.push(this);
     return Promise.resolve();
   });
   vi.stubGlobal('fetch', () => Promise.reject(new Error('offline')));
+  // The slider of the volume measures its thumb.
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+  );
   Object.assign(roomClientState, createInitialRoomState());
 });
 
@@ -154,7 +180,7 @@ test('31 December counts hours and minutes, then minutes and seconds, and hides 
   expect(timer()).toBeNull();
 });
 
-test('the last ten seconds are counted for someone in a call and the goat starts 4.1 s before midnight', async () => {
+test('the last ten seconds are counted for someone in a call and the goat knocks the six out at midnight', async () => {
   join();
   const { view } = await mount({ at: before(11 * second) });
   expect(scene()).toBeNull();
@@ -165,20 +191,21 @@ test('the last ten seconds are counted for someone in a call and the goat starts
   expect(goatPicture(view.container)).toContain('goat-2026');
   await pass(5 * second);
   expect(digits()).toBe('5');
+  await pass(3 * second);
   expect(played).toEqual([]);
-  await pass(900);
+  await pass(567);
   expect(played).toHaveLength(1);
   expect(played[0]?.currentTime).toBeCloseTo(0, 1);
   expect(button('Закрыть отсчёт')).toBeTruthy();
 });
 
 test('someone joining late in the countdown gets the intro from the right second', async () => {
-  await mount({ at: before(2 * second) });
+  await mount({ at: before(second) });
   join();
   await nextTick();
   await nextTick();
-  expect(screen.getByRole('timer', { name: 'До Нового года 2 с' })).toBeTruthy();
-  expect(played[0]?.currentTime).toBeCloseTo(2.1, 1);
+  expect(screen.getByRole('timer', { name: 'До Нового года 1 с' })).toBeTruthy();
+  expect(played[0]?.currentTime).toBeCloseTo(0.43, 1);
 });
 
 test('nobody outside a call gets anything, and leaving cancels it all', async () => {
@@ -200,7 +227,7 @@ test('leaving the call takes the countdown and the greeting away', async () => {
   expect(announced()).toBe('');
 });
 
-test('the greeting stays seven seconds, folds into the banner and the banner lives ten minutes', async () => {
+test('the greeting stays until it is closed, folds into the banner and the banner lives ten minutes', async () => {
   join();
   add('Макс');
   add('Саша', { muted: true });
@@ -212,9 +239,9 @@ test('the greeting stays seven seconds, folds into the banner and the banner liv
   expect(screen.getByRole('list', { name: 'В звонке' }).textContent).toContain('Макс');
   expect(screen.getByRole('img', { name: 'Микрофон выключен' })).toBeTruthy();
   expect(screen.getByText('За то, что встретили полночь в голосе.')).toBeTruthy();
-  await pass(7 * second - 1);
+  await pass(5 * minute);
   expect(scene()).toBeTruthy();
-  await pass(1);
+  await fireEvent.click(screen.getByRole('button', { name: 'Закрыть поздравление' }));
   expect(scene()).toBeNull();
   expect(midnight.phase).toBe('banner');
   expect(screen.getByText('Шапка «Новогодняя ночь» — ваша')).toBeTruthy();
@@ -224,6 +251,16 @@ test('the greeting stays seven seconds, folds into the banner and the banner liv
   expect(button('Надеть шапку')).toBeNull();
 });
 
+test('a greeting that nobody closes folds after ten minutes', async () => {
+  join();
+  const { midnight } = await mount({ at: before(second), hats: hatsOf({ earned: ['midnight'] }) });
+  await pass(second + GREETING_MS - 1);
+  expect(scene()).toBeTruthy();
+  await pass(1);
+  expect(scene()).toBeNull();
+  expect(midnight.phase).toBe('banner');
+});
+
 test('a pointer on the card holds the greeting; the close button folds it at once', async () => {
   join();
   const { midnight } = await mount({ at: before(second), hats: hatsOf({ earned: ['midnight'] }) });
@@ -231,7 +268,7 @@ test('a pointer on the card holds the greeting; the close button folds it at onc
   const card = screen.getByText('Шапка «Новогодняя ночь» — ваша').closest('.midnight-card');
   if (!card) throw new Error('no card');
   await fireEvent.pointerEnter(card);
-  await pass(15 * second);
+  await pass(GREETING_MS + second);
   expect(scene()).toBeTruthy();
   await fireEvent.pointerLeave(card);
   await pass(1999);
@@ -318,7 +355,8 @@ test('a reconnect during the greeting does not restart it', async () => {
   roomClientState.connecting = false;
   await nextTick();
   await pass(5 * second);
-  expect(midnight.phase).toBe('banner');
+  expect(midnight.phase).toBe('greeting');
+  expect(track.plays).toHaveLength(1);
 });
 
 test('someone who wakes at 00:20 gets the banner, not a stale countdown', async () => {
@@ -417,6 +455,7 @@ test('the hat is awaited, then offered, and putting it on closes the banner', as
     return Promise.resolve(true);
   });
   await pass(8 * second);
+  await fireEvent.click(screen.getByRole('button', { name: 'Закрыть поздравление' }));
   await fireEvent.click(screen.getByRole('button', { name: 'Надеть шапку' }));
   await nextTick();
   expect(wear).toHaveBeenCalledWith('midnight');
@@ -434,7 +473,9 @@ test('a hat that is already on has no button', async () => {
 test('a hat that does not arrive in two minutes takes the card and the banner away', async () => {
   join();
   const { midnight } = await mount({ at: before(second) });
-  await pass(second + 2 * minute - 1);
+  await pass(second);
+  await fireEvent.click(screen.getByRole('button', { name: 'Закрыть поздравление' }));
+  await pass(2 * minute - 1);
   expect(button('Получаем…')).toBeTruthy();
   await pass(1);
   expect(button('Получаем…')).toBeNull();
@@ -508,6 +549,7 @@ test('a guest gets a quiet offer in the scene and then the offer in the CTA slot
   expect(register).toHaveBeenCalledOnce();
   expect(tryOn.pending).toBe('midnight');
   await pass(7 * second);
+  await fireEvent.click(screen.getByRole('button', { name: 'Закрыть поздравление' }));
   expect(midnight.guestOffer).toBe(true);
   expect(midnight.hat).toBe('guest');
   expect(screen.queryByText('Шапка «Новогодняя ночь» ждёт')).toBeNull();
@@ -564,9 +606,13 @@ test('a browser without transparent WebM gets the animated pictures', async () =
   join();
   const { view } = await mount({ at: before(5 * second) });
   expect(view.container.querySelector('video')).toBeNull();
-  await pass(900);
+  await pass(3567);
   expect(goatPicture(view.container)).toContain('goat-intro');
-  await pass(5680);
+  await pass(4234);
+  expect(goatPicture(view.container)).toContain('goat-cheer');
+  await pass(23_801);
+  expect(goatPicture(view.container)).toContain('goat-rest');
+  await pass(1401);
   expect(goatPicture(view.container)).toContain('goat-loop');
 });
 
@@ -610,4 +656,78 @@ test('a window too low for the scene gets the one line', async () => {
   const { midnight } = await mount({ at: before(5 * second) });
   expect(midnight.layout).toBe('strip');
   expect(scene()).toBeNull();
+});
+
+test('one track sounds from the countdown over midnight, and closing the greeting cuts it', async () => {
+  join();
+  await mount({ at: before(11 * second) });
+  expect(track.plays).toHaveLength(0);
+  await pass(second);
+  expect(track.plays).toHaveLength(1);
+  expect(track.plays[0]?.from).toBeCloseTo(-10, 1);
+  await pass(11 * second);
+  expect(scene()).toBeTruthy();
+  expect(track.plays).toHaveLength(1);
+  expect(track.plays[0]?.signal.aborted).toBe(false);
+  await fireEvent.click(button('Закрыть поздравление') ?? document.body);
+  expect(track.plays[0]?.signal.aborted).toBe(true);
+});
+
+test('the track goes on with the greeting, and leaving the call cuts it', async () => {
+  join();
+  await mount({ at: before(5 * second), hats: hatsOf({ earned: ['midnight'] }) });
+  expect(track.plays[0]?.from).toBeCloseTo(-5, 1);
+  await pass(45 * second);
+  expect(scene()).toBeTruthy();
+  expect(track.plays[0]?.signal.aborted).toBe(false);
+  leave();
+  await nextTick();
+  expect(track.plays[0]?.signal.aborted).toBe(true);
+  expect(track.plays).toHaveLength(1);
+});
+
+test('a closed countdown stays silent at midnight', async () => {
+  join();
+  await mount({ at: before(8 * second) });
+  await fireEvent.click(button('Закрыть отсчёт') ?? document.body);
+  await pass(10 * second);
+  expect(track.plays).toHaveLength(1);
+  expect(track.plays[0]?.signal.aborted).toBe(true);
+});
+
+const slider = () => screen.queryByRole('slider', { name: 'Громкость поздравления' });
+
+test('the greeting has a volume of its own, which is kept, and a button that silences it and brings it back', async () => {
+  localStorage.setItem(VOLUME_STORAGE_KEY, '60');
+  join();
+  await mount({ at: before(5 * second) });
+  const loudness = () => track.plays[0]?.volume();
+  expect(loudness()).toBeCloseTo(0.6);
+  const thumb = slider();
+  if (!thumb) throw new Error('no slider');
+  await fireEvent.keyDown(thumb, { key: 'ArrowLeft', shiftKey: true });
+  expect(loudness()).toBeCloseTo(0.5);
+  expect(localStorage.getItem(VOLUME_STORAGE_KEY)).toBe('50');
+  await fireEvent.click(screen.getByRole('button', { name: 'Выключить звук поздравления' }));
+  expect(loudness()).toBe(0);
+  await fireEvent.click(screen.getByRole('button', { name: 'Включить звук поздравления' }));
+  expect(loudness()).toBeCloseTo(0.5);
+});
+
+test('the volume of the greeting is offered only while there is something to hear', async () => {
+  join();
+  await mount({ at: before(11 * second) });
+  expect(slider()).toBeNull();
+  await pass(second);
+  expect(slider()).toBeTruthy();
+  roomClientState.outputMuted = true;
+  await nextTick();
+  expect(slider()).toBeNull();
+  roomClientState.outputMuted = false;
+  await nextTick();
+  await pass(50 * second - 1);
+  expect(slider()).toBeTruthy();
+  await pass(1);
+  expect(slider()).toBeNull();
+  expect(scene()).toBeTruthy();
 });

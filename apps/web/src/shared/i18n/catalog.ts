@@ -1016,6 +1016,9 @@ export const english = {
   'Новогоднее поздравление': 'New Year greeting',
   'Закрыть отсчёт': 'Close the countdown',
   'Закрыть поздравление': 'Close the greeting',
+  'Громкость поздравления': 'Greeting volume',
+  'Выключить звук поздравления': 'Mute the greeting',
+  'Включить звук поздравления': 'Unmute the greeting',
   'Красная наденется сразу после регистрации.': 'The red one goes on right after you register.',
   'Успейте за шапкой «Новогодняя ночь»': 'Don’t miss the “New Year’s Night” hat',
   'Её дают за голос 1 января до 8:00. Гостям не достанется — создайте аккаунт заранее.':
@@ -3507,6 +3510,9 @@ export const french: Record<MessageKey, string> = {
   'Новогоднее поздравление': 'Vœux du Nouvel An',
   'Закрыть отсчёт': 'Fermer le compte à rebours',
   'Закрыть поздравление': 'Fermer les vœux',
+  'Громкость поздравления': 'Volume des vœux',
+  'Выключить звук поздравления': 'Couper le son des vœux',
+  'Включить звук поздравления': 'Réactiver le son des vœux',
   'Красная наденется сразу после регистрации.': 'Le bonnet rouge sera mis dès votre inscription.',
   'Успейте за шапкой «Новогодняя ночь»': 'Ne manquez pas le bonnet « Nuit du Nouvel An »',
   'Её дают за голос 1 января до 8:00. Гостям не достанется — создайте аккаунт заранее.':

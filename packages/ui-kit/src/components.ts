@@ -25,6 +25,7 @@ export * from './components/AlertDialog';
 export * from './components/EmptyState';
 export * from './components/Field';
 export * from './components/FileDrop';
+export * from './components/Fireworks';
 export * from './components/HotkeyField';
 export * from './components/IconButton';
 export * from './components/IncomingCallCard';

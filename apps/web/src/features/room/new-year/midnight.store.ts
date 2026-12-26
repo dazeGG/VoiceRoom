@@ -5,6 +5,8 @@ import { useCallPageStore } from '@voiceroom/call/engine/core/call-page.store';
 import { useParticipantsUiStore } from '@voiceroom/call/engine/core/participants-ui.store';
 import { state as roomClientState } from '@voiceroom/call/engine/core/room-runtime.store';
 import type { Participant } from '@voiceroom/call/engine/core/types';
+import { getNotificationVolumeMultiplier } from '@voiceroom/call/engine/core/settings';
+import { NEW_YEAR_TRACK_TAIL, playNewYearTrack, preloadNewYearTrack } from '@voiceroom/call/engine/media/cues';
 import { showToast } from '@voiceroom/call/engine/ui/toast';
 import { decorMotionEnabled } from '@voiceroom/ui-kit/decor-motion';
 import { useGuestTryOnStore } from '@/entities/hats/guest-try-on.store';
@@ -37,8 +39,14 @@ export const HAT_SEEN_STORAGE_PREFIX = 'voiceroom.newYearHatSeen.';
 /** The 1 January card for a guest shows once per browser. */
 export const DAY_CARD_STORAGE_KEY = 'voiceroom.newYearDayCard';
 
+/** How loud the greeting is, 0 to 100, on top of the volume of all sounds. */
+export const VOLUME_STORAGE_KEY = 'voiceroom.newYearVolume';
+
 export const COUNTDOWN_MS = 10_000;
-export const GREETING_MS = 7_000;
+/** The greeting goes on until it is closed; one that everybody left alone folds after this long. */
+export const GREETING_MS = 10 * 60_000;
+/** A guest who joins in the day came to talk: the card of 1 January does not keep the room covered. */
+const DAY_CARD_MS = 7_000;
 export const HAT_WAIT_MS = 2 * 60_000;
 /** After the pointer or focus leaves a greeting that was due to go, it stays this much longer. */
 const RELEASE_GRACE_MS = 2_000;
@@ -54,6 +62,11 @@ const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
 /** More people than this and the row is cut, so whoever speaks goes first. */
 const ROW_CUT = 12;
+
+function storedVolume(): number {
+  const parsed = Number.parseInt(readStorage(VOLUME_STORAGE_KEY) ?? '', 10);
+  return Number.isFinite(parsed) ? Math.min(100, Math.max(0, parsed)) : 100;
+}
 
 const keyOf = (participant: Participant): string => participant.accountUserId || participant.id;
 
@@ -78,6 +91,7 @@ export const useMidnightStore = defineStore('midnight', () => {
   const hatExpired = ref(false);
   const reducedMotion = ref(false);
   const shortScreen = ref(false);
+  const volume = ref(storedVolume());
   const still = computed(() => reducedMotion.value || !decorMotionEnabled.value);
 
   // Plain bookkeeping of the schedule: nothing renders from it.
@@ -87,6 +101,11 @@ export const useMidnightStore = defineStore('midnight', () => {
   let skipScene = false;
   let held = false;
   let preloaded = false;
+  let trackReady = false;
+  /** What the sound comes back to after the button silenced it. */
+  let loudBefore = 100;
+  /** The sound of the countdown and the greeting, until it is cut short. */
+  let track: AbortController | undefined;
   let greetingFrom = 0;
   let greetingEnds = 0;
   let greetingLatest = 0;
@@ -179,9 +198,49 @@ export const useMidnightStore = defineStore('midnight', () => {
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
   });
 
+  const trackDue = computed(
+    () => phase.value === 'count' || (phase.value === 'greeting' && reason.value === 'midnight')
+  );
+  /** There is something to hear now, so there is a volume to choose. */
+  const sounding = computed(
+    () =>
+      trackDue.value &&
+      now.value < target.value + NEW_YEAR_TRACK_TAIL * 1000 &&
+      !roomClientState.outputMuted &&
+      getNotificationVolumeMultiplier() > 0
+  );
+
   function videoOffset(): number {
     const from = reason.value === 'day' ? greetingFrom : target.value - GOAT_CUE_SECONDS * 1000;
     return (seasonNow().getTime() - from) / 1000;
+  }
+
+  /** One recording goes from the countdown to the end of the song; whoever is late hears the rest. */
+  function followTrack(): void {
+    if (!trackDue.value || track) return;
+    track = new AbortController();
+    playNewYearTrack(
+      () => (seasonNow().getTime() - target.value) / 1000,
+      () => volume.value / 100,
+      track.signal
+    );
+  }
+
+  function setVolume(value: number): void {
+    volume.value = value;
+    writeStorage(VOLUME_STORAGE_KEY, String(value));
+  }
+
+  function toggleVolume(): void {
+    if (volume.value > 0) {
+      loudBefore = volume.value;
+      setVolume(0);
+    } else setVolume(loudBefore);
+  }
+
+  function cutTrack(): void {
+    track?.abort();
+    track = undefined;
   }
 
   function seenKey(): string {
@@ -241,13 +300,14 @@ export const useMidnightStore = defineStore('midnight', () => {
       writeStorage(DAY_CARD_STORAGE_KEY, '1');
       reason.value = 'day';
       greetingFrom = at;
-      greetingEnds = at + GREETING_MS;
+      greetingEnds = at + DAY_CARD_MS;
       greetingLatest = greetingEnds + HOLD_LIMIT_MS;
       phase.value = 'greeting';
     }
   }
 
   function reset(): void {
+    cutTrack();
     presentRoom = '';
     armed = false;
     skipScene = false;
@@ -291,9 +351,15 @@ export const useMidnightStore = defineStore('midnight', () => {
     if (left > 0) {
       armed = true;
       if (left > PRELOAD_MS) wake.push(midnight - PRELOAD_MS);
-      else if (!preloaded && !still.value) {
-        preloaded = true;
-        preloadGoat();
+      else {
+        if (!trackReady) {
+          trackReady = true;
+          preloadNewYearTrack();
+        }
+        if (!preloaded && !still.value) {
+          preloaded = true;
+          preloadGoat();
+        }
       }
       if (left <= COUNTDOWN_MS) {
         secondsLeft.value = Math.ceil(left / 1000);
@@ -330,6 +396,7 @@ export const useMidnightStore = defineStore('midnight', () => {
       else wake.push(bannerEnds || night);
     }
     if (phase.value === 'idle' && !armed) arriveLate(at);
+    if (trackDue.value) wake.push(midnight + NEW_YEAR_TRACK_TAIL * 1000);
     if (phase.value === 'greeting') wake.push(held ? greetingLatest : greetingEnds);
     if (phase.value === 'banner') wake.push(bannerEnds);
     const day = newYearMidnight() + NEW_YEAR_NIGHT_MS;
@@ -347,10 +414,12 @@ export const useMidnightStore = defineStore('midnight', () => {
     now.value = at;
     const next = Math.min(...advance(at).filter((moment) => moment > at));
     tryOn.setPromptUp(guestOffer.value);
+    followTrack();
     if (Number.isFinite(next)) timer = setTimeout(sync, Math.min(next - at, MAX_TIMER_MS));
   }
 
   function collapse(): void {
+    cutTrack();
     if (phase.value === 'count') {
       skipScene = true;
       phase.value = 'idle';
@@ -445,6 +514,10 @@ export const useMidnightStore = defineStore('midnight', () => {
     sceneActive,
     countdown,
     still,
+    volume,
+    sounding,
+    setVolume,
+    toggleVolume,
     collapse,
     dismiss,
     hold,

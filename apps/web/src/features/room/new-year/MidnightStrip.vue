@@ -5,6 +5,7 @@ import { X } from '@lucide/vue';
 import FireGoat from '@/shared/components/FireGoat.vue';
 import { t } from '@/shared/i18n';
 import { useMobileCallUiStore } from '../mobile-call-ui.store';
+import MidnightVolume from './MidnightVolume.vue';
 import { useMidnightStore } from './midnight.store';
 
 // The greeting in one line, over the tiles: while cameras or a screen keep them.
@@ -56,6 +57,7 @@ onBeforeUnmount(() => midnight.hold(false));
       <p class="midnight-strip__title">{{ t('С Новым годом') }}</p>
       <p class="midnight-strip__text">{{ midnight.shortText }}</p>
     </div>
+    <MidnightVolume class="midnight-strip__volume" :size="mobileCall.enabled ? 44 : 28" />
     <IconButton
       class="midnight-strip__close"
       :label="counting ? t('Закрыть отсчёт') : t('Закрыть поздравление')"
