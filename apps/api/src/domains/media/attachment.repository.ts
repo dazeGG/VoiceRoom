@@ -44,6 +44,7 @@ export type Attachment = Readonly<{
   readyAt: Date | null;
   failedAt: Date | null;
   boundAt: Date | null;
+  listenedAt: Date | null;
   deletedAt: Date | null;
 }>;
 
@@ -113,6 +114,7 @@ function attachmentFromRow(row: AttachmentRow): Attachment {
     readyAt: row.ready_at,
     failedAt: row.failed_at,
     boundAt: row.bound_at,
+    listenedAt: row.listened_at,
     deletedAt: row.deleted_at
   });
 }
@@ -456,7 +458,9 @@ function createAttachmentRepository({ pool: base }: { pool: AttachmentPool }) {
       )
       UPDATE message_attachments AS attachment
       SET ${sql.ref(messageColumn)} = ${messageId}, attachment_order = candidates.attachment_order,
-          bound_at = current_timestamp, updated_at = current_timestamp
+          bound_at = current_timestamp, updated_at = current_timestamp,
+          -- A draft older than the column carries the migration's backfill; a new message is unlistened.
+          listened_at = NULL
       FROM candidates
       WHERE attachment.id = candidates.id
         AND (SELECT count(*) FROM candidates) = (SELECT count(*) FROM requested)
@@ -465,6 +469,19 @@ function createAttachmentRepository({ pool: base }: { pool: AttachmentPool }) {
       throw new DomainError('invalid_attachments', 400, 'One or more attachments cannot be bound');
     }
     return result.rows.map(attachmentFromRow).sort((left, right) => left.order - right.order);
+  }
+
+  /** Records the first listen; false when it was already recorded or the attachment is deleted. */
+  async function markListened(id: string, client?: Client): Promise<boolean> {
+    const marked = await on(client)
+      .updateTable('message_attachments')
+      .set({ listened_at: now })
+      .where('id', '=', id)
+      .where('listened_at', 'is', null)
+      .where('deleted_at', 'is', null)
+      .returning('id')
+      .executeTakeFirst();
+    return Boolean(marked);
   }
 
   async function listForMessage(
@@ -696,6 +713,7 @@ function createAttachmentRepository({ pool: base }: { pool: AttachmentPool }) {
     markCleanupDeleted,
     markFailed,
     markFileReady,
+    markListened,
     markReady,
     markUploaded,
     markUnavailable,
