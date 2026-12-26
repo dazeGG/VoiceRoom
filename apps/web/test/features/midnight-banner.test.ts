@@ -17,7 +17,13 @@ import { useMyHatsStore } from '@/entities/hats/my-hats.store';
 import MidnightBanner from '@/features/room/components/MidnightBanner.vue';
 import MidnightScene from '@/features/room/new-year/MidnightScene.vue';
 import NewYearTimer from '@/features/room/new-year/NewYearTimer.vue';
-import { GREETING_MS, HOLD_LIMIT_MS, MET_STORAGE_KEY, useMidnightStore } from '@/features/room/new-year/midnight.store';
+import {
+  GREETING_MS,
+  HOLD_LIMIT_MS,
+  MET_STORAGE_KEY,
+  VOLUME_STORAGE_KEY,
+  useMidnightStore
+} from '@/features/room/new-year/midnight.store';
 import { useMobileCallUiStore } from '@/features/room/mobile-call-ui.store';
 import { useRoomUiStore } from '@/features/room/room-ui.store';
 import { useAppearanceStore } from '@/shared/appearance/appearance.store';
@@ -28,12 +34,13 @@ import { participant } from '../fixtures/participant';
 import { authUser } from '../fixtures/users';
 
 const track = vi.hoisted(() => ({
-  plays: Array<{ from: number; signal: AbortSignal }>()
+  plays: Array<{ from: number; volume: () => number; signal: AbortSignal }>()
 }));
 vi.mock('@voiceroom/call/engine/media/cues', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   preloadNewYearTrack: () => {},
-  playNewYearTrack: (since: () => number, signal: AbortSignal) => track.plays.push({ from: since(), signal })
+  playNewYearTrack: (since: () => number, volume: () => number, signal: AbortSignal) =>
+    track.plays.push({ from: since(), volume, signal })
 }));
 
 const second = 1000;
@@ -55,6 +62,15 @@ beforeEach(() => {
     return Promise.resolve();
   });
   vi.stubGlobal('fetch', () => Promise.reject(new Error('offline')));
+  // The slider of the volume measures its thumb.
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+  );
   Object.assign(roomClientState, createInitialRoomState());
 });
 
@@ -677,4 +693,41 @@ test('a closed countdown stays silent at midnight', async () => {
   await pass(10 * second);
   expect(track.plays).toHaveLength(1);
   expect(track.plays[0]?.signal.aborted).toBe(true);
+});
+
+const slider = () => screen.queryByRole('slider', { name: 'Громкость поздравления' });
+
+test('the greeting has a volume of its own, which is kept, and a button that silences it and brings it back', async () => {
+  localStorage.setItem(VOLUME_STORAGE_KEY, '60');
+  join();
+  await mount({ at: before(5 * second) });
+  const loudness = () => track.plays[0]?.volume();
+  expect(loudness()).toBeCloseTo(0.6);
+  const thumb = slider();
+  if (!thumb) throw new Error('no slider');
+  await fireEvent.keyDown(thumb, { key: 'ArrowLeft', shiftKey: true });
+  expect(loudness()).toBeCloseTo(0.5);
+  expect(localStorage.getItem(VOLUME_STORAGE_KEY)).toBe('50');
+  await fireEvent.click(screen.getByRole('button', { name: 'Выключить звук поздравления' }));
+  expect(loudness()).toBe(0);
+  await fireEvent.click(screen.getByRole('button', { name: 'Включить звук поздравления' }));
+  expect(loudness()).toBeCloseTo(0.5);
+});
+
+test('the volume of the greeting is offered only while there is something to hear', async () => {
+  join();
+  await mount({ at: before(11 * second) });
+  expect(slider()).toBeNull();
+  await pass(second);
+  expect(slider()).toBeTruthy();
+  roomClientState.outputMuted = true;
+  await nextTick();
+  expect(slider()).toBeNull();
+  roomClientState.outputMuted = false;
+  await nextTick();
+  await pass(50 * second - 1);
+  expect(slider()).toBeTruthy();
+  await pass(1);
+  expect(slider()).toBeNull();
+  expect(scene()).toBeTruthy();
 });

@@ -317,7 +317,11 @@ test('the New Year track starts at the second it is now, once its file is there'
   const { cues, files } = await load();
   let sinceMidnight = -4;
   const control = new AbortController();
-  cues.playNewYearTrack(() => sinceMidnight, control.signal);
+  cues.playNewYearTrack(
+    () => sinceMidnight,
+    () => 1,
+    control.signal
+  );
   await settle();
   expect(created.buffers).toHaveLength(0);
   sinceMidnight = -3;
@@ -339,7 +343,11 @@ test('the New Year track is silent for the deafened and heard again with the sou
   cues.preloadNewYearTrack();
   await files.whenCueSettled('new-year');
   expect(bus.getSharedAudioContext().state).toBe('running');
-  cues.playNewYearTrack(() => 0, new AbortController().signal);
+  cues.playNewYearTrack(
+    () => 0,
+    () => 1,
+    new AbortController().signal
+  );
   await settle();
   const gain = created.buffers[0]?.connected[0];
   expect(gain?.gain.value).toBe(1);
@@ -349,6 +357,36 @@ test('the New Year track is silent for the deafened and heard again with the sou
   state.outputMuted = false;
   await settle();
   expect(gain?.gain.value).toBe(1);
+});
+
+test('the New Year track follows its own volume while it plays, and deafening still wins', async () => {
+  decode = async () => ({ duration: 18.5 });
+  const { cues, files } = await load();
+  const { state } = await import('@voiceroom/call/engine/core/room-runtime.store');
+  const { ref } = await import('vue');
+  const volume = ref(0.4);
+  cues.preloadNewYearTrack();
+  await files.whenCueSettled('new-year');
+  cues.playNewYearTrack(
+    () => 0,
+    () => volume.value,
+    new AbortController().signal
+  );
+  await settle();
+  const gain = created.buffers[0]?.connected[0];
+  expect(gain?.gain.value).toBeCloseTo(0.4);
+  volume.value = 0;
+  await settle();
+  expect(gain?.gain.value).toBe(0);
+  volume.value = 0.7;
+  await settle();
+  expect(gain?.gain.value).toBeCloseTo(0.7);
+  state.outputMuted = true;
+  await settle();
+  expect(gain?.gain.value).toBe(0);
+  state.outputMuted = false;
+  await settle();
+  expect(gain?.gain.value).toBeCloseTo(0.7);
 });
 
 test('the New Year track that is already over does not start, and the usual preload leaves it alone', async () => {
@@ -362,7 +400,11 @@ test('the New Year track that is already over does not start, and the usual prel
   files.preloadCueFiles(bus.getSharedAudioContext());
   await settle();
   expect(fetched.some((url) => url.includes('new-year'))).toBe(false);
-  cues.playNewYearTrack(() => 30, new AbortController().signal);
+  cues.playNewYearTrack(
+    () => 30,
+    () => 1,
+    new AbortController().signal
+  );
   await settle();
   expect(created.buffers).toHaveLength(0);
 });

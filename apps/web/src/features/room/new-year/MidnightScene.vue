@@ -9,6 +9,7 @@ import FireGoat from '@/shared/components/FireGoat.vue';
 import { GOAT_CUE_SECONDS } from '@/shared/season/goat-assets';
 import { t } from '@/shared/i18n';
 import MidnightHatCard from './MidnightHatCard.vue';
+import MidnightVolume from './MidnightVolume.vue';
 import { useMidnightStore } from './midnight.store';
 
 // The greeting over the place of the tiles: the goat, the people in a row, the words and the hat.
@@ -116,15 +117,17 @@ const sinceMidnight = () => midnight.videoOffset() - GOAT_CUE_SECONDS;
         </template>
       </div>
     </div>
-    <IconButton
-      class="midnight-scene__close"
-      :label="counting ? t('Закрыть отсчёт') : t('Закрыть поздравление')"
-      variant="filled"
-      :size="narrow ? 44 : 40"
-      :tooltip="false"
-      @click="midnight.collapse"
-    >
-      <X aria-hidden="true" />
-    </IconButton>
+    <div class="midnight-scene__controls">
+      <MidnightVolume :size="narrow ? 44 : 40" variant="filled" :vertical="narrow" />
+      <IconButton
+        :label="counting ? t('Закрыть отсчёт') : t('Закрыть поздравление')"
+        variant="filled"
+        :size="narrow ? 44 : 40"
+        :tooltip="false"
+        @click="midnight.collapse"
+      >
+        <X aria-hidden="true" />
+      </IconButton>
+    </div>
   </section>
 </template>

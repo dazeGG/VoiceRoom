@@ -51,6 +51,8 @@ interface RecordedPlayback {
   allowDeafened?: boolean;
   /** Seconds into the recording right now, negative while it is still to start; read once the file is there. */
   offset?: () => number;
+  /** A share of the usual loudness from 0 to 1, followed while the recording plays. */
+  volume?: (() => number) | undefined;
 }
 
 const TRACK_FADE_SECONDS = 0.5;
@@ -60,7 +62,7 @@ const TRACK_FADE_SECONDS = 0.5;
 function playBuffer(
   context: AudioContext,
   buffer: AudioBuffer,
-  { loop = false, signal, allowDeafened = false, offset }: RecordedPlayback
+  { loop = false, signal, allowDeafened = false, offset, volume }: RecordedPlayback
 ): void {
   const from = offset?.() ?? 0;
   if (signal?.aborted || from >= buffer.duration) return;
@@ -68,15 +70,16 @@ function playBuffer(
   const gain = context.createGain();
   source.buffer = buffer;
   source.loop = loop;
-  gain.gain.value = RECORDED_CUE_GAIN;
+  const loudness = () => RECORDED_CUE_GAIN * (volume?.() ?? 1);
+  gain.gain.value = loudness();
   source.connect(gain);
   gain.connect(getAudioBusInput(allowDeafened ? 'outputCue' : 'sfx'));
   const stopWatching =
     loop || offset
       ? watch(
-          isCuePlaybackSuppressed,
-          (suppressed) => {
-            gain.gain.value = suppressed ? 0 : RECORDED_CUE_GAIN;
+          () => (isCuePlaybackSuppressed() ? 0 : loudness()),
+          (value) => {
+            gain.gain.value = value;
           },
           { immediate: true }
         )
@@ -146,11 +149,13 @@ export function preloadNewYearTrack(): void {
 
 /** Seconds of the track before midnight: it starts with the countdown. */
 export const NEW_YEAR_TRACK_LEAD = 10;
+/** Seconds of the track after midnight, up to the last shot of the salute. */
+export const NEW_YEAR_TRACK_TAIL = 40;
 
 /** The countdown, midnight and the song after it in one recording, from the second it is now. */
-export function playNewYearTrack(sinceMidnight: () => number, signal: AbortSignal): void {
+export function playNewYearTrack(sinceMidnight: () => number, volume: () => number, signal: AbortSignal): void {
   const offset = () => sinceMidnight() + NEW_YEAR_TRACK_LEAD;
-  void playRecorded('new-year', () => {}, { signal, offset });
+  void playRecorded('new-year', () => {}, { signal, offset, volume });
 }
 
 /** Starts a loop once the context is running and the decoded buffer is available. */

@@ -312,12 +312,17 @@ body.screen-view--open .room-page__midnight {
   }
 }
 
-.midnight-scene__close {
+.midnight-scene__controls {
   position: absolute;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
   top: var(--space-16);
   right: var(--space-24);
 
+  // Beside the goat: a row would cover the words over it.
   @container (width < 30rem) {
+    flex-direction: column-reverse;
     top: var(--space-12);
     right: var(--space-16);
   }
@@ -331,6 +336,26 @@ body.screen-view--open .room-page__midnight {
 .midnight-card--scene {
   @container (width < 30rem) {
     width: 100%;
+  }
+}
+
+.midnight-volume {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.midnight-volume--vertical {
+  flex-direction: column-reverse;
+}
+
+.midnight-volume__slider {
+  width: 7rem;
+
+  .midnight-volume--vertical & {
+    width: auto;
+    height: 5.5rem;
   }
 }
 
@@ -412,6 +437,17 @@ body.screen-view--open .room-page__midnight {
 
   @include below($bp-phone) {
     font-size: 13px;
+  }
+}
+
+// A phone keeps its line for the words: the button is enough there.
+.midnight-strip__volume {
+  @include below($bp-phone) {
+    align-self: flex-start;
+
+    .midnight-volume__slider {
+      display: none;
+    }
   }
 }
 
