@@ -13,6 +13,7 @@ const props = withDefaults(defineProps<SliderProps>(), {
   disabled: false,
   showFill: true,
   variant: 'track',
+  size: 'md',
   ariaLabel: ''
 });
 
@@ -59,7 +60,14 @@ function handleUpdate(values: number[] | undefined): void {
 
 <template>
   <SliderRoot
-    :class="['vr-slider', { 'vr-slider--vertical': orientation === 'vertical', 'vr-slider--bare': variant === 'bare' }]"
+    :class="[
+      'vr-slider',
+      {
+        'vr-slider--vertical': orientation === 'vertical',
+        'vr-slider--bare': variant === 'bare',
+        'vr-slider--lg': size === 'lg'
+      }
+    ]"
     :orientation="orientation"
     :aria-disabled="disabled || undefined"
     :style="{ '--slider-fraction': fraction }"

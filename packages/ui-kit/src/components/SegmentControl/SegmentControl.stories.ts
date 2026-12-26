@@ -55,6 +55,7 @@ export const Small: Story = {
     ]
   }
 };
+export const Touch: Story = { args: { ...meta.args, size: 'lg', layout: 'equal' } };
 export const Tabs: Story = {
   args: {
     ariaLabel: 'Панель комнаты',

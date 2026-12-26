@@ -3,6 +3,8 @@ export type SliderProps = {
   max?: number;
   step?: number;
   orientation?: 'horizontal' | 'vertical';
+  /** `lg`: for fingers, a thumb of 24 in a hit zone of 44. */
+  size?: 'md' | 'lg';
   defaultValue?: number;
   snap?: boolean;
   snapThreshold?: number;

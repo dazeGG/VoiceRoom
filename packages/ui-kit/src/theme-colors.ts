@@ -221,6 +221,7 @@ export function themeVariables(seed: ThemeSeed): Record<`--${string}`, string> {
     '--vr-text-3': text(0.54),
     '--vr-text-muted': text(0.71),
     '--vr-accent': accent,
+    '--vr-accent-gradient-end': fromOklch(accentLch.l, Math.min(0.13, accentLch.c), accentLch.h + 50),
     '--vr-accent-hover': fromOklch(accentLch.l + 0.05, accentLch.c * 0.83, accentLch.h),
     '--vr-accent-ink': colors.ink,
     '--vr-accent-soft': withAlpha(accent, 0.09),

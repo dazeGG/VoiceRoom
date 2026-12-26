@@ -54,10 +54,19 @@ const emit = defineEmits<{ click: [event: MouseEvent] }>();
       <Spinner v-if="busy" :size="size === 'xs' || size === 'sm' || size === 'md' ? 16 : 20" aria-hidden="true" />
       <slot v-else name="icon" />
     </span>
-    <slot />
-    <!-- The space keeps the label and the note two words apart in the accessible name. -->
-    <template v-if="hint"
-      >{{ ' ' }}<span class="ui-button__hint">{{ hint }}</span></template
-    >
+    <span v-if="variant === 'gradient'" class="ui-button__label">
+      <slot />
+      <template v-if="hint"
+        >{{ ' ' }}<span class="ui-button__hint">{{ hint }}</span></template
+      >
+    </span>
+    <template v-else>
+      <slot />
+      <!-- The space keeps the label and the note two words apart in the accessible name. -->
+      <template v-if="hint"
+        >{{ ' ' }}<span class="ui-button__hint">{{ hint }}</span></template
+      >
+    </template>
+    <span v-if="$slots.trailing" class="ui-button__trailing"><slot name="trailing" /></span>
   </component>
 </template>

@@ -97,3 +97,12 @@ test('the bare variant draws only its background and still seeks by keyboard', a
   await userEvent.keyboard('{ArrowRight}');
   expect(onValueChange).toHaveBeenLastCalledWith(55);
 });
+
+test('the touch size steps like the default one', async () => {
+  const onValueChange = vi.fn();
+  render(Slider, { props: { modelValue: 16, min: 14, max: 22, size: 'lg', ariaLabel: 'Размер', onValueChange } });
+  const slider = await screen.findByRole('slider', { name: 'Размер' });
+  slider.focus();
+  await userEvent.keyboard('{End}');
+  expect(onValueChange).toHaveBeenLastCalledWith(22);
+});

@@ -21,6 +21,7 @@ const meta = {
           '- Use `plain` for a tertiary action with no background.',
           '- Use `soft` for a positive action that is not the main one («Добавить в друзья» (Add as friend)).',
           '- Use `highlight` for a secondary action with accent text and icon, a tinted fill and an animated border.',
+          '- Use `gradient` for a prominent action with a supporting note, such as the developer feedback shortcut.',
           '- Use `danger` to confirm something irreversible, in an AlertDialog.',
           '- Use `danger-ghost` for that same destructive action in lists.',
           '- Use `sm` in headers, cards and toasts.',
@@ -38,7 +39,18 @@ const meta = {
   argTypes: {
     variant: {
       control: 'select',
-      options: ['primary', 'ghost', 'outline', 'dashed', 'plain', 'soft', 'highlight', 'danger', 'danger-ghost']
+      options: [
+        'primary',
+        'ghost',
+        'outline',
+        'dashed',
+        'plain',
+        'soft',
+        'highlight',
+        'gradient',
+        'danger',
+        'danger-ghost'
+      ]
     },
     size: { control: 'inline-radio', options: ['sm', 'md', 'lg', 'xl'] }
   },
@@ -82,6 +94,15 @@ export const Highlight: Story = {
     setup: () => ({ args }),
     template:
       '<Button v-bind="args"><template #icon><StoryIcon name="message-square" /></template>Написать разработчику</Button>'
+  })
+};
+export const Gradient: Story = {
+  args: { variant: 'gradient', size: 'lg', hint: 'Question, idea, or bug' },
+  render: (args) => ({
+    components: { Button, StoryIcon },
+    setup: () => ({ args }),
+    template:
+      '<Button v-bind="args"><template #icon><StoryIcon name="message-square" /></template>Message the developer</Button>'
   })
 };
 export const Danger: Story = { args: { variant: 'danger' } };
