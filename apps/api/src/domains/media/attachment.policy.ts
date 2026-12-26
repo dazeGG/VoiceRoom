@@ -7,7 +7,7 @@ import {
   type AttachmentKind,
   type VoiceNote
 } from '@voiceroom/shared/contracts/media';
-import { isRecord } from '@voiceroom/shared/guards';
+import { isArray, isRecord } from '@voiceroom/shared/guards';
 
 // An attachment belongs to the account that uploaded it; only that account
 // changes it or sees it before it is attached to a message.
@@ -86,9 +86,9 @@ export function parseVoiceNote(value: unknown): VoiceNote | null {
   if (!isRecord(value)) return null;
   const { durationMs, peaks } = value;
   if (!isIntegerIn(durationMs, 1, VOICE_MAX_DURATION_MS)) return null;
-  if (!Array.isArray(peaks) || peaks.length < 1 || peaks.length > VOICE_MAX_PEAKS) return null;
+  if (!isArray(peaks) || peaks.length < 1 || peaks.length > VOICE_MAX_PEAKS) return null;
   if (!peaks.every((peak): peak is number => isIntegerIn(peak, 0, VOICE_PEAK_MAX))) return null;
-  return { durationMs, peaks };
+  return { durationMs, peaks: [...peaks] };
 }
 
 /** The stored voice description of an attachment, if it is a voice message. */

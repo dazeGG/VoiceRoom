@@ -390,7 +390,7 @@ test('voice messages, message search and conversation photos over the API', { sk
   });
 
   await t.test('search is rate limited per account', async () => {
-    let limited;
+    let limited: Awaited<ReturnType<typeof search>> | undefined;
     for (let attempt = 0; attempt < 45 && !limited; attempt += 1) {
       const response = await search({ q: 'привет' });
       if (response.statusCode === 429) limited = response;
