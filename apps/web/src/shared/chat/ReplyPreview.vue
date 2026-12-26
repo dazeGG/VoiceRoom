@@ -16,7 +16,10 @@ const props = withDefaults(
 const emit = defineEmits<{ jump: [messageId: string] }>();
 
 const author = computed(() => props.preview.author?.name || (props.preview.deleted ? '' : t('Сообщение')));
-const text = computed(() => (props.preview.deleted ? t('Сообщение недоступно') : props.preview.text || t('Вложение')));
+const text = computed(() => {
+  if (props.preview.deleted) return t('Сообщение недоступно');
+  return props.preview.text || (props.preview.voice ? t('Голосовое сообщение') : t('Вложение'));
+});
 
 function jump(): void {
   if (!props.interactive || props.preview.deleted) return;

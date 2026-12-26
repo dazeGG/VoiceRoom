@@ -5,12 +5,11 @@ import { iconStroke, iconXs } from '@voiceroom/ui-kit/icon-defaults';
 import { BellOff, Phone } from '@lucide/vue';
 import { computed } from 'vue';
 import type { ConversationSummary } from '@voiceroom/shared/contracts/messages';
-import { useFriendCallStore } from '@/features/friend-call/friend-call.store';
 import { badgeOf } from '@/shared/badges';
 import EmojiText from '@/shared/chat/EmojiText.vue';
-import { formatNumber, getLocale, t } from '@/shared/i18n';
+import { formatNumber, t } from '@/shared/i18n';
 import type { PresenceStatus } from '@/shared/presence';
-import { displayNameOf } from '@/shared/utils/display-name';
+import { useChatSummary } from '../../model/chat-summary';
 
 const { conversation, presence, muted, selected, inCall, manualUnread } = defineProps<{
   conversation: ConversationSummary;
@@ -21,42 +20,8 @@ const { conversation, presence, muted, selected, inCall, manualUnread } = define
   inCall: boolean;
 }>();
 const emit = defineEmits<{ open: []; menu: [event: MouseEvent | KeyboardEvent] }>();
-const calls = useFriendCallStore();
-const missedCount = computed(() => calls.missedForPeer(conversation.peer.id)?.count ?? 0);
-const missedLabel = computed(() => {
-  const locale = getLocale();
-  const category = new Intl.PluralRules(locale).select(missedCount.value);
-  const params = { count: formatNumber(missedCount.value) };
-  if (category === 'one') return t('{count} пропущенный звонок', params);
-  if (locale === 'ru' && category === 'few') return t('{count} пропущенных звонка', params);
-  return t('{count} пропущенных звонков', params);
-});
 const official = computed(() => isOfficialAccount(conversation.peer));
-const name = computed(() => displayNameOf(conversation.peer));
-const date = computed(() => new Date(conversation.lastMessage.at));
-const time = computed(() => {
-  const now = new Date();
-  const day = new Date(date.value.getFullYear(), date.value.getMonth(), date.value.getDate());
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const days = Math.round((today.getTime() - day.getTime()) / 86400000);
-  const options: Intl.DateTimeFormatOptions =
-    days === 0
-      ? { hour: '2-digit', minute: '2-digit' }
-      : days > 0 && days < 7
-        ? { weekday: 'short' }
-        : date.value.getFullYear() === now.getFullYear()
-          ? { day: 'numeric', month: 'short' }
-          : { day: 'numeric', month: 'short', year: 'numeric' };
-  return new Intl.DateTimeFormat(getLocale(), options).format(date.value);
-});
-const preview = computed(() => {
-  const { lastMessage } = conversation;
-  let text = lastMessage.preview;
-  if (lastMessage.fileName) text = t('Файл: {name}', { name: lastMessage.fileName });
-  else if (lastMessage.kind === 'call') text = t('Звонок');
-  else if (lastMessage.kind === 'attachment') text = t('Вложение');
-  return lastMessage.fromMe ? t('Вы: {p0}', { p0: text }) : text;
-});
+const { name, dateTime, time, preview, missedCount, missedLabel } = useChatSummary(() => conversation);
 
 // Public hook for user CSS. A muted chat still counts as unread.
 const vrState = computed(
@@ -120,7 +85,7 @@ const vrState = computed(
     </template>
     <template #meta>
       <span class="chat-row__activity">
-        <time class="chat-row__time" :datetime="date.toISOString()">{{ time }}</time>
+        <time class="chat-row__time" :datetime="dateTime">{{ time }}</time>
         <span class="chat-row__badges">
           <Badge v-if="missedCount > 0" tone="danger" :count="missedCount" :label="missedLabel" />
           <Badge

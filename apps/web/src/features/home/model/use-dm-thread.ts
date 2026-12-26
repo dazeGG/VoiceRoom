@@ -36,6 +36,15 @@ export function useDmThread(isOpen: (peerId: string) => boolean, onRead: () => v
   const hasMoreBefore = ref(false);
   const historyError = useLocalizedText();
   const profileOpen = ref(readStorage(PROFILE_OPEN_KEY) === 'true');
+  /** The message the thread was opened at; the view scrolls to it and calls `clearAnchor`. */
+  const anchorMessageId = ref<string | null>(null);
+  /**
+   * The shown window ends before the newest message. Live messages are left out until
+   * `showLatest`, so the thread never shows a gap or marks unseen messages read.
+   */
+  const detached = ref(false);
+  /** Messages of the peer left out since the window was opened. */
+  const arrivedAfter = ref(0);
 
   // Read receipts: what has been on screen is reported once it has rendered.
   // Only a mounted conversation has one; a hidden thread reports nothing.
@@ -47,7 +56,9 @@ export function useDmThread(isOpen: (peerId: string) => boolean, onRead: () => v
       return {
         ...page,
         onAccepted: () => {
-          if (isOpen(peerId)) applyContact(page.contact);
+          if (!isOpen(peerId)) return;
+          applyContact(page.contact);
+          if (request.mode === 'around') detached.value = page.pageInfo.hasMoreAfter;
         }
       };
     },
@@ -56,7 +67,13 @@ export function useDmThread(isOpen: (peerId: string) => boolean, onRead: () => v
       known.call && (!incoming.call || known.call.revision > incoming.call.revision)
         ? { ...incoming, call: known.call }
         : incoming,
-    cache: dmHistoryCache,
+    // A window around an old message is not the newest copy to keep for the next visit.
+    cache: {
+      read: (scope) => dmHistoryCache.read(scope),
+      write: (scope, items) => {
+        if (!detached.value) dmHistoryCache.write(scope, items);
+      }
+    },
     onChange: (state) => {
       messages.value = state.messages;
       loading.value = state.loading;
@@ -72,12 +89,24 @@ export function useDmThread(isOpen: (peerId: string) => boolean, onRead: () => v
     contact.value = next;
   }
 
-  /** Shows `peerId`'s thread, starting from the known profile. */
-  async function open(peerId: string, knownPeer: PublicUser | null): Promise<void> {
+  /** Shows `peerId`'s thread, starting from the known profile, at `messageId` or at the newest message. */
+  async function open(peerId: string, knownPeer: PublicUser | null, messageId?: string): Promise<void> {
     peer.value = knownPeer;
     contact.value = null;
-    await history.open(peerId);
-    if (isOpen(peerId)) noteLatestRendered();
+    anchorMessageId.value = messageId ?? null;
+    // `history.open` stores the window it leaves before its first await: reset after it.
+    const opened = history.open(peerId, messageId);
+    // Until the window is here, whether it reaches the newest message is unknown.
+    detached.value = Boolean(messageId);
+    arrivedAfter.value = 0;
+    await opened;
+    if (!isOpen(peerId)) return;
+    if (messageId && !detached.value && arrivedAfter.value) {
+      arrivedAfter.value = 0;
+      await resync(peerId).catch(() => {});
+      return;
+    }
+    noteLatestRendered();
   }
 
   /** Starts reporting what the conversation on screen shows; the returned function stops it. */
@@ -133,6 +162,7 @@ export function useDmThread(isOpen: (peerId: string) => boolean, onRead: () => v
 
   /** Converges the newest page with the server after events may have been missed. */
   async function resync(peerId: string): Promise<void> {
+    if (detached.value) return;
     const snapshot = history.beginSnapshot();
     try {
       const page = await fetchThreadPage(peerId, { mode: 'latest' });
@@ -173,6 +203,10 @@ export function useDmThread(isOpen: (peerId: string) => boolean, onRead: () => v
 
   /** Adds a message the open thread shows (sent here or arrived live). */
   function append(incoming: DirectMessage): void {
+    if (detached.value) {
+      if (incoming.senderId === peer.value?.id) arrivedAfter.value += 1;
+      return;
+    }
     // A link preview can arrive as an edit before the message itself is
     // delivered; the later, preview-less copy must not wipe it.
     const known = messages.value.find((existing) => existing.id === incoming.id);
@@ -184,7 +218,7 @@ export function useDmThread(isOpen: (peerId: string) => boolean, onRead: () => v
   }
 
   function replace(message: DirectMessage): void {
-    history.edit(message, true);
+    history.edit(message, !detached.value);
   }
 
   function remove(messageId: string): void {
@@ -208,6 +242,7 @@ export function useDmThread(isOpen: (peerId: string) => boolean, onRead: () => v
 
   /** A live message rendered; without its cursor, the thread resyncs to learn it. */
   async function noteRealtimeRendered(peerId: string, message: DirectMessage): Promise<void> {
+    if (detached.value) return;
     if (message.readCursor) {
       noteLatestRendered(message.readCursor);
       return;
@@ -249,11 +284,24 @@ export function useDmThread(isOpen: (peerId: string) => boolean, onRead: () => v
   const closeProfile = (): void => setProfileOpen(false);
 
   /** Stops loading the thread that was open (another one opens, or the lobby closes). */
+  const clearAnchor = (): void => {
+    anchorMessageId.value = null;
+  };
+
+  /** Leaves a window around an old message for the newest one. */
+  async function showLatest(): Promise<void> {
+    const current = peer.value;
+    if (current) await open(current.id, current);
+  }
+
   function close(): void {
+    anchorMessageId.value = null;
     readResync.cancel();
     readReconciliation?.dispose();
     readReconciliation = null;
     history.close();
+    detached.value = false;
+    arrivedAfter.value = 0;
   }
 
   function forget(peerId: string): void {
@@ -273,6 +321,11 @@ export function useDmThread(isOpen: (peerId: string) => boolean, onRead: () => v
     hasMoreBefore,
     historyError,
     profileOpen,
+    anchorMessageId,
+    hasMoreAfter: detached,
+    arrivedAfter,
+    clearAnchor,
+    showLatest,
     open,
     attachReader,
     resync,

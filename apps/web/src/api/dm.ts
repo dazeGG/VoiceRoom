@@ -5,8 +5,10 @@ import { NoContent } from '@voiceroom/shared/contracts/http';
 import {
   ConversationList,
   DirectHistoryPage,
+  DirectMediaPage,
   DirectMessageAnswer,
   DirectRead,
+  DirectSearchPage,
   EditDirectMessageBody,
   InviteAnswerBody,
   MessageDeleted,
@@ -72,13 +74,14 @@ export type DirectMessageHistoryPage = Omit<DirectHistoryPage, 'messages'> & { m
 // Opening a thread also clears its unread badge server-side.
 export async function fetchThreadPage(
   userId: string,
-  request: Omit<HistoryPageRequest, 'messageId'> = {}
+  request: HistoryPageRequest = {}
 ): Promise<DirectMessageHistoryPage> {
   const params = new URLSearchParams({
     mode: request.mode ?? 'latest',
     limit: String(request.limit ?? 50)
   });
   if (request.cursor) params.set('cursor', request.cursor);
+  if (request.messageId) params.set('messageId', request.messageId);
   const page = await api.get(`/api/dm/${encodeURIComponent(userId)}/history?${params}`, DirectHistoryPage, {
     signal: request.signal,
     fallback: t('Не удалось загрузить переписку')
@@ -144,7 +147,13 @@ export async function markThreadRead(userId: string, cursor?: string): Promise<n
 }
 
 export async function deleteDirectMessage(userId: string, messageId: string): Promise<MessageDeleted> {
-  return api.delete(`/api/dm/${encodeURIComponent(userId)}/messages/${encodeURIComponent(messageId)}`, MessageDeleted);
+  return api.delete(
+    `/api/dm/${encodeURIComponent(userId)}/messages/${encodeURIComponent(messageId)}`,
+    MessageDeleted,
+    undefined,
+    // A deletion that waited for its undo goes out as the page closes.
+    { keepalive: true }
+  );
 }
 
 export async function editDirectMessage(userId: string, messageId: string, text: string): Promise<DirectMessage> {
@@ -169,4 +178,27 @@ export async function respondRoomInvite(
     { bodySchema: InviteAnswerBody }
   );
   return directMessageFromView(payload.message);
+}
+
+/** Searches the account's direct messages, newest first; `peerId` keeps it to one conversation. */
+export async function searchDirectMessages(
+  query: string,
+  { peerId, cursor, signal }: { peerId?: string | undefined; cursor?: string | undefined; signal?: AbortSignal } = {}
+): Promise<DirectSearchPage> {
+  const params = new URLSearchParams({ q: query });
+  if (peerId) params.set('peerId', peerId);
+  if (cursor) params.set('cursor', cursor);
+  return api.get(`/api/dm/search?${params}`, DirectSearchPage, { signal, fallback: t('Не удалось выполнить поиск') });
+}
+
+/** A conversation's photos, newest message first. */
+export async function fetchDirectMedia(
+  userId: string,
+  { cursor, signal }: { cursor?: string | undefined; signal?: AbortSignal } = {}
+): Promise<DirectMediaPage> {
+  const query = cursor ? `?${new URLSearchParams({ cursor })}` : '';
+  return api.get(`/api/dm/${encodeURIComponent(userId)}/media${query}`, DirectMediaPage, {
+    signal,
+    fallback: t('Не удалось загрузить фото')
+  });
 }

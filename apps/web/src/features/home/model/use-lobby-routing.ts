@@ -49,8 +49,14 @@ function restoreLobbyDocumentState(): void {
 /**
  * `lobby` and `rooms` are what the routing needs of the lobby store and the room list; `router` is
  * the app's router (the address changes go through it as shallow entries, shallow-routing.ts).
+ * On a `phone` the screens' history entries belong to use-phone-history.ts.
  */
-export function useLobbyRouting(lobby: RoutingLobby, rooms: RoutingRooms, router: Router = useRouter()) {
+export function useLobbyRouting(
+  lobby: RoutingLobby,
+  rooms: RoutingRooms,
+  router: Router = useRouter(),
+  phone: () => boolean = () => false
+) {
   const navigation = useRoomNavigationStore();
   const voiceSession = useVoiceSessionStore();
   const calls = useFriendCallStore();
@@ -98,13 +104,25 @@ export function useLobbyRouting(lobby: RoutingLobby, rooms: RoutingRooms, router
     const initialDmId = initialParams.get('dm');
     let clearingInitialDm = false;
     if (!initialRoomId && initialDmId) {
-      if (!calls.voice) {
+      if (!calls.voice && phone() && router.options.history.state.back === APP_HOME) {
+        // Reloaded in a conversation: its entry already stands above the list's.
+        void lobby.openDm(initialDmId);
+      } else if (!calls.voice && phone()) {
+        // The list's entry first: the conversation then gets one of its own above it.
+        clearingInitialDm = true;
+        void shallowReplace(router, APP_HOME).finally(() => {
+          clearingInitialDm = false;
+          void lobby.openDm(initialDmId);
+        });
+      } else if (!calls.voice) {
         clearingInitialDm = true;
         void shallowReplace(router, APP_HOME).finally(() => {
           clearingInitialDm = false;
         });
+        void lobby.openDm(initialDmId);
+      } else {
+        void lobby.openDm(initialDmId);
       }
-      void lobby.openDm(initialDmId);
     }
     // A mention link — from the bell or from a push — lands here rather than on
     // /r/:roomId, so it previews the room and never joins voice.
@@ -119,8 +137,9 @@ export function useLobbyRouting(lobby: RoutingLobby, rooms: RoutingRooms, router
       if (
         !failure &&
         typeof to.query.dm === 'string' &&
-        to.query.dm !== from.query.dm &&
-        (lobby.view !== 'dm' || lobby.selectedFriendId !== to.query.dm)
+        ((to.query.dm !== from.query.dm && (lobby.view !== 'dm' || lobby.selectedFriendId !== to.query.dm)) ||
+          // Back from a room to the conversation it was entered from.
+          (phone() && lobby.mode !== 'friends'))
       ) {
         void lobby.openDm(to.query.dm);
       } else if (
@@ -303,6 +322,7 @@ export function useLobbyRouting(lobby: RoutingLobby, rooms: RoutingRooms, router
   };
 
   function browseFromLinkedDm(peerId?: string): void {
+    if (phone()) return;
     const dm = router.currentRoute.value.query.dm;
     if (typeof dm !== 'string' || dm === peerId) return;
     const target = peerId ? dmPath(peerId) : APP_HOME;

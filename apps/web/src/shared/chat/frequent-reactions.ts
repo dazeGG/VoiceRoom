@@ -14,6 +14,13 @@ export const DEFAULT_FREQUENT_REACTIONS = ['👍', '❤️', '😂'] as const;
 
 const memory = new Map<string, FrequentReaction[]>();
 
+const PHONE_REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '🙏'] as const;
+
+/** A phone's menu has room for six: the frequent ones first, filled up with the usual. */
+export function phoneQuickReactions(frequent: readonly string[]): string[] {
+  return [...new Set([...frequent, ...PHONE_REACTIONS])].slice(0, 6);
+}
+
 export function frequentReactionKey(namespace: string, userId: string): string {
   return `${namespace}:${userId}`;
 }

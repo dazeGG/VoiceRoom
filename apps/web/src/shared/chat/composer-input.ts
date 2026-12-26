@@ -4,6 +4,10 @@
 import { t } from '@/shared/i18n';
 import { filesFromClipboard, type AttachmentComposeStore } from './attachment-compose';
 
+export function entersNewLine(): boolean {
+  return window.matchMedia?.('(pointer: coarse)').matches ?? false;
+}
+
 /** Enter sends (Shift+Enter breaks the line); ArrowUp in an empty field edits the last own message, like Discord. */
 export function sendOrEditLast(
   event: KeyboardEvent,
@@ -12,7 +16,8 @@ export function sendOrEditLast(
   // Safari may end composition before the confirming Enter keydown.
   // eslint-disable-next-line @typescript-eslint/no-deprecated -- IME compatibility: MDN keydown recommends keyCode 229.
   if (event.isComposing || event.keyCode === 229) return;
-  if (event.key === 'Enter' && !event.shiftKey) {
+  // On a touch keyboard Enter breaks the line; the send button sends.
+  if (event.key === 'Enter' && !event.shiftKey && !entersNewLine()) {
     event.preventDefault();
     composer.send();
     return;

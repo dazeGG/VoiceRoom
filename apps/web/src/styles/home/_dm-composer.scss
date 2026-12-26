@@ -67,3 +67,12 @@
   font-size: 12px;
   text-align: center;
 }
+
+// Portrait phones share their layout with the room composer (chat/_phone-composer.scss).
+.dm-composer.phone-composer {
+  padding: 0;
+
+  .dm-composer__send {
+    margin: 0 0 0 var(--space-4);
+  }
+}

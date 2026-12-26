@@ -19,27 +19,21 @@ import { useMyHatsStore } from '@/entities/hats/my-hats.store';
 import { t } from '@/shared/i18n';
 import { Bell, LayoutDashboard, Settings } from '@lucide/vue';
 import { isLocalSpeaking } from '@voiceroom/call/engine';
-import { computed, ref } from 'vue';
+
 import type { AuthUser } from '@/api/auth';
 import EmojiText from '@/shared/chat/EmojiText.vue';
 import BetaMark from '@/shared/components/BetaMark.vue';
 import { useAppearanceStore } from '@/shared/appearance/appearance.store';
-import { useNotificationPreferencesStore } from '@/shared/notifications/preferences.store';
-import { normalizePresenceStatus, type PresenceStatus } from '@/shared/presence';
-import { displayNameOf } from '@/shared/utils/display-name';
 import type { ActiveVoice } from '../../model/active-voice';
 import type { FriendMenuTarget } from '../../model/friend-menu';
-import { useLobby } from '../../model/lobby-context';
+import { useSelfStatus } from '../../model/use-self-status';
 import SidebarDownload from '../SidebarDownload.vue';
 import ChatContextMenu from './ChatContextMenu.vue';
 import ChatNavigation from './ChatNavigation.vue';
 import VoiceCallWidget from './VoiceCallWidget.vue';
 import SidebarPromo from './SidebarPromo.vue';
 
-const lobby = useLobby();
 const appearance = useAppearanceStore();
-const preferences = useNotificationPreferencesStore();
-const { notificationPreferences } = preferences;
 const myHats = useMyHatsStore();
 const hatSection = useHatSectionStore();
 const chatMenu = defineModel<FriendMenuTarget | null>('chatMenu', { required: true });
@@ -69,30 +63,10 @@ const emit = defineEmits<{
   toast: [message: string];
 }>();
 
-const selfName = computed(() => displayNameOf(props.user));
-const selfPresence = computed(() =>
-  normalizePresenceStatus(
-    notificationPreferences.presenceStatus,
-    notificationPreferences.doNotDisturb ? 'dnd' : 'online'
-  )
+const { selfName, selfPresence, statusOptions, statusSaving, selectStatus } = useSelfStatus(
+  () => props.user,
+  (message) => emit('toast', message)
 );
-const statusOptions = computed<ReadonlyArray<{ value: PresenceStatus; label: string; note?: string | undefined }>>(
-  () => [
-    { value: 'online', label: t('В сети') },
-    {
-      value: 'away',
-      label: t('Отошёл'),
-      note: lobby.automaticPresenceIdleAvailable ? t('Автоматически после 5 минут бездействия') : undefined
-    },
-    {
-      value: 'dnd',
-      label: t('Не беспокоить'),
-      note: t('Уведомления и звуковые сигналы будут отключены')
-    },
-    { value: 'offline', label: t('Не в сети') }
-  ]
-);
-const statusSaving = ref<PresenceStatus | null>(null);
 
 function countLabel(count: number): string | number {
   return count > 99 ? '99+' : count;
@@ -100,24 +74,6 @@ function countLabel(count: number): string | number {
 
 function openAdmin(): void {
   window.open(props.adminUrl ?? '', '_blank', 'noopener');
-}
-
-async function selectStatus(value: string | undefined, close: () => void): Promise<void> {
-  const status = statusOptions.value.find((option) => option.value === value)?.value;
-  if (!status || statusSaving.value) return;
-  if (status === selfPresence.value && !notificationPreferences.presenceStatusAutomatic) {
-    close();
-    return;
-  }
-  statusSaving.value = status;
-  try {
-    await preferences.updatePresenceStatus(status);
-    close();
-  } catch {
-    emit('toast', t('Не удалось изменить статус'));
-  } finally {
-    statusSaving.value = null;
-  }
 }
 </script>
 

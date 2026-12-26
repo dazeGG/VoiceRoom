@@ -170,3 +170,24 @@ button.room-chat-group__author {
 :where(.room-chat-group .message-bubble__body) > * {
   max-width: 100%;
 }
+
+// Phone: bubbles, the face of anyone else beside the last one and their name inside the first.
+.room-chat-group--phone {
+  align-items: flex-end;
+
+  .room-chat-group__main {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .message-bubble + .message-bubble {
+    margin-top: 0;
+  }
+
+  .room-chat-group__author {
+    display: flex;
+    color: var(--vr-accent);
+    font-size: 0.8125rem;
+  }
+}

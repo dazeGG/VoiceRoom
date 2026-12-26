@@ -148,8 +148,8 @@ export function useAccountPrompts(options: {
     void refreshRecoveryCodesReminder();
   }
 
-  const openSettings = (): void => {
-    settingsTab.value = 'profile';
+  const openSettings = (tab: SettingsTab = 'profile'): void => {
+    settingsTab.value = tab;
     settingsOpen.value = true;
   };
 

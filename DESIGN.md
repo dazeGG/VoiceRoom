@@ -153,7 +153,9 @@ The height decides the rest:
 
 - Every control is keyboard-operable with visible focus (see "Depth, motion and states"). Labels and descriptions stay attached to their controls (`aria-describedby` for hints and errors).
 - Text meets 4.5:1 on its surface (3:1 for 24px+ text, control borders, focus rings and icons); the known `--vr-danger` exception is documented under Colour.
-- Desktop first, with responsive wrapping for action rows. A rail may wrap but keeps its internal height. The two-column sound device rail collapses to one column on narrow settings surfaces. On phones a dialog is full screen.
+- Desktop first, with responsive wrapping for action rows. A rail may wrap but keeps its internal height. The two-column sound device rail collapses to one column on narrow settings surfaces. On phones a dialog is full screen; a short choice or an action list is a bottom sheet (`Dialog layout="sheet"`, `ContextMenu presentation="sheet"`), never a centred card or a popover at the finger.
+- Phone navigation between top-level sections is the bottom tab bar (`BottomNav`).
+- A gesture (long press, double tap, swipe, drag to close) is a shortcut: the same action is always available from a button or a menu.
 
 ## Components
 

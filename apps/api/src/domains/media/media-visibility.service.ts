@@ -2,12 +2,31 @@ import type { Readable } from 'node:stream';
 import { DomainError } from '../../platform/http/domain-error.ts';
 import type { Attachment, AttachmentRepository } from './attachment.repository.ts';
 import type { MediaStorage } from './storage.ts';
-import { attachmentFileName, attachmentKind, DOWNLOAD_MIME_TYPE, ownsAttachment } from './attachment.policy.ts';
+import {
+  attachmentFileName,
+  attachmentKind,
+  attachmentVoice,
+  DOWNLOAD_MIME_TYPE,
+  ownsAttachment,
+  parseByteRange,
+  voiceFileName,
+  voiceMimeType,
+  type ByteRange
+} from './attachment.policy.ts';
 
 type AttachmentCheck = (input: { attachment: Attachment; viewerId: string }) => unknown;
 
-/** An image variant or a stored download. */
+/** An image variant, a playable voice message or a stored download. */
 export type OpenedMedia =
+  | Readonly<{
+      /** The whole recording's size; the stream holds only `range` of it. */
+      bytes: number;
+      extension: 'audio';
+      mimeType: string;
+      fileName: string;
+      range: ByteRange | 'unsatisfiable' | null;
+      stream: Readable;
+    }>
   | Readonly<{ bytes: number; extension: 'webp'; mimeType: 'image/webp'; stream: Readable }>
   | Readonly<{
       bytes: number;
@@ -33,8 +52,22 @@ function fileDisposition(name: string): string {
   return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
 }
 
-/** Images can show inline. Files always download. */
+/** Images and voice messages can show inline. Other files always download. */
 export function openedMediaHeaders(opened: OpenedMedia, download: boolean): Record<string, string> {
+  if (opened.extension === 'audio') {
+    const { bytes, range } = opened;
+    const slice = range && range !== 'unsatisfiable' ? range : null;
+    return {
+      'Accept-Ranges': 'bytes',
+      'Content-Disposition': `${download ? 'attachment' : 'inline'}; filename="${opened.fileName}"`,
+      'Content-Length': String(range === 'unsatisfiable' ? 0 : slice ? slice.end - slice.start + 1 : bytes),
+      ...(slice && { 'Content-Range': `bytes ${slice.start}-${slice.end}/${bytes}` }),
+      ...(range === 'unsatisfiable' && { 'Content-Range': `bytes */${bytes}` }),
+      'Content-Type': opened.mimeType,
+      'Content-Security-Policy': "sandbox; default-src 'none'",
+      'X-Content-Type-Options': 'nosniff'
+    };
+  }
   if (opened.extension !== 'webp') {
     return {
       'Content-Disposition':
@@ -94,11 +127,14 @@ function createMediaVisibilityService({
   async function open({
     attachmentId,
     variant,
-    viewerId
+    viewerId,
+    range
   }: {
     attachmentId: string;
     variant: unknown;
     viewerId: string;
+    /** The request's Range header; only a voice message answers it. */
+    range?: string | undefined;
   }): Promise<OpenedMedia> {
     if (variant !== 'preview' && variant !== 'processed' && variant !== 'file') throw notFound();
     const visible = await attachments.findById(attachmentId);
@@ -109,10 +145,28 @@ function createMediaVisibilityService({
     const isFile = kind !== 'image';
     const fileName = attachmentFileName(visible);
     if (isFile !== (variant === 'file') || (isFile && !fileName)) throw notFound();
-    const opened = await files.openRead(visible.id, isFile ? 'original' : variant).catch(() => {
-      onAuthorizationInvariantFailure();
-      throw notFound();
-    });
+    const read = (slice?: ByteRange) =>
+      files.openRead(visible.id, isFile ? 'original' : variant, slice).catch(() => {
+        onAuthorizationInvariantFailure();
+        throw notFound();
+      });
+    let opened = await read();
+    const voiceType = kind === 'file' && attachmentVoice(visible) ? voiceMimeType(visible.mimeType) : null;
+    if (voiceType) {
+      const slice = parseByteRange(range, opened.bytes);
+      if (slice && slice !== 'unsatisfiable') {
+        opened.stream.destroy();
+        opened = await read(slice);
+      }
+      return Object.freeze({
+        bytes: opened.bytes,
+        extension: 'audio',
+        mimeType: voiceType,
+        fileName: voiceFileName(voiceType),
+        range: slice,
+        stream: opened.stream
+      });
+    }
     if (kind === 'file' && fileName) {
       return Object.freeze({
         bytes: opened.bytes,

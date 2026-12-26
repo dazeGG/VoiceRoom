@@ -4,7 +4,7 @@ import { IconButton } from '@voiceroom/ui-kit/components';
 // reply target. Sending itself belongs to the panel, which owns the messages.
 import { t } from '@/shared/i18n';
 import { onBeforeUnmount, onMounted, ref, nextTick, useId } from 'vue';
-import { ArrowUp } from '@lucide/vue';
+import { ArrowUp, Keyboard, Smile } from '@lucide/vue';
 import type { MembershipMember } from '@voiceroom/shared/contracts/membership';
 import {
   contentFromPlainText,
@@ -15,11 +15,15 @@ import type { ChatMessage } from '@/api/rooms';
 import { getAppRealtime } from '@/api/realtime';
 import { useRoomMembershipStore } from '@/entities/room/room-membership.store';
 import { useSessionStore } from '@/features/auth/session.store';
+import ComposerEmojiPanel from '@/shared/chat/ComposerEmojiPanel.vue';
+import { useComposerEmojiPanel } from '@/shared/chat/use-composer-emoji-panel';
+import { keyboardPanelHeight, useVisualViewport } from '@/shared/chat/use-visual-viewport';
+import { usePortraitCallLayout } from '../mobile-call-layout';
 import AttachmentComposer from '@/shared/chat/AttachmentComposer.vue';
 import AttachmentUploadControl from '@/shared/chat/AttachmentUploadControl.vue';
 import type { AttachmentComposeStore } from '@/shared/chat/attachment-compose';
 import type { ChatDraft } from '@/shared/chat/use-chat-draft';
-import { pasteAttachments, sendOrEditLast } from '@/shared/chat/composer-input';
+import { entersNewLine, pasteAttachments, sendOrEditLast } from '@/shared/chat/composer-input';
 import type { ComposerHandle } from '@/shared/chat/composer-handle';
 import ComposerEmojiPicker from '@/shared/chat/ComposerEmojiPicker.vue';
 import EmojiComposer from '@/shared/chat/EmojiComposer.vue';
@@ -53,6 +57,9 @@ const membership = useRoomMembershipStore();
 const input = ref<ComposerHandle | null>(null);
 const { text, mentions } = props.draft;
 const mentionListId = useId();
+const portrait = usePortraitCallLayout();
+const emoji = useComposerEmojiPanel(input);
+useVisualViewport(() => portrait.value);
 
 const typingNotifier = createTypingNotifier((activity) => {
   if (props.roomId) getAppRealtime().send('room.chat.typing', { roomId: props.roomId, activity });
@@ -131,7 +138,8 @@ async function submit(event?: SubmitEvent): Promise<void> {
   if (withMedia) props.media?.clearBound();
   typingNotifier.reset();
   await nextTick();
-  focus();
+  // A phone keeps the keyboard as it was: the send button never takes focus.
+  if (!portrait.value) focus();
 }
 
 function onKeydown(event: KeyboardEvent): void {
@@ -162,7 +170,13 @@ const onPaste = (event: ClipboardEvent): Promise<void> =>
 </script>
 
 <template>
-  <form class="room-chat-composer" data-vr-part="composer" @submit="submit" @paste="onPaste">
+  <form
+    class="room-chat-composer"
+    :class="{ 'phone-composer': portrait }"
+    data-vr-part="composer"
+    @submit="submit"
+    @paste="onPaste"
+  >
     <div class="room-chat-composer__row attachment-compose">
       <ReplyTargetBar
         v-if="replyTarget"
@@ -172,6 +186,7 @@ const onPaste = (event: ClipboardEvent): Promise<void> =>
           author: { id: replyTarget.authorUserId || replyTarget.peerId, name: replyTarget.name },
           text: replyTarget.text
         }"
+        :portrait="portrait"
         :on-jump="(messageId: string) => emit('jump', messageId)"
         @cancel="replyTarget = null"
       />
@@ -180,32 +195,50 @@ const onPaste = (event: ClipboardEvent): Promise<void> =>
         <AttachmentUploadControl
           v-if="media"
           :store="media"
+          :portrait="portrait"
           @error="(message: string) => emit('toast', message, { variant: 'error' })"
         />
-        <EmojiComposer
-          ref="input"
-          v-model="text"
-          class="room-chat-composer__input"
-          data-vr-part="composer-input"
-          :maxlength="MAX_ROOM_MESSAGE_LENGTH"
-          markdown
-          :aria-controls="mentions.isOpen ? mentionListId : undefined"
-          :aria-autocomplete="mentions.isOpen ? 'list' : undefined"
-          :aria-activedescendant="
-            mentions.isOpen && mentions.candidates[mentions.activeIndex]
-              ? mentionListId + '-' + mentions.candidates[mentions.activeIndex]?.userId
-              : undefined
-          "
-          :placeholder="t('Написать в комнату…')"
-          @keydown="onKeydown"
-          @input="onInput"
-          @compositionstart="mentions.setComposing(true)"
-          @compositionend="
-            mentions.setComposing(false);
-            void updateMentionCandidates();
-          "
-        />
+        <div class="phone-composer__field">
+          <EmojiComposer
+            ref="input"
+            v-model="text"
+            class="room-chat-composer__input"
+            data-vr-part="composer-input"
+            :maxlength="MAX_ROOM_MESSAGE_LENGTH"
+            markdown
+            :aria-controls="mentions.isOpen ? mentionListId : undefined"
+            :aria-autocomplete="mentions.isOpen ? 'list' : undefined"
+            :aria-activedescendant="
+              mentions.isOpen && mentions.candidates[mentions.activeIndex]
+                ? mentionListId + '-' + mentions.candidates[mentions.activeIndex]?.userId
+                : undefined
+            "
+            :placeholder="portrait ? t('Сообщение') : t('Написать в комнату…')"
+            :aria-label="portrait ? t('Сообщение в комнату') : undefined"
+            :enterkeyhint="entersNewLine() ? 'enter' : 'send'"
+            @focus="emoji.close()"
+            @keydown="onKeydown"
+            @input="onInput"
+            @compositionstart="mentions.setComposing(true)"
+            @compositionend="
+              mentions.setComposing(false);
+              void updateMentionCandidates();
+            "
+          />
+          <IconButton
+            v-if="portrait"
+            pill
+            :label="emoji.open.value ? t('Клавиатура') : t('Эмодзи')"
+            :size="44"
+            :aria-pressed="emoji.open.value"
+            @click="emoji.toggle(keyboardPanelHeight())"
+          >
+            <Keyboard v-if="emoji.open.value" aria-hidden="true" />
+            <Smile v-else aria-hidden="true" />
+          </IconButton>
+        </div>
         <ComposerEmojiPicker
+          v-if="!portrait"
           :user-id="session.user?.id ?? ''"
           @pick="(emoji: string) => input?.insertText(emoji)"
           @browse="typingNotifier.notify('emoji')"
@@ -214,14 +247,23 @@ const onPaste = (event: ClipboardEvent): Promise<void> =>
           class="room-chat-composer__send"
           data-vr-part="composer-send"
           type="submit"
+          :pill="portrait"
           :label="t('Отправить')"
           :disabled="media?.busy || !(text.trim() || media?.canSend)"
-          :size="32"
+          :size="portrait ? 44 : 32"
           variant="primary"
+          @mousedown.prevent
         >
           <ArrowUp aria-hidden="true" />
         </IconButton>
       </div>
+      <ComposerEmojiPanel
+        v-if="portrait && emoji.open.value"
+        :user-id="session.user?.id ?? ''"
+        :height="emoji.height.value"
+        @pick="emoji.insert"
+        @browse="typingNotifier.notify('emoji')"
+      />
     </div>
     <MentionAutocomplete
       v-if="mentions.isOpen"

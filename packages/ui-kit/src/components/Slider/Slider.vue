@@ -12,6 +12,7 @@ const props = withDefaults(defineProps<SliderProps>(), {
   snapThreshold: 0,
   disabled: false,
   showFill: true,
+  variant: 'track',
   ariaLabel: ''
 });
 
@@ -58,7 +59,7 @@ function handleUpdate(values: number[] | undefined): void {
 
 <template>
   <SliderRoot
-    :class="['vr-slider', { 'vr-slider--vertical': orientation === 'vertical' }]"
+    :class="['vr-slider', { 'vr-slider--vertical': orientation === 'vertical', 'vr-slider--bare': variant === 'bare' }]"
     :orientation="orientation"
     :aria-disabled="disabled || undefined"
     :style="{ '--slider-fraction': fraction }"
@@ -77,7 +78,7 @@ function handleUpdate(values: number[] | undefined): void {
       <SliderTrack class="vr-slider__track" aria-hidden="true">
         <slot name="background" />
         <span v-if="showFill" class="vr-slider__fill"></span>
-        <span class="vr-slider__thumb"></span>
+        <span v-if="variant === 'track'" class="vr-slider__thumb"></span>
       </SliderTrack>
       <SliderThumb
         class="vr-slider__input"

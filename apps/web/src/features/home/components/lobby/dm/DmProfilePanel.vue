@@ -2,7 +2,7 @@
 import { Avatar, Button, Disclosure, IconButton, ListItem } from '@voiceroom/ui-kit/components';
 import { getAvatarColor } from '@voiceroom/ui-kit/avatar-colors';
 import { iconMd } from '@voiceroom/ui-kit/icon-defaults';
-import { Ban, Bell, BellOff, Flag, Phone, Trash2, UserMinus, UserPlus, X } from '@lucide/vue';
+import { Ban, Bell, BellOff, Flag, Phone, Search, Trash2, UserMinus, UserPlus, X } from '@lucide/vue';
 import { computed, onMounted, ref } from 'vue';
 import type { PairSummary } from '@voiceroom/shared/contracts/social';
 import { fetchPairSummary, type PublicUser } from '@/api/friends';
@@ -19,11 +19,23 @@ import { displayNameOf } from '@/shared/utils/display-name';
 import { useLobby } from '../../../model/lobby-context';
 import BlockContactDialog from '../BlockContactDialog.vue';
 import DeleteConversationDialog from '../DeleteConversationDialog.vue';
+import DmProfilePhotos from './DmProfilePhotos.vue';
 
 // A person's profile beside your chat with them: who they are, the call and notification switches,
 // what the two of you share, and the actions that end the contact at the very bottom.
-const { peer, online, isFriend } = defineProps<{ peer: PublicUser; online: boolean; isFriend: boolean }>();
-const emit = defineEmits<{ close: []; toast: [message: string] }>();
+// On a phone it is a sheet: the actions in a row, then the chat's photos.
+const { peer, online, isFriend, sheet } = defineProps<{
+  peer: PublicUser;
+  online: boolean;
+  isFriend: boolean;
+  sheet: boolean;
+}>();
+const emit = defineEmits<{
+  close: [];
+  toast: [message: string];
+  search: [];
+  openMessage: [messageId: string];
+}>();
 
 const lobby = useLobby();
 const log = createLogger('dm-profile');
@@ -131,9 +143,19 @@ function addFriend(): void {
 </script>
 
 <template>
-  <aside class="dm-profile" :aria-label="t('Профиль {name}', { name: displayNameOf(peer) })">
+  <aside
+    class="dm-profile"
+    :class="{ 'dm-profile--sheet': sheet }"
+    :aria-label="t('Профиль {name}', { name: displayNameOf(peer) })"
+  >
     <div class="dm-profile__cover" :style="{ '--profile-cover-accent': coverColor }">
-      <IconButton class="dm-profile__close" :label="t('Закрыть')" :size="32" @click="emit('close')">
+      <IconButton
+        class="dm-profile__close"
+        :label="t('Закрыть')"
+        :tooltip="!sheet"
+        :size="sheet ? 44 : 32"
+        @click="emit('close')"
+      >
         <X aria-hidden="true" />
       </IconButton>
     </div>
@@ -147,14 +169,45 @@ function addFriend(): void {
             :background="peer.avatarAccent || undefined"
             :hat="cardHat(peer)"
             :hat-motion="isNewYearSeason() ? 'loop' : 'still'"
-            :size="80"
+            :size="sheet ? 88 : 80"
           />
         </span>
         <div class="dm-profile__name"><EmojiText :text="displayNameOf(peer)" /></div>
         <div class="dm-profile__handle">@{{ peer.login }}</div>
       </div>
 
-      <div class="dm-profile__actions">
+      <div v-if="sheet" class="dm-profile__quick">
+        <Button
+          v-if="call.visible"
+          variant="outline"
+          layout="tile"
+          fill
+          :hint="call.description"
+          :disabled="call.disabled"
+          @click="void call.open()"
+        >
+          <template #icon><CallEntryIcon :mode="call.mode" /></template>
+          {{ call.label }}
+        </Button>
+        <Button variant="outline" layout="tile" fill :disabled="muteSaving" :aria-pressed="muted" @click="toggleMute">
+          <template #icon>
+            <BellOff v-if="muted" v-bind="iconMd" aria-hidden="true" />
+            <Bell v-else v-bind="iconMd" aria-hidden="true" />
+          </template>
+          {{ t('Без звука') }}
+        </Button>
+        <Button variant="outline" layout="tile" fill @click="emit('search')">
+          <template #icon><Search v-bind="iconMd" aria-hidden="true" /></template>
+          {{ t('Найти') }}
+        </Button>
+      </div>
+      <Button v-if="sheet && !isFriend" variant="ghost" layout="start" fill @click="addFriend">
+        <template #icon><UserPlus v-bind="iconMd" aria-hidden="true" /></template>
+        {{ t('Добавить в друзья') }}
+      </Button>
+      <DmProfilePhotos v-if="sheet" :peer-id="peer.id" @open="(messageId: string) => emit('openMessage', messageId)" />
+
+      <div v-if="!sheet" class="dm-profile__actions">
         <template v-if="call.visible">
           <!-- A 1:1 call lives in this chat, so while you are in it the row only says so. -->
           <p v-if="call.mode === 'return'" class="dm-profile__in-call" role="status">
@@ -187,7 +240,11 @@ function addFriend(): void {
         </Button>
       </div>
 
-      <section v-if="friendship || callTiles.length" class="dm-profile__together" :aria-label="t('Вы вдвоём')">
+      <section
+        v-if="!sheet && (friendship || callTiles.length)"
+        class="dm-profile__together"
+        :aria-label="t('Вы вдвоём')"
+      >
         <h3 class="dm-profile__label">{{ t('Вы вдвоём') }}</h3>
         <div v-if="friendship" class="dm-profile__friendship">
           <strong>{{ friendship.title }}</strong>

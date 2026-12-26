@@ -2,6 +2,7 @@
 import {
   ArrowRight,
   Bell,
+  BellOff,
   Copy,
   Ellipsis,
   Heart,
@@ -28,6 +29,7 @@ defineProps<{
   name:
     | 'arrow-right'
     | 'bell'
+    | 'bell-off'
     | 'copy'
     | 'ellipsis'
     | 'heart'
@@ -53,6 +55,7 @@ defineProps<{
 const icons = {
   'arrow-right': ArrowRight,
   bell: Bell,
+  'bell-off': BellOff,
   copy: Copy,
   ellipsis: Ellipsis,
   heart: Heart,

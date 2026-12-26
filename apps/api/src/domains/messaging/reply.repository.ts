@@ -13,7 +13,7 @@ type Metadata = { kind?: unknown; [key: string]: unknown } | null;
 
 // The quoted message as stored, with its author's current name when the query joined it.
 type RoomTargetRow = Selectable<RoomMessages> & { author_name?: string | null };
-type DirectTargetRow = Selectable<DirectMessages> & { author_name?: string | null };
+type DirectTargetRow = Selectable<DirectMessages> & { author_name?: string | null; has_voice?: unknown };
 
 export type RoomReplyTarget = {
   id: string;
@@ -40,6 +40,7 @@ export type DirectReplyTarget = {
   metadata: Metadata;
   invite: Metadata;
   replyTo: { messageId: string } | undefined;
+  voice?: true;
 };
 
 type RoomReplyMessage =
@@ -96,7 +97,8 @@ function mapDirectTarget(row: DirectTargetRow | undefined): DirectReplyTarget | 
     deletedAt: row.deleted_at,
     metadata,
     invite: metadata?.kind === 'room-invite' ? metadata : null,
-    replyTo: row.reply_to_message_id ? { messageId: row.reply_to_message_id } : undefined
+    replyTo: row.reply_to_message_id ? { messageId: row.reply_to_message_id } : undefined,
+    ...(row.has_voice ? { voice: true as const } : {})
   };
 }
 
@@ -147,7 +149,19 @@ function createReplyRepository({ client }: { client?: QueryClient | null } = {})
       .selectFrom('direct_messages as m')
       .leftJoin('users as u', 'u.id', 'm.sender_id')
       .selectAll('m')
-      .select(directAuthorName);
+      .select(directAuthorName)
+      .select((eb) =>
+        eb
+          .exists(
+            eb
+              .selectFrom('message_attachments as a')
+              .select('a.id')
+              .whereRef('a.direct_message_id', '=', 'm.id')
+              .where('a.deleted_at', 'is', null)
+              .where(sql<boolean>`a.metadata->'voice' IS NOT NULL`)
+          )
+          .as('has_voice')
+      );
     return (
       (Array.isArray(messageId) ? query.where('m.id', 'in', messageId) : query.where('m.id', '=', messageId))
         // Between these two users, either direction.

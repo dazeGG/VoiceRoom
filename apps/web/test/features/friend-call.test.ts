@@ -23,7 +23,7 @@ import DmCallEvent from '@/features/home/components/lobby/dm/DmCallEvent.vue';
 import DmView from '@/features/home/components/lobby/DmView.vue';
 import Sidebar from '@/features/home/components/lobby/Sidebar.vue';
 import VoiceCallWidget from '@/features/home/components/lobby/VoiceCallWidget.vue';
-import { provideLobby } from '@/features/home/model/lobby-context';
+import { LOBBY_KEY, provideLobby } from '@/features/home/model/lobby-context';
 import { usePortraitCallLayout } from '@/features/room/mobile-call-layout';
 import { PORTRAIT_PHONE_QUERY } from '@/features/room/mobile-call-ui.store';
 import { clockTime } from '@/shared/utils/date-format';
@@ -314,7 +314,7 @@ function selectPeer(lobby: ReturnType<typeof useLobbyStore>, peer = ada): void {
 const dm = () => screen.getByRole('region', { name: 'Личные сообщения' });
 const stage = () => within(dm()).getByRole('region', { name: 'Звонок: Ада' });
 const splitter = () => screen.getByRole('separator', { name: 'Высота звонка' });
-const composer = () => within(dm()).getByRole('textbox', { name: /Написать сообщение|^$/ });
+const composer = () => within(dm()).getByRole('textbox', { name: /Написать сообщение|^Сообщение$|^$/ });
 
 test('the DM stage counts down, re-rings and closes on decline while the conversation stays open', async () => {
   const initial = snapshot();
@@ -989,4 +989,22 @@ test('a phone keeps its realtime socket when the calls service fails, so chats s
   stop = calls.startSession(self.id, { prepareVoice, openCall, retainMobileRealtime });
   await flush();
   expect(retainMobileRealtime).toHaveBeenCalledOnce();
+});
+
+test('a phone chat during a call keeps a bar that leads back to it', async () => {
+  const call = snapshot({ phase: 'connected', attemptResult: 'accepted', firstConnectedAt: now });
+  await start({ 'POST /api/call-rings': { body: answer(call) } });
+  await calls.dial(ada.id);
+  const lobby = useLobbyStore(pinia);
+  selectPeer(lobby);
+  stubSplitterLayout();
+  render(DmView, {
+    props: { self, portrait: true, mobileChat: true },
+    global: { plugins: [pinia], provide: { [LOBBY_KEY]: lobby } }
+  });
+  await nextTick();
+
+  await fireEvent.click(screen.getByRole('button', { name: 'Вернуться к звонку' }));
+  expect(screen.queryByRole('button', { name: 'Вернуться к звонку' })).toBeNull();
+  expect(stage()).toBeTruthy();
 });

@@ -94,6 +94,7 @@ function projectReplyPreview(
   const text = projectText(message);
   if (author) preview.author = author;
   if (text) preview.text = text;
+  if (message.voice === true) preview.voice = true;
   return Object.freeze(preview);
 }
 
