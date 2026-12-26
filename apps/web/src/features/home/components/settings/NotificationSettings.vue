@@ -116,6 +116,17 @@ function toggleRoomNotifications(roomId: string): Promise<void> {
 
 <template>
   <div class="settings__sound">
+    <SettingsGroup v-if="pushNotifications.needsHomeScreen" :heading="t('Системные уведомления')">
+      <SettingRow
+        :label="t('Уведомления на iPhone и iPad')"
+        :description="
+          t(
+            'Откройте VoiceRoom в Safari, нажмите «Поделиться» и выберите «На экран „Домой“». Запустите VoiceRoom с этого экрана, войдите и включите уведомления здесь.'
+          )
+        "
+      />
+    </SettingsGroup>
+
     <SettingsGroup v-if="showSystemNotifications" :heading="t('Системные уведомления')">
       <!-- The desktop app keeps this switch in «Приложение». -->
       <SettingRow v-if="!(support.desktopApp && support.autostart)" :label="notificationToggleLabel">

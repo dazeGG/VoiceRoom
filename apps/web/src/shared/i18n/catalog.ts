@@ -800,8 +800,21 @@ export const english = {
     'Create a temporary room and send the link to your friends. No name or registration required.',
   Голос: 'Voice',
   'Чужой экран': 'Alien screen',
-  'Комната живёт, пока в ней есть люди. Свои комнаты, друзья и личные сообщения — на компьютере или в приложении.':
-    'The room lives as long as there are people in it. Your own rooms, friends and personal messages - on your computer or in the application.',
+  'Комната живёт, пока в ней есть люди. Свои комнаты, друзья и личные сообщения доступны после входа.':
+    'The room lives as long as there are people in it. Your own rooms, friends and direct messages are here once you sign in.',
+  'Нажмите «Поделиться» в Safari': 'Tap Share in Safari',
+  'Выберите «На экран „Домой“»': 'Choose Add to Home Screen',
+  'Откройте VoiceRoom с экрана «Домой», войдите и включите уведомления':
+    'Open VoiceRoom from the Home Screen, sign in and turn notifications on',
+  'Установите VoiceRoom на телефон': 'Install VoiceRoom on your phone',
+  'Установить приложение': 'Install the app',
+  'Войти нужно будет один раз, уже в приложении.': 'You sign in only once, in the app.',
+  'Узнавайте о новых сообщениях': 'Hear about new messages',
+  'Чаты откроются на весь экран, и придут уведомления о сообщениях и звонках.':
+    'Chats open full screen, and you get notifications about messages and calls.',
+  'Уведомление придёт, даже когда VoiceRoom закрыт. Отдельные чаты можно отключить в настройках.':
+    'Notifications arrive even when VoiceRoom is closed. You can mute individual chats in settings.',
+  'Разрешите уведомления в настройках телефона': 'Allow notifications in your phone settings',
   Упоминание: 'Mention',
   Ответ: 'Reply',
   'Отметить все прочитанными': 'Mark all read',
@@ -1048,6 +1061,9 @@ export const english = {
   'Не удалось изменить уведомления комнаты': 'Failed to change room notifications',
   'Сообщения и звонки приходят, даже когда вкладка закрыта.': 'Messages and calls arrive even when the tab is closed.',
   'Включены для открытого приложения.': 'Enabled for open application.',
+  'Уведомления на iPhone и iPad': 'Notifications on iPhone and iPad',
+  'Откройте VoiceRoom в Safari, нажмите «Поделиться» и выберите «На экран „Домой“». Запустите VoiceRoom с этого экрана, войдите и включите уведомления здесь.':
+    'Open VoiceRoom in Safari, tap Share and choose Add to Home Screen. Start VoiceRoom from there, sign in and turn notifications on here.',
   'Запрещены браузером — измените разрешение сайта.': 'Blocked by the browser - change the site resolution.',
   'Нажмите переключатель, чтобы включить. Запрос выполняется только по вашему действию.':
     'Press the switch to turn on. The request is executed only based on your action.',
@@ -3169,8 +3185,21 @@ export const french: Record<MessageKey, string> = {
     'Créez un salon temporaire et envoyez le lien à vos amis. Aucun nom ni inscription requis.',
   Голос: 'Voix',
   'Чужой экран': 'Écran extraterrestre',
-  'Комната живёт, пока в ней есть люди. Свои комнаты, друзья и личные сообщения — на компьютере или в приложении.':
-    "Le salon vit tant qu'il y a des gens à l'intérieur. Vos propres salons, amis et messages personnels - sur votre ordinateur ou dans l'application.",
+  'Комната живёт, пока в ней есть люди. Свои комнаты, друзья и личные сообщения доступны после входа.':
+    "Le salon vit tant qu'il y a des gens à l'intérieur. Vos salons, vos amis et vos messages privés sont accessibles une fois connecté.",
+  'Нажмите «Поделиться» в Safari': 'Touchez Partager dans Safari',
+  'Выберите «На экран „Домой“»': 'Choisissez « Sur l’écran d’accueil »',
+  'Откройте VoiceRoom с экрана «Домой», войдите и включите уведомления':
+    'Ouvrez VoiceRoom depuis l’écran d’accueil, connectez-vous et activez les notifications',
+  'Установите VoiceRoom на телефон': 'Installez VoiceRoom sur votre téléphone',
+  'Установить приложение': 'Installer l’application',
+  'Войти нужно будет один раз, уже в приложении.': 'Vous ne vous connectez qu’une fois, dans l’application.',
+  'Узнавайте о новых сообщениях': 'Soyez informé des nouveaux messages',
+  'Чаты откроются на весь экран, и придут уведомления о сообщениях и звонках.':
+    'Les discussions s’ouvrent en plein écran et vous recevez les notifications de messages et d’appels.',
+  'Уведомление придёт, даже когда VoiceRoom закрыт. Отдельные чаты можно отключить в настройках.':
+    'Les notifications arrivent même lorsque VoiceRoom est fermé. Vous pouvez désactiver certaines discussions dans les paramètres.',
+  'Разрешите уведомления в настройках телефона': 'Autorisez les notifications dans les réglages du téléphone',
   Упоминание: 'Mentionné',
   Ответ: 'Répondre',
   'Отметить все прочитанными': 'Marquer tout comme lu',
@@ -3422,6 +3451,9 @@ export const french: Record<MessageKey, string> = {
   'Сообщения и звонки приходят, даже когда вкладка закрыта.':
     'Vous recevez les messages et les appels même lorsque l’onglet est fermé.',
   'Включены для открытого приложения.': 'Activé pour une application ouverte.',
+  'Уведомления на iPhone и iPad': 'Notifications sur iPhone et iPad',
+  'Откройте VoiceRoom в Safari, нажмите «Поделиться» и выберите «На экран „Домой“». Запустите VoiceRoom с этого экрана, войдите и включите уведомления здесь.':
+    'Ouvrez VoiceRoom dans Safari, touchez Partager, puis « Sur l’écran d’accueil ». Lancez VoiceRoom depuis cet écran, connectez-vous et activez les notifications ici.',
   'Запрещены браузером — измените разрешение сайта.': 'Bloqué par le navigateur - modifiez la résolution du site.',
   'Нажмите переключатель, чтобы включить. Запрос выполняется только по вашему действию.':
     "Appuyez sur l'interrupteur pour allumer. La demande est exécutée uniquement en fonction de votre action.",

@@ -6,6 +6,9 @@ const DESKTOP_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 // open (see mobile-room.spec.ts); the lobby and account screens stay desktop-only.
 const BLOCKED_ROUTES = ['/login', '/register'];
 
+// The default headless shell refuses every notification; the full browser shows them.
+test.use({ channel: 'chromium' });
+
 async function mobileContext(browser: Browser): Promise<BrowserContext> {
   const context = await browser.newContext({
     userAgent: MOBILE_UA,
@@ -56,10 +59,7 @@ test('G18-A01 blocks every desktop-only entry route before child effects mount',
   }
 });
 
-test('G18-A02 registered mobile service worker suppresses a delivered push notification', async ({
-  browser,
-  baseURL
-}) => {
+test('G18-A02 registered mobile service worker shows a delivered push notification', async ({ browser, baseURL }) => {
   const origin = baseURL ?? 'http://127.0.0.1:5180';
   const context = await mobileContext(browser);
   await context.grantPermissions(['notifications'], { origin });
@@ -80,17 +80,20 @@ test('G18-A02 registered mobile service worker suppresses a delivered push notif
       await navigator.serviceWorker.ready;
     });
     const registrationId = await registration;
+    // A push stays quiet over a focused window, so the site is left first.
+    await page.goto('about:blank');
     await cdp.send('ServiceWorker.deliverPushMessage', {
       origin,
       registrationId,
-      data: JSON.stringify({ title: 'must-not-render', body: 'blocked mobile push' })
+      data: JSON.stringify({ title: 'Mobile push', body: 'hello' })
     });
-    await page.waitForTimeout(250);
-    const notifications = await page.evaluate(async () => {
-      const worker = await navigator.serviceWorker.ready;
-      return (await worker.getNotifications()).map(({ title }) => title);
-    });
-    expect(notifications).toEqual([]);
+    await page.goto('/login');
+    const shownTitles = () =>
+      page.evaluate(async () => {
+        const worker = await navigator.serviceWorker.ready;
+        return (await worker.getNotifications()).map(({ title }) => title);
+      });
+    await expect.poll(shownTitles).toEqual(['Mobile push']);
   } finally {
     await context.close();
   }

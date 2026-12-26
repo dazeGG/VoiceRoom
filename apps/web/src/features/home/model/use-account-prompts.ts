@@ -14,6 +14,8 @@ import { createLogger, errorContext } from '@/shared/log';
 import { readStorage, writeStorage } from '@/shared/storage';
 import { shouldShowRecoveryCodesReminder } from './account-security';
 import { LOBBY_GREETING_STORAGE_PREFIX, lobbyGreetingDue, markLobbyGreetingShown } from './new-year-greeting';
+import { usePushNotificationsStore } from './push-notifications.store';
+import { duePushPrompt, snoozePushPrompt, type PushPromptKind } from './push-prompt';
 import type { SettingsTab } from '../components/settings/types';
 
 export type SecurityHighlight = 'recovery-codes' | 'password' | null;
@@ -37,6 +39,8 @@ export function useAccountPrompts(options: {
   const loginAlertOpen = ref(false);
   const whatsNewOpen = ref(false);
   const appPromptOpen = ref(false);
+  const pushPrompt = ref<PushPromptKind | null>(null);
+  const push = usePushNotificationsStore();
   const appearance = useAppearanceStore();
   const started = ref(false);
   const newYearSeen = ref(readStorage(NEW_YEAR_SEEN_KEY) === '1');
@@ -49,7 +53,12 @@ export function useAccountPrompts(options: {
   const greetingOpen = computed(() => greetingShown.value && greetingDue.value && !options.voiceActive());
   const greetingWanted = computed(
     () =>
-      greetingDue.value && !greetingShown.value && !options.voiceActive() && !lobbyBusy.value && !appPromptOpen.value
+      greetingDue.value &&
+      !greetingShown.value &&
+      !options.voiceActive() &&
+      !lobbyBusy.value &&
+      !appPromptOpen.value &&
+      !pushPrompt.value
   );
 
   function closeGreeting(): void {
@@ -65,6 +74,7 @@ export function useAccountPrompts(options: {
       !newYearSeen.value &&
       !lobbyBusy.value &&
       !appPromptOpen.value &&
+      !pushPrompt.value &&
       !options.voiceActive()
   );
 
@@ -102,6 +112,20 @@ export function useAccountPrompts(options: {
     },
     { immediate: true }
   );
+
+  // Once it opened it stays until closed, like the app prompt.
+  const pushPromptWanted = computed(() => {
+    const busy = lobbyBusy.value || newYearOpen.value || greetingDue.value || appPromptOpen.value;
+    return started.value && options.user() && !busy && !options.voiceActive() ? duePushPrompt(push) : null;
+  });
+  watch(pushPromptWanted, (wanted) => {
+    if (wanted) pushPrompt.value = wanted;
+  });
+
+  function closePushPrompt(): void {
+    snoozePushPrompt();
+    pushPrompt.value = null;
+  }
 
   watch(greetingWanted, (wanted) => {
     const user = options.user();
@@ -200,6 +224,8 @@ export function useAccountPrompts(options: {
     closeNewYear,
     syncNewYearSeen,
     appPromptOpen,
+    pushPrompt,
+    closePushPrompt,
     start,
     openSettings,
     openSecuritySettings,
