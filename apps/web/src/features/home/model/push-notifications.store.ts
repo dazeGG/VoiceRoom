@@ -7,7 +7,7 @@ import {
   resetPushLocaleRegistration,
   savePushSubscription
 } from '@/api/push';
-import { isDesktopBoundaryBlocked } from '@/platform/desktop-boundary';
+import { pushNeedsHomeScreen } from '@/platform/ios-home-screen';
 import { useLocaleStore } from '@/shared/i18n';
 import { ApiError } from '@/api/client';
 
@@ -44,6 +44,8 @@ export const usePushNotificationsStore = defineStore('push-notifications', () =>
     active: boolean;
     busy: boolean;
     loaded: boolean;
+    /** Push works here only after the site is added to the home screen. */
+    needsHomeScreen: boolean;
     serverEnabled: boolean;
     supported: boolean;
     userId: string | null;
@@ -52,6 +54,7 @@ export const usePushNotificationsStore = defineStore('push-notifications', () =>
     active: false,
     busy: false,
     loaded: false,
+    needsHomeScreen: false,
     serverEnabled: false,
     supported: false,
     userId: null,
@@ -68,7 +71,7 @@ export const usePushNotificationsStore = defineStore('push-notifications', () =>
   }
 
   function isPushSuppressedByPlatform(): boolean {
-    return !browser || isDesktopRuntime() || isDesktopBoundaryBlocked();
+    return !browser || isDesktopRuntime();
   }
 
   function syncPushNotificationState(userId: string | null): Promise<void> {
@@ -90,14 +93,7 @@ export const usePushNotificationsStore = defineStore('push-notifications', () =>
   async function syncPushNotificationStateNow(userId: string | null, generation: number): Promise<void> {
     if (generation !== syncGeneration || pushNotifications.userId !== userId) return;
     if (!userId) return;
-    if (isDesktopRuntime()) {
-      pushNotifications.supported = false;
-      pushNotifications.serverEnabled = false;
-      pushNotifications.active = false;
-      pushNotifications.loaded = true;
-      return;
-    }
-    if (!browser || isDesktopBoundaryBlocked()) {
+    if (isPushSuppressedByPlatform()) {
       pushNotifications.supported = false;
       pushNotifications.serverEnabled = false;
       pushNotifications.active = false;
@@ -108,6 +104,11 @@ export const usePushNotificationsStore = defineStore('push-notifications', () =>
       browser && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
     );
     if (!pushNotifications.supported) {
+      if (pushNeedsHomeScreen()) {
+        const config = await settle(fetchPushConfig());
+        if (generation !== syncGeneration || pushNotifications.userId !== userId) return;
+        pushNotifications.needsHomeScreen = config.status === 'fulfilled' && config.value.enabled;
+      }
       pushNotifications.loaded = true;
       return;
     }

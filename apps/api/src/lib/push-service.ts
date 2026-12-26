@@ -1,6 +1,5 @@
 import webPush from 'web-push';
-import { PLATFORM_CLASSES } from '@voiceroom/shared/platform-class';
-import { cleanPushEndpoint, describePushEndpoint } from './push-endpoint.ts';
+import { cleanPushEndpoint, describePushEndpoint, isApplePushEndpoint } from './push-endpoint.ts';
 import { LOG_EVENTS } from './log-events.ts';
 import { createLogger } from './logger.ts';
 import { readPushConfig, type PushConfig } from '../app/config.ts';
@@ -12,7 +11,6 @@ type PushLogger = { warn(...args: unknown[]): void };
 type StoredSubscription = {
   endpoint: string;
   keys: { p256dh: string; auth: string };
-  platformClass?: string;
   metadata?: Record<string, unknown>;
 };
 
@@ -113,9 +111,10 @@ function createPushService({
     let sent = 0;
     let removed = 0;
     const failures: unknown[] = [];
+    // Safari drops a subscription whose pushes show nothing, and call.state only closes a notification.
+    const silent = fieldOf(payload, 'type') === 'call.state';
     await Promise.all(
       subscriptions.map(async (subscription) => {
-        if (subscription.platformClass === PLATFORM_CLASSES.mobile) return;
         const endpoint = cleanPushEndpoint(subscription.endpoint);
         if (!endpoint) {
           try {
@@ -134,6 +133,7 @@ function createPushService({
           }
           return;
         }
+        if (silent && isApplePushEndpoint(endpoint)) return;
         try {
           await client.sendNotification(
             { endpoint, keys: subscription.keys },

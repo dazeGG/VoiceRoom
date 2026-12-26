@@ -10,6 +10,7 @@ import { usePushNotificationsStore } from '@/features/home/model/push-notificati
 import type { SettingsSupport } from '@/features/home/model/settings-support';
 import { useNotificationPreferencesStore } from '@/shared/notifications/preferences.store';
 import { stubFetch } from '../fixtures/fetch.ts';
+import { stubMatchMedia } from '../helpers/match-media.ts';
 import { renderWithApp } from '../helpers/render.ts';
 
 const browserTab: SettingsSupport = {
@@ -39,6 +40,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   Reflect.deleteProperty(navigator, 'serviceWorker');
 });
 
@@ -116,3 +118,17 @@ test('a server without push hides both delivery settings and keeps the notificat
   expect(requestPermission).not.toHaveBeenCalled();
   expect(onToast).not.toHaveBeenCalled();
 });
+
+for (const enabled of [true, false]) {
+  test(`an iPhone browser tab ${enabled ? 'explains how to get push' : 'stays quiet when the server has no push'}`, async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 Version/17.6 Mobile/15E148 Safari/604.1'
+    );
+    stubMatchMedia();
+    stubFetch({ 'GET /api/push/config': { body: { enabled, vapidPublicKey: enabled ? 'BAAA' : '' } } });
+    await renderTab((pinia) => usePushNotificationsStore(pinia).syncPushNotificationState('user'));
+
+    expect(Boolean(screen.queryByText('Уведомления на iPhone и iPad'))).toBe(enabled);
+    expect(screen.queryByRole('switch', { name: 'Push этого браузера' })).toBeNull();
+  });
+}

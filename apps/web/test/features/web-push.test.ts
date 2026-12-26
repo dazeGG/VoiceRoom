@@ -36,6 +36,7 @@ const load = async () => {
 
 beforeEach(() => stubNotification('granted'));
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   Reflect.deleteProperty(navigator, 'serviceWorker');
 });
@@ -56,6 +57,22 @@ test('turning push on subscribes this browser with the server key and saves the 
     body: { subscription: { endpoint: 'https://push.example/sub-1' } }
   });
   expect(push.active).toBe(true);
+});
+
+test('a phone browser subscribes like a computer', async () => {
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
+    'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/146.0 Mobile Safari/537.36'
+  );
+  fakePushManager(false);
+  stubFetch({
+    '/api/push/config': { body: { enabled: true, vapidPublicKey: 'BAAA' } },
+    'POST /api/push/subscriptions': { body: { ok: true } }
+  });
+  const push = await load();
+  await push.syncPushNotificationState('alice');
+  expect(push.supported).toBe(true);
+  await expect(push.setPushNotificationsEnabled(true)).resolves.toBe(true);
+  push.$dispose();
 });
 
 test('a refused browser permission leaves push off', async () => {

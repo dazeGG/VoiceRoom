@@ -1048,6 +1048,9 @@ export const english = {
   'Не удалось изменить уведомления комнаты': 'Failed to change room notifications',
   'Сообщения и звонки приходят, даже когда вкладка закрыта.': 'Messages and calls arrive even when the tab is closed.',
   'Включены для открытого приложения.': 'Enabled for open application.',
+  'Уведомления на iPhone и iPad': 'Notifications on iPhone and iPad',
+  'Откройте VoiceRoom в Safari, нажмите «Поделиться» и выберите «На экран „Домой“». Запустите VoiceRoom с этого экрана, войдите и включите уведомления здесь.':
+    'Open VoiceRoom in Safari, tap Share and choose Add to Home Screen. Start VoiceRoom from there, sign in and turn notifications on here.',
   'Запрещены браузером — измените разрешение сайта.': 'Blocked by the browser - change the site resolution.',
   'Нажмите переключатель, чтобы включить. Запрос выполняется только по вашему действию.':
     'Press the switch to turn on. The request is executed only based on your action.',
@@ -3422,6 +3425,9 @@ export const french: Record<MessageKey, string> = {
   'Сообщения и звонки приходят, даже когда вкладка закрыта.':
     'Vous recevez les messages et les appels même lorsque l’onglet est fermé.',
   'Включены для открытого приложения.': 'Activé pour une application ouverte.',
+  'Уведомления на iPhone и iPad': 'Notifications sur iPhone et iPad',
+  'Откройте VoiceRoom в Safari, нажмите «Поделиться» и выберите «На экран „Домой“». Запустите VoiceRoom с этого экрана, войдите и включите уведомления здесь.':
+    'Ouvrez VoiceRoom dans Safari, touchez Partager, puis « Sur l’écran d’accueil ». Lancez VoiceRoom depuis cet écran, connectez-vous et activez les notifications ici.',
   'Запрещены браузером — измените разрешение сайта.': 'Bloqué par le navigateur - modifiez la résolution du site.',
   'Нажмите переключатель, чтобы включить. Запрос выполняется только по вашему действию.':
     "Appuyez sur l'interrupteur pour allumer. La demande est exécutée uniquement en fonction de votre action.",
