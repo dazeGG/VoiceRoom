@@ -20,6 +20,11 @@ const { attachment, own, messageId, phone } = defineProps<{
   phone?: boolean;
 }>();
 
+defineSlots<{
+  /** How far an own message got, in the corner of the card. */
+  state?(): unknown;
+}>();
+
 const touch = window.matchMedia?.('(pointer: coarse)').matches ?? false;
 const thread = inject(VOICE_THREAD, null);
 const voice = useVoiceStore();
@@ -120,6 +125,7 @@ onBeforeUnmount(() => withdraw?.());
             {{ speedText }}
           </Button>
         </template>
+        <span v-if="$slots.state" class="voice-message__state"><slot name="state" /></span>
       </div>
     </div>
     <audio ref="audio" :src="attachment.url ?? undefined" preload="none" v-on="events"></audio>
