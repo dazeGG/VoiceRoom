@@ -43,6 +43,12 @@ const session = useSessionStore();
 const { hatHint, hatAction } = useHatHint();
 // Someone else's hat tells how it is earned; your own does not.
 const hint = computed(() => (props.group.self ? undefined : hatHint(props.group.hat)));
+const author = computed(() => ({ name: props.group.name, own: props.group.self }));
+/** This group's message out of the thread-wide state; '' for every other group, which then stays as it is. */
+const own = (messageId: string | undefined): string =>
+  messageId && props.group.messages.some((message) => message.id === messageId) ? messageId : '';
+const openedId = computed(() => own(props.menu.opened?.message.id));
+const editingId = computed(() => own(props.menu.editingId));
 const profileLabel = computed(() =>
   props.group.self ? t('Ваш профиль') : t('Профиль {p0}', { p0: props.group.name })
 );
@@ -83,7 +89,7 @@ const profileLabel = computed(() =>
         :key="message.id"
         :own="group.self"
         :last="index === group.messages.length - 1"
-        :inert="menu.editingId === message.id"
+        :inert="editingId === message.id"
         can-reply
         @menu="(event: MouseEvent) => emit('menu', message, event)"
         @reply="menu.replyTo(message)"
@@ -93,12 +99,12 @@ const profileLabel = computed(() =>
           phone
           :message="message"
           :text="message.text"
-          :author="{ name: group.name, own: group.self }"
+          :author="author"
           variant="chat-msg"
           :maxlength="MAX_ROOM_MESSAGE_LENGTH"
           :first="index === 0"
-          :editing="menu.editingId === message.id"
-          :menu-open="menu.opened?.message.id === message.id"
+          :editing="editingId === message.id"
+          :menu-open="openedId === message.id"
           :mentions-me="mentionsUser(message, session.user?.id)"
           :reactions="reactions"
           :user-id="session.user?.id"
@@ -211,12 +217,12 @@ const profileLabel = computed(() =>
         :key="message.id"
         :message="message"
         :text="message.text"
-        :author="{ name: group.name, own: group.self }"
+        :author="author"
         variant="chat-msg"
         :maxlength="MAX_ROOM_MESSAGE_LENGTH"
         :first="message.id === group.messages[0].id"
-        :editing="menu.editingId === message.id"
-        :menu-open="menu.opened?.message.id === message.id"
+        :editing="editingId === message.id"
+        :menu-open="openedId === message.id"
         :mentions-me="mentionsUser(message, session.user?.id)"
         :reactions="reactions"
         :user-id="session.user?.id"

@@ -53,6 +53,26 @@ test('the inbox loads pages without duplicates and reports a broken answer', asy
   expect(inbox.loading).toBe(false);
 });
 
+test('a live refresh keeps the further pages the reader opened, with their place to go on from', async () => {
+  const at = (id: string, createdAt: number) => ({ ...item(id), createdAt });
+  const first = { pageInfo: { hasMore: true, nextCursor: 'c2' } };
+  const list = vi
+    .fn()
+    .mockResolvedValueOnce(envelope([at('4', 4), at('3', 3)], first))
+    .mockResolvedValueOnce(envelope([at('2', 2), at('1', 1)], { pageInfo: { hasMore: true, nextCursor: 'c3' } }))
+    .mockResolvedValue(envelope([at('5', 5), at('4', 4)], { ...first, unreadCount: 5 }));
+  const inbox = createNotificationInbox({ list, read: vi.fn(), readAll: vi.fn() });
+  await inbox.load();
+  await inbox.load(true);
+
+  await Promise.all([inbox.refresh(), inbox.refresh(), inbox.refresh()]);
+  expect(list.mock.calls.length).toBeLessThanOrEqual(4);
+  expect(inbox.items.map((entry) => entry.id)).toEqual(['5', '4', '3', '2', '1']);
+  expect(inbox.unreadCount).toBe(5);
+  await inbox.load(true);
+  expect(list).toHaveBeenLastCalledWith('c3');
+});
+
 test('reading one or all updates the unread count from the server answer', async () => {
   const inbox = createNotificationInbox({
     list: vi.fn(async () => envelope([item('1'), item('2')])),

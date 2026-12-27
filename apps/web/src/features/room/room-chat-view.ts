@@ -6,7 +6,7 @@ import { t } from '@/shared/i18n';
 import type { HatId } from '@voiceroom/shared/contracts/hats';
 import type { PublicPeer } from '@voiceroom/shared/contracts/rooms';
 import type { ChatMessage } from '@/api/rooms';
-import { formatChatDayLabel, isSameDay } from '@/shared/utils/chat-date';
+import { dayKey, formatChatDayLabel, isSameDay } from '@/shared/utils/chat-date';
 import { getAvatarPresentation } from '@voiceroom/ui/avatar-presentation';
 
 const BURST_GAP_MS = 5 * 60 * 1000;
@@ -39,7 +39,7 @@ export function buildChatDays(items: ChatMessage[], isOwn: (message: ChatMessage
   for (const message of items) {
     let day = result.at(-1);
     if (!day || !isSameDay(Number(day.key), message.createdAt)) {
-      day = { key: String(message.createdAt), label: formatChatDayLabel(message.createdAt), groups: [] };
+      day = { key: dayKey(message.createdAt), label: formatChatDayLabel(message.createdAt), groups: [] };
       result.push(day);
     }
 

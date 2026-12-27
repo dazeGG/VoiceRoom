@@ -162,12 +162,29 @@ test.each(['chat-msg', 'dm-msg'] as const)('a %s bubble uses the fixed-width row
 });
 
 test('a guest sees reactions but gets no reaction picker in the hover actions', async () => {
-  await renderBubble({ userId: undefined });
+  const { row } = await renderBubble({ userId: undefined });
+  await userEvent.hover(row);
 
   expect(screen.getByLabelText('Реакции на сообщение').textContent).toContain('1');
   expect(screen.queryByRole('button', { name: 'Добавить реакцию 👍' })).toBeNull();
   expect(screen.getByRole('toolbar', { name: 'Действия с сообщением' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Открыть выбор эмодзи' })).toBeNull();
+});
+
+test('the hover actions are built when the row is pointed at or reached with Tab, which lands on the first of them', async () => {
+  const user = userEvent.setup();
+  const { row } = await renderBubble();
+  expect(screen.queryByRole('toolbar', { name: 'Действия с сообщением' })).toBeNull();
+  await user.hover(row);
+  expect(screen.getByRole('toolbar', { name: 'Действия с сообщением' })).toBeTruthy();
+  cleanup();
+
+  await renderBubble({ attachments: [] });
+  screen.getByRole('button', { name: 'Действия с сообщением' }).focus();
+  await vi.waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Открыть выбор эмодзи' }))
+  );
+  expect(screen.queryByRole('button', { name: 'Действия с сообщением' })).toBeNull();
 });
 
 test('the editor replaces the parts while editing, and a card replaces them for good', async () => {

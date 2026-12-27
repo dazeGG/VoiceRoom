@@ -13,7 +13,7 @@ import { Bell, BellOff, CheckCheck, MessageSquare, Search, SquarePen, Trash2 } f
 import { computed, markRaw, ref, shallowRef } from 'vue';
 import type { ConversationSummary } from '@voiceroom/shared/contracts/messages';
 import type { AuthUser } from '@/api/auth';
-import { loadChatDraft } from '@/shared/chat/chat-drafts';
+import { chatDraftScopeKey, loadChatDrafts } from '@/shared/chat/chat-drafts';
 import EmojiText from '@/shared/chat/EmojiText.vue';
 import { t } from '@/shared/i18n';
 import { useNotificationPreferencesStore } from '@/shared/notifications/preferences.store';
@@ -39,15 +39,15 @@ const menu = shallowRef<FriendMenuTarget | null>(null);
 const deleteTarget = shallowRef<ConversationSummary['peer'] | null>(null);
 const online = computed(() => lobby.friends.filter((friend) => friend.online));
 // Read when the list is shown: a conversation saves its draft before the list returns.
-const drafts = computed(
-  () =>
-    new Map(
-      lobby.conversations.map(({ peer }) => [
-        peer.id,
-        loadChatDraft(props.user.id, { type: 'dm', id: peer.id })?.text.trim() ?? ''
-      ])
-    )
-);
+const drafts = computed(() => {
+  const saved = loadChatDrafts(props.user.id);
+  return new Map(
+    lobby.conversations.map(({ peer }) => [
+      peer.id,
+      saved[chatDraftScopeKey({ type: 'dm', id: peer.id })]?.text.trim() ?? ''
+    ])
+  );
+});
 
 const icons = { read: markRaw(CheckCheck), mute: markRaw(BellOff), unmute: markRaw(Bell), remove: markRaw(Trash2) };
 
@@ -56,7 +56,7 @@ function actionsFor(chat: ConversationSummary): SwipeAction[] {
   return [
     {
       id: 'read',
-      label: lobby.isConversationUnread(chat.peer.id) ? t('Прочитано') : t('Не прочитано'),
+      label: chat.unreadCount > 0 || lobby.manualUnread.includes(chat.peer.id) ? t('Прочитано') : t('Не прочитано'),
       icon: icons.read
     },
     {

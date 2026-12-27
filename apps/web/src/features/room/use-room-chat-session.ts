@@ -311,10 +311,12 @@ export function useRoomChatSession(host: RoomChatHost) {
         })
       : null;
     const anchorMessageId = host.aroundMessageId();
+    let parked = false;
     if (paged) {
       const opening = timeline.open(roomId, anchorMessageId);
       // A room visited before shows its kept messages at once: park on the newest.
-      if (!anchorMessageId && host.visible() && timeline.messages.length > 0) void scroll.settle();
+      parked = !anchorMessageId && host.visible() && timeline.messages.length > 0;
+      if (parked) void scroll.settle();
       await opening;
     } else await refreshMessages(signal);
     // Pins, like paged history, are for a room the account keeps: a guest and
@@ -328,7 +330,7 @@ export function useRoomChatSession(host: RoomChatHost) {
       // screen the flash is what says which one this link was for.
       const target = scroll.row(anchorMessageId);
       if (target) scroll.flash(target);
-    } else if (!signal.aborted && host.visible()) {
+    } else if (!signal.aborted && host.visible() && !(parked && !scroll.pinned)) {
       // The first page must land on the newest message: the body was empty when
       // the visibility effect ran, so its scroll then was a no-op.
       await scroll.settle();

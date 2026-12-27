@@ -612,6 +612,24 @@ test('a reader at the newest message stays on it when loading artwork grows the 
   expect(scroll.scrollTop).toBe(100);
 });
 
+test('a reader who scrolled back on a desktop keeps their place when a message arrives, and is told of it', async () => {
+  const lobby = await renderDm(ada, [message('m1', 'ada', 'раньше'), message('m2', 'me', 'ответ')]);
+  const scroll = instanceOf(document.querySelector('.dm-conversation__scroll'), HTMLElement, 'conversation scroll');
+  Object.defineProperty(scroll, 'scrollHeight', { configurable: true, get: () => 3000 });
+  Object.defineProperty(scroll, 'clientHeight', { configurable: true, get: () => 400 });
+  // Opening parks the thread at its end over a few frames.
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  scroll.scrollTop = 1200;
+  scroll.dispatchEvent(new Event('scroll'));
+
+  lobby.thread.messages = [...lobby.thread.messages, message('m3', 'ada', 'новое', { createdAt: 2_000 })];
+  const back = await screen.findByRole('button', { name: 'К новым сообщениям: 1' });
+  expect(scroll.scrollTop).toBe(1200);
+
+  await userEvent.click(back);
+  await vi.waitFor(() => expect(scroll.scrollTop).toBe(3000));
+});
+
 test("an open thread asks for its messages' reactions once, in one request", async () => {
   const lobby = useLobbyStore(pinia);
   await open(lobby, ada, [message('m1', 'me', 'раз'), message('m2', 'ada', 'два'), message('m3', 'me', 'три')]);
@@ -685,6 +703,7 @@ test('a message that cannot be copied says so as an error, like the room chat do
   const toasts = useToastsStore(pinia);
   await renderDm(ada, [message('m1', 'ada', 'скопируй')]);
 
+  await userEvent.hover(screen.getByText('скопируй'));
   await userEvent.click(screen.getByRole('button', { name: 'Копировать текст' }));
 
   await vi.waitFor(() => expect(toasts.items.at(-1)?.message).toBe('Не удалось скопировать'));

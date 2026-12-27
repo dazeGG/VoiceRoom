@@ -640,6 +640,14 @@ export const useLobbyStore = defineStore('lobby', () => {
         if (message.senderId !== selfId) dmTyping.clear(message.senderId);
         bumpLastMessage(peerId, message);
         const isOpenThread = view.value === 'dm' && selectedFriendId.value === peerId;
+        if (message.body && !message.invite) {
+          conversations.noteMessage(peerId, {
+            preview: message.body,
+            at: message.createdAt,
+            fromMe: message.senderId === selfId,
+            unread: message.senderId !== selfId && (!isOpenThread || thread.hasMoreAfter)
+          });
+        }
         if (isOpenThread) {
           thread.append(message);
           if (message.senderId !== selfId) {

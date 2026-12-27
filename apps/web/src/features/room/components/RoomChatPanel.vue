@@ -10,6 +10,7 @@ import { useProfileCardUiStore } from '@/entities/profile-card/profile-card-ui.s
 import { useRoomMembershipStore } from '@/entities/room/room-membership.store';
 import { useSessionStore } from '@/features/auth/session.store';
 import { getDesktopBoundaryPolicy } from '@/platform/desktop-boundary';
+import { keepGroups } from '@/shared/chat/keep-groups';
 import AttachmentDropOverlay from '@/shared/chat/AttachmentDropOverlay.vue';
 import { downloadAttachment } from '@/shared/chat/attachment-actions';
 import type { AttachmentComposeStore } from '@/shared/chat/attachment-compose';
@@ -33,7 +34,7 @@ import { applyRoomDeleted, applyRoomNotFound, applyRoomUpdated } from '@voiceroo
 import { getParticipantById } from '@voiceroom/call/engine/room/participants';
 import { state as roomState } from '@voiceroom/call/engine/core/room-runtime.store';
 import { mentionProfilePerson, participantProfilePerson, roomMessageProfilePerson } from '../profile-card-adapter';
-import { buildChatDays, type ChatGroup } from '../room-chat-view';
+import { buildChatDays, type ChatDay, type ChatGroup } from '../room-chat-view';
 import { MAX_ROOM_MESSAGE_LENGTH } from '@voiceroom/shared/room-message-content';
 import { usePortraitCallLayout } from '../mobile-call-layout';
 import { useRoomSocial } from '../social';
@@ -159,7 +160,8 @@ const attachmentDrop = new AttachmentDrop({
   onError: (message) => toast(message, { variant: 'error' })
 });
 
-const days = computed(() => buildChatDays(timeline.messages, isOwnMessage));
+const days = computed<ChatDay[]>((previous) => keepGroups(previous, buildChatDays(timeline.messages, isOwnMessage)));
+const saveEdit = (messageId: string, text: string): Promise<void> => chat.saveEdit(messageId, text);
 
 // Starting an edit clears the last send or edit error under the thread.
 const menu = new MessageMenuState<ChatMessage>({
@@ -395,7 +397,7 @@ const canReport = computed(() =>
               :can-open-profile="canOpenProfile(group)"
               :menu="menu"
               :reactions="reactions"
-              :on-save-edit="(messageId: string, text: string) => chat.saveEdit(messageId, text)"
+              :on-save-edit="saveEdit"
               :on-mention="openMentionProfile"
               :phone="phone"
               @menu="(message: ChatMessage, event: MouseEvent) => menu.open(message, event)"

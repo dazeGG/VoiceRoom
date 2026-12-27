@@ -47,6 +47,47 @@ export function createNotificationInbox(transport: NotificationInboxTransport) {
       if (generation === requestGeneration) loading.value = false;
     }
   }
+  let refreshing: Promise<void> | null = null;
+  let refreshAgain = false;
+
+  /**
+   * Brings the first page up to date behind the reader: further pages they
+   * opened stay, and calls made while one is running share the next request.
+   */
+  function refresh(): Promise<void> {
+    refreshAgain = true;
+    refreshing ??= (async () => {
+      while (refreshAgain) {
+        refreshAgain = false;
+        const generation = requestGeneration;
+        try {
+          const page = await transport.list();
+          // The reader loaded a page meanwhile: ask again, over what is shown now.
+          if (generation !== requestGeneration) refreshAgain = true;
+          else applyLatest(page);
+        } catch {
+          // What is shown stays; opening the inbox loads it again and reports a failure.
+        }
+      }
+    })().finally(() => (refreshing = null));
+    return refreshing;
+  }
+
+  const at = (item: InboxItem): number => item.createdAt ?? 0;
+
+  function applyLatest(page: InboxPage): void {
+    const oldest = page.notifications.at(-1);
+    const ids = new Set(page.notifications.map((item) => item.id));
+    const tail =
+      oldest && page.pageInfo.hasMore ? items.value.filter((item) => !ids.has(item.id) && at(item) <= at(oldest)) : [];
+    const place = { cursor: nextCursor.value, more: hasMore.value };
+    apply(page, false);
+    if (!tail.length) return;
+    items.value = [...items.value, ...tail];
+    nextCursor.value = place.cursor;
+    hasMore.value = place.more;
+  }
+
   async function markRead(id: string): Promise<void> {
     const item = items.value.find((candidate) => candidate.id === id);
     if (!item || item.readAt) return;
@@ -88,6 +129,7 @@ export function createNotificationInbox(transport: NotificationInboxTransport) {
       return unreadCount.value;
     },
     load,
+    refresh,
     markAllRead,
     markRead,
     reconcile
