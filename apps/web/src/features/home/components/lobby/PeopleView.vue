@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { Button, Card, EmptyState, Field, ListItem, SegmentControl, TextField } from '@voiceroom/ui-kit/components';
+import {
+  Button,
+  Card,
+  EmptyState,
+  Field,
+  ListItem,
+  SegmentControl,
+  TextField,
+  OverlayPresence
+} from '@voiceroom/ui-kit/components';
 import { Plus, Search } from '@lucide/vue';
 import { computed, reactive, ref, shallowRef } from 'vue';
 import type { AuthUser } from '@/api/auth';
@@ -162,7 +171,9 @@ function mutualLabel(count: number): string {
         </ul>
       </template>
     </div>
-    <AddFriendDialog v-if="adding" :login="user.login" @close="adding = false" @toast="emit('toast', $event)" />
+    <OverlayPresence :show="adding">
+      <AddFriendDialog v-if="adding" :login="user.login" @close="adding = false" @toast="emit('toast', $event)" />
+    </OverlayPresence>
     <FriendContextMenu v-model="menu" @toast="emit('toast', $event)" />
   </section>
 </template>

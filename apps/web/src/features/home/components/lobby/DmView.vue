@@ -25,7 +25,8 @@ import {
   Garland,
   IconButton,
   Pressable,
-  Splitter
+  Splitter,
+  OverlayPresence
 } from '@voiceroom/ui-kit/components';
 import { useCallEntry } from '@/features/friend-call/use-call-entry';
 import CallEntryIcon from '@/features/friend-call/CallEntryIcon.vue';
@@ -386,9 +387,9 @@ const drop = new AttachmentDrop({
       </div>
     </div>
 
-    <template v-if="profile">
+    <OverlayPresence :show="Boolean(profile && compactProfile)">
       <Dialog
-        v-if="compactProfile"
+        v-if="profile && compactProfile"
         open
         :layout="portrait ? 'sheet' : 'panel'"
         trim="bare"
@@ -408,14 +409,14 @@ const drop = new AttachmentDrop({
           @toast="pushToast()"
         />
       </Dialog>
-      <DmProfilePanel
-        v-else
-        :key="profile.peer.id"
-        v-bind="profile"
-        :sheet="false"
-        @close="closeProfile"
-        @toast="pushToast()"
-      />
-    </template>
+    </OverlayPresence>
+    <DmProfilePanel
+      v-if="profile && !compactProfile"
+      :key="profile.peer.id"
+      v-bind="profile"
+      :sheet="false"
+      @close="closeProfile"
+      @toast="pushToast()"
+    />
   </div>
 </template>

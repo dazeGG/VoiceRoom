@@ -2,7 +2,7 @@
 // A theme code from a chat message as a card: a picture of a room in those
 // colours, the code, and the way to the compare dialog. Only that dialog applies.
 import { Check, Copy } from '@lucide/vue';
-import { Button, Card, IconButton } from '@voiceroom/ui-kit/components';
+import { Button, Card, IconButton, OverlayPresence } from '@voiceroom/ui-kit/components';
 import { computed, inject, nextTick, ref, useId, useTemplateRef } from 'vue';
 import { t } from '@/shared/i18n';
 import { copyText } from '@/shared/utils/clipboard';
@@ -98,12 +98,14 @@ async function applied(): Promise<void> {
         </Button>
       </div>
     </div>
-    <ThemeCompareDialog
-      v-if="comparing && seed"
-      :seed="seed"
-      :name="title"
-      @close="comparing = false"
-      @applied="applied"
-    />
+    <OverlayPresence :show="Boolean(comparing && seed)">
+      <ThemeCompareDialog
+        v-if="comparing && seed"
+        :seed="seed"
+        :name="title"
+        @close="comparing = false"
+        @applied="applied"
+      />
+    </OverlayPresence>
   </Card>
 </template>

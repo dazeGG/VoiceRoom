@@ -142,8 +142,6 @@ export function createAnchoredHistory<T extends { id: string }>(options: Anchore
     const cursor = state.before;
     const requestController = new AbortController();
     controller?.signal.addEventListener('abort', () => requestController.abort(), { once: true });
-    const previousHeight = scrollElement?.scrollHeight ?? 0;
-    const previousTop = scrollElement?.scrollTop ?? 0;
     state.loadingOlder = true;
     errorText.value = '';
     notify();
@@ -155,6 +153,10 @@ export function createAnchoredHistory<T extends { id: string }>(options: Anchore
         if (requestGeneration !== generation || requestScope !== scope || requestController.signal.aborted) return;
         const messages = snapshot.apply(page.messages, page.onAccepted);
         if (!messages) return;
+        // Measured now, not when the page was asked for: the reader kept scrolling meanwhile.
+        const previousHeight = scrollElement?.scrollHeight ?? 0;
+        const previousTop = scrollElement?.scrollTop ?? 0;
+        state.loadingOlder = false;
         merge(messages);
         state.before = page.pageInfo.before;
         state.hasMoreBefore = page.pageInfo.hasMoreBefore;
@@ -193,6 +195,12 @@ export function createAnchoredHistory<T extends { id: string }>(options: Anchore
     if (appendUnknown || state.messages.some((message) => message.id === item.id)) merge([item]);
   }
 
+  /** Changes what is shown in place, for facts the server told about many messages at once. */
+  function patch(change: (item: T) => T): void {
+    state.messages = state.messages.map(change);
+    notify();
+  }
+
   function remove(id: string): void {
     snapshots.remove(id);
     state.messages = state.messages.filter((item) => item.id !== id);
@@ -229,6 +237,7 @@ export function createAnchoredHistory<T extends { id: string }>(options: Anchore
     loadOlder,
     upsert,
     edit,
+    patch,
     remove,
     merge,
     reconcileLatest,

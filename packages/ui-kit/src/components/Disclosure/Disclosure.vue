@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { finishPresenceLeave } from '../overlay-motion';
 import { ChevronRight } from '@lucide/vue';
 import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger } from 'reka-ui';
 import type { DisclosureProps } from './types';
@@ -10,6 +11,7 @@ const open = defineModel<boolean | undefined>('open', { default: undefined });
 
 <template>
   <CollapsibleRoot
+    v-slot="{ open: expanded }"
     v-bind="open === undefined ? {} : { open }"
     :default-open="defaultOpen"
     class="ui-disclosure"
@@ -24,6 +26,12 @@ const open = defineModel<boolean | undefined>('open', { default: undefined });
         >{{ ' ' }}<span class="ui-disclosure__note">{{ note }}</span></template
       >
     </CollapsibleTrigger>
-    <CollapsibleContent class="ui-disclosure__content"><slot /></CollapsibleContent>
+    <CollapsibleContent
+      class="ui-disclosure__content"
+      :class="{ 'ui-disclosure__content--collapsed': !expanded }"
+      :inert="!expanded"
+      @leave="finishPresenceLeave"
+      ><slot
+    /></CollapsibleContent>
   </CollapsibleRoot>
 </template>

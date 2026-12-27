@@ -10,8 +10,7 @@
 //   [data-expanded='true']                -> .mobile-call-pip--expanded
 //   [data-dragging='true']                -> .mobile-call-pip--dragging
 
-// The longer side is fixed and the shorter one follows the camera, shrunk
-// further only when the band is too small to hold it.
+// The longer side is fixed and the shorter one follows the camera within the band.
 .mobile-call-pip {
   --pip-long: 178px;
   --pip-w: min(
@@ -32,23 +31,17 @@
     var(--vr-shadow-popover),
     0 0 0 1px var(--vr-line-strong);
   touch-action: none;
-  transition:
-    left 320ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    top 320ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    width 320ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    height 320ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    // A dropped picture glides from where the finger left it.
-    transform 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  @media (prefers-reduced-motion: no-preference) {
+    &:not(.mobile-call-pip--dragging) {
+      transition: transform var(--pip-snap-duration) var(--ease-out);
+    }
+  }
 }
 
 // Grown to turn the camera: twice the size, as far as the screen allows.
 .mobile-call-pip--expanded {
   --pip-long: 356px;
   border-radius: var(--radius-16);
-}
-
-.mobile-call-pip--dragging {
-  transition: none;
 }
 
 .mobile-call-pip--tl,

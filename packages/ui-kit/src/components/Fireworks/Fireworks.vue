@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, useTemplateRef } from 'vue';
+import { onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue';
 
-import { decorMotionEnabled } from '../../decor-motion';
+import { decorMotionEnabled, isDecorVisible } from '../../decor-motion';
 import { SALUTE_FROM, strokesAt, type FireworkColor } from './salute';
 import type { FireworksProps } from './types';
 
@@ -17,6 +17,7 @@ const canvas = useTemplateRef<HTMLCanvasElement>('canvas');
 let frame = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let drawnAt = -Infinity;
+let reducedMotion: MediaQueryList | undefined;
 
 function draw(time: number): void {
   const element = canvas.value;
@@ -51,6 +52,12 @@ function draw(time: number): void {
 }
 
 function run(): void {
+  if (!decorMotionEnabled.value || reducedMotion?.matches) return;
+  if (!isDecorVisible()) {
+    // The host supplies a reader without change events.
+    timer = setTimeout(run, 250);
+    return;
+  }
   const time = props.elapsed();
   if (time < SALUTE_FROM) {
     timer = setTimeout(run, (SALUTE_FROM - time) * 1000);
@@ -64,13 +71,25 @@ function run(): void {
   frame = requestAnimationFrame(run);
 }
 
-onMounted(() => {
-  const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (decorMotionEnabled.value && !still) run();
-});
-onBeforeUnmount(() => {
+function stop(): void {
   clearTimeout(timer);
   cancelAnimationFrame(frame);
+}
+
+function restart(): void {
+  stop();
+  run();
+}
+
+watch(decorMotionEnabled, restart);
+onMounted(() => {
+  reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+  reducedMotion?.addEventListener?.('change', restart);
+  run();
+});
+onBeforeUnmount(() => {
+  stop();
+  reducedMotion?.removeEventListener?.('change', restart);
 });
 </script>
 

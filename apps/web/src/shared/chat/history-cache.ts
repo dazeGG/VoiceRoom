@@ -6,7 +6,9 @@
 // was given; the limit on kept conversations counts them all together.
 
 const MAX_CONVERSATIONS = 20;
-const MAX_MESSAGES = 100;
+// One page, the size a visit loads: a longer copy would lose its older half
+// under the reader once that page arrives.
+const MAX_MESSAGES = 50;
 
 interface KeptConversation {
   drop: () => void;

@@ -20,17 +20,23 @@ test('G28-A01 older loads are single-flight, deduplicated and preserve the scrol
           })
   });
   await history.open('room');
-  const scroller = { scrollHeight: 100, scrollTop: 20 };
+  // The height follows what is shown; the reader scrolls on while the page is on its way.
+  const scroller = {
+    scrollTop: 20,
+    get scrollHeight() {
+      return 40 + 60 * history.state.messages.length;
+    }
+  };
   const first = history.loadOlder(scroller);
   const second = history.loadOlder(scroller);
-  scroller.scrollHeight = 160;
+  scroller.scrollTop = 35;
   await Promise.all([first, second]);
   assert.equal(olderCalls, 1);
   assert.deepEqual(
     history.state.messages.map((item) => item.id),
     ['old', 'new']
   );
-  assert.equal(scroller.scrollTop, 80);
+  assert.equal(scroller.scrollTop, 95);
 });
 
 test('G28-A02 switching room cancels stale history results', async () => {

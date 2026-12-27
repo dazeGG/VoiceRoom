@@ -32,6 +32,7 @@ defineSlots<{
 
 const stageEl = ref<HTMLElement | null>(null);
 const videoEl = ref<HTMLVideoElement | null>(null);
+const frameReady = ref(false);
 
 watchEffect(
   () => {
@@ -41,16 +42,52 @@ watchEffect(
 );
 
 watch(
-  [videoEl, () => props.activeStream],
-  ([video, stream]) => {
+  [videoEl, () => props.activeStream, () => props.stageVisible],
+  ([video, stream, visible], _previous, onCleanup) => {
+    frameReady.value = false;
     if (!video) return;
-    if (stream && video.srcObject !== stream) {
-      video.srcObject = stream;
-      emit('streamAttached');
-    } else if (!stream) {
+    const needsAttachment = video.srcObject !== stream;
+    if (!stream) {
       video.pause();
       video.srcObject = null;
+      return;
     }
+    if (needsAttachment) {
+      video.srcObject = stream;
+      emit('streamAttached');
+    }
+    if (!visible) return;
+
+    let current = true;
+    const showFrame = (): void => {
+      if (
+        current &&
+        props.stageVisible &&
+        props.activeStream === stream &&
+        videoEl.value === video &&
+        video.srcObject === stream
+      )
+        frameReady.value = true;
+    };
+    const hasCurrentData = (): boolean => video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
+    // A static share may have no new frame to request when this stage reopens.
+    if (!needsAttachment && hasCurrentData()) {
+      showFrame();
+      return;
+    }
+
+    const checkFrame = (): void => {
+      if (hasCurrentData() && video.videoWidth > 0) showFrame();
+    };
+    video.addEventListener('loadeddata', checkFrame);
+    video.addEventListener('playing', checkFrame);
+    const handle = video.requestVideoFrameCallback?.(showFrame);
+    onCleanup(() => {
+      current = false;
+      if (handle !== undefined) video.cancelVideoFrameCallback?.(handle);
+      video.removeEventListener('loadeddata', checkFrame);
+      video.removeEventListener('playing', checkFrame);
+    });
   },
   { flush: 'post' }
 );
@@ -81,7 +118,7 @@ watch(
     "
   >
     <video id="screenVideo" ref="videoEl" class="screen-stage__video" autoplay muted playsinline></video>
-    <div id="screenPlaceholder" class="screen-placeholder" :hidden="!showPlaceholder">
+    <div id="screenPlaceholder" class="screen-placeholder" :hidden="!showPlaceholder && frameReady">
       {{ t('Подключение к экрану') }}
     </div>
 

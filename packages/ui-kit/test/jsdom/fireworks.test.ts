@@ -1,7 +1,7 @@
-import { render } from '@testing-library/vue';
+import { cleanup, render } from '@testing-library/vue';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Fireworks } from '@voiceroom/ui-kit/components';
-import { setDecorMotion } from '@voiceroom/ui-kit/decor-motion';
+import { setDecorMotion, setDecorVisibilityReader } from '@voiceroom/ui-kit/decor-motion';
 import { BURSTS, SALUTE_FROM, strokesAt } from '../../src/components/Fireworks/salute';
 
 let time = 0;
@@ -28,7 +28,9 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  cleanup();
   setDecorMotion(true);
+  setDecorVisibilityReader(() => !document.hidden);
   vi.useRealTimers();
   if (realContext) Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', realContext);
 });
@@ -106,4 +108,18 @@ test('every burst opens with its shot in the sound', () => {
   }
   expect(opened).toHaveLength(shots.length);
   opened.forEach((time, index) => expect(Math.abs(time - (shots[index] ?? 0))).toBeLessThan(0.03));
+});
+
+test('a covered window stops drawing and resumes when the host reports it visible', () => {
+  let visible = true;
+  setDecorVisibilityReader(() => visible);
+  time = 3.1;
+  render(Fireworks, { props: { elapsed } });
+  const firstFrame = cleared;
+  visible = false;
+  pass(1);
+  expect(cleared).toBe(firstFrame);
+  visible = true;
+  pass(1);
+  expect(cleared).toBeGreaterThan(firstFrame);
 });

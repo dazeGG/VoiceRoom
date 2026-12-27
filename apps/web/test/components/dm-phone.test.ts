@@ -121,9 +121,36 @@ test('a desktop marks every message on its way and every failed one after its te
   const { lobby } = await renderPhone([], { portrait: false });
   const payload = (text: string) => ({ text, attachmentIds: [], replyTo: undefined });
   lobby.outboxFor(ada.id).items = [
-    { localId: 'a', state: 'sending', error: '', payload: payload('раз') },
-    { localId: 'b', state: 'sending', error: '', payload: payload('два') },
-    { localId: 'c', state: 'failed', error: 'Ошибка', payload: payload('упало') }
+    {
+      localId: 'a',
+      attachments: [],
+      createdAt: 1_000,
+      seen: new Set(),
+      since: 0,
+      state: 'sending',
+      error: '',
+      payload: payload('раз')
+    },
+    {
+      localId: 'b',
+      attachments: [],
+      createdAt: 1_000,
+      seen: new Set(),
+      since: 0,
+      state: 'sending',
+      error: '',
+      payload: payload('два')
+    },
+    {
+      localId: 'c',
+      attachments: [],
+      createdAt: 1_000,
+      seen: new Set(),
+      since: 0,
+      state: 'failed',
+      error: 'Ошибка',
+      payload: payload('упало')
+    }
   ];
   const list = await screen.findByRole('list', { name: 'Неотправленные сообщения' });
   expect(within(list).getAllByRole('img', { name: 'Отправляется' })).toHaveLength(2);
@@ -135,9 +162,22 @@ test('a phone marks a message on its way with a clock and a failed one with its 
   stubFetch({ 'POST /api/dm/ada': { status: 500, body: { ok: false, error: 'Сервер недоступен' } } });
   const { lobby } = await renderPhone([]);
   lobby.outboxFor(ada.id).items = [
-    { localId: 'a', state: 'sending', error: '', payload: { text: 'летит', attachmentIds: [], replyTo: undefined } },
+    {
+      localId: 'a',
+      attachments: [],
+      createdAt: 1_000,
+      seen: new Set(),
+      since: 0,
+      state: 'sending',
+      error: '',
+      payload: { text: 'летит', attachmentIds: [], replyTo: undefined }
+    },
     {
       localId: 'b',
+      attachments: [],
+      createdAt: 1_000,
+      seen: new Set(),
+      since: 0,
       state: 'failed',
       error: 'Ошибка',
       payload: { text: 'упало', attachmentIds: [], replyTo: undefined }

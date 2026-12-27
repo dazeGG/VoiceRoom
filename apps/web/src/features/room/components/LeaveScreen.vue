@@ -14,7 +14,7 @@ import { getDesktopBoundaryPolicy } from '@/platform/desktop-boundary';
 import { markInAppRoomNavigation } from '@/platform/open-in-app';
 import { APP_HOME } from '@/shared/app-home';
 import { createLogger, errorContext } from '@/shared/log';
-import { Avatar, Button, Separator, Dialog } from '@voiceroom/ui-kit/components';
+import { Avatar, Button, Separator, Dialog, OverlayPresence } from '@voiceroom/ui-kit/components';
 
 const log = createLogger('room:leave');
 
@@ -148,11 +148,13 @@ async function afterAccountCreated(): Promise<void> {
     </div>
   </Dialog>
 
-  <AuthDialog
-    v-if="authMode"
-    v-model:mode="authMode"
-    :on-authenticated="afterAccountCreated"
-    :hat-preview="hatPreview"
-    @close="closeAuth"
-  />
+  <OverlayPresence :show="Boolean(authMode)">
+    <AuthDialog
+      v-if="authMode"
+      v-model:mode="authMode"
+      :on-authenticated="afterAccountCreated"
+      :hat-preview="hatPreview"
+      @close="closeAuth"
+    />
+  </OverlayPresence>
 </template>

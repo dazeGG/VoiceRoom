@@ -65,7 +65,9 @@ test('unsent direct message text stays with its own thread across switches and p
 
     // Sending ends that draft; the other thread keeps its own.
     await composer.press('Enter');
-    await expect(page.locator('.message-bubble--dm', { hasText: 'черновик для Линуса' }).last()).toBeVisible();
+    await expect(
+      page.locator('.message-bubble--dm[data-message-id]', { hasText: 'черновик для Линуса' }).last()
+    ).toBeVisible();
     await expect(composer).toHaveText('');
     await page.goto('/app');
     await openThread(linus.login);
@@ -98,7 +100,9 @@ test('unsent room chat text survives leaving the page and is gone once sent', as
   await expect(composer).toHaveText('недописанное сообщение');
 
   await composer.press('Enter');
-  await expect(page.locator('.message-bubble', { hasText: 'недописанное сообщение' }).last()).toBeVisible();
+  await expect(
+    page.locator('.message-bubble[data-message-id]', { hasText: 'недописанное сообщение' }).last()
+  ).toBeVisible();
   await page.goto('/app');
   await openRoomChat();
   await expect(composer).toHaveText('');

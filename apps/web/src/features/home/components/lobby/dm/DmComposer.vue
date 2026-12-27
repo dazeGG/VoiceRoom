@@ -18,6 +18,7 @@ import type { ComposerHandle } from '@/shared/chat/composer-handle';
 import { entersNewLine, pasteAttachments, sendOrEditLast } from '@/shared/chat/composer-input';
 import ComposerEmojiPicker from '@/shared/chat/ComposerEmojiPicker.vue';
 import EmojiComposer from '@/shared/chat/EmojiComposer.vue';
+import { replyQuote, type ReplyTarget } from '@/shared/chat/reply-store';
 import ReplyTargetBar from '@/shared/chat/ReplyTargetBar.vue';
 import TypingIndicator from '@/shared/chat/TypingIndicator.vue';
 import { createTypingNotifier } from '@/shared/chat/typing';
@@ -31,6 +32,8 @@ import { buildDiagnostics } from '@/features/support/diagnostics';
 import { useLobby } from '../../../model/lobby-context';
 import { useToastsStore } from '../../../model/toasts.store';
 import { docsUrl } from '@/shared/docs-url';
+import { useSessionStore } from '@/features/auth/session.store';
+import { displayNameOf } from '@/shared/utils/display-name';
 
 const {
   peerId,
@@ -61,6 +64,7 @@ const emit = defineEmits<{ jump: [messageId: string]; 'save-edit': [text: string
 const replyTarget = defineModel<DirectMessage | null>('replyTarget', { default: null });
 
 const lobby = useLobby();
+const session = useSessionStore();
 const { pushToast } = useToastsStore();
 const callActivity = useCallActivityStore();
 
@@ -169,11 +173,18 @@ async function submit(): Promise<void> {
   if (!text.trim() && !media?.canSend) return;
   // Attachments still uploading would be left behind.
   if (media?.busy || (media?.drafts.length && !media.canSend)) return;
-  lobby.outboxFor(conversation.id).enqueue({
-    text,
-    attachmentIds: media?.readyIds ?? [],
-    replyTo: replyTarget.value ? { messageId: replyTarget.value.id } : undefined
-  });
+  lobby.outboxFor(conversation.id).enqueue(
+    {
+      text,
+      attachmentIds: media?.readyIds ?? [],
+      replyTo: replyTarget.value ? { messageId: replyTarget.value.id } : undefined
+    },
+    {
+      attachments: media?.readyAttachments,
+      reply: replyTarget.value ? quoteOf(replyTarget.value) : undefined,
+      before: lobby.thread.messages
+    }
+  );
   typingNotifier.reset();
   draft.clear();
   // The uploaded images now belong to the message; the field starts afresh.
@@ -182,6 +193,17 @@ async function submit(): Promise<void> {
   await nextTick();
   // A phone keeps the keyboard as it was: the send button never takes focus.
   if (!portrait) focus();
+}
+
+// The quote of the sent reply, under the name the server gives its author.
+function quoteOf(target: DirectMessage): ReplyTarget {
+  const own = target.senderId === selfId && session.user;
+  return replyQuote(
+    target.id,
+    { id: target.senderId, name: own ? displayNameOf(own) : peerName },
+    target.body,
+    replyVoice.value
+  );
 }
 
 async function startVoice(): Promise<void> {

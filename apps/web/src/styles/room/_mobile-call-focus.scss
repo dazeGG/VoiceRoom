@@ -39,9 +39,11 @@
   z-index: 4;
   display: flex;
   gap: var(--space-8);
-  transition:
-    opacity 250ms ease,
-    transform 300ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  @media (prefers-reduced-motion: no-preference) {
+    transition:
+      opacity 180ms var(--ease-out),
+      transform 180ms var(--ease-out);
+  }
 }
 
 .mobile-call--chrome-hidden .mobile-call-focus__pin-controls {

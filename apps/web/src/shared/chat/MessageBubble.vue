@@ -7,8 +7,8 @@
 // `content` slot renders the text, and `card` replaces every part for a
 // message that is a card of its own (a direct-message invitation). `phone`
 // turns the row into the content of a phone bubble.
-import { computed, shallowRef } from 'vue';
-import { Button, Dialog, FileAttachment } from '@voiceroom/ui-kit/components';
+import { computed, nextTick, ref, shallowRef, useTemplateRef } from 'vue';
+import { Button, Dialog, FileAttachment, Pressable } from '@voiceroom/ui-kit/components';
 import { isRiskyFileName } from '@voiceroom/shared/contracts/media';
 import type { Attachment } from '@voiceroom/shared/contracts/messages';
 import type { RoomMessageContentV1 } from '@voiceroom/shared/room-message-content';
@@ -98,6 +98,20 @@ const files = computed(() =>
 const picturesFirst = computed(() => dm.value || props.phone);
 const downloadWarning = shallowRef<Attachment | null>(null);
 
+// The hover actions are most of a message's elements and components, and a
+// thread shows hundreds of messages. They are built when the row is first
+// pointed at, focused or given a menu, and stay after that. Until then one
+// plain button holds their place in the Tab order.
+const row = useTemplateRef<HTMLElement>('row');
+const touched = ref(false);
+const actionsBuilt = computed(() => touched.value || props.menuOpen);
+
+async function enterActions(): Promise<void> {
+  touched.value = true;
+  await nextTick();
+  row.value?.querySelector<HTMLElement>('.message-hover-actions button')?.focus();
+}
+
 function downloadHandler(file: Attachment): (() => void) | undefined {
   if (file.kind === 'file' && file.name && isRiskyFileName(file.name)) {
     return () => (downloadWarning.value = file);
@@ -107,6 +121,7 @@ function downloadHandler(file: Attachment): (() => void) | undefined {
 
 <template>
   <div
+    ref="row"
     class="message-bubble"
     :class="{
       'message-bubble--dm': dm,
@@ -118,6 +133,7 @@ function downloadHandler(file: Attachment): (() => void) | undefined {
     :data-vr-state="mentionsMe ? 'mention' : undefined"
     :data-message-id="message.id"
     @contextmenu="!phone && emit('menu', $event)"
+    @pointerenter="touched = true"
   >
     <template v-if="$slots.card">
       <slot name="card" />
@@ -183,8 +199,16 @@ function downloadHandler(file: Attachment): (() => void) | undefined {
         class="message-bubble__state message-bubble__state--beside"
         ><slot name="state"
       /></span>
+      <Pressable
+        v-if="!phone && !actionsBuilt"
+        display="inline"
+        class="message-bubble__actions-entry"
+        :aria-label="t('Действия с сообщением')"
+        @focus="enterActions"
+        @click="enterActions"
+      />
       <MessageHoverActions
-        v-if="!phone"
+        v-else-if="!phone"
         :reaction-store="userId ? reactions : undefined"
         :message-id="message.id"
         :user-id="userId"

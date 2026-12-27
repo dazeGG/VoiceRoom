@@ -8,9 +8,10 @@ import {
   DIAGNOSTICS_MIME_TYPE,
   type AttachmentKind
 } from '@voiceroom/shared/contracts/media';
-import { MAX_ATTACHMENTS } from '@voiceroom/shared/contracts/messages';
+import { MAX_ATTACHMENTS, type Attachment } from '@voiceroom/shared/contracts/messages';
 import { ApiError } from '../../api/client';
 import {
+  attachmentVariantUrl,
   createAttachmentSlot,
   deleteAttachment,
   getAttachmentStatus,
@@ -95,6 +96,28 @@ export class AttachmentComposeStore {
   }
   get canSend(): boolean {
     return this.drafts.length > 0 && this.drafts.every((draft) => draft.state === 'ready');
+  }
+  /**
+   * The ready drafts as the sent message will carry them, in the order of
+   * `readyIds`. A copy of the server's facts: it outlives the drafts and their
+   * local previews.
+   */
+  get readyAttachments(): Attachment[] {
+    return this.drafts
+      .filter((draft) => draft.state === 'ready')
+      .map(({ id, context, mimeType, bytes, width, height, kind = 'image', name = null }, order) => ({
+        id,
+        context,
+        order,
+        mimeType,
+        bytes,
+        width,
+        height,
+        state: 'ready',
+        url: attachmentVariantUrl(id, kind === 'image' ? 'preview' : 'file'),
+        kind,
+        name
+      }));
   }
 
   async addFiles(files: Iterable<File, unknown, unknown>): Promise<void> {

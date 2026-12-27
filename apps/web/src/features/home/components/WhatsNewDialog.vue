@@ -49,7 +49,7 @@ const playing = ref(false);
 const stageEl = ref<HTMLElement | null>(null);
 const videoEl = shallowRef<HTMLVideoElement | null>(null);
 
-const canPlay = computed(() => !reducedMotion.value && !held.value && !hiddenTab.value);
+const canPlay = computed(() => open.value && !reducedMotion.value && !held.value && !hiddenTab.value);
 const running = computed(() => canPlay.value && playing.value && !hovered.value && !focused.value);
 
 watch(
@@ -71,6 +71,16 @@ let previousFocus: HTMLElement | null = null;
 let leavingForAction = false;
 let focusingStage = false;
 const initialStageFocus = ref(false);
+
+function hideLeavingStory(element: Element): void {
+  element.setAttribute('inert', '');
+  element.setAttribute('aria-hidden', 'true');
+}
+
+function showEnteringStory(element: Element): void {
+  element.removeAttribute('inert');
+  element.removeAttribute('aria-hidden');
+}
 
 function onOpenAutoFocus(event: Event): void {
   event.preventDefault();
@@ -231,96 +241,112 @@ function onHover(event: PointerEvent, value: boolean): void {
     "
   >
     <DialogPortal>
-      <div v-if="open" class="stories__overlay">
-        <DialogContent
-          class="stories__card"
-          @open-auto-focus="onOpenAutoFocus"
-          @close-auto-focus="onCloseAutoFocus"
-          @interact-outside.prevent
-          @pointerenter="onHover($event, true)"
-          @pointerleave="onHover($event, false)"
-          @focusin="focused = !focusingStage"
-          @focusout="onFocusOut"
-        >
-          <div class="stories__progress" aria-hidden="true">
-            <span v-for="(item, i) in slides" :key="item.poster" class="stories__segment">
-              <span
-                v-if="i < index || (i === index && (ended || reducedMotion))"
-                class="stories__fill stories__fill--full"
-              ></span>
-              <span
-                v-else-if="i === index"
-                class="stories__fill stories__fill--run"
-                :class="{ 'stories__fill--paused': !running }"
-                :style="{ animationDuration: `${WHATS_NEW_SLIDE_MS}ms` }"
-                @animationend="onSlideTimeUp"
-              ></span>
-            </span>
-          </div>
-
-          <div class="stories__head">
-            <span class="stories__kicker"
-              >{{ t('Что нового в VoiceRoom ·') }} {{ index + 1 }} {{ t('из') }} {{ slides.length }}</span
-            >
-            <Button v-if="!last" variant="plain" size="inline" class="stories__quiet" @click="finish()">
-              {{ t('Пропустить') }}
-            </Button>
-          </div>
-
-          <div
-            ref="stageEl"
-            class="stories__stage"
-            :class="{ 'stories__stage--initial-focus': initialStageFocus }"
-            tabindex="0"
-            @blur="initialStageFocus = false"
-            @pointerdown="onPointerDown"
+      <Transition
+        name="stories-overlay"
+        :css="!reducedMotion"
+        @before-leave="hideLeavingStory"
+        @before-enter="showEnteringStory"
+      >
+        <div v-if="open" class="stories__overlay">
+          <DialogContent
+            force-mount
+            class="stories__card"
+            @open-auto-focus="onOpenAutoFocus"
+            @close-auto-focus="onCloseAutoFocus"
+            @interact-outside.prevent
+            @pointerenter="onHover($event, true)"
+            @pointerleave="onHover($event, false)"
+            @focusin="focused = !focusingStage"
+            @focusout="onFocusOut"
           >
-            <div :key="slide.poster" class="stories__slide">
-              <video
-                v-if="slide.video"
-                :key="String(reducedMotion)"
-                ref="videoEl"
-                class="stories__image"
-                :src="reducedMotion ? undefined : slide.video"
-                :poster="slide.poster"
-                :aria-label="slide.alt"
-                :autoplay="canPlay"
-                :preload="reducedMotion ? 'none' : 'auto'"
-                width="816"
-                height="612"
-                muted
-                loop
-                playsinline
-                @playing="playing = true"
-                @waiting="playing = false"
-              />
-              <img
-                v-else
-                class="stories__image"
-                :src="slide.poster"
-                :alt="slide.alt"
-                width="816"
-                height="612"
-                @load="playing = true"
-              />
-              <DialogTitle as="h2" class="stories__title">{{ slide.title }}</DialogTitle>
-              <DialogDescription as="p" class="stories__text">{{ slide.text }}</DialogDescription>
+            <div class="stories__progress" aria-hidden="true">
+              <span v-for="(item, i) in slides" :key="item.poster" class="stories__segment">
+                <span
+                  v-if="i < index || (i === index && (ended || reducedMotion))"
+                  class="stories__fill stories__fill--full"
+                ></span>
+                <span
+                  v-else-if="i === index"
+                  class="stories__fill stories__fill--run"
+                  :class="{ 'stories__fill--paused': !running }"
+                  :style="{ animationDuration: `${WHATS_NEW_SLIDE_MS}ms` }"
+                  @animationend="onSlideTimeUp"
+                ></span>
+              </span>
             </div>
-          </div>
 
-          <div class="stories__actions">
-            <Button v-if="index > 0" variant="plain" size="inline" class="stories__quiet" @click="step(-1)">{{
-              t('Назад')
-            }}</Button>
-            <span class="stories__spacer"></span>
-            <Button v-if="slide.action" variant="ghost" type="button" @click="finish(slide.action)">
-              {{ actionLabels[slide.action]() }}
-            </Button>
-            <Button v-if="last" variant="primary" type="button" @click="finish()">{{ t('Понятно') }}</Button>
-            <Button v-else variant="primary" type="button" @click="step(1)">{{ t('Далее') }}</Button>
-          </div>
-        </DialogContent>
-      </div>
+            <div class="stories__head">
+              <span class="stories__kicker"
+                >{{ t('Что нового в VoiceRoom ·') }} {{ index + 1 }} {{ t('из') }} {{ slides.length }}</span
+              >
+              <Button v-if="!last" variant="plain" size="inline" class="stories__quiet" @click="finish()">
+                {{ t('Пропустить') }}
+              </Button>
+            </div>
+
+            <div
+              ref="stageEl"
+              class="stories__stage"
+              :class="{ 'stories__stage--initial-focus': initialStageFocus }"
+              tabindex="0"
+              @blur="initialStageFocus = false"
+              @pointerdown="onPointerDown"
+            >
+              <Transition
+                name="stories-slide"
+                :css="!reducedMotion"
+                :mode="reducedMotion ? 'default' : 'out-in'"
+                @before-leave="hideLeavingStory"
+                @before-enter="showEnteringStory"
+              >
+                <div :key="slide.poster" class="stories__slide">
+                  <video
+                    v-if="slide.video"
+                    :key="String(reducedMotion)"
+                    ref="videoEl"
+                    class="stories__image"
+                    :src="reducedMotion ? undefined : slide.video"
+                    :poster="slide.poster"
+                    :aria-label="slide.alt"
+                    :autoplay="canPlay"
+                    :preload="reducedMotion ? 'none' : 'auto'"
+                    width="816"
+                    height="612"
+                    muted
+                    loop
+                    playsinline
+                    @playing="playing = true"
+                    @waiting="playing = false"
+                  />
+                  <img
+                    v-else
+                    class="stories__image"
+                    :src="slide.poster"
+                    :alt="slide.alt"
+                    width="816"
+                    height="612"
+                    @load="playing = true"
+                  />
+                  <DialogTitle as="h2" class="stories__title">{{ slide.title }}</DialogTitle>
+                  <DialogDescription as="p" class="stories__text">{{ slide.text }}</DialogDescription>
+                </div>
+              </Transition>
+            </div>
+
+            <div class="stories__actions">
+              <Button v-if="index > 0" variant="plain" size="inline" class="stories__quiet" @click="step(-1)">{{
+                t('Назад')
+              }}</Button>
+              <span class="stories__spacer"></span>
+              <Button v-if="slide.action" variant="ghost" type="button" @click="finish(slide.action)">
+                {{ actionLabels[slide.action]() }}
+              </Button>
+              <Button v-if="last" variant="primary" type="button" @click="finish()">{{ t('Понятно') }}</Button>
+              <Button v-else variant="primary" type="button" @click="step(1)">{{ t('Далее') }}</Button>
+            </div>
+          </DialogContent>
+        </div>
+      </Transition>
     </DialogPortal>
   </DialogRoot>
 </template>

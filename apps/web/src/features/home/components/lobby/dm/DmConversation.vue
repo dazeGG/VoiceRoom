@@ -1,19 +1,8 @@
 <script setup lang="ts">
 import { isDeletedAccountLogin } from '@voiceroom/shared/account-security';
-import { useHatHint } from '@/entities/hats/hat-hint';
 import { useMyHatsStore } from '@/entities/hats/my-hats.store';
 import { isOfficialAccount } from '@voiceroom/shared/official-account';
-import { badgeOf } from '@/shared/badges';
-import {
-  EmptyState,
-  AccountBadge,
-  Avatar,
-  Badge,
-  Button,
-  HatHint,
-  IconButton,
-  Pressable
-} from '@voiceroom/ui-kit/components';
+import { EmptyState, Badge, Button, IconButton, OverlayPresence } from '@voiceroom/ui-kit/components';
 import { ChevronDown } from '@lucide/vue';
 import { attachmentVariantUrl } from '@/api/attachments';
 // One open thread: its messages and its compose field. The DM view mounts it
@@ -28,19 +17,21 @@ import { getAppRealtime } from '@/api/realtime';
 import { useProfileCardUiStore } from '@/entities/profile-card/profile-card-ui.store';
 import { downloadAttachment } from '@/shared/chat/attachment-actions';
 import type { AttachmentComposeStore } from '@/shared/chat/attachment-compose';
-import EmojiText from '@/shared/chat/EmojiText.vue';
+import { keepGroups } from '@/shared/chat/keep-groups';
 import MessageBubble from '@/shared/chat/MessageBubble.vue';
 import MessageContextMenu from '@/shared/chat/MessageContextMenu.vue';
 import MessageState from '@/shared/chat/MessageState.vue';
 import { createVoiceThread, VOICE_THREAD } from '@/shared/chat/voice-thread';
-import PhoneMessageRow from '@/shared/chat/PhoneMessageRow.vue';
 import PhotoViewer, { type PhotoViewerItem } from '@/shared/chat/PhotoViewer.vue';
 import ReactionSheet from '@/shared/chat/ReactionSheet.vue';
 import { MessageMenuState } from '@/shared/chat/message-menu-state';
+import OutgoingBubble from '@/shared/chat/OutgoingBubble.vue';
 import OutgoingMessages from '@/shared/chat/OutgoingMessages.vue';
+import type { ShownMessage } from '@/shared/chat/outbox';
 import { createReactionStore } from '@/shared/chat/reaction-store';
 import ReportMessageDialog from '@/shared/chat/ReportMessageDialog.vue';
 import { formatTypingLabel } from '@/shared/chat/typing';
+import { useGradualRows } from '@/shared/chat/use-gradual-rows';
 import { copyMessageImage, copyMessageText, useChatScroll } from '@/shared/chat/use-chat-scroll';
 import StructuredMessageContent from '@/shared/chat/StructuredMessageContent.vue';
 import type { ProfileCardPerson } from '@/shared/components/profile-card';
@@ -49,13 +40,14 @@ import { formatChatDayLabel, isSameDay } from '@/shared/utils/chat-date';
 import { clockTime } from '@/shared/utils/date-format';
 import { displayNameOf } from '@/shared/utils/display-name';
 import { useLobby } from '../../../model/lobby-context';
-import type { OutgoingDirectMessage } from '../../../model/lobby.store';
 import { usePendingDeletesStore } from '../../../model/pending-deletes.store';
 import { useThreadPlace } from '../../../model/use-thread-place';
 import { useToastsStore } from '../../../model/toasts.store';
 import DmComposer from './DmComposer.vue';
 import DmCallEvent from './DmCallEvent.vue';
-import DmInviteCard from './DmInviteCard.vue';
+import DmMessageGroup from './DmMessageGroup.vue';
+import DmRunFrame from './DmRunFrame.vue';
+import { buildDmDays, continuesOwnRun, isOrdinaryMessage, stateOf, type DmDay } from './dm-groups';
 import DmContactNotice from './DmContactNotice.vue';
 import BlockContactDialog from '../BlockContactDialog.vue';
 
@@ -71,25 +63,9 @@ const { peerId, self, peer, presence, media, quickReactions, visible, portrait }
   portrait: boolean;
 }>();
 
-interface Group {
-  key: string;
-  fromMe: boolean;
-  bubbles: [DirectMessage, ...DirectMessage[]];
-}
-
-// One calendar day of the thread. Its date pill is sticky inside the day's own
-// box, so the next day's pill pushes it away instead of piling on top of it.
-interface Day {
-  key: string;
-  label: string;
-  groups: Group[];
-}
-
 const lobby = useLobby();
 const { pushToast } = useToastsStore();
 const myHats = useMyHatsStore();
-const { hatHint, hatAction } = useHatHint();
-const peerHint = computed(() => hatHint(peer?.hat));
 const { openProfileCardFor } = useProfileCardUiStore();
 // The view is mounted per peer, like the reaction store below.
 const outbox = lobby.outboxFor(peerId);
@@ -174,30 +150,15 @@ const unreadCount = openedSummary?.unreadCount ?? 0;
 const newestAtOpen = openedSummary?.lastMessage?.at ?? 0;
 const unreadStartId = ref('');
 
-const days = computed<Day[]>(() => {
-  const result: Day[] = [];
-  let prev: DirectMessage | null = null;
-  for (const message of messages.value) {
-    const fromMe = message.senderId === selfId.value;
-    let day = result.at(-1);
-    if (!day || !prev || !isSameDay(prev.createdAt, message.createdAt)) {
-      day = { key: message.id, label: formatChatDayLabel(message.createdAt), groups: [] };
-      result.push(day);
-    }
-    const lastGroup = day.groups.at(-1);
-    const sameRun = prev && prev.senderId === message.senderId && !prev.call && !message.call;
-    if (lastGroup && sameRun && message.id !== unreadStartId.value) {
-      lastGroup.bubbles.push(message);
-    } else {
-      day.groups.push({ key: message.id, fromMe, bubbles: [message] });
-    }
-    prev = message;
-  }
-  return result;
+const rows = useGradualRows({
+  rows: () => messages.value,
+  whole: () => Boolean(unreadStartId.value || lobby.thread.anchorMessageId),
+  scroll
 });
+const days = computed<DmDay[]>((previous) =>
+  keepGroups(previous, buildDmDays(rows.value, selfId.value, unreadStartId.value))
+);
 const hasMessages = computed(() => days.value.length > 0);
-
-const stateOf = (message: DirectMessage) => (message.readAt != null ? 'read' : 'sent');
 
 let stopReactions = (): void => {};
 
@@ -306,14 +267,14 @@ watch(
       unreadSought = true;
       unreadStartId.value =
         list.find((message) => message.senderId !== selfId.value && message.readAt == null && !message.call)?.id ?? '';
-      if (unreadStartId.value) void scroll.settle().then(placeAtUnread);
+      if (unreadStartId.value) void placeAtUnread();
       return;
     }
     if (!unreadCount) return;
     if (!list.some((message) => message.createdAt >= newestAtOpen)) return;
     const incoming = list.filter((message) => message.senderId !== selfId.value && message.createdAt <= newestAtOpen);
     unreadStartId.value = (incoming.at(-unreadCount) ?? incoming[0])?.id ?? '';
-    if (unreadStartId.value) void scroll.settle().then(placeAtUnread);
+    if (unreadStartId.value) void placeAtUnread();
   },
   { immediate: true }
 );
@@ -327,16 +288,16 @@ watch(
     lastAutoScrolledMessage = newestId;
     // Opened at one message: the view goes to it, not to the end.
     if (lobby.thread.anchorMessageId || lobby.thread.hasMoreAfter) return;
-    // A phone reader who scrolled back keeps their place and is told what came.
+    // A reader who scrolled back keeps their place and is told what came.
     const newest = messages.value.at(-1);
-    if (portrait && previousId && !scroll.pinned && newest?.senderId !== selfId.value) {
+    if (previousId && !scroll.pinned && newest?.senderId !== selfId.value) {
       const from = messages.value.findIndex((message) => message.id === previousId);
       if (from >= 0) place.arrived.value += messages.value.length - 1 - from;
       return;
     }
-    void scroll.settle().then(async () => {
-      if (portrait) await placeAtUnread();
-    });
+    // The line of unread messages is where a phone opens; showing the end first would flash.
+    if (unreadStartId.value && !unreadPlaced) return;
+    void scroll.settle();
   },
   { immediate: true }
 );
@@ -422,10 +383,6 @@ function editLastOwnMessage(): boolean {
   );
 }
 
-function isOrdinaryMessage(message: DirectMessage): boolean {
-  return !message.invite && !message.call;
-}
-
 async function deleteMessage(messageId: string): Promise<void> {
   if (portrait) {
     if (menu.editingId === messageId) menu.stopEditing();
@@ -485,6 +442,41 @@ async function saveEdit(text: string): Promise<void> {
       variant: 'error'
     });
   }
+}
+
+// Messages on their way stand where their copies will: under the own run they
+// go on with, or with the day line and the header of the run they start.
+const outgoingContinues = computed(() => {
+  const next = outbox.items[0];
+  return Boolean(
+    next && !lobby.thread.hasMoreAfter && continuesOwnRun(messages.value.at(-1), selfId.value, next.createdAt)
+  );
+});
+/** The label of the day a message on its way opens; '' on a day the thread already has. */
+const outgoingDay = computed(() => {
+  const next = outbox.items[0];
+  const last = messages.value.at(-1);
+  if (!next || lobby.thread.hasMoreAfter || (last && isSameDay(last.createdAt, next.createdAt))) return '';
+  return formatChatDayLabel(next.createdAt);
+});
+/** The own messages, to tell which of those on their way are already here. */
+const ownShown = computed<ShownMessage[]>(() =>
+  outbox.items.length
+    ? lobby.thread.messages
+        .filter((message) => message.senderId === selfId.value)
+        .map(({ id, createdAt, body, replyTo, attachments }) => ({
+          id,
+          createdAt,
+          text: body,
+          replyTo: replyTo?.messageId,
+          attachments
+        }))
+    : []
+);
+
+/** A desktop edits in place, in the message's own row. */
+async function saveGroupEdit(messageId: string, text: string): Promise<void> {
+  await lobby.editMessage(messageId, text);
 }
 
 /** The message the full emoji picker was opened for, on a phone. */
@@ -624,182 +616,59 @@ function onMenuImage(action: (image: NonNullable<typeof menuImage.value>) => voi
               :data-message-id="group.bubbles[0].id"
               :class="{ 'dm-conversation__call--own': portrait && group.fromMe }"
             />
-            <div
-              v-else-if="portrait"
-              class="dm-group dm-group--phone"
-              data-vr-part="message-group"
-              :data-vr-state="group.fromMe ? 'self' : undefined"
-            >
-              <PhoneMessageRow
-                v-for="bubble in group.bubbles"
-                :key="bubble.id"
-                :own="group.fromMe"
-                :last="bubble.id === group.bubbles[group.bubbles.length - 1]?.id"
-                :inert="!isOrdinaryMessage(bubble)"
-                :can-reply="canReply"
-                @menu="(event: MouseEvent) => openMessageMenu(bubble, event)"
-                @reply="menu.replyTo(bubble)"
-                @heart="void reactions.toggle(bubble.id, '❤️')"
-              >
-                <MessageBubble
-                  phone
-                  :message="bubble"
-                  :text="bubble.body"
-                  :author="{ name: peerName, own: group.fromMe }"
-                  variant="dm-msg"
-                  :maxlength="2000"
-                  :first="bubble.id === group.bubbles[0].id"
-                  :editing="false"
-                  :menu-open="menu.opened?.message.id === bubble.id || menu.editingId === bubble.id"
-                  :reactions="reactions"
-                  :user-id="selfId"
-                  :on-save-edit="saveEdit"
-                  @open-photo="(attachmentId: string) => (viewing = attachmentId)"
-                  @jump="jumpToMessage"
-                >
-                  <template v-if="bubble.invite" #card>
-                    <DmInviteCard
-                      :invite="bubble.invite"
-                      :from-me="group.fromMe"
-                      :busy="inviteResponding === bubble.id"
-                      @respond="(action: 'accept' | 'decline') => void respondToInvite(bubble, action)"
-                    />
-                  </template>
-                  <template #content="{ shown }">
-                    <div v-if="shown.text.trim()" class="dm-group__content">
-                      <StructuredMessageContent :fallback="shown.text" />
-                    </div>
-                  </template>
-                  <template #footer>
-                    <span class="phone-message__meta">
-                      <span v-if="bubble.editedAt">{{ t('изм.') }}</span>
-                      <time data-vr-part="message-time" :datetime="new Date(bubble.createdAt).toISOString()">{{
-                        clockTime(bubble.createdAt)
-                      }}</time>
-                      <MessageState v-if="group.fromMe" :state="stateOf(bubble)" />
-                    </span>
-                  </template>
-                </MessageBubble>
-              </PhoneMessageRow>
-            </div>
-            <div
+            <DmMessageGroup
               v-else
-              class="dm-group"
-              data-vr-part="message-group"
-              :data-vr-state="group.fromMe ? 'self' : undefined"
-            >
-              <Pressable
-                display="inline-flex"
-                class="dm-group__avatar-button dm-group__trigger"
-                aria-haspopup="dialog"
-                :aria-label="group.fromMe ? t('Ваш профиль') : t('Профиль {p0}', { p0: peerName })"
-                @click="openProfile($event, group.fromMe)"
-              >
-                <HatHint
-                  v-slot="{ motion }"
-                  :hat="group.fromMe ? undefined : peer?.hat"
-                  :label="peerHint?.label"
-                  :rule="peerHint?.rule"
-                  :action-label="peerHint?.actionLabel"
-                  :focusable="false"
-                  @action="hatAction"
-                >
-                  <Avatar
-                    class="dm-group__avatar"
-                    data-vr-part="message-avatar"
-                    :name="group.fromMe ? selfName : peerName"
-                    :src="group.fromMe ? self.avatarUrl : peer?.avatarUrl"
-                    :color-key="group.fromMe ? self.avatarColorKey : peer?.avatarColorKey"
-                    :background="(group.fromMe ? self.avatarAccent : peer?.avatarAccent) || undefined"
-                    :brand="!group.fromMe && official"
-                    :hat="group.fromMe ? myHats.shownHat : peer?.hat"
-                    :hat-motion="motion"
-                    :size="32"
-                  />
-                </HatHint>
-              </Pressable>
-              <div class="dm-group__main">
-                <div class="dm-group__meta">
-                  <Pressable
-                    display="inline-flex"
-                    class="dm-group__author dm-group__trigger"
-                    data-vr-part="message-author"
-                    aria-haspopup="dialog"
-                    :aria-label="group.fromMe ? t('Ваш профиль') : t('Профиль {p0}', { p0: peerName })"
-                    @click="openProfile($event, group.fromMe)"
-                  >
-                    <EmojiText :text="group.fromMe ? selfName : peerName" /><AccountBadge
-                      :badge="badgeOf(group.fromMe ? selfId : peerId)"
-                    />
-                  </Pressable>
-                  <time
-                    class="dm-group__time"
-                    data-vr-part="message-time"
-                    :datetime="new Date(group.bubbles[0].createdAt).toISOString()"
-                    >{{ clockTime(group.bubbles[0].createdAt) }}</time
-                  >
-                </div>
-                <MessageBubble
-                  v-for="bubble in group.bubbles"
-                  :key="bubble.id"
-                  :message="bubble"
-                  :text="bubble.body"
-                  :author="{ name: peerName, own: group.fromMe }"
-                  variant="dm-msg"
-                  :maxlength="2000"
-                  :first="bubble.id === group.bubbles[0].id"
-                  :editing="contact?.canMessage !== false && menu.editingId === bubble.id"
-                  :menu-open="menu.opened?.message.id === bubble.id"
-                  :reactions="reactions"
-                  :user-id="selfId"
-                  :on-save-edit="
-                    async (text: string) => {
-                      await lobby.editMessage(bubble.id, text);
-                    }
-                  "
-                  @menu="(event: MouseEvent) => openMessageMenu(bubble, event)"
-                  @jump="jumpToMessage"
-                  @reply="menu.replyTo(bubble)"
-                  @copy="void copyMessageText(bubble.body, pushToast)"
-                  @close-edit="menu.stopEditing()"
-                >
-                  <template v-if="bubble.invite" #card>
-                    <DmInviteCard
-                      :invite="bubble.invite"
-                      :from-me="group.fromMe"
-                      :busy="inviteResponding === bubble.id"
-                      @respond="(action: 'accept' | 'decline') => void respondToInvite(bubble, action)"
-                    />
-                  </template>
-                  <template #content="{ shown }">
-                    <div v-if="shown.text.trim() || (shown.match && bubble.editedAt)" class="dm-group__content">
-                      <StructuredMessageContent :fallback="shown.text" /><span
-                        v-if="bubble.editedAt"
-                        class="dm-group__edited"
-                        >{{ t('(изменено)') }}</span
-                      ><span v-if="group.fromMe && shown.text.trim()" class="message-bubble__state"
-                        ><MessageState :state="stateOf(bubble)"
-                      /></span>
-                    </div>
-                  </template>
-                  <template v-if="group.fromMe" #state><MessageState :state="stateOf(bubble)" /></template>
-                </MessageBubble>
-              </div>
-            </div>
+              :group="group"
+              :peer-id="peerId"
+              :peer="peer"
+              :self="self"
+              :official="official"
+              :phone="portrait"
+              :can-reply="canReply"
+              :menu="menu"
+              :reactions="reactions"
+              :responding="inviteResponding"
+              :on-save-edit="saveGroupEdit"
+              @open-profile="openProfile"
+              @menu="openMessageMenu"
+              @open-photo="(attachmentId: string) => (viewing = attachmentId)"
+              @jump="jumpToMessage"
+              @copy="(message: DirectMessage) => void copyMessageText(message.body, pushToast)"
+              @respond="(message: DirectMessage, action: 'accept' | 'decline') => void respondToInvite(message, action)"
+            />
           </template>
         </section>
         <OutgoingMessages
           :items="outbox.items"
-          :text-of="(outgoing: OutgoingDirectMessage) => outgoing.text"
-          :attachments-of="(outgoing: OutgoingDirectMessage) => outgoing.attachmentIds.length"
+          :messages="ownShown"
+          :continues="outgoingContinues"
           states
           :phone="portrait"
           @retry="(localId: string) => outbox.retry(localId)"
           @discard="(localId: string) => outbox.discard(localId)"
-        />
+        >
+          <template #run="{ row }">
+            <div v-if="outgoingDay" class="dm-conversation__day-divider" data-vr-part="chat-day">
+              <span class="dm-conversation__day-label">{{ outgoingDay }}</span>
+            </div>
+            <OutgoingBubble v-if="portrait" v-bind="row" />
+            <DmRunFrame
+              v-else
+              from-me
+              :peer-id="peerId"
+              :peer="peer"
+              :self="self"
+              :official="official"
+              :created-at="row.createdAt"
+              @open-profile="(event: MouseEvent) => openProfile(event, true)"
+            >
+              <OutgoingBubble v-bind="row" />
+            </DmRunFrame>
+          </template>
+        </OutgoingMessages>
       </div>
     </div>
-    <div v-if="lobby.thread.hasMoreAfter || (portrait && place.away.value)" class="dm-conversation__newest">
+    <div v-if="lobby.thread.hasMoreAfter || place.away.value" class="dm-conversation__newest">
       <IconButton
         pill
         variant="filled"
@@ -839,88 +708,98 @@ function onMenuImage(action: (image: NonNullable<typeof menuImage.value>) => voi
     @jump="jumpToMessage"
   />
 
-  <MessageContextMenu
-    v-if="menu.opened"
-    open
-    :x="menu.opened.x"
-    :y="menu.opened.y"
-    :quick-reactions="quickReactions"
-    :active-reactions="menu.activeReactions"
-    :can-react="Boolean(selfId)"
-    :sheet="portrait"
-    :can-edit="menuFromMe && contact?.canMessage !== false"
-    :can-delete="menuFromMe"
-    :on-copy-image="onMenuImage((image) => void copyMessageImage(image, pushToast))"
-    :on-download-image="onMenuImage((image) => downloadAttachment(image))"
-    :on-react="(emoji: string) => onMenuMessage((message) => void reactions.toggle(message.id, emoji))()"
-    :on-open-reaction-picker="() => onMenuMessage((message) => openPicker(message.id))()"
-    :on-reply="contact?.canMessage === false ? undefined : onMenuMessage((message) => menu.replyTo(message))"
-    :on-copy="
-      portrait && !menuMessage?.body
-        ? undefined
-        : onMenuMessage((message) => void copyMessageText(message.body, pushToast))
-    "
-    :on-edit="contact?.canMessage === false ? undefined : onMenuMessage((message) => menu.edit(message.id))"
-    :on-delete="onMenuMessage((message) => void deleteMessage(message.id))"
-    :on-report="menuFromMe ? undefined : onMenuMessage((message) => menu.report(message.id))"
-    @close="menu.close()"
-  >
-    <template v-if="portrait && menuMessage" #preview>
-      <div class="phone-message phone-message--last" :class="{ 'phone-message--own': menuFromMe }">
-        <MessageBubble
-          phone
-          :message="menuMessage"
-          :text="menuMessage.body"
-          :author="{ name: peerName, own: menuFromMe }"
-          variant="dm-msg"
-          :maxlength="2000"
-          first
-          :editing="false"
-          :menu-open="false"
-          :reactions="reactions"
-          :user-id="undefined"
-          :on-save-edit="saveEdit"
-        >
-          <template #content="{ shown }">
-            <div v-if="shown.text.trim()" class="dm-group__content">
-              <StructuredMessageContent :fallback="shown.text" />
-            </div>
-          </template>
-          <template #footer>
-            <span class="phone-message__meta">
-              <span>{{ clockTime(menuMessage.createdAt) }}</span>
-              <MessageState v-if="menuFromMe" :state="stateOf(menuMessage)" />
-            </span>
-          </template>
-        </MessageBubble>
-      </div>
-    </template>
-  </MessageContextMenu>
+  <OverlayPresence :show="Boolean(menu.opened)">
+    <MessageContextMenu
+      v-if="menu.opened"
+      open
+      :x="menu.opened.x"
+      :y="menu.opened.y"
+      :quick-reactions="quickReactions"
+      :active-reactions="menu.activeReactions"
+      :can-react="Boolean(selfId)"
+      :sheet="portrait"
+      :can-edit="menuFromMe && contact?.canMessage !== false"
+      :can-delete="menuFromMe"
+      :on-copy-image="onMenuImage((image) => void copyMessageImage(image, pushToast))"
+      :on-download-image="onMenuImage((image) => downloadAttachment(image))"
+      :on-react="(emoji: string) => onMenuMessage((message) => void reactions.toggle(message.id, emoji))()"
+      :on-open-reaction-picker="() => onMenuMessage((message) => openPicker(message.id))()"
+      :on-reply="contact?.canMessage === false ? undefined : onMenuMessage((message) => menu.replyTo(message))"
+      :on-copy="
+        portrait && !menuMessage?.body
+          ? undefined
+          : onMenuMessage((message) => void copyMessageText(message.body, pushToast))
+      "
+      :on-edit="contact?.canMessage === false ? undefined : onMenuMessage((message) => menu.edit(message.id))"
+      :on-delete="onMenuMessage((message) => void deleteMessage(message.id))"
+      :on-report="menuFromMe ? undefined : onMenuMessage((message) => menu.report(message.id))"
+      @close="menu.close()"
+    >
+      <template v-if="portrait && menuMessage" #preview>
+        <div class="phone-message phone-message--last" :class="{ 'phone-message--own': menuFromMe }">
+          <MessageBubble
+            phone
+            :message="menuMessage"
+            :text="menuMessage.body"
+            :author="{ name: peerName, own: menuFromMe }"
+            variant="dm-msg"
+            :maxlength="2000"
+            first
+            :editing="false"
+            :menu-open="false"
+            :reactions="reactions"
+            :user-id="undefined"
+            :on-save-edit="saveEdit"
+          >
+            <template #content="{ shown }">
+              <div v-if="shown.text.trim()" class="dm-group__content">
+                <StructuredMessageContent :fallback="shown.text" />
+              </div>
+            </template>
+            <template #footer>
+              <span class="phone-message__meta">
+                <span>{{ clockTime(menuMessage.createdAt) }}</span>
+                <MessageState v-if="menuFromMe" :state="stateOf(menuMessage)" />
+              </span>
+            </template>
+          </MessageBubble>
+        </div>
+      </template>
+    </MessageContextMenu>
+  </OverlayPresence>
 
-  <ReactionSheet v-if="pickingFor" :frequent-emoji="quickReactions" @pick="pickReaction" @close="pickingFor = ''" />
+  <OverlayPresence :show="Boolean(pickingFor)">
+    <ReactionSheet v-if="pickingFor" :frequent-emoji="quickReactions" @pick="pickReaction" @close="pickingFor = ''" />
+  </OverlayPresence>
 
-  <PhotoViewer
-    v-if="viewing && photos.some((photo) => photo.id === viewing)"
-    :items="photos"
-    :start-id="viewing"
-    :quick-reactions="quickReactions"
-    :reactions-of="reactionsOf"
-    :can-reply="canReply"
-    @close="viewing = ''"
-    @reply="replyToPhoto"
-    @react="(messageId: string, emoji: string) => void reactions.toggle(messageId, emoji)"
-  />
+  <OverlayPresence :show="Boolean(viewing) && photos.some((photo) => photo.id === viewing)">
+    <PhotoViewer
+      v-if="viewing && photos.some((photo) => photo.id === viewing)"
+      :items="photos"
+      :start-id="viewing"
+      :quick-reactions="quickReactions"
+      :reactions-of="reactionsOf"
+      :can-reply="canReply"
+      @close="viewing = ''"
+      @reply="replyToPhoto"
+      @react="(messageId: string, emoji: string) => void reactions.toggle(messageId, emoji)"
+    />
+  </OverlayPresence>
 
-  <ReportMessageDialog
-    v-if="menu.reportedId"
-    :target="{ kind: 'direct_message', messageId: menu.reportedId }"
-    @close="menu.closeReport()"
-    @reported="(message: string) => pushToast(message)"
-  />
-  <BlockContactDialog
-    v-if="showBlock && peer"
-    :user="peer"
-    @close="showBlock = false"
-    @confirm="void blockContact($event)"
-  />
+  <OverlayPresence :show="Boolean(menu.reportedId)">
+    <ReportMessageDialog
+      v-if="menu.reportedId"
+      :target="{ kind: 'direct_message', messageId: menu.reportedId }"
+      @close="menu.closeReport()"
+      @reported="(message: string) => pushToast(message)"
+    />
+  </OverlayPresence>
+  <OverlayPresence :show="Boolean(showBlock && peer)">
+    <BlockContactDialog
+      v-if="showBlock && peer"
+      :user="peer"
+      @close="showBlock = false"
+      @confirm="void blockContact($event)"
+    />
+  </OverlayPresence>
 </template>

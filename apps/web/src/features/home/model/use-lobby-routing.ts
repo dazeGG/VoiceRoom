@@ -6,6 +6,7 @@ import { ref } from 'vue';
 import { useRouter, type Router } from 'vue-router';
 import { useVoiceSessionStore } from '@voiceroom/call/engine';
 import { isRecord } from '@voiceroom/shared/guards';
+import type { NotificationTarget } from '@voiceroom/shared/notification-target';
 import { useRoomUiStore } from '@/features/room/room-ui.store';
 import { useFriendCallStore } from '@/features/friend-call/friend-call.store';
 import { bindDesktopLinks, type DesktopLink } from '@/platform/desktop-links';
@@ -19,6 +20,7 @@ import {
   shouldOfferOpenInApp
 } from '@/platform/open-in-app';
 import { APP_HOME, dmPath, DM_CALL_CHAT_HASH } from '@/shared/app-home';
+import { resolveNotificationTarget } from '@/shared/notifications/resolve-notification-target';
 import { usePageStore } from '@/stores/page.store';
 import { extractRoomId } from '@/shared/utils/room';
 import { shallowPush, shallowReplace } from '@/shared/utils/shallow-routing';
@@ -350,6 +352,59 @@ export function useLobbyRouting(
     pushState(target);
   }
 
+  /**
+   * The room is already this call or this embedded client. Bring it forward.
+   * Entering again would rejoin, and a new address would remount the lobby.
+   */
+  function showRoom(roomId: string): void {
+    if (navigation.getActiveVoiceRoomId() === roomId) {
+      navigation.openActiveVoiceRoom();
+      lobby.mode = 'rooms';
+      return;
+    }
+    if (navigation.mountedRoomId() === roomId) lobby.mode = 'rooms';
+  }
+
+  /**
+   * A room invitation. The invite button enters through requestEnterRoom, which
+   * asks before leaving another call. No call takes the same path, so the room
+   * ends up joined the way a visit to /r/<id> does.
+   */
+  function openRoomInvitation(roomId: string): void {
+    if (voiceSession.roomId === roomId || navigation.mountedRoomId() === roomId) {
+      showRoom(roomId);
+      return;
+    }
+    requestEnterRoom(roomId);
+  }
+
+  /**
+   * A notification the window already accepted. A chat opens beside the call.
+   * A room invitation uses the invite button's enter path, which asks before
+   * leaving a call; the room already on screen is only shown.
+   */
+  async function openNotificationTarget(target: NotificationTarget): Promise<void> {
+    try {
+      const resolved = await resolveNotificationTarget(target);
+      if (resolved.kind === 'dm') {
+        void lobby.openDm(resolved.peerId);
+        return;
+      }
+      if (resolved.kind === 'room-message') {
+        openRoomMessage(resolved.roomId, resolved.messageId);
+        return;
+      }
+      if (resolved.kind === 'room') {
+        openRoomInvitation(resolved.roomId);
+        return;
+      }
+      if (calls.voice || navigation.getActiveVoiceRoomId()) return;
+      goHome();
+    } catch {
+      // Accepted already. A guard that throws must not make the worker try again.
+    }
+  }
+
   function setMobileCallChat(open: boolean): void {
     if (lobby.view !== 'dm' || !lobby.selectedFriendId) return;
     const path = dmPath(lobby.selectedFriendId);
@@ -377,6 +432,7 @@ export function useLobbyRouting(
     openConnectedVoiceRoom,
     leaveConnectedVoiceRoom,
     openRoomMessage,
+    openNotificationTarget,
     browseFromLinkedDm,
     setMobileCallChat
   };

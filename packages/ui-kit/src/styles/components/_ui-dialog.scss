@@ -26,7 +26,6 @@
   border-radius: var(--radius-20);
   background: var(--vr-surface);
   box-shadow: var(--vr-shadow-modal);
-  animation: ui-dialog-in 120ms var(--ease-out);
 }
 
 .ui-dialog--sm {
@@ -254,19 +253,6 @@
   }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .ui-dialog--sheet {
-    animation: ui-sheet-in 200ms var(--ease-out);
-    transition: transform 180ms var(--ease-out);
-  }
-}
-
-@keyframes ui-sheet-in {
-  from {
-    transform: translateY(100%);
-  }
-}
-
 .ui-dialog__head--hidden {
   @include visually-hidden;
 }
@@ -323,21 +309,56 @@
   padding: 0 var(--space-24) var(--space-24);
 }
 
-@keyframes ui-dialog-in {
-  from {
-    opacity: 0;
-    transform: translateY(var(--space-4));
-  }
+// Keep only the visual layer while Reka releases focus and dismissal on close.
+.ui-overlay--leaving {
+  pointer-events: none;
 
-  to {
-    opacity: 1;
-    transform: none;
+  > .ui-dialog {
+    pointer-events: none !important;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
+@media (prefers-reduced-motion: no-preference) {
+  .ui-overlay {
+    transition: opacity var(--duration-panel) var(--ease-out);
+
+    &.ui-overlay--leaving {
+      opacity: 0;
+    }
+  }
+
   .ui-dialog {
-    animation: none;
+    transition: transform var(--duration-panel) var(--ease-out);
+  }
+
+  .ui-overlay--leaving > .ui-dialog {
+    transform: translateY(var(--space-4));
+  }
+
+  .ui-overlay--sheet {
+    transition-duration: var(--duration-sheet);
+  }
+
+  .ui-overlay--sheet > .ui-dialog {
+    transition-duration: var(--duration-sheet);
+  }
+
+  .ui-overlay--sheet.ui-overlay--leaving > .ui-dialog {
+    transform: translateY(100%);
+  }
+
+  @starting-style {
+    .ui-overlay:not(.ui-overlay--leaving) {
+      opacity: 0;
+
+      > .ui-dialog {
+        transform: translateY(var(--space-4));
+      }
+    }
+
+    .ui-overlay--sheet:not(.ui-overlay--leaving) > .ui-dialog {
+      transform: translateY(100%);
+    }
   }
 }
 

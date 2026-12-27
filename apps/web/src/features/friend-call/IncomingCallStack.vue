@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, useTemplateRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onScopeDispose, ref, useTemplateRef, watch } from 'vue';
 import { IncomingCallCard, useDialogOverlayTarget } from '@voiceroom/ui-kit/components';
 import { useVoiceSessionStore, clientRoomName } from '@voiceroom/call/engine';
 import { t } from '@/shared/i18n';
@@ -16,6 +16,14 @@ const dialogTarget = useDialogOverlayTarget();
 const stack = useTemplateRef<HTMLElement>('stack');
 const alert = useTemplateRef<HTMLElement>('alert');
 const announced = new Set<string>();
+const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+const reducedMotion = ref(motion?.matches ?? false);
+function updateMotion(event: MediaQueryListEvent): void {
+  reducedMotion.value = event.matches;
+}
+motion?.addEventListener('change', updateMotion);
+onScopeDispose(() => motion?.removeEventListener('change', updateMotion));
+
 const roomName = computed(() => {
   const id = voice.roomId;
   return id && id !== calls.voice?.roomId ? clientRoomName(id) || id : undefined;
@@ -48,8 +56,13 @@ watch(
     const focused = document.activeElement;
     const wasInStack = focused instanceof HTMLElement && stack.value?.contains(focused);
     await nextTick();
-    if (wasInStack && document.activeElement === document.body) {
-      const next = stack.value?.querySelector<HTMLElement>('button:not(:disabled)');
+    if (
+      wasInStack &&
+      (document.activeElement === document.body || (document.activeElement === focused && focused.closest('[inert]')))
+    ) {
+      const next = [...(stack.value?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])].find(
+        (button) => !button.closest('[inert]')
+      );
       (next ?? returnFocus)?.focus({ preventScroll: true });
     }
     const region = alert.value;
@@ -73,6 +86,20 @@ function rememberFocus(event: FocusEvent): void {
   if (previous instanceof HTMLElement && !stack.value?.contains(previous)) returnFocus = previous;
 }
 
+function placeLeavingCard(element: Element): void {
+  if (!(element instanceof HTMLElement)) return;
+  element.setAttribute('inert', '');
+  element.setAttribute('aria-hidden', 'true');
+  if (reducedMotion.value) return;
+
+  // Keep the fading card at its old position while the remaining rows move up.
+  const rect = element.getBoundingClientRect();
+  element.style.top = `${rect.top}px`;
+  element.style.left = `${rect.left}px`;
+  element.style.width = `${rect.width}px`;
+  element.style.height = `${rect.height}px`;
+}
+
 onBeforeUnmount(() => {
   if (stack.value?.contains(document.activeElement)) {
     void nextTick(() => {
@@ -86,14 +113,14 @@ onBeforeUnmount(() => {
   <Teleport :to="dialogTarget ?? 'body'">
     <div ref="alert" class="incoming-call-stack__announcement" aria-live="assertive" aria-atomic="false"></div>
     <div
-      v-if="calls.incoming.length"
       ref="stack"
+      :aria-hidden="calls.incoming.length === 0"
       class="incoming-call-stack"
       role="region"
       :aria-label="t('Входящий звонок')"
       @focusin="rememberFocus"
     >
-      <TransitionGroup name="incoming-call">
+      <TransitionGroup name="incoming-call" :css="!reducedMotion" @before-leave="placeLeavingCard">
         <IncomingCallCard
           v-for="(attempt, index) in calls.incoming"
           :key="incomingAttemptKey(attempt)"

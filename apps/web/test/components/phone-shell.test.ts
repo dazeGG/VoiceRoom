@@ -1,11 +1,13 @@
 // A portrait phone's lobby: the bottom bar in place of the sidebar, the chat rows, the search
 // inside messages, and the way back from a room's own header.
 
-import { screen, within } from '@testing-library/vue';
+import { fireEvent, screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
+import { nextTick, type ComponentPublicInstance } from 'vue';
 import { PORTRAIT_PHONE_QUERY } from '@voiceroom/call/engine/core/mobile-call-ui.store';
+import { isRecord } from '@voiceroom/shared/guards';
 import type { ConversationSummary } from '@voiceroom/shared/contracts/messages';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { directMessageFromView } from '@/api/dm';
 import LobbyPage from '@/features/home/LobbyPage.vue';
 import { useLobbyStore } from '@/features/home/model/lobby.store';
@@ -15,7 +17,7 @@ import { useSessionStore } from '@/features/auth/session.store';
 import { saveChatDraft } from '@/shared/chat/chat-drafts';
 import { directMessage, publicUser } from '../fixtures/answers.ts';
 import { installFakeWebSocket } from '../fixtures/fake-websocket.ts';
-import { stubFetch } from '../fixtures/fetch.ts';
+import { stubFetch, type Reply } from '../fixtures/fetch.ts';
 import { authUser } from '../fixtures/users.ts';
 import { stubMatchMedia } from '../helpers/match-media.ts';
 import { stubOverlayDom } from '../helpers/overlay-dom';
@@ -43,6 +45,12 @@ function chat(
   };
 }
 
+// The phone screen is a chunk the lobby loads on demand; compiling it here keeps
+// that one-off cost out of the wait for it to render.
+beforeAll(async () => {
+  await import('@/features/home/components/phone/PhoneHome.vue');
+}, 30_000);
+
 beforeEach(() => {
   installFakeWebSocket();
   stubMatchMedia([PORTRAIT_PHONE_QUERY]);
@@ -52,29 +60,61 @@ afterEach(() => {
   localStorage.clear();
 });
 
-async function renderPhone() {
+interface PhoneFriend {
+  user: typeof bob;
+  online: boolean;
+}
+
+interface PhoneOptions {
+  conversations?: ConversationSummary[];
+  /** Holds back the friends answer until it resolves. */
+  friendsAfter?: Promise<void>;
+  /** Replaces the default friend (Bob, online). An empty list is a real empty answer. */
+  friends?: readonly PhoneFriend[];
+  friendsStatus?: number;
+  requestsStatus?: number;
+  /** Called with the peer of every chat row that renders again. */
+  onRowUpdate?: (peerId: string) => void;
+}
+
+function jsonReply(body: unknown, status?: number): Reply {
+  if (status === undefined) return { body };
+  return { status, body };
+}
+
+async function renderPhone({
+  conversations = [chat(bob, {}, 2), chat(clea, { kind: 'attachment', preview: '', voice: true })],
+  friendsAfter,
+  friends,
+  friendsStatus,
+  requestsStatus,
+  onRowUpdate
+}: PhoneOptions = {}) {
   const fetchStub = stubFetch({
-    'GET /api/dm/conversations': {
-      body: {
-        ok: true,
-        conversations: [chat(bob, {}, 2), chat(clea, { kind: 'attachment', preview: '', voice: true })]
-      }
-    },
+    'GET /api/dm/conversations': { body: { ok: true, conversations } },
     'GET /api/auth/rooms': { body: { ok: true, rooms: [] } },
-    'GET /api/friends': {
-      body: {
+    'GET /api/friends': jsonReply(
+      {
         ok: true,
         incomingRequestCount: 1,
-        friends: [{ user: bob, online: true, friendsSince: 1, lastMessage: null, unreadCount: 2 }]
-      }
-    },
-    'GET /api/friends/requests': {
-      body: {
+        friends: (friends ?? [{ user: bob, online: true }]).map((friend) => ({
+          user: friend.user,
+          online: friend.online,
+          friendsSince: 1,
+          lastMessage: null,
+          unreadCount: 2
+        }))
+      },
+      friendsStatus
+    ),
+    'GET /api/friends/requests': jsonReply(
+      {
         ok: true,
         incoming: [{ id: 'r1', user: publicUser({ id: 'sveta', login: 'sveta' }), mutualFriends: 0, createdAt: 1 }],
         outgoing: []
-      }
-    },
+      },
+      requestsStatus
+    ),
     'GET /api/dm/search?q=%D0%BF%D0%B8%D1%80%D0%BE%D0%B3': {
       body: {
         ok: true,
@@ -94,9 +134,29 @@ async function renderPhone() {
       }
     }
   });
+  if (friendsAfter) {
+    const answer = fetchStub.fetchMock.getMockImplementation();
+    fetchStub.fetchMock.mockImplementation(async (input, init) => {
+      if (input === '/api/friends') await friendsAfter;
+      if (!answer) throw new Error('the fetch stub has no answer');
+      return answer(input, init);
+    });
+  }
   saveChatDraft('ada', { type: 'dm', id: 'clea' }, { text: 'Уже иду' });
   const view = await renderWithApp(LobbyPage, {
-    props: { user, loggingOut: false, onLogout: vi.fn(), onToast: vi.fn() }
+    props: { user, loggingOut: false, onLogout: vi.fn(), onToast: vi.fn() },
+    global: {
+      mixins: [
+        {
+          updated(this: ComponentPublicInstance) {
+            const { conversation } = this.$.props;
+            if (this.$.type.__name !== 'PhoneChatRow' || !isRecord(conversation) || !isRecord(conversation.peer))
+              return;
+            onRowUpdate?.(String(conversation.peer.id));
+          }
+        }
+      ]
+    }
   });
   useSessionStore(view.pinia).setUser(user);
   return { ...view, fetchStub, lobby: useLobbyStore(view.pinia) };
@@ -131,10 +191,13 @@ test('a chat row shows a voice message and this device’s draft; deleting asks 
   expect(row.textContent).toContain('Черновик:');
   expect(row.textContent).toContain('Уже иду');
 
-  // The swipe row's actions are inert until it opens, hence `hidden`.
-  const [remove] = screen.getAllByRole('button', { name: 'Удалить', hidden: true });
-  if (!remove) throw new Error('no delete action');
-  await user.click(remove);
+  // The swipe row builds its actions when it is dragged open.
+  expect(screen.queryByRole('button', { name: 'Удалить', hidden: true })).toBeNull();
+  const touch = { pointerType: 'touch', isPrimary: true, pointerId: 1, clientY: 10 };
+  await fireEvent.pointerDown(row, { ...touch, clientX: 300 });
+  await fireEvent.pointerMove(row, { ...touch, clientX: 150 });
+  await fireEvent.pointerUp(row, { ...touch, clientX: 150 });
+  await user.click(screen.getByRole('button', { name: 'Удалить' }));
   expect(screen.getByRole('alertdialog', { name: 'Удалить переписку?' })).toBeTruthy();
   expect(fetchStub.calls.some((call) => call.method === 'DELETE')).toBe(false);
 });
@@ -170,4 +233,113 @@ test('a room header goes back to the lists only where the host offers it', async
 
   await user.click(screen.getByRole('button', { name: 'Назад' }));
   expect(back).toHaveBeenCalledOnce();
+});
+
+const many = (count: number) =>
+  Array.from({ length: count }, (_, index) =>
+    chat(publicUser({ id: `peer${index}`, login: `peer${index}`, displayName: `Чат ${index}` }))
+  );
+
+const chatRows = () => within(screen.getByRole('list', { name: 'Чаты' })).getAllByRole('listitem');
+
+test('a long chat list shows a screenful first and the rest in steps', async () => {
+  const sizes: number[] = [];
+  const watcher = new MutationObserver(() => {
+    const size = screen.queryByRole('list', { name: 'Чаты' })?.children.length;
+    if (size && size !== sizes.at(-1)) sizes.push(size);
+  });
+  watcher.observe(document.body, { childList: true, subtree: true });
+  const { lobby } = await renderPhone({ conversations: many(40) });
+  await vi.waitFor(() => expect(chatRows()).toHaveLength(40));
+  watcher.disconnect();
+  expect(sizes[0]).toBe(12);
+  expect(sizes.length).toBeGreaterThan(2);
+  expect(lobby.conversations).toHaveLength(40);
+});
+
+test('a change to one chat re-renders that row alone', async () => {
+  const updated: string[] = [];
+  const { lobby } = await renderPhone({ conversations: many(3), onRowUpdate: (peerId) => updated.push(peerId) });
+  await vi.waitFor(() => expect(chatRows()).toHaveLength(3));
+  await vi.waitFor(() => expect(lobby.loaded).toBe(true));
+  await nextTick();
+  updated.length = 0;
+  lobby.setManualUnread('peer1', true);
+  await nextTick();
+  expect(updated).toEqual(['peer1']);
+});
+
+test('the chats wait for the friends strip, so it does not push them down', async () => {
+  const friends = Promise.withResolvers<void>();
+  const { lobby } = await renderPhone({ friendsAfter: friends.promise });
+  await vi.waitFor(() => expect(lobby.conversationsLoaded).toBe(true));
+  expect(screen.queryByRole('list', { name: 'Чаты' })).toBeNull();
+  friends.resolve();
+  expect(await screen.findByRole('list', { name: 'Чаты' })).toBeTruthy();
+  expect(screen.getByRole('navigation', { name: 'Друзья в сети' })).toBeTruthy();
+});
+
+test('a slow friends answer does not hold the chats back for long', async () => {
+  await renderPhone({ friendsAfter: new Promise(() => {}) });
+  expect(await screen.findByRole('list', { name: 'Чаты' })).toBeTruthy();
+  expect(screen.queryByRole('navigation', { name: 'Друзья в сети' })).toBeNull();
+});
+
+test('friends that arrive after the chats are showing wait until the next visit', async () => {
+  const user = userEvent.setup();
+  const friends = Promise.withResolvers<void>();
+  const { lobby } = await renderPhone({
+    conversations: [chat({ ...bob, presenceStatus: 'online' }), chat({ ...clea, presenceStatus: 'online' })],
+    friendsAfter: friends.promise
+  });
+  const list = await screen.findByRole('list', { name: 'Чаты' });
+  friends.resolve();
+  await vi.waitFor(() => expect(lobby.friendsSettled).toBe(true));
+  await nextTick();
+  expect(screen.queryByRole('navigation', { name: 'Друзья в сети' })).toBeNull();
+  expect(within(list).getByRole('button', { name: 'Боб' }).querySelector('.ui-avatar__dot--online')).toBeTruthy();
+  expect(within(list).getByRole('button', { name: 'Клеа' }).querySelector('.ui-avatar__dot--online')).toBeNull();
+
+  await user.click(tab(/Друзья/));
+  await user.click(tab(/Чаты/));
+  expect(await screen.findByRole('navigation', { name: 'Друзья в сети' })).toBeTruthy();
+  expect(screen.getByRole('list', { name: 'Чаты' })).toBeTruthy();
+});
+
+test('a failed requests answer does not reveal the chats before the friends answer', async () => {
+  const user = userEvent.setup();
+  const friends = Promise.withResolvers<void>();
+  const { lobby } = await renderPhone({ friendsAfter: friends.promise, requestsStatus: 500 });
+  await vi.waitFor(() => expect(lobby.conversationsLoaded).toBe(true));
+  expect(lobby.loaded).toBe(false);
+  expect(lobby.friendsSettled).toBe(false);
+  expect(screen.queryByRole('list', { name: 'Чаты' })).toBeNull();
+
+  friends.resolve();
+  expect(await screen.findByRole('list', { name: 'Чаты' })).toBeTruthy();
+  expect(screen.getByRole('navigation', { name: 'Друзья в сети' })).toBeTruthy();
+  await user.click(tab(/Друзья/));
+  expect(screen.queryByRole('button', { name: 'Принять' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Боб' })).toBeTruthy();
+});
+
+test('no friends leaves the chats in place without a strip', async () => {
+  const { lobby } = await renderPhone({ friends: [] });
+  await vi.waitFor(() => expect(lobby.friendsSettled).toBe(true));
+  expect(lobby.loaded).toBe(true);
+  expect(lobby.friends).toEqual([]);
+  expect(await screen.findByRole('list', { name: 'Чаты' })).toBeTruthy();
+  expect(screen.queryByRole('navigation', { name: 'Друзья в сети' })).toBeNull();
+});
+
+test('a failed friends answer shows the chats without treating the list as loaded', async () => {
+  const user = userEvent.setup();
+  const { lobby } = await renderPhone({ friendsStatus: 500 });
+  await vi.waitFor(() => expect(lobby.friendsSettled).toBe(true));
+  expect(lobby.loaded).toBe(false);
+  expect(await screen.findByRole('list', { name: 'Чаты' })).toBeTruthy();
+  expect(screen.queryByRole('navigation', { name: 'Друзья в сети' })).toBeNull();
+  await user.click(tab(/Друзья/));
+  expect(screen.queryByText('Пока никого нет')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Принять' })).toBeTruthy();
 });

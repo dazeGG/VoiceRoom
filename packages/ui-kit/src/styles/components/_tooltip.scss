@@ -1,4 +1,8 @@
+@use 'panel-motion' as *;
+
 .ui-tooltip {
+  @include panel-motion;
+
   z-index: 500;
   box-sizing: border-box;
   display: inline-flex;

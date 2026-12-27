@@ -13,14 +13,7 @@ import { createParticipant } from '@voiceroom/call/engine/room/participants';
 import type { Participant } from '@voiceroom/call/engine/core/types';
 import { useParticipantContextUiStore } from '@/features/room/participant-context-ui.store';
 import { defined, instanceOf } from '../helpers/assert';
-
-// A class instance, like a real MediaStream: Vue does not proxy it.
-// Registered as the global MediaStream, so `new MediaStream()` builds one.
-class FakeStream {
-  get [Symbol.toStringTag](): string {
-    return 'MediaStream';
-  }
-}
+import { FakeStream } from '../fixtures/camera';
 
 beforeEach(() => {
   setActivePinia(createPinia());

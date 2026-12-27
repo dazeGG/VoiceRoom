@@ -6,7 +6,6 @@ import { useSessionStore } from '@/features/auth/session.store';
 import { stubFetch } from '../fixtures/fetch';
 import { authUser } from '../fixtures/users';
 import { stubMatchMedia } from '../helpers/match-media';
-import { stubWindow } from '../helpers/fresh-module';
 import { renderWithApp } from '../helpers/render';
 
 beforeEach(() => localStorage.clear());
@@ -30,11 +29,9 @@ test.each([false, true])('a phone starts a temporary room with site intent %s', 
       }
     }
   });
-  const location = { href: 'https://voiceroom.ru/' };
-  stubWindow({ location });
-  await renderWithApp(MobileStartScreen, { props: { startRoom } });
+  const { router } = await renderWithApp(MobileStartScreen, { props: { startRoom } });
   if (!startRoom) await userEvent.click(screen.getByRole('button', { name: /Создать комнату/ }));
-  await vi.waitFor(() => expect(location.href).toBe('/r/tmp123'));
+  await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/r/tmp123'));
   expect(calls.at(-1)?.body).toMatchObject({ isStatic: false, button: startRoom ? 'site_cta' : 'mobile_start' });
 });
 

@@ -15,6 +15,9 @@ defineSlots<{ default(): unknown }>();
 
 const root = useTemplateRef<HTMLElement>('root');
 const offset = ref<number | null>(null);
+// A list has a row of these per item, so the actions are built at the first use and
+// then kept: they are still needed while they slide away.
+const built = ref(open.value);
 const width = computed(() => props.actions.length * ACTION_WIDTH);
 const shift = computed(() => offset.value ?? (open.value ? width.value : 0));
 
@@ -22,6 +25,7 @@ const drag = useHorizontalDrag({
   accepts: () => !props.disabled,
   direction: (sign) => sign < 0 || open.value,
   move(dx) {
+    built.value = true;
     offset.value = Math.min(width.value, Math.max(0, (open.value ? width.value : 0) - dx));
   },
   end(dx, cancelled) {
@@ -54,6 +58,7 @@ watch(
   (isOpen) => {
     unlisten();
     if (!isOpen) return;
+    built.value = true;
     document.addEventListener('pointerdown', onOutside, true);
     window.addEventListener('scroll', onOutside, true);
   },
@@ -87,7 +92,7 @@ function select(id: string): void {
       :style="{ transform: `translateX(${width - shift}px)` }"
     >
       <Pressable
-        v-for="action in actions"
+        v-for="action in built ? actions : []"
         :key="action.id"
         class="ui-swipe-actions__action"
         :class="{ 'ui-swipe-actions__action--danger': action.tone === 'danger' }"

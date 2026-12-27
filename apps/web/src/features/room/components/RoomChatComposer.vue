@@ -29,6 +29,8 @@ import ComposerEmojiPicker from '@/shared/chat/ComposerEmojiPicker.vue';
 import EmojiComposer from '@/shared/chat/EmojiComposer.vue';
 import MentionAutocomplete from '@/shared/chat/MentionAutocomplete.vue';
 import ReplyTargetBar from '@/shared/chat/ReplyTargetBar.vue';
+import type { OutgoingContext } from '@/shared/chat/outbox';
+import { replyQuote } from '@/shared/chat/reply-store';
 import TypingIndicator from '@/shared/chat/TypingIndicator.vue';
 import { createTypingNotifier } from '@/shared/chat/typing';
 import type { OutgoingRoomMessage } from '../use-room-chat-session';
@@ -45,7 +47,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   /** Puts the message on its way; the panel shows it until the server has it. */
-  send: [message: OutgoingRoomMessage];
+  send: [message: OutgoingRoomMessage, context: OutgoingContext];
   jump: [messageId: string];
   toast: [message: string, options?: { variant?: 'error' }];
 }>();
@@ -126,12 +128,22 @@ async function submit(event?: SubmitEvent): Promise<void> {
   if (props.media?.busy || (props.media?.drafts.length && !props.media.canSend)) return;
 
   const mentionContent = mentions.selected.length ? mentions.toContent(message) : undefined;
-  emit('send', {
-    text: mentionContent ? projectRoomMessageContent(mentionContent, message) : message,
-    content: mentionContent ?? contentFromPlainText(message) ?? undefined,
-    attachmentIds: withMedia ? (props.media?.readyIds ?? []) : [],
-    replyTo: replyTarget.value ? { messageId: replyTarget.value.id } : undefined
-  });
+  const target = replyTarget.value;
+  emit(
+    'send',
+    {
+      text: mentionContent ? projectRoomMessageContent(mentionContent, message) : message,
+      content: mentionContent ?? contentFromPlainText(message) ?? undefined,
+      attachmentIds: withMedia ? (props.media?.readyIds ?? []) : [],
+      replyTo: target ? { messageId: target.id } : undefined
+    },
+    {
+      attachments: withMedia ? props.media?.readyAttachments : [],
+      reply: target
+        ? replyQuote(target.id, { id: target.authorUserId || target.peerId, name: target.name }, target.text)
+        : undefined
+    }
+  );
   props.draft.clear();
   replyTarget.value = null;
   // The uploaded images now belong to the message; the field starts afresh.

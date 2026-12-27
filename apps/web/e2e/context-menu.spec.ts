@@ -39,6 +39,8 @@ test('room context menu supports pointer, keyboard navigation, focus restore, an
   await page.keyboard.press('Shift+F10');
   await expect(menu).toBeVisible();
   await page.keyboard.press('Escape');
+  // The menu stays mounted while it leaves, so the next open would match two.
+  await expect(menu).toBeHidden();
 
   // locator.dispatchEvent('contextmenu') builds a plain Event without coordinates.
   const openAtCorner = (clientX = 4, clientY = 4) =>
@@ -73,6 +75,8 @@ test('room context menu supports pointer, keyboard navigation, focus restore, an
 
   await page.setViewportSize({ width: 360, height: 120 });
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  // Resize closes the open menu. Wait until it is gone before measuring the next one.
+  await expect(menu).toBeHidden();
   await openAtCorner();
   await menu.evaluate((element) => {
     element.scrollTop = element.scrollHeight;
@@ -139,6 +143,7 @@ test('friend rows open an actions menu with a context click or keyboard and open
     );
     await menu.getByRole('menuitem', { name: 'Выключить уведомления' }).click();
     expect((await muted).ok()).toBe(true);
+    await expect(menu).toBeHidden();
     await friendRow.click({ button: 'right' });
     await expect(menu.getByRole('menuitem', { name: 'Включить уведомления' })).toBeVisible();
     await menu.getByRole('menuitem', { name: 'Заблокировать' }).click();

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Callout, MascotIcon, Snowfall } from '@voiceroom/ui-kit/components';
+import { Button, Callout, MascotIcon, Snowfall, OverlayPresence } from '@voiceroom/ui-kit/components';
 import { t } from '@/shared/i18n';
 import LanguageControl from '@/shared/i18n/LanguageControl.vue';
 import { ArrowRight } from '@lucide/vue';
@@ -11,10 +11,12 @@ import type { AuthUser } from '@/api/auth';
 import AuthDialog from '@/features/auth/AuthDialog.vue';
 import type { AuthMode } from '@/features/auth/auth-mode';
 import { useSessionStore } from '@/features/auth/session.store';
-import { markInAppRoomNavigation } from '@/platform/open-in-app';
+import { pushInAppRoom } from '@/platform/open-in-app';
 import { APP_HOME } from '@/shared/app-home';
 import { useAppearanceStore } from '@/shared/appearance/appearance.store';
-import { lazyPage } from '@/shared/components/lazy-page';
+import PageLoadFailed from '@/shared/components/PageLoadFailed.vue';
+import { usePageChunk } from '@/shared/components/lazy-page';
+import { loadLobbyPage } from './load-lobby';
 import LegalLinks from '@/shared/components/LegalLinks.vue';
 import Topbar from '@/shared/components/Topbar.vue';
 import { extractRoomId } from '@/shared/utils/room';
@@ -33,9 +35,6 @@ const props = withDefaults(defineProps<{ initialAuthMode?: AuthMode | null; star
   initialAuthMode: null,
   startRoom: false
 });
-
-// Only a signed-in visit shows the lobby; a guest's landing does not download it.
-const LobbyPage = lazyPage(() => import('./LobbyPage.vue'));
 
 const route = useRoute();
 const router = useRouter();
@@ -61,6 +60,8 @@ const offerButton = ref<RoomCreationButton>('permanent_room_offer');
 let pendingSiteStart = props.startRoom;
 
 const user = computed(() => session.user);
+const wantsLobby = () => Boolean(session.loaded && !session.loadError && user.value);
+const { component: LobbyPage, failed: lobbyFailed } = usePageChunk(wantsLobby, loadLobbyPage);
 const authMode = computed<AuthMode | null>(() => {
   const requestedMode = route.query.auth;
   if (requestedMode === 'login' || requestedMode === 'register' || requestedMode === 'recover') return requestedMode;
@@ -144,7 +145,7 @@ async function createTempRoom(button: RoomCreationButton): Promise<void> {
   try {
     const roomId = await createRoom({ isStatic: false, button });
     rememberGuestRoomCreated();
-    openRoom(roomId, 'created');
+    await openRoom(roomId, 'created');
   } catch (error) {
     creatingTemp.value = false;
     showToast(error instanceof Error && error.message ? error.message : t('Не удалось создать комнату'));
@@ -159,7 +160,7 @@ function handleJoinRoom(): void {
     return;
   }
   joining.value = true;
-  openRoom(roomId, 'join');
+  void openRoom(roomId, 'join').catch(() => showToast(t('Не удалось войти в комнату')));
 }
 
 async function handleLogout(): Promise<void> {
@@ -175,9 +176,13 @@ async function handleLogout(): Promise<void> {
   }
 }
 
-function openRoom(roomId: string, reason: 'created' | 'join'): void {
-  markInAppRoomNavigation(reason);
-  window.location.href = `/r/${encodeURIComponent(roomId)}`;
+async function openRoom(roomId: string, reason: 'created' | 'join'): Promise<void> {
+  try {
+    await pushInAppRoom(router, roomId, reason);
+  } finally {
+    creatingTemp.value = false;
+    joining.value = false;
+  }
 }
 
 function showToast(message: string, options?: ToastOptions): void {
@@ -194,7 +199,7 @@ function switchAuthMode(mode: AuthMode): void {
 </script>
 
 <template>
-  <div v-if="!session.loaded" class="app-shell">
+  <div v-if="!session.loaded || (wantsLobby() && !LobbyPage && !lobbyFailed)" class="app-shell">
     <Topbar label="VoiceRoom" show-language />
     <main class="auth-loader" :aria-label="t('Загрузка аккаунта')" aria-busy="true">
       <div class="auth-loader__card">
@@ -230,8 +235,9 @@ function switchAuthMode(mode: AuthMode): void {
       </div>
     </main>
   </div>
+  <PageLoadFailed v-else-if="wantsLobby() && lobbyFailed" />
   <LobbyPage
-    v-else-if="user"
+    v-else-if="user && LobbyPage"
     :key="user.id"
     :user="user"
     :logging-out="loggingOut"
@@ -267,13 +273,15 @@ function switchAuthMode(mode: AuthMode): void {
     </footer>
   </div>
 
-  <AuthDialog
-    v-if="session.loaded && !user && authMode"
-    :key="authMode"
-    :mode="authMode"
-    @update:mode="switchAuthMode"
-    @close="closeAuthDialog"
-  />
+  <OverlayPresence :show="Boolean(session.loaded && !user && authMode)">
+    <AuthDialog
+      v-if="session.loaded && !user && authMode"
+      :key="authMode"
+      :mode="authMode"
+      @update:mode="switchAuthMode"
+      @close="closeAuthDialog"
+    />
+  </OverlayPresence>
 
   <PermanentRoomOfferDialog
     :open="permanentRoomOfferOpen && !user"
@@ -282,12 +290,14 @@ function switchAuthMode(mode: AuthMode): void {
     @close="permanentRoomOfferOpen = false"
   />
 
-  <AuthDialog
-    v-if="offerAuthMode && !user"
-    :key="offerAuthMode"
-    :mode="offerAuthMode"
-    :on-authenticated="afterOfferAuthenticated"
-    @update:mode="(mode: AuthMode) => (offerAuthMode = mode)"
-    @close="offerAuthMode = null"
-  />
+  <OverlayPresence :show="Boolean(offerAuthMode && !user)">
+    <AuthDialog
+      v-if="offerAuthMode && !user"
+      :key="offerAuthMode"
+      :mode="offerAuthMode"
+      :on-authenticated="afterOfferAuthenticated"
+      @update:mode="(mode: AuthMode) => (offerAuthMode = mode)"
+      @close="offerAuthMode = null"
+    />
+  </OverlayPresence>
 </template>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import OverlayExitContent from '../OverlayExitContent';
+import { finishPresenceLeave } from '../overlay-motion';
 import { ref } from 'vue';
 import MenuRow from '../Menu/MenuRow.vue';
 import { useMenuParts, useMenuPortalTarget } from '../Menu/menu-parts';
@@ -50,10 +52,15 @@ function escape(event: KeyboardEvent): void {
       <SubContent as-child :collision-padding="8" :side-offset="4" loop @keydown.capture="escape">
         <div
           class="ui-menu ui-menu--panel"
+          :class="{ 'ui-menu--leaving': !open }"
+          :inert="!open"
           data-vr-part="menu"
           v-bind="ariaLabel ? { 'aria-label': ariaLabel, 'aria-labelledby': undefined } : {}"
+          @leave="finishPresenceLeave"
         >
-          <slot :close="() => (open = false)" />
+          <OverlayExitContent :open="open">
+            <slot :close="() => (open = false)" />
+          </OverlayExitContent>
         </div>
       </SubContent>
     </Portal>

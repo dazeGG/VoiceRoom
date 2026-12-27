@@ -61,16 +61,14 @@ body.screen-view--open {
     }
 
     @media (prefers-reduced-motion: no-preference) {
-      transition: padding-block-end 220ms var(--ease-out);
-
       > .room-cta-slot {
-        transition: translate 220ms var(--ease-out);
+        transition: translate 180ms var(--ease-out);
       }
 
       > .stage__dock {
         transition:
           opacity 180ms var(--ease-out),
-          transform 220ms var(--ease-out);
+          transform 180ms var(--ease-out);
       }
     }
   }

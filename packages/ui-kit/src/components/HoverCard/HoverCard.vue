@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import OverlayExitContent from '../OverlayExitContent';
+import { finishPresenceLeave, motionTime, useExitSnapshot, useVisualExit } from '../overlay-motion';
 import {
   HoverCardContent,
   HoverCardPortal,
@@ -8,7 +10,7 @@ import {
   PopoverPortal,
   PopoverRoot
 } from 'reka-ui';
-import { computed, shallowRef, useTemplateRef } from 'vue';
+import { computed, shallowRef, useTemplateRef, watch } from 'vue';
 import { overlayPortalTarget } from '../overlay-portal-target';
 import type { HoverCardProps } from './types';
 
@@ -26,6 +28,19 @@ const reference = computed(() => props.anchor ?? pressedTrigger.value);
 const portalTarget = computed(() => overlayPortalTarget(reference.value ?? trigger.value?.$el));
 const interactive = computed(() => props.pinned || Boolean(pressedTrigger.value));
 const previewOpen = computed(() => open.value && !interactive.value);
+const interactivePanel = useTemplateRef<HTMLElement>('interactivePanel');
+const leaving = useVisualExit(
+  () => open.value,
+  () => motionTime(interactivePanel.value, 'animation')
+);
+watch([open, leaving], ([isOpen, isLeaving]) => {
+  if (!isOpen && !isLeaving) pressedTrigger.value = undefined;
+});
+
+const label = useExitSnapshot(
+  () => open.value,
+  () => props.ariaLabel
+);
 
 function changePreview(value: boolean): void {
   if (interactive.value) return;
@@ -39,7 +54,7 @@ function handleFocus(): void {
 
 function activate(event: MouseEvent): void {
   if (props.preview || event.defaultPrevented || !(event.currentTarget instanceof HTMLElement)) return;
-  if (pressedTrigger.value) {
+  if (pressedTrigger.value && open.value) {
     changeInteractive(false);
     return;
   }
@@ -49,7 +64,6 @@ function activate(event: MouseEvent): void {
 
 function changeInteractive(value: boolean): void {
   open.value = value;
-  if (!value) pressedTrigger.value = undefined;
 }
 
 function closeAutoFocus(event: Event): void {
@@ -93,15 +107,18 @@ function keepTriggerClick(event: CustomEvent<{ originalEvent: PointerEvent }>): 
       <HoverCardContent
         v-bind="{ 'data-vr-part': 'popover', ...$attrs, ...(anchor ? { reference: anchor } : {}) }"
         class="ui-hovercard"
+        :class="{ 'ui-hovercard--leaving': !previewOpen }"
+        :inert="!previewOpen"
         :side="side"
         :align="align"
         :side-offset="4"
         :collision-padding="8"
         role="dialog"
-        :aria-label="ariaLabel"
+        :aria-label="label"
+        @leave="finishPresenceLeave"
         @escape-key-down="onEscape"
       >
-        <slot />
+        <OverlayExitContent :open="previewOpen"><slot /></OverlayExitContent>
       </HoverCardContent>
     </HoverCardPortal>
   </HoverCardRoot>
@@ -110,17 +127,22 @@ function keepTriggerClick(event: CustomEvent<{ originalEvent: PointerEvent }>): 
       <PopoverContent
         v-bind="{ 'data-vr-part': 'popover', ...$attrs, ...(reference ? { reference } : {}) }"
         class="ui-hovercard"
+        :class="{ 'ui-hovercard--leaving': !open }"
+        :inert="!open"
         :side="side"
         :align="align"
         :side-offset="4"
         :collision-padding="8"
-        :aria-label="ariaLabel"
+        :aria-label="label"
         as-child
+        @leave="finishPresenceLeave"
         @close-auto-focus="closeAutoFocus"
         @escape-key-down="onEscape"
         @pointer-down-outside="keepTriggerClick"
       >
-        <div :aria-labelledby="undefined"><slot /></div>
+        <div ref="interactivePanel" :aria-labelledby="undefined">
+          <OverlayExitContent :open="open"><slot /></OverlayExitContent>
+        </div>
       </PopoverContent>
     </PopoverPortal>
   </PopoverRoot>

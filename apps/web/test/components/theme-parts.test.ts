@@ -277,6 +277,8 @@ test('the room chat names its pieces; own groups are self and a mention of me is
   expect(parts('message-group').map(state)).toEqual(['self', null]);
   expect(parts('message').map(state)).toEqual([null, 'mention']);
   const theirs = defined(parts('message-group')[1], 'their group');
+  // The actions over a message are built when it is first pointed at.
+  await userEvent.hover(defined(parts('message')[1], 'their message'));
   for (const name of [
     'message-avatar',
     'message-author',

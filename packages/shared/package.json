@@ -17,6 +17,7 @@
     "./reactions": "./src/reactions.ts",
     "./mentions": "./src/mentions.ts",
     "./notifications": "./src/notifications.ts",
+    "./notification-target": "./src/notification-target.ts",
     "./native-push": "./src/native-push.ts",
     "./moderation": "./src/moderation.ts",
     "./realtime": "./src/realtime.ts",

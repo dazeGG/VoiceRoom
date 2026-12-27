@@ -54,7 +54,7 @@ test('a friend sees typing and emoji browsing under the message field, until the
     await composer.press('Enter');
     // The message draws 👍 as artwork, so its text is the words and the emoji
     // is an image carrying the character.
-    const sent = page.locator('.message-bubble--dm', { hasText: 'секунду, пишу' }).last();
+    const sent = page.locator('.message-bubble--dm[data-message-id]', { hasText: 'секунду, пишу' }).last();
     await expect(sent).toBeVisible();
     await expect(sent.locator('img[alt="👍"]')).toBeVisible();
     await expect(typing).toHaveText('');
@@ -99,7 +99,7 @@ test('the room chat shows who is typing from the call to someone reading it in t
     await caller.keyboard.press('Escape');
 
     await composer.press('Enter');
-    await expect(page.locator('.message-bubble', { hasText: 'сейчас расскажу' }).last()).toBeVisible();
+    await expect(page.locator('.message-bubble[data-message-id]', { hasText: 'сейчас расскажу' }).last()).toBeVisible();
     await expect(typing).toHaveText('');
   } finally {
     await callerContext.close();

@@ -2,12 +2,12 @@
 import { t } from '@voiceroom/ui-kit/i18n';
 import { Button, ParticipantTileFace, type ParticipantTileFaceProps } from '@voiceroom/ui-kit/components';
 import { MonitorPlay } from '@lucide/vue';
-import { computed, ref, watch } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import type { HatId } from '@voiceroom/shared/contracts/hats';
 import type { AvatarHatKind } from '@voiceroom/ui-kit/components';
 import { presentRemoteCamera } from '../engine/services/livekit/remote-participants';
 import type { Participant } from '../engine/core/types';
-import { keepVideoFitted } from '../engine/ui/video-fit';
+import CameraVideo from './CameraVideo.vue';
 import type { CallAvatar } from './types';
 
 const {
@@ -54,7 +54,7 @@ defineSlots<{
 }>();
 
 const tile = ref<HTMLElement | null>(null);
-const cameraVideo = ref<HTMLVideoElement | null>(null);
+const cameraVideo = shallowRef<HTMLVideoElement | null>(null);
 const connected = computed(() => state === 'connected');
 const canActivate = computed(() => connected.value && !staticTile);
 const canOpenContextMenu = computed(() => contextMenu && (connected.value || staticTile));
@@ -79,22 +79,8 @@ const vrState = computed(
 watch(
   [cameraVideo, cameraStream, () => participant.isLocal, () => variant],
   ([video, stream, local, presentation], _previous, onCleanup) => {
-    if (!video || !stream) return;
-    video.srcObject = stream;
-    void video.play().catch(() => {});
-    const stop = local ? undefined : presentRemoteCamera(stream, presentation === 'focus' ? undefined : video);
-    onCleanup(() => {
-      stop?.();
-      video.srcObject = null;
-    });
-  },
-  { flush: 'post' }
-);
-
-watch(
-  cameraVideo,
-  (video, _previous, onCleanup) => {
-    if (video) onCleanup(keepVideoFitted(video));
+    if (!video || !stream || local) return;
+    onCleanup(presentRemoteCamera(stream, presentation === 'focus' ? undefined : video));
   },
   { flush: 'post' }
 );
@@ -166,15 +152,13 @@ function handleKeydown(event: KeyboardEvent): void {
     @contextmenu="handleContextMenu"
     @keydown="handleKeydown"
   >
-    <video
+    <CameraVideo
       v-if="cameraStream"
-      ref="cameraVideo"
-      :class="['participant__camera', { 'participant__camera--mirrored': mirrored }]"
-      data-vr-part="participant-video"
-      autoplay
-      playsinline
-      muted
-    ></video>
+      :stream="cameraStream"
+      :video-class="['participant__camera', { 'participant__camera--mirrored': mirrored }]"
+      part="participant-video"
+      @video="cameraVideo = $event"
+    />
     <ParticipantTileFace
       :name="participant.name"
       :initials="avatar.initials"

@@ -1,11 +1,20 @@
 <script setup lang="ts">
-import { IconButton, Splitter, type SplitterSize } from '@voiceroom/ui-kit/components';
+import { IconButton, Splitter, type SplitterSize, OverlayPresence } from '@voiceroom/ui-kit/components';
 import { PanelLeftClose, PanelLeftOpen } from '@lucide/vue';
 import { OFFICIAL_ACCOUNT_ID } from '@voiceroom/shared/official-account';
 import { t } from '@/shared/i18n';
 import type { InboxItem } from '@voiceroom/shared/contracts/notifications';
 import type { RoomCreationButton } from '@voiceroom/shared/contracts/rooms';
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
+import {
+  computed,
+  defineAsyncComponent,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  useTemplateRef,
+  watch
+} from 'vue';
 import type { AuthUser, OwnedRoom } from '@/api/auth';
 import { getAppRealtime } from '@/api/realtime';
 import { createRoom } from '@/api/rooms';
@@ -16,7 +25,8 @@ import { provideRoomSocial } from '@/features/room/social';
 import { useRoomUiStore } from '@/features/room/room-ui.store';
 import { useScreenUiStore } from '@voiceroom/call/engine';
 import { useVoiceSessionStore } from '@voiceroom/call/engine';
-import RoomPage from '@/features/room/RoomPage.vue';
+import { loadRoomPage } from '@/features/room/prefetch';
+import { loadPhoneHome } from './load-lobby';
 import { usePortraitCallLayout } from '@/features/room/mobile-call-layout';
 import { useMobileCallUiStore } from '@/features/room/mobile-call-ui.store';
 import { useFriendCallStore } from '@/features/friend-call/friend-call.store';
@@ -24,6 +34,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useSessionStore } from '@/features/auth/session.store';
 import { usePageStore } from '@/stores/page.store';
 import { DM_CALL_CHAT_HASH } from '@/shared/app-home';
+import { bindLobbyNotifications } from '@/shared/notifications/notification-open';
 import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { displayNameOf } from '@/shared/utils/display-name';
 import { extractRoomId } from '@/shared/utils/room';
@@ -32,7 +43,6 @@ import LobbyAccountDialogs from './components/LobbyAccountDialogs.vue';
 import NotificationInbox from './components/NotificationInbox.vue';
 import OpenInAppScreen from './components/OpenInAppScreen.vue';
 import RoomSwitchDialog from './components/RoomSwitchDialog.vue';
-import PhoneHome from './components/phone/PhoneHome.vue';
 import DmView from './components/lobby/DmView.vue';
 import LobbyRoomSettingsDialog from './components/lobby/LobbyRoomSettingsDialog.vue';
 import NewChatDialog from './components/lobby/NewChatDialog.vue';
@@ -60,6 +70,9 @@ import { useStaffAccess } from './model/use-staff-access';
 import { useRoomNavigationStore } from './model/room-navigation.store';
 import { roomDisplayName } from './model/rooms';
 import type { ToastOptions } from './model/toasts.store';
+
+const RoomPage = defineAsyncComponent(() => loadRoomPage().then(({ default: page }) => page));
+const PhoneHome = defineAsyncComponent(loadPhoneHome);
 
 const lobby = useLobbyStore();
 provideLobby(lobby);
@@ -252,6 +265,20 @@ function phoneScreen(): string | null | undefined {
   if (notificationsOpen.value) return 'notifications';
   return searching.value ? 'search' : null;
 }
+function reduceInboxMotion(): boolean {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+}
+
+function hideLeavingInbox(element: Element): void {
+  element.setAttribute('inert', '');
+  element.setAttribute('aria-hidden', 'true');
+}
+
+function showEnteringInbox(element: Element): void {
+  element.removeAttribute('inert');
+  element.removeAttribute('aria-hidden');
+}
+
 function closePhoneScreen(): void {
   searching.value = false;
   notificationsOpen.value = false;
@@ -273,6 +300,11 @@ onMounted(() => {
   const teardownRooms = rooms.follow();
   const teardownStaff = staff.start();
   const teardownRouting = routing.start();
+  const stopNotificationOpen = bindLobbyNotifications((target) => {
+    phone.leaveScreens(() => {
+      void routing.openNotificationTarget(target);
+    });
+  });
   // After the routing, so that its popstate handler has run before this one.
   const teardownPhoneHistory = followPhoneHistory({ screen: phoneScreen, close: closePhoneScreen }, router);
   prompts.start();
@@ -283,6 +315,7 @@ onMounted(() => {
     teardownStaff();
     teardownPhoneHistory();
     teardownRouting();
+    stopNotificationOpen();
     lobby.configure();
   };
 });
@@ -565,17 +598,26 @@ function roomDeleted(): void {
         />
       </template>
     </main>
-    <aside v-if="notificationsOpen" class="lobby-shell__inbox" :aria-label="t('Панель уведомлений')">
-      <NotificationInbox
-        :inbox="notifications.inbox"
-        :room-label="roomLabel"
-        :on-close="() => (notificationsOpen = false)"
-        @open="openNotification"
-      />
-    </aside>
+    <Transition
+      name="lobby-inbox"
+      :css="!reduceInboxMotion()"
+      @before-leave="hideLeavingInbox"
+      @before-enter="showEnteringInbox"
+    >
+      <aside v-if="notificationsOpen" class="lobby-shell__inbox" :aria-label="t('Панель уведомлений')">
+        <NotificationInbox
+          :inbox="notifications.inbox"
+          :room-label="roomLabel"
+          :on-close="() => (notificationsOpen = false)"
+          @open="openNotification"
+        />
+      </aside>
+    </Transition>
   </Splitter>
 
-  <NewChatDialog v-if="newChatOpen" :sheet="portrait" @close="newChatOpen = false" @open="openNewChat" />
+  <OverlayPresence :show="newChatOpen">
+    <NewChatDialog v-if="newChatOpen" :sheet="portrait" @close="newChatOpen = false" @open="openNewChat" />
+  </OverlayPresence>
 
   <CreateRoomDialog
     :open="Boolean(createButton)"
@@ -608,10 +650,12 @@ function roomDeleted(): void {
     @cancel="routing.resolveRoomSwitch(false)"
   />
   <ProfileCardHost @toast="(message: string) => toast(message)" />
-  <OpenInAppScreen
-    v-if="openInAppRoomId"
-    @retry="routing.openRoomInApp"
-    @continue="routing.continueRoomInBrowser(true)"
-    @dismiss="routing.continueRoomInBrowser(false)"
-  />
+  <OverlayPresence :show="Boolean(openInAppRoomId)">
+    <OpenInAppScreen
+      v-if="openInAppRoomId"
+      @retry="routing.openRoomInApp"
+      @continue="routing.continueRoomInBrowser(true)"
+      @dismiss="routing.continueRoomInBrowser(false)"
+    />
+  </OverlayPresence>
 </template>

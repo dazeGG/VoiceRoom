@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { boxOf, registerViaUi, uniqueLogin } from './helpers';
+import { boxOf, createPermanentRoom, enterRoom, registerViaUi, uniqueLogin } from './helpers';
 
 const PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAACXBIWXMAAAPoAAAD6AG1e1JrAAAARUlEQVRYhe3XsREAMAhC0YzIOIzoVmaLpHmFvXcifE4z+3OOBeoEIcLxhsuIyoojjEYcLyApJAsoHVi+iklVsyin81wHF4vcPJcf4sTZAAAAAElFTkSuQmCC';
@@ -154,4 +154,42 @@ test('image attachments support picker, removal, drag-and-drop, paste, and sendi
   }, PNG_BASE64);
   expect((await pasteSlot).ok()).toBe(true);
   await expect(page.locator('.attachment-composer__draft')).toBeVisible();
+});
+
+test('a photo holds its place in the chat before it loads', async ({ page }) => {
+  const login = uniqueLogin('photoplace');
+  await registerViaUi(page, login);
+  await enterRoom(page, await createPermanentRoom(page, `Photo ${login}`));
+  await page.getByRole('button', { name: 'Чат', exact: true }).click();
+  const photo = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1200;
+    canvas.height = 800;
+    canvas.getContext('2d')?.fillRect(0, 0, 1200, 800);
+    return canvas.toDataURL('image/png').split(',')[1] ?? '';
+  });
+
+  await page.getByRole('button', { name: 'Добавить вложение' }).click();
+  const fileChooser = page.waitForEvent('filechooser');
+  await page.getByRole('menuitem', { name: 'Загрузить фото' }).click();
+  await (await fileChooser).setFiles({ name: 'p.png', mimeType: 'image/png', buffer: Buffer.from(photo, 'base64') });
+  await expect(page.locator('.attachment-composer__draft')).toHaveClass(/\battachment-composer__draft--ready\b/, {
+    timeout: 30_000
+  });
+
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
+  await page.route('**/api/media/attachments/*/preview*', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.locator('.room-chat-composer__input').press('Enter');
+  const image = page.locator('.message-bubble[data-message-id] .attachment-mosaic__image');
+  const loaded = () => image.evaluate((element) => element instanceof HTMLImageElement && element.naturalWidth > 0);
+  await expect(image).toBeAttached();
+  expect(await loaded()).toBe(false);
+  const before = await boxOf(image);
+  release();
+  await expect.poll(loaded).toBe(true);
+  const after = await boxOf(image);
+  expect([after.width, after.height].map(Math.round)).toEqual([before.width, before.height].map(Math.round));
 });
