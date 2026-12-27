@@ -13,10 +13,12 @@ import {
   PersonParams,
   RoomCreationReport
 } from '@voiceroom/shared/contracts/metrics';
+import { RStatisticsSummary } from '@voiceroom/shared/contracts/r-beta';
 import type { ApiContext } from '../../app/context.ts';
 import { DomainError } from '../../platform/http/domain-error.ts';
 import type { createMetricsReportService } from './metrics-report.service.ts';
 import type { createMetricsDesktopService } from './metrics-desktop.service.ts';
+import type { createMetricsRService } from './metrics-r.service.ts';
 import type { createPeopleService } from './people.service.ts';
 import type { createSiteAcquisitionService } from './site-acquisition.service.ts';
 import type { createRoomCreationReport } from './metrics-room-creation.service.ts';
@@ -24,6 +26,7 @@ import type { createRoomCreationReport } from './metrics-room-creation.service.t
 type Deps = {
   metrics: ReturnType<typeof createMetricsReportService>;
   desktop: ReturnType<typeof createMetricsDesktopService>;
+  r: ReturnType<typeof createMetricsRService>;
   acquisition: ReturnType<typeof createSiteAcquisitionService>;
   roomCreation: ReturnType<typeof createRoomCreationReport>;
   people: ReturnType<typeof createPeopleService>;
@@ -90,6 +93,19 @@ export function registerMetricsReportRoutes(root: FastifyInstance, _ctx: ApiCont
       const actor = await deps.staffUserId(request, reply);
       if (!actor) return reply;
       return (await deps.desktop(actor, request.query)) ?? deny();
+    }
+  );
+
+  app.get(
+    '/api/admin/metrics/r',
+    {
+      onRequest: noStore,
+      schema: { querystring: MetricsRange, response: { 200: RStatisticsSummary, ...errors } }
+    },
+    async (request, reply) => {
+      const actor = await deps.staffUserId(request, reply);
+      if (!actor) return reply;
+      return (await deps.r(actor, request.query)) ?? deny();
     }
   );
 

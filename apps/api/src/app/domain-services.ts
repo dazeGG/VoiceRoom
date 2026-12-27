@@ -19,6 +19,7 @@ import { createAdminWidgetsService } from '../domains/admin/admin-widgets.servic
 import { createReportGate } from '../domains/admin/metrics-report-gate.service.ts';
 import { createMetricsReportService } from '../domains/admin/metrics-report.service.ts';
 import { createMetricsDesktopService } from '../domains/admin/metrics-desktop.service.ts';
+import { createMetricsRService } from '../domains/admin/metrics-r.service.ts';
 import { createSiteAcquisitionService } from '../domains/admin/site-acquisition.service.ts';
 import { createRoomCreationReport } from '../domains/admin/metrics-room-creation.service.ts';
 import { recordCollectionTransition } from '../domains/admin/site-acquisition.repository.ts';
@@ -38,6 +39,7 @@ import { createDesktopReleaseService } from '../domains/ops/desktop-release.serv
 import { createRReleaseService } from '../domains/ops/r-release.service.ts';
 import { createRInvitationRepository } from '../domains/r-beta/r-invitation.repository.ts';
 import { createRInvitationService } from '../domains/r-beta/r-invitation.service.ts';
+import { createRStatisticsRepository } from '../domains/r-beta/r-statistics.repository.ts';
 import { createCallFeedbackService } from '../domains/feedback/call-feedback.service.ts';
 import { createReportService } from '../domains/reports/report.service.ts';
 import { createStaffService } from '../domains/staff/staff.service.ts';
@@ -530,6 +532,17 @@ export function createDomainServices(deps: DomainServiceDeps) {
       return pool && createRInvitationRepository(kyselyOn(pool));
     }
   });
+  const rStatistics = () => {
+    const pool = services.getPool();
+    return pool && createRStatisticsRepository(kyselyOn(pool));
+  };
+  const rMetrics = createMetricsRService({
+    staff,
+    database: () => {
+      const pool = services.getPool();
+      return pool && kyselyOn(pool);
+    }
+  });
 
   return {
     rooms: roomsService,
@@ -571,7 +584,9 @@ export function createDomainServices(deps: DomainServiceDeps) {
     staff,
     support,
     desktopRelease: desktopReleaseService,
-    rInvitation
+    rInvitation,
+    rStatistics,
+    rMetrics
   };
 }
 

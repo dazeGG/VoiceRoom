@@ -77,3 +77,45 @@ export const RStatisticsReport = Type.Object(
   strict
 );
 export type RStatisticsReport = Static<typeof RStatisticsReport>;
+
+const Total = Type.Integer({ minimum: 0 });
+const Share = Type.Object({ name: Type.String(), ids: Total });
+const LoadSummary = Type.Object({
+  reports: Total,
+  cpuMedian: Nullable(Type.Number({ minimum: 0 })),
+  memoryMedianMb: Nullable(Type.Number({ minimum: 0 }))
+});
+
+/**
+ * GET /api/admin/metrics/r: the reports of a range of days, for staff. It reads
+ * only reports still kept one by one (R_STATISTICS_KEEP_DAYS).
+ */
+export const RStatisticsSummary = Type.Object({
+  ok: Type.Literal(true),
+  from: Type.String(),
+  to: Type.String(),
+  reports: Total,
+  /** Distinct ids; one computer has a new one every calendar month. */
+  ids: Total,
+  versions: Type.Array(Share),
+  cpus: Type.Array(Share),
+  gpus: Type.Array(Share),
+  voice: LoadSummary,
+  stream: LoadSummary,
+  encoders: Type.Array(
+    Type.Object({
+      encoder: Type.String(),
+      hardware: Type.Boolean(),
+      ids: Total,
+      minutes: Total,
+      /** The median of the reported median frame rates. */
+      fpsMedian: Type.Number({ minimum: 0 })
+    })
+  ),
+  /** Share of stream minutes sent by a hardware encoder; null without streams. */
+  hardwareShare: Nullable(Type.Number({ minimum: 0, maximum: 1 })),
+  uncleanEnds: Total,
+  freezes: Total,
+  encoderFallbacks: Total
+});
+export type RStatisticsSummary = Static<typeof RStatisticsSummary>;

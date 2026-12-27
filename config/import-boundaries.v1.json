@@ -17,6 +17,8 @@
   ],
   "writeRules": {
     "allowedOwners": {
+      "r_statistics_reports": ["apps/api/src/domains/r-beta/r-statistics.repository.ts"],
+      "r_statistics_days": ["apps/api/src/domains/r-beta/r-statistics.repository.ts"],
       "widget_runtime_owners": ["apps/api/src/domains/rooms/widget-runtime-owner.repository.ts"],
       "widget_boundary_activation": ["apps/api/src/domains/rooms/widget-runtime-owner.repository.ts", "apps/api/src/scripts/widget-recovery.ts"],
       "native_voice_leases": [

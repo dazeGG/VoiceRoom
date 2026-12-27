@@ -32,14 +32,15 @@ export function createRequestLog({
     const raw: IncomingMessage | undefined = request.raw;
     // The session resolver marks the message with the account it signed in.
     const userId = fieldOf(raw, 'voiceRoomUserId');
+    const anonymous = request.routeOptions?.config?.anonymous === true;
     request.log?.[level]?.(
       {
         evt: LOG_EVENTS.HTTP_REQUEST,
         method: request.method,
         route,
         statusCode,
-        userId: typeof userId === 'string' && userId ? userId : undefined,
-        ipHash: hashIp(clientIp(raw ?? request)),
+        userId: !anonymous && typeof userId === 'string' && userId ? userId : undefined,
+        ipHash: anonymous ? undefined : hashIp(clientIp(raw ?? request)),
         durationMs: Math.round(durationMs * 100) / 100
       },
       'request completed'
