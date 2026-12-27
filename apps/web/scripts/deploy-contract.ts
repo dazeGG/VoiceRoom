@@ -1,10 +1,14 @@
 // What the build owes the deployment (Caddyfile, Dockerfile web-build stage):
 // a CSP <meta> in index.html that scripts/emit-caddy-csp.ts turns into the
 // Caddy header, /_app/version.json, which open tabs poll to learn of a deploy
-// and show the update notice, and /service-worker.js for web push. Assets go
-// to /_app/immutable/ through build.assetsDir in vite.config.ts.
+// and show the update notice, /service-worker.js for web push, and a classic
+// startup-splash script under /_app/immutable/ so the boot splash can paint the
+// saved theme before the module runs. Assets go to /_app/immutable/ through
+// build.assetsDir in vite.config.ts.
 
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { build, type Plugin } from 'vite';
 import { cspMetaPlugin as createCspMetaPlugin } from '../../../scripts/build/csp-meta.ts';
@@ -170,8 +174,8 @@ export function earlyStylesheetPlugin(): Plugin {
 }
 
 export function cspMetaPlugin(env: Env = process.env): Plugin[] {
-  // The CSP meta is a normal hook, so it is in the HTML before this post hook runs.
-  return [createCspMetaPlugin(pageCspDirectives(env)), earlyStylesheetPlugin()];
+  // The CSP meta is a normal hook, so it is in the HTML before these post hooks run.
+  return [createCspMetaPlugin(pageCspDirectives(env)), earlyStylesheetPlugin(), startupSplashPlugin()];
 }
 
 /** The same shape SvelteKit writes, so a tab of either build reads the other's file. */
@@ -255,6 +259,132 @@ export function serviceWorkerPlugin(entry = 'src/service-worker.ts'): Plugin {
           lib: { entry: resolve(root, entry), formats: ['es'], fileName: () => SERVICE_WORKER_PATH.slice(1) }
         }
       });
+    }
+  };
+}
+
+export interface StartupSplashBundle {
+  /** Minified classic script. It paints on load and imports nothing. */
+  code: string;
+  /** Path under the build root, content-hashed so /_app/immutable/ can cache it for a year. */
+  fileName: string;
+}
+
+const STARTUP_SPLASH_ENTRY = 'src/shared/theme/startup-splash-entry.ts';
+let cachedSplash: Promise<StartupSplashBundle> | undefined;
+
+function splashSource(built: Awaited<ReturnType<typeof build>>): string {
+  const group = Array.isArray(built) ? built[0] : built;
+  if (!group || !('output' in group)) throw new Error('startup splash bundle has no script');
+  for (const item of group.output) {
+    if (item.type === 'chunk' && item.code) return item.code;
+  }
+  throw new Error('startup splash bundle has no script');
+}
+
+async function buildSplashBundle(root: string): Promise<StartupSplashBundle> {
+  const built = await build({
+    configFile: false,
+    root,
+    mode: 'production',
+    logLevel: 'silent',
+    publicDir: false,
+    build: {
+      // In memory. A real directory is set only so a failed `write` cannot empty dist.
+      write: false,
+      outDir: resolve(tmpdir(), 'voiceroom-startup-splash'),
+      emptyOutDir: false,
+      copyPublicDir: false,
+      minify: true,
+      sourcemap: false,
+      lib: {
+        entry: resolve(root, STARTUP_SPLASH_ENTRY),
+        formats: ['iife'],
+        name: 'vrStartupSplash',
+        fileName: () => 'startup-splash.js'
+      }
+    }
+  });
+  const code = splashSource(built);
+  const hash = createHash('sha256').update(code).digest('base64url').slice(0, 8);
+  return { code, fileName: `_app/immutable/startup-splash-${hash}.js` };
+}
+
+/** One bundle per process until a theme module changes under the dev server. A failed build is not kept. */
+export function bundleStartupSplash(root: string): Promise<StartupSplashBundle> {
+  cachedSplash ??= buildSplashBundle(root).then(
+    (splash) => splash,
+    (error: unknown) => {
+      cachedSplash = undefined;
+      throw error;
+    }
+  );
+  return cachedSplash;
+}
+
+/** Address of the splash script for a document at `base`. */
+export function startupSplashHref(base: string, fileName: string): string {
+  const file = fileName.replace(/^\//, '');
+  if (base === './' || base === '') return `./${file}`;
+  return base.endsWith('/') ? `${base}${file}` : `${base}/${file}`;
+}
+
+/**
+ * A parser-blocking classic script at the end of `<head>`, after the CSP meta
+ * and the stylesheet preload. No `async`, `defer` or `type=module`: it has to
+ * run before the body paints, and an inline script is forbidden.
+ */
+export function startupSplashHtml(html: string, href: string): string {
+  const tag = `<script src="${href}"></script>`;
+  if (html.includes(tag)) return html;
+  const head = /<\/head>/i.exec(html)?.[0];
+  if (!head) return html;
+  return html.replace(head, () => `    ${tag}\n  ${head}`);
+}
+
+export function startupSplashPlugin(): Plugin {
+  let root = process.cwd();
+  let base = '/';
+  return {
+    name: 'voiceroom-startup-splash',
+    configResolved(config) {
+      root = config.root;
+      base = config.base;
+    },
+    configureServer(server) {
+      server.watcher.on('change', (changed) => {
+        if (changed.replaceAll('\\', '/').includes('/src/shared/theme/')) cachedSplash = undefined;
+      });
+      server.middlewares.use((request, response, next) => {
+        const path = request.url?.split('?')[0] ?? '';
+        if (!path.includes('/startup-splash-')) {
+          next();
+          return;
+        }
+        void bundleStartupSplash(root)
+          .then((splash) => {
+            if (path !== startupSplashHref(base, splash.fileName)) {
+              next();
+              return;
+            }
+            response.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+            response.setHeader('Cache-Control', 'no-cache');
+            response.end(splash.code);
+          })
+          .catch(next);
+      });
+    },
+    generateBundle() {
+      return bundleStartupSplash(root).then((splash) => {
+        this.emitFile({ type: 'asset', fileName: splash.fileName, source: splash.code });
+      });
+    },
+    transformIndexHtml: {
+      order: 'post',
+      async handler(html) {
+        const splash = await bundleStartupSplash(root);
+        return startupSplashHtml(html, startupSplashHref(base, splash.fileName));
+      }
     }
   };
 }

@@ -1,12 +1,20 @@
 import { defineStore } from 'pinia';
 import { computed, ref, shallowRef } from 'vue';
 import { readStorage } from '@voiceroom/ui/storage';
-import { themeVariables, type ThemeSeed } from '@voiceroom/ui-kit/theme-colors';
+import { type ThemeSeed } from '@voiceroom/ui-kit/theme-colors';
 import { reportDesktopAppIconTheme } from '@/platform/desktop-app-icon';
 import { newId } from '@/shared/new-id';
 import { applyTheme } from './apply-theme';
 import { loadCustomCssCompiler } from './custom-css-sheets';
 import { customCssFits } from './custom-css-support';
+import {
+  SAFE_MODE_KEY,
+  THEMES_STORAGE_KEY,
+  THEME_STORAGE_KEY,
+  paintStartupSplash,
+  readSavedTheme,
+  startupSafeMode
+} from './startup-splash';
 import {
   DEFAULT_THEME,
   THEMES,
@@ -23,47 +31,21 @@ import { standardPreset } from './theme-match';
 import { applyChanges, parseEntries, readableThemes, type Change, type Entry } from './theme-storage';
 
 export { DEFAULT_THEME, THEMES, isThemeId, type Theme, type ThemeDraft, type ThemeId } from './theme-data';
+export { THEME_STORAGE_KEY, THEMES_STORAGE_KEY };
 
-export const THEME_STORAGE_KEY = 'voiceroom.theme';
-export const THEMES_STORAGE_KEY = 'voiceroom.themes';
 /** The CSS that stays on whichever theme is chosen. */
 export const GLOBAL_CSS_STORAGE_KEY = 'voiceroom.css';
-const SAFE_MODE_KEY = 'voiceroom.theme.safe';
 const PREVIEW_CSS_DELAY = 250;
 
-function savedTheme(): Theme | undefined {
-  const id = readStorage(THEME_STORAGE_KEY);
-  const themes = readableThemes(parseEntries(readStorage(THEMES_STORAGE_KEY)));
-  const preset = THEMES.find((candidate) => candidate.id === id);
-  return themes.find((candidate) => candidate.id === id) ?? (preset && standardTheme(preset));
-}
-
+/** The module path: the head script paints first, and this repeats it if that script did not run. */
 export function paintStartupTheme(): void {
-  if (startupSafeMode()) return;
-  const theme = savedTheme();
-  if (!theme || standardPreset(theme.seed)) return;
-  const variables = themeVariables(theme.seed);
-  const background = variables['--vr-bg'] ?? theme.seed.background;
-  const splash = document.querySelector<HTMLElement>('.boot-splash');
-  splash?.style.setProperty('--vr-bg', background);
-  splash?.style.setProperty('--vr-surface-3', variables['--vr-surface-3'] ?? '');
-  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-  if (meta) meta.content = background;
-}
-
-function startupSafeMode(): boolean {
-  if (new URL(window.location.href).searchParams.get('safe') === '1') return true;
-  try {
-    return sessionStorage.getItem(SAFE_MODE_KEY) === '1';
-  } catch {
-    return false;
-  }
+  paintStartupSplash();
 }
 
 /** For the start of the app: saved CSS is on screen at once, not a moment later. */
 export async function preloadThemeCss(): Promise<void> {
   if (startupSafeMode()) return;
-  if (savedTheme()?.css || readStorage(GLOBAL_CSS_STORAGE_KEY)) await loadCustomCssCompiler();
+  if (readSavedTheme()?.css || readStorage(GLOBAL_CSS_STORAGE_KEY)) await loadCustomCssCompiler();
 }
 
 const untouched = THEMES.map(standardTheme);
