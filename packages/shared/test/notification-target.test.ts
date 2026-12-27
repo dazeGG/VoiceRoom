@@ -4,11 +4,18 @@ import test from 'node:test';
 import { buildNativePushData } from '../src/native-push.ts';
 import { callNotificationRoute, notificationRoute } from '../src/notifications.ts';
 import {
+  isNotificationAccepted,
+  NOTIFICATION_ACCEPTED,
   NOTIFICATION_OPEN,
+  NOTIFICATION_PROBE,
+  NOTIFICATION_PROBE_REPLY,
   notificationTargetFromPush,
   parseNotificationTarget,
   peerFromCallLookup,
-  readNotificationOpen
+  readNotificationOpen,
+  readNotificationProbe,
+  readNotificationTarget,
+  readProbeReply
 } from '../src/notification-target.ts';
 
 const ORIGIN = 'https://voiceroom.ru';
@@ -151,4 +158,58 @@ test('a private-call lookup answer is a user id or nothing', () => {
   assert.equal(peerFromCallLookup({ ok: true, peerUserId: '' }), '');
   assert.equal(peerFromCallLookup({ ok: true, peerUserId: '../ada' }), '');
   assert.equal(peerFromCallLookup(null), '');
+});
+
+test('an address that cannot be read is home', () => {
+  assert.deepEqual(parseNotificationTarget('/?dm=ada', 'not an origin'), { kind: 'home' });
+  assert.deepEqual(parseNotificationTarget('/r/%E0%A4%A', ORIGIN), { kind: 'home' });
+});
+
+test('every target survives the trip between the worker and the page', () => {
+  const targets = [
+    { kind: 'home' },
+    { kind: 'dm', peerId: 'ada' },
+    { kind: 'room', roomId: 'abc123' },
+    { kind: 'room-message', roomId: 'abc123', messageId: 'm1' },
+    { kind: 'private-call', callId: CALL }
+  ];
+  for (const target of targets) assert.deepEqual(readNotificationTarget({ ...target, extra: 'dropped' }), target);
+});
+
+test('a target with a bad id or an unknown kind is refused', () => {
+  const refused = [
+    null,
+    'home',
+    {},
+    { kind: 'settings' },
+    { kind: 'dm' },
+    { kind: 'room', roomId: 7 },
+    { kind: 'room-message', roomId: 'abc123' },
+    { kind: 'room-message', roomId: 'abc123', messageId: '../m1' },
+    { kind: 'private-call', callId: 'not-a-uuid' }
+  ];
+  for (const target of refused) assert.equal(readNotificationTarget(target), null);
+});
+
+test('a probe needs its own type, a request id and a target', () => {
+  const probe = { type: NOTIFICATION_PROBE, requestId: 'ok', target: { kind: 'dm', peerId: 'ada' } };
+  assert.deepEqual(readNotificationProbe(probe), probe);
+  assert.equal(readNotificationProbe(null), null);
+  assert.equal(readNotificationProbe({ ...probe, type: NOTIFICATION_OPEN }), null);
+  assert.equal(readNotificationProbe({ ...probe, requestId: 'not ok' }), null);
+  assert.equal(readNotificationProbe({ ...probe, target: { kind: 'dm' } }), null);
+});
+
+test('the worker trusts only a complete reply to its own request', () => {
+  const reply = { type: NOTIFICATION_PROBE_REPLY, requestId: 'ok', inCall: true, canOpenWithoutLeaving: false };
+  assert.deepEqual(readProbeReply(reply, 'ok'), { inCall: true, canOpenWithoutLeaving: false });
+  assert.equal(readProbeReply(reply, 'other'), null);
+  assert.equal(readProbeReply({ ...reply, type: NOTIFICATION_PROBE }, 'ok'), null);
+  assert.equal(readProbeReply({ ...reply, inCall: 'yes' }, 'ok'), null);
+  assert.equal(readProbeReply({ ...reply, canOpenWithoutLeaving: undefined }, 'ok'), null);
+
+  assert.equal(isNotificationAccepted({ type: NOTIFICATION_ACCEPTED, requestId: 'ok' }, 'ok'), true);
+  assert.equal(isNotificationAccepted({ type: NOTIFICATION_ACCEPTED, requestId: 'ok' }, 'other'), false);
+  assert.equal(isNotificationAccepted({ type: NOTIFICATION_OPEN, requestId: 'ok' }, 'ok'), false);
+  assert.equal(isNotificationAccepted(null, 'ok'), false);
 });
