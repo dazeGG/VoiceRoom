@@ -28,6 +28,18 @@ const items = computed(() =>
   }))
 );
 
+// The preview's longest side (PREVIEW_EDGE in the API's media-processing worker).
+const PREVIEW_EDGE = 512;
+/** The size the picture will have, so its row does not grow when it loads. */
+function tileStyle({ width, height }: Attachment): Record<string, string> {
+  if (!width || !height) return {};
+  const scale = Math.min(1, PREVIEW_EDGE / Math.max(width, height));
+  return {
+    '--attachment-aspect': `${width}/${height}`,
+    '--attachment-width': `${Math.round(width * scale)}px`
+  };
+}
+
 function open(attachmentId: string): void {
   if (props.onOpen) props.onOpen(attachmentId);
   else selected.value = ready.value.findIndex((item) => item.id === attachmentId);
@@ -52,7 +64,7 @@ function open(attachmentId: string): void {
         data-vr-part="attachment"
         :data-attachment-id="attachment.id"
         :aria-label="t('Открыть изображение {p0} из {p1}', { p0: index + 1, p1: attachments.length })"
-        :style="{ '--attachment-aspect': `${attachment.width}/${attachment.height}` }"
+        :style="tileStyle(attachment)"
         @click="open(attachment.id)"
       >
         <img
