@@ -201,3 +201,32 @@ test('a sheet that cannot be closed does not follow the finger', async () => {
   await pull(screen.getByRole('heading', { name: 'Вложение', hidden: true }), 200);
   expect(onClose).not.toHaveBeenCalled();
 });
+
+test('a press beside the card can be told not to close the dialog', async () => {
+  const onClose = vi.fn();
+  render(UiDialog, { props: { open: true, title: 'Приглашение', outsideClose: false, onClose } });
+  await screen.findByRole('dialog', { name: 'Приглашение' });
+  await new Promise((resolve) => setTimeout(resolve));
+
+  await fireEvent.pointerDown(document.body);
+  expect(onClose).not.toHaveBeenCalled();
+  await userEvent.keyboard('{Escape}');
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+test('a held cross is unavailable and shows how long it stays so', async () => {
+  const onClose = vi.fn();
+  const view = render(UiDialog, {
+    props: { open: true, title: 'Приглашение', trim: 'spotlight', closeDisabled: true, closeHoldMs: 3000, onClose }
+  });
+  const close = await screen.findByRole('button', { name: 'Закрыть' });
+  expect(screen.getByRole('dialog', { name: 'Приглашение' })).toBeTruthy();
+  expect(close.hasAttribute('disabled')).toBe(true);
+  expect(close.querySelector('.ui-dialog__hold')?.getAttribute('style')).toContain('3000ms');
+  await userEvent.keyboard('{Escape}');
+  expect(onClose).not.toHaveBeenCalled();
+
+  await view.rerender({ closeDisabled: false, closeHoldMs: undefined });
+  expect(close.hasAttribute('disabled')).toBe(false);
+  expect(close.querySelector('.ui-dialog__hold')).toBeNull();
+});

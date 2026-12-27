@@ -9,6 +9,7 @@ import { isToastPress } from './toast-press';
 import type { DialogProps } from './types';
 import { registerDialogOverlayTarget } from './dialog-overlay-target';
 import { useDialogLock } from './dialog-lock';
+import { followPointer } from '../pointer-glow';
 
 defineOptions({ inheritAttrs: false });
 defineSlots<{
@@ -22,6 +23,7 @@ const props = withDefaults(defineProps<DialogProps>(), {
   modal: true,
   trim: 'standard',
   closable: true,
+  outsideClose: true,
   initialFocus: '[data-dialog-initial-focus]'
 });
 const overlay = useTemplateRef<HTMLElement>('overlay');
@@ -48,11 +50,15 @@ function onOpenAutoFocus(event: Event): void {
 }
 
 function onInteractOutside(event: Event): void {
-  if (!props.modal || props.closeDisabled || isToastPress(event)) event.preventDefault();
+  if (!props.modal || !props.outsideClose || props.closeDisabled || isToastPress(event)) event.preventDefault();
 }
 
 function onOpenChange(next: boolean): void {
   if (!next) close();
+}
+
+function onPointerMove(event: PointerEvent): void {
+  if (props.tone === 'beta') followPointer(event);
 }
 
 function close(): void {
@@ -105,12 +111,15 @@ function onTab(event: KeyboardEvent): void {
             {
               'ui-dialog--bare': trim === 'bare',
               'ui-dialog--flush': trim === 'flush',
+              'ui-dialog--spotlight': trim === 'spotlight',
+              'ui-dialog--beta': tone === 'beta',
               'ui-dialog--overflow-visible': overflowVisible
             }
           ]"
           :aria-modal="modal || undefined"
           :style="sheetDrag.style.value"
           @pointerdown="sheetDrag.pointerdown"
+          @pointermove="onPointerMove"
           @open-auto-focus="onOpenAutoFocus"
           @pointer-down-outside="onInteractOutside"
           @interact-outside="onInteractOutside"
@@ -125,6 +134,7 @@ function onTab(event: KeyboardEvent): void {
             <IconButton
               v-if="closable"
               class="ui-dialog__close"
+              :class="{ 'ui-dialog__close--holding': closeDisabled && closeHoldMs }"
               :label="closeLabel ?? t('Закрыть')"
               :size="32"
               :tooltip="false"
@@ -133,6 +143,15 @@ function onTab(event: KeyboardEvent): void {
               @click="close"
             >
               <X aria-hidden="true" />
+              <svg
+                v-if="closeDisabled && closeHoldMs"
+                class="ui-dialog__hold"
+                viewBox="0 0 32 32"
+                aria-hidden="true"
+                :style="{ '--ui-dialog-hold': `${closeHoldMs}ms` }"
+              >
+                <circle cx="16" cy="16" r="14" />
+              </svg>
             </IconButton>
           </header>
           <div class="ui-dialog__body">

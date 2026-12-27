@@ -6,6 +6,7 @@ export interface ButtonProps {
     | 'dashed'
     | 'plain'
     | 'soft'
+    | 'beta'
     | 'highlight'
     | 'gradient'
     | 'danger'
