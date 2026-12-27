@@ -29,6 +29,7 @@ import { roomPeerAvatarItems } from '../../model/room-avatars';
 import { roomDisplayName } from '../../model/rooms';
 import { useLobby } from '../../model/lobby-context';
 import { useFestiveHeaderHeight } from '../../model/use-festive-header-height';
+import RBetaHomeCard from '@/features/r-beta/RBetaHomeCard.vue';
 
 const lobby = useLobby();
 const appearance = useAppearanceStore();
@@ -192,6 +193,8 @@ function closeRoomContextMenu(): void {
 
     <Garland v-if="appearance.festiveDecor" :seed="11" />
     <div class="voice-home__content">
+      <RBetaHomeCard />
+
       <div v-if="recoveryCodesReminder" class="voice-home__callout">
         <Pressable class="voice-home__callout-main" @click="emit('openRecoveryCodes')">
           <span class="voice-home__callout-icon voice-home__callout-icon--warning">

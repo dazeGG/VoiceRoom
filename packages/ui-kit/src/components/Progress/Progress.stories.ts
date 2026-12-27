@@ -38,3 +38,4 @@ export const Warning: Story = { args: { label: 'Диск почти заполн
 export const HiddenLabel: Story = { args: { hideLabel: true } };
 export const BarOnly: Story = { args: { hideLabel: true, hidePercent: true } };
 export const DecorativeTrack: Story = { args: { label: '', variant: 'track' } };
+export const Meter: Story = { args: { label: '', variant: 'meter', size: 'lg', tone: 'beta' } };

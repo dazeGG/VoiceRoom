@@ -236,6 +236,79 @@
   }
 }
 
+// An announcement: the title is only read, the cross floats, the body draws the rest.
+.ui-dialog--spotlight {
+  --dialog-width: 560px;
+
+  position: relative;
+
+  .ui-dialog__head {
+    position: absolute;
+    z-index: 1;
+    top: var(--space-16);
+    right: var(--space-16);
+    padding: 0;
+  }
+
+  .ui-dialog__titles {
+    @include visually-hidden;
+  }
+
+  .ui-dialog__body {
+    align-items: center;
+    gap: 0;
+    padding: var(--space-32) var(--space-40);
+    text-align: center;
+  }
+}
+
+.ui-dialog--beta {
+  @include pointer-glow;
+
+  border-color: var(--vr-beta-line);
+  background: radial-gradient(120% 70% at 50% 0, var(--vr-beta-surface-top), var(--vr-beta-surface) 75%);
+}
+
+.ui-dialog__close--holding {
+  position: relative;
+
+  // The ring says it is coming; the cross alone is dimmed.
+  &:disabled {
+    background: transparent;
+    cursor: default;
+    opacity: 1;
+  }
+
+  > svg:not(.ui-dialog__hold) {
+    opacity: 0.35;
+  }
+
+  > .ui-dialog__hold {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    fill: none;
+    stroke: var(--vr-beta);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-dasharray: 88;
+    transform: rotate(-90deg);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ui-dialog__close--holding > .ui-dialog__hold {
+    animation: ui-dialog-hold var(--ui-dialog-hold) linear both;
+  }
+}
+
+@keyframes ui-dialog-hold {
+  to {
+    stroke-dashoffset: 88;
+  }
+}
+
 .ui-dialog__grab {
   display: flex;
   flex: none;
@@ -381,5 +454,9 @@
 
   .ui-dialog:not(.ui-dialog--alert, .ui-dialog--media, .ui-dialog--panel, .ui-dialog--sheet) .ui-dialog__body {
     flex: 1;
+  }
+
+  .ui-dialog--spotlight .ui-dialog__body {
+    padding: var(--space-24) var(--space-20);
   }
 }

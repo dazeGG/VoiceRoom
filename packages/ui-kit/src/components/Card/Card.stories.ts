@@ -13,6 +13,7 @@ const meta = {
           '',
           '- Use radius 16 and padding 16.',
           '- Do not nest a card inside a card. Separate the contents with `--vr-line`.',
+          '- `variant: beta` is the VoiceRoom R surface, for its invitation only; a soft light follows a mouse.',
           '- `variant: dashed` draws a dashed outline without a fill, for an optional invitation such as the feedback card in the sidebar.'
         ].join('\n')
       }
@@ -33,3 +34,4 @@ export const Default: Story = {};
 export const Plain: Story = { args: { as: 'div' } };
 export const Section: Story = { args: { as: 'section' } };
 export const Dashed: Story = { args: { as: 'div', variant: 'dashed' } };
+export const Beta: Story = { args: { variant: 'beta' } };

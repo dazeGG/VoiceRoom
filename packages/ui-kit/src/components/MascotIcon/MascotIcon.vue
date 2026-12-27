@@ -15,7 +15,11 @@ const headPath = 'M20 38 L20 10 L41 29 L59 29 L80 10 L80 38 Q85 46 85 56 Q85 86 
     :class="[
       'ui-mascot-icon',
       `ui-mascot-icon--${variant}`,
-      { 'ui-mascot-icon--brand': tone === 'brand', 'ui-mascot-icon--festive': festive && variant !== 'scare' }
+      {
+        'ui-mascot-icon--brand': tone === 'brand',
+        'ui-mascot-icon--beta': tone === 'beta',
+        'ui-mascot-icon--festive': festive && variant !== 'scare'
+      }
     ]"
     viewBox="0 0 100 100"
     :width="size"
