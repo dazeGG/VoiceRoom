@@ -5,6 +5,7 @@ import { computed, reactive, ref, shallowRef } from 'vue';
 import type { AuthUser } from '@/api/auth';
 import type { Friend, IncomingRequest, OutgoingRequest } from '@/api/friends';
 import EmojiText from '@/shared/chat/EmojiText.vue';
+import { useGradualList } from '@/shared/chat/use-gradual-rows';
 import { t } from '@/shared/i18n';
 import { displayNameOf } from '@/shared/utils/display-name';
 import type { FriendMenuTarget } from '../../model/friend-menu';
@@ -21,10 +22,15 @@ const adding = ref(false);
 const busy = reactive(new Set<string>());
 const menu = shallowRef<FriendMenuTarget | null>(null);
 
+const ordered = computed(() => [
+  ...lobby.friends.filter((friend) => friend.online),
+  ...lobby.friends.filter((friend) => !friend.online)
+]);
+const shown = useGradualList(() => ordered.value, 12);
 const groups = computed(() =>
   [
-    { label: t('В сети'), friends: lobby.friends.filter((friend) => friend.online) },
-    { label: t('Не в сети'), friends: lobby.friends.filter((friend) => !friend.online) }
+    { label: t('В сети'), friends: shown.value.filter((friend) => friend.online) },
+    { label: t('Не в сети'), friends: shown.value.filter((friend) => !friend.online) }
   ].filter((group) => group.friends.length)
 );
 const empty = computed(

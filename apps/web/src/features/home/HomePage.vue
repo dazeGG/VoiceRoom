@@ -16,6 +16,7 @@ import { APP_HOME } from '@/shared/app-home';
 import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import PageLoadFailed from '@/shared/components/PageLoadFailed.vue';
 import { usePageChunk } from '@/shared/components/lazy-page';
+import { loadLobbyPage } from './load-lobby';
 import LegalLinks from '@/shared/components/LegalLinks.vue';
 import Topbar from '@/shared/components/Topbar.vue';
 import { extractRoomId } from '@/shared/utils/room';
@@ -60,7 +61,7 @@ let pendingSiteStart = props.startRoom;
 
 const user = computed(() => session.user);
 const wantsLobby = () => Boolean(session.loaded && !session.loadError && user.value);
-const { component: LobbyPage, failed: lobbyFailed } = usePageChunk(wantsLobby, () => import('./LobbyPage.vue'));
+const { component: LobbyPage, failed: lobbyFailed } = usePageChunk(wantsLobby, loadLobbyPage);
 const authMode = computed<AuthMode | null>(() => {
   const requestedMode = route.query.auth;
   if (requestedMode === 'login' || requestedMode === 'register' || requestedMode === 'recover') return requestedMode;

@@ -11,6 +11,7 @@ import { loadRoomPage } from '@/features/room/prefetch';
 import PageLoadFailed from '@/shared/components/PageLoadFailed.vue';
 import { whenIdle } from '@/shared/utils/idle';
 import { lazyPage, usePageChunk } from '@/shared/components/lazy-page';
+import { loadLobbyPage } from '@/features/home/load-lobby';
 import { ProfileCardHost } from '@/features/home/components/profile-card';
 import OpenInAppScreen from '@/features/home/components/OpenInAppScreen.vue';
 import { applyDesktopBoundaryToDocument } from '@/platform/desktop-boundary';
@@ -41,10 +42,7 @@ const desktopAllowed = ref(false);
 // signed-in phone gets the standalone room, never the desktop lobby.
 const roomAllowed = ref(false);
 const wantsLobby = () => desktopAllowed.value && session.loaded && !session.loadError && Boolean(session.user);
-const { component: LobbyPage, failed: lobbyFailed } = usePageChunk(
-  wantsLobby,
-  () => import('@/features/home/LobbyPage.vue')
-);
+const { component: LobbyPage, failed: lobbyFailed } = usePageChunk(wantsLobby, loadLobbyPage);
 let cancelGuestSettingsPreload = () => {};
 let unmounted = false;
 const loggingOut = ref(false);

@@ -5,6 +5,7 @@ import { Search } from '@lucide/vue';
 import { computed, ref } from 'vue';
 import type { PublicUser } from '@/api/friends';
 import EmojiText from '@/shared/chat/EmojiText.vue';
+import { useGradualList } from '@/shared/chat/use-gradual-rows';
 import { t } from '@/shared/i18n';
 import { displayNameOf } from '@/shared/utils/display-name';
 import { listTime } from '../../model/chat-summary';
@@ -34,6 +35,8 @@ const people = computed<PublicUser[]>(() => {
     [user.login, user.displayName].some((value) => value.toLocaleLowerCase().includes(needle))
   );
 });
+
+const shownPeople = useGradualList(() => people.value, 12);
 
 /** The snippet cut into plain and matching runs; nothing is read as markup. */
 function runs(snippet: string): { text: string; match: boolean }[] {
@@ -85,7 +88,7 @@ function openMessage(peerId: string, messageId: string): void {
         <h2 class="phone-screen__label">{{ t('Люди и чаты') }}</h2>
         <p v-if="!people.length" class="phone-screen__note">{{ t('Никого с таким именем или логином') }}</p>
         <ul v-else class="phone-screen__list">
-          <li v-for="person in people" :key="person.id">
+          <li v-for="person in shownPeople" :key="person.id">
             <Pressable class="phone-row" display="flex" inset hoverable @click="openPerson(person.id)">
               <Avatar
                 :name="displayNameOf(person)"

@@ -1,6 +1,6 @@
 import { effectScope, nextTick, ref, shallowRef } from 'vue';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { useGradualRows } from '@/shared/chat/use-gradual-rows';
+import { useGradualList, useGradualRows } from '@/shared/chat/use-gradual-rows';
 
 const numbers = (count: number) => Array.from({ length: count }, (_, index) => index);
 
@@ -58,5 +58,29 @@ test('a reader who already scrolled up stays at the same message while rows join
   expect(shown.value.length * 100 - element.scrollTop).toBe(fromEnd);
   await vi.runAllTimersAsync();
   expect(5000 - element.scrollTop).toBe(fromEnd);
+  scope.stop();
+});
+
+test('a list starts with its first rows, takes updates during the steps and then changes at once', async () => {
+  const rows = shallowRef<number[]>([]);
+  const scope = effectScope();
+  const shown = scope.run(() => useGradualList(() => rows.value, 12));
+  if (!shown) throw new Error('the scope did not run');
+  rows.value = numbers(40);
+  await nextTick();
+  expect(shown.value).toEqual(numbers(12));
+  await vi.advanceTimersToNextTimerAsync();
+  expect(shown.value.length).toBeGreaterThan(12);
+  expect(shown.value.length).toBeLessThan(40);
+
+  // A row moves to the top while the rest is still on its way.
+  rows.value = [39, ...numbers(39)];
+  await nextTick();
+  expect(shown.value[0]).toBe(39);
+  await vi.runAllTimersAsync();
+  expect(shown.value).toEqual(rows.value);
+
+  rows.value = numbers(100);
+  expect(shown.value).toHaveLength(100);
   scope.stop();
 });

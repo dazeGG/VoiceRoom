@@ -13,6 +13,7 @@ import { AudioLines, Plus } from '@lucide/vue';
 import { computed, ref, shallowRef } from 'vue';
 import type { OwnedRoom } from '@/api/auth';
 import { useRoomPresenceStore } from '@/entities/room/room-presence.store';
+import { useGradualList } from '@/shared/chat/use-gradual-rows';
 import { t } from '@/shared/i18n';
 import { RoomMenuContent } from '@/shared/components/room-menu';
 import { useNotificationPreferencesStore } from '@/shared/notifications/preferences.store';
@@ -38,6 +39,7 @@ const joinCode = ref('');
 const sortedRooms = computed(() =>
   [...props.rooms].sort((a, b) => b.peers - a.peers || (b.lastMessageAt ?? 0) - (a.lastMessageAt ?? 0))
 );
+const shownRooms = useGradualList(() => sortedRooms.value, 12);
 const contextRoomId = ref('');
 const contextTrigger = shallowRef<HTMLElement | null>(null);
 const contextRoom = computed(() => props.rooms.find((room) => room.roomId === contextRoomId.value));
@@ -97,7 +99,7 @@ const presentUserIds = (roomId: string): Set<string> =>
       </template>
     </EmptyState>
     <ul v-else class="phone-screen__list" :aria-label="t('Комнаты')">
-      <li v-for="room in sortedRooms" :key="room.roomId">
+      <li v-for="room in shownRooms" :key="room.roomId">
         <PhoneRoomRow
           :room="room"
           :peers="roomPresence.peersByRoomId[room.roomId] ?? []"

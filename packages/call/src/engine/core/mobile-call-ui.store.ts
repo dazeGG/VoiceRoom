@@ -15,15 +15,12 @@ import {
   type PipCorner
 } from './mobile-call-layout';
 import { useCallPageStore } from './call-page.store';
+import { PORTRAIT_PHONE_QUERY } from '../../portrait-phone-query';
 
 /** Untouched for this long, the top bar and the dock get out of the picture. */
 export const CHROME_HIDE_DELAY_MS = 5000;
 
-/**
- * The layout is drawn for a phone held upright. A tablet or a phone on its side
- * keeps the room stage, where the chat panel also has its place beside the call.
- */
-export const PORTRAIT_PHONE_QUERY = '(orientation: portrait) and (max-width: 600px)';
+export { PORTRAIT_PHONE_QUERY };
 
 export type MobileCallScene =
   | { kind: 'duo'; big: Participant; pip: Participant; pipExpanded: boolean }

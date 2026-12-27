@@ -26,6 +26,7 @@ import { useRoomUiStore } from '@/features/room/room-ui.store';
 import { useScreenUiStore } from '@voiceroom/call/engine';
 import { useVoiceSessionStore } from '@voiceroom/call/engine';
 import { loadRoomPage } from '@/features/room/prefetch';
+import { loadPhoneHome } from './load-lobby';
 import { usePortraitCallLayout } from '@/features/room/mobile-call-layout';
 import { useMobileCallUiStore } from '@/features/room/mobile-call-ui.store';
 import { useFriendCallStore } from '@/features/friend-call/friend-call.store';
@@ -70,7 +71,7 @@ import { roomDisplayName } from './model/rooms';
 import type { ToastOptions } from './model/toasts.store';
 
 const RoomPage = defineAsyncComponent(() => loadRoomPage().then(({ default: page }) => page));
-const PhoneHome = defineAsyncComponent(() => import('./components/phone/PhoneHome.vue'));
+const PhoneHome = defineAsyncComponent(loadPhoneHome);
 
 const lobby = useLobbyStore();
 provideLobby(lobby);
