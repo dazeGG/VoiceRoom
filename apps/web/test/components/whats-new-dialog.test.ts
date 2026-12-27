@@ -63,6 +63,8 @@ test('each clip slide shows a single labeled, muted, inline and looping video wi
   stubRelease(null);
   await renderWithApp(WhatsNewDialog, { props: { slides } });
   await screen.findByRole('dialog');
+  // Others (the VoiceRoom R invitation) must see that this window covers the page.
+  expect(screen.getByRole('dialog').getAttribute('aria-modal')).toBe('true');
   for (const [i, slide] of slides.entries()) {
     if (i > 0) await userEvent.keyboard('{ArrowRight}');
     if (!slide.video) continue;

@@ -251,6 +251,7 @@ function onHover(event: PointerEvent, value: boolean): void {
           <DialogContent
             force-mount
             class="stories__card"
+            aria-modal="true"
             @open-auto-focus="onOpenAutoFocus"
             @close-auto-focus="onCloseAutoFocus"
             @interact-outside.prevent
