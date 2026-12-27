@@ -1,6 +1,7 @@
 // What a screen share or a camera costs the media server: the bitrate it sends
-// each viewer. The web encodes at these rates, and the API adds them up against
-// the server's media budget before it lets a new stream or camera start.
+// each viewer. The web encodes at the rates in SCREEN_BITRATE_BY_QUALITY, and
+// the API adds up screenProfileBitrate against the server's media budget before
+// it lets a new stream or camera start.
 
 export type ScreenQualityId = 'balanced' | 'high' | 'source';
 export type ScreenFpsId = '5' | '15' | '30' | '60';
@@ -19,6 +20,13 @@ export const SCREEN_BITRATE_BY_QUALITY: Readonly<Record<ScreenQualityId, Readonl
  * a big screen is not charged as 1080p.
  */
 const SOURCE_BUDGET_FLOOR = Math.round((1_800_000 * (2560 * 1440)) / (1920 * 1080));
+
+/**
+ * VoiceRoom R sends a source capture of up to 2K (3440x1440) at these rates, and
+ * a profile id does not say which client asked, so the budget charges every
+ * source stream at them. The web still encodes what SCREEN_BITRATE_BY_QUALITY says.
+ */
+const SOURCE_BUDGET_BY_FPS: Readonly<Partial<Record<ScreenFpsId, number>>> = { 30: 12_000_000, 60: 20_000_000 };
 
 /** Each camera viewer is counted at the 360p simulcast layer a grid tile asks for. */
 export const CAMERA_VIEWER_BITRATE = 450_000;
@@ -41,7 +49,7 @@ function parseScreenProfile(profileId: string): { quality: ScreenQualityId; fps:
 export function screenProfileBitrate(profileId: string): number {
   const { quality, fps } = parseScreenProfile(profileId);
   const bitrate = SCREEN_BITRATE_BY_QUALITY[quality][fps];
-  return quality === 'source' ? Math.max(bitrate, SOURCE_BUDGET_FLOOR) : bitrate;
+  return quality === 'source' ? Math.max(bitrate, SOURCE_BUDGET_FLOOR, SOURCE_BUDGET_BY_FPS[fps] ?? 0) : bitrate;
 }
 
 /**
