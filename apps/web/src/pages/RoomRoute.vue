@@ -8,6 +8,8 @@ import { useSessionStore } from '@/features/auth/session.store';
 import { signOut } from '@/features/home/model/sign-out';
 import { useToastsStore, type ToastOptions } from '@/features/home/model/toasts.store';
 import { loadRoomPage } from '@/features/room/prefetch';
+import { useRoomUiStore } from '@/features/room/room-ui.store';
+import { bindStandaloneRoom } from '@/shared/notifications/notification-open';
 import PageLoadFailed from '@/shared/components/PageLoadFailed.vue';
 import { whenIdle } from '@/shared/utils/idle';
 import { lazyPage, usePageChunk } from '@/shared/components/lazy-page';
@@ -62,6 +64,29 @@ const guestOpenInApp = computed(
     guestBrowserEntry.value === null &&
     !inAppNavigation.value &&
     shouldOfferOpenInApp(readOpenInAppSignals())
+);
+
+// The template's last branch: the room page itself, not the lobby and not the
+// open-in-app offer. A notification may open this room's chat; it must not
+// navigate away while a call is on this page.
+const showingStandaloneRoom = computed(
+  () =>
+    boundaryReady.value &&
+    roomAllowed.value &&
+    session.loaded &&
+    !session.loadError &&
+    !(wantsLobby() && !LobbyPage.value && !lobbyFailed.value) &&
+    !(wantsLobby() && lobbyFailed.value) &&
+    !(session.user && wantsLobby() && LobbyPage.value) &&
+    !guestOpenInApp.value
+);
+
+watch(
+  () => (showingStandaloneRoom.value ? props.roomId : ''),
+  (roomId, _previous, onCleanup) => {
+    if (!roomId) return;
+    onCleanup(bindStandaloneRoom(roomId, () => useRoomUiStore().openChat()));
+  }
 );
 
 watch(guestOpenInApp, (offer) => {

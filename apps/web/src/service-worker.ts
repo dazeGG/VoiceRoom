@@ -2,7 +2,6 @@
 
 import { isArray, isRecord } from '@voiceroom/shared/guards';
 import {
-  callNotificationRoute,
   callPushTag,
   isCallPushType,
   parseCallPushPayload,
@@ -10,6 +9,7 @@ import {
   type CallPushPayload,
   type PushPayload
 } from '@voiceroom/shared/notifications';
+import { openNotificationClick } from './shared/notifications/service-worker-navigation';
 
 declare const self: ServiceWorkerGlobalScope;
 
@@ -118,46 +118,12 @@ async function handlePush(event: PushEvent) {
 
 self.addEventListener('push', (event) => event.waitUntil(handlePush(event)));
 
-async function callTarget(payload: CallPushPayload): Promise<string> {
-  const url = new URL(payload.url, self.location.origin);
-  if (url.origin !== self.location.origin || url.pathname !== '/') return '/';
-  const peerId = url.searchParams.get('dm');
-  if (peerId) return callNotificationRoute(payload.callId, peerId);
-  if (url.searchParams.get('call') !== payload.callId) return '/';
-  try {
-    const response = await fetch(`/api/call-rings/notification/${encodeURIComponent(payload.callId)}`, {
-      cache: 'no-store'
-    });
-    const result: unknown = response.ok ? await response.json() : null;
-    if (isRecord(result) && result.ok === true && typeof result.peerUserId === 'string' && result.peerUserId) {
-      return callNotificationRoute(payload.callId, result.peerUserId);
-    }
-  } catch {
-    // An offline or signed-out browser can still go to app home.
-  }
-  return '/';
-}
-
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  event.waitUntil(
-    (async () => {
-      // The DOM types a notification's data as any; read it as unknown and let parsePushPayload check it.
-      const data: unknown = Reflect.get(event.notification, 'data');
-      const call = parseCallPushPayload(data);
-      const path = call ? await callTarget(call) : parsePushPayload(data).url;
-      const target = new URL(path || '/', self.location.origin);
-      if (target.origin !== self.location.origin) target.href = new URL('/', self.location.origin).href;
-      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-      const sameOrigin = windows.find((client) => new URL(client.url).origin === target.origin);
-      if (sameOrigin) {
-        await sameOrigin.navigate(target.href);
-        await sameOrigin.focus();
-        return;
-      }
-      await self.clients.openWindow(target.href);
-    })()
-  );
+  // The DOM types a notification's data as any; read it as unknown and let the parser check it.
+  const data: unknown = Reflect.get(event.notification, 'data');
+  // Ask an open app window to open this itself. navigate() would reload the page and drop a call.
+  event.waitUntil(openNotificationClick(data, self.clients, self.location.origin));
 });
 
 export {};

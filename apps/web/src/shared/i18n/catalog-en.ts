@@ -2476,7 +2476,8 @@ export const english = {
   Бирюзовый: 'Teal',
   Пурпурный: 'Magenta',
   Красный: 'Red',
-  Коричневый: 'Brown'
+  Коричневый: 'Brown',
+  'Пока вы в звонке, сообщение ждёт': "A message is waiting while you're in a call"
 };
 
 export type MessageKey = keyof typeof english;

@@ -14,8 +14,14 @@ import { startWebVitals } from './platform/web-vitals';
 import { useCallActivityStore } from './shared/call-activity.store';
 import { whenIdle } from './shared/utils/idle';
 import { installBodyClasses } from './stores/page.store';
-import { useLocaleStore } from './shared/i18n';
+import { t, useLocaleStore } from './shared/i18n';
+import { useToastsStore } from './features/home/model/toasts.store';
 import { trackLobbySession } from './pages/lobby-startup';
+import {
+  installNotificationOpenListener,
+  notificationReloadAllowed,
+  watchNotificationAccount
+} from './shared/notifications/notification-open';
 import { paintStartupTheme, preloadThemeCss } from './shared/theme/theme.store';
 
 setDecorVisibilityReader(isAppVisible);
@@ -31,7 +37,20 @@ installBodyClasses();
 installScrollbarVisibility(document);
 
 const rootProps = { initialRouteFailed: false };
-loadFailedPagesInFull(router);
+installNotificationOpenListener(router, (open) => {
+  useToastsStore(pinia).pushToast(t('Пока вы в звонке, сообщение ждёт'), {
+    duration: 0,
+    actions: [{ label: t('Открыть'), onClick: open }]
+  });
+});
+watchNotificationAccount();
+loadFailedPagesInFull(
+  router,
+  (href) => {
+    window.location.href = href;
+  },
+  notificationReloadAllowed
+);
 const app = createApp(App, rootProps).use(pinia).use(router);
 startConversionCapture(router);
 // The first route is known before the shell renders, so a phone never sees the

@@ -34,6 +34,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useSessionStore } from '@/features/auth/session.store';
 import { usePageStore } from '@/stores/page.store';
 import { DM_CALL_CHAT_HASH } from '@/shared/app-home';
+import { bindLobbyNotifications } from '@/shared/notifications/notification-open';
 import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { displayNameOf } from '@/shared/utils/display-name';
 import { extractRoomId } from '@/shared/utils/room';
@@ -299,6 +300,11 @@ onMounted(() => {
   const teardownRooms = rooms.follow();
   const teardownStaff = staff.start();
   const teardownRouting = routing.start();
+  const stopNotificationOpen = bindLobbyNotifications((target) => {
+    phone.leaveScreens(() => {
+      void routing.openNotificationTarget(target);
+    });
+  });
   // After the routing, so that its popstate handler has run before this one.
   const teardownPhoneHistory = followPhoneHistory({ screen: phoneScreen, close: closePhoneScreen }, router);
   prompts.start();
@@ -309,6 +315,7 @@ onMounted(() => {
     teardownStaff();
     teardownPhoneHistory();
     teardownRouting();
+    stopNotificationOpen();
     lobby.configure();
   };
 });

@@ -96,9 +96,13 @@ export async function initialRouteFailed(router: Router): Promise<boolean> {
  */
 export function loadFailedPagesInFull(
   router: Router,
-  load: (href: string) => void = (href) => (window.location.href = href)
+  load: (href: string) => void = (href) => {
+    window.location.href = href;
+  },
+  allowReload: () => boolean = () => true
 ): () => void {
   return router.onError((_error: unknown, to) => {
+    if (!allowReload()) return;
     if (router.currentRoute.value !== START_LOCATION) load(router.resolve(to).href);
   });
 }

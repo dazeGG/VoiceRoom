@@ -41,3 +41,14 @@ test('the first page failing to load is not loaded again', async () => {
   expect(await initialFailure).toBe(true);
   expect(load).not.toHaveBeenCalled();
 });
+
+test('a later failure stays on the page when a reload is not allowed', async () => {
+  const router = makeRouter();
+  const load = vi.fn<(href: string) => void>();
+  loadFailedPagesInFull(router, load, () => false);
+  await router.push('/');
+
+  await router.push('/privacy').catch(() => undefined);
+
+  expect(load).not.toHaveBeenCalled();
+});

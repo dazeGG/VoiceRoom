@@ -6,7 +6,9 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { useFriendCallStore } from '../../src/features/friend-call/friend-call.store.ts';
 import { useLobbyRouting } from '../../src/features/home/model/use-lobby-routing.ts';
+import { useRoomUiStore } from '../../src/features/room/room-ui.store.ts';
 import type { LobbyStore } from '../../src/features/home/model/lobby.store.ts';
 import { useRoomNavigationStore } from '../../src/features/home/model/room-navigation.store.ts';
 import { ROOM_SWITCH_CONFIRM_STORAGE_KEY } from '../../src/features/home/model/room-switch-confirmation.ts';
@@ -168,4 +170,161 @@ test('a room left from its own button is dropped from the lobby and from the scr
   expect(roomNavigation.embeddedRoomId).toBeNull();
   expect(usePageStore().screen).toBe('start');
   expect(navigation.replace).toHaveBeenCalledWith('/app');
+});
+
+const callId = '5acc9260-4005-4551-84ef-006e7d7f848b';
+
+test('a notification mention keeps the embedded call and does not join the other room', async () => {
+  const { routing } = setup('/app');
+  voiceSession.roomId = 'abc123';
+  roomNavigation.selectRoomForVoiceEntry('abc123', false);
+  await routing.openNotificationTarget({ kind: 'room-message', roomId: 'other1', messageId: 'm1' });
+
+  expect(roomNavigation.embeddedRoomId).toBe('abc123');
+  expect(roomNavigation.viewedRoomId).toBe('other1');
+  expect(roomNavigation.joinIntentRoomId).toBeNull();
+  expect(roomNavigation.explicitJoin).toBe(false);
+  expect(routing.previewAnchor.value).toEqual({ roomId: 'other1', messageId: 'm1' });
+});
+
+test('a mention of the room already in the call opens its chat', async () => {
+  const { routing } = setup('/app');
+  voiceSession.roomId = 'abc123';
+  roomNavigation.selectRoomForVoiceEntry('abc123', true);
+  const roomUi = useRoomUiStore();
+  await routing.openNotificationTarget({ kind: 'room-message', roomId: 'abc123', messageId: 'm1' });
+
+  expect(roomUi.chatOpen).toBe(true);
+  expect(roomNavigation.embeddedRoomId).toBe('abc123');
+  expect(roomNavigation.joinIntentRoomId).toBeNull();
+});
+
+test('a notification opens a DM during a friend call without leaving the call', async () => {
+  const { lobby, routing } = setup('/app');
+  const calls = useFriendCallStore();
+  const leave = vi.spyOn(calls, 'leave');
+  calls.voice = {
+    callId,
+    roomId: 'friend-room',
+    peerId: 'ada',
+    seatToken: '6acc9260-4005-4551-84ef-006e7d7f848b'
+  };
+  await routing.openNotificationTarget({ kind: 'dm', peerId: 'bob' });
+
+  expect(lobby.openDm).toHaveBeenCalledWith('bob');
+  expect(leave).not.toHaveBeenCalled();
+  expect(calls.voice?.roomId).toBe('friend-room');
+});
+
+test('a home notification during a call stays there', async () => {
+  const { lobby, routing } = setup('/app');
+  voiceSession.roomId = 'abc123';
+  roomNavigation.selectRoomForVoiceEntry('abc123', true);
+  await routing.openNotificationTarget({ kind: 'home' });
+
+  expect(lobby.showHome).not.toHaveBeenCalled();
+  expect(roomNavigation.embeddedRoomId).toBe('abc123');
+});
+
+test('a private-call notification opens that DM and does not enter a room', async () => {
+  const { lobby, routing } = setup('/app');
+  const realFetch = globalThis.fetch;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ ok: true, peerUserId: 'ada' }))
+  );
+  try {
+    await routing.openNotificationTarget({ kind: 'private-call', callId });
+    expect(lobby.openDm).toHaveBeenCalledWith('ada');
+    expect(roomNavigation.joinIntentRoomId).toBeNull();
+    expect(roomNavigation.embeddedRoomId).toBeNull();
+  } finally {
+    vi.stubGlobal('fetch', realFetch);
+  }
+});
+
+test('a room invitation with no call enters the way the invite button does', async () => {
+  const { lobby, routing } = setup('/app');
+  await routing.openNotificationTarget({ kind: 'room', roomId: 'abc123' });
+
+  expect(routing.pendingRoomSwitchId.value).toBe('');
+  expect(lobby.mode).toBe('rooms');
+  expect(roomNavigation.joinIntentRoomId).toBe('abc123');
+  expect(roomNavigation.explicitJoin).toBe(true);
+  expect(roomNavigation.embeddedRoomId).toBe('abc123');
+  expect(navigation.push).toHaveBeenCalledWith('/r/abc123');
+});
+
+test('a room invitation to the room already on screen only shows it', async () => {
+  const { lobby, routing } = setup('/app');
+  voiceSession.roomId = 'abc123';
+  roomNavigation.selectRoomForVoiceEntry('abc123', false);
+  roomNavigation.joinIntentRoomId = null;
+  lobby.mode = 'rooms';
+  const calls = useFriendCallStore();
+  const leave = vi.spyOn(calls, 'leave');
+
+  await routing.openNotificationTarget({ kind: 'room', roomId: 'abc123' });
+
+  expect(routing.pendingRoomSwitchId.value).toBe('');
+  expect(roomNavigation.joinIntentRoomId).toBeNull();
+  expect(roomNavigation.embeddedRoomId).toBe('abc123');
+  expect(roomNavigation.viewedRoomId).toBe('abc123');
+  expect(voiceSession.roomId).toBe('abc123');
+  expect(leave).not.toHaveBeenCalled();
+  expect(navigation.push).not.toHaveBeenCalled();
+});
+
+test('a room invitation during another call asks before switching', async () => {
+  const { routing } = setup('/app');
+  voiceSession.roomId = 'live01';
+  roomNavigation.selectRoomForVoiceEntry('live01', true);
+  const calls = useFriendCallStore();
+  const leave = vi.spyOn(calls, 'leave');
+
+  await routing.openNotificationTarget({ kind: 'room', roomId: 'abc123' });
+
+  expect(routing.pendingRoomSwitchId.value).toBe('abc123');
+  expect(navigation.push).not.toHaveBeenCalled();
+  expect(leave).not.toHaveBeenCalled();
+  expect(voiceSession.roomId).toBe('live01');
+  expect(roomNavigation.embeddedRoomId).toBe('live01');
+  expect(roomNavigation.joinIntentRoomId).toBe('live01');
+});
+
+test('a room invitation during a friend call asks and does not leave the call', async () => {
+  const { routing } = setup('/app');
+  const calls = useFriendCallStore();
+  const leave = vi.spyOn(calls, 'leave');
+  calls.voice = {
+    callId,
+    roomId: 'friend-room',
+    peerId: 'ada',
+    seatToken: '6acc9260-4005-4551-84ef-006e7d7f848b'
+  };
+  voiceSession.roomId = 'friend-room';
+
+  await routing.openNotificationTarget({ kind: 'room', roomId: 'abc123' });
+
+  expect(routing.pendingRoomSwitchId.value).toBe('abc123');
+  expect(leave).not.toHaveBeenCalled();
+  expect(calls.voice?.roomId).toBe('friend-room');
+  expect(navigation.push).not.toHaveBeenCalled();
+});
+
+test('a private-call notification with no peer goes home and does not join', async () => {
+  const { lobby, routing } = setup('/app');
+  const realFetch = globalThis.fetch;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Promise.reject(new Error('offline')))
+  );
+  try {
+    await routing.openNotificationTarget({ kind: 'private-call', callId });
+    expect(lobby.showHome).toHaveBeenCalled();
+    expect(lobby.openDm).not.toHaveBeenCalled();
+    expect(roomNavigation.joinIntentRoomId).toBeNull();
+  } finally {
+    vi.stubGlobal('fetch', realFetch);
+  }
 });

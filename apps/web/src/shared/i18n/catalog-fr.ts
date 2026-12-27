@@ -2521,5 +2521,6 @@ export const french: Record<MessageKey, string> = {
   Бирюзовый: 'Turquoise',
   Пурпурный: 'Pourpre',
   Красный: 'Rouge',
-  Коричневый: 'Marron'
+  Коричневый: 'Marron',
+  'Пока вы в звонке, сообщение ждёт': 'Un message vous attend pendant l’appel'
 };
