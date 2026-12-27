@@ -41,23 +41,33 @@ const menu = shallowRef<FriendMenuTarget | null>(null);
 const deleteTarget = shallowRef<ConversationSummary['peer'] | null>(null);
 const online = computed(() => lobby.friends.filter((friend) => friend.online));
 
-// The strip sits above the chats: friends arriving after them would push the list down,
-// so the first showing waits for both answers, though not long for a slow friends one.
+// The strip sits above the chats. This visit waits briefly for the friends
+// answer itself (a failed requests fetch is not that answer). If the list is
+// shown before the answer, the strip stays out until the next mount so it
+// cannot push the chats down. Presence on the rows keeps updating.
 const FRIENDS_WAIT_MS = 500;
 const waited = ref(false);
+const holdStrip = ref(false);
 let waitTimer: ReturnType<typeof setTimeout> | undefined;
 watch(
-  () => lobby.conversationsLoaded && !lobby.loaded,
+  () => lobby.conversationsLoaded && !lobby.friendsSettled,
   (waiting) => {
     clearTimeout(waitTimer);
-    if (waiting) waitTimer = setTimeout(() => (waited.value = true), FRIENDS_WAIT_MS);
+    if (!waiting) return;
+    waitTimer = setTimeout(() => {
+      holdStrip.value = true;
+      waited.value = true;
+    }, FRIENDS_WAIT_MS);
   },
   { immediate: true }
 );
 onScopeDispose(() => clearTimeout(waitTimer));
-const ready = computed(() => lobby.conversationsLoaded && (lobby.loaded || waited.value));
+const ready = computed(() => lobby.conversationsLoaded && (lobby.friendsSettled || waited.value));
 const chats = useGradualList(() => (ready.value ? lobby.conversations : []), 12);
-const strip = useGradualList(() => (ready.value || lobby.conversationsFailed ? online.value : []), 8);
+const showStrip = computed(
+  () => !holdStrip.value && lobby.friendsSettled && (ready.value || lobby.conversationsFailed)
+);
+const strip = useGradualList(() => (showStrip.value ? online.value : []), 8);
 // Read when the list is shown: a conversation saves its draft before the list returns.
 const drafts = computed(() => {
   const saved = loadChatDrafts(props.user.id);

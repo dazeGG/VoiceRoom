@@ -70,6 +70,8 @@ export interface OutgoingDirectMessage {
 export const useLobbyStore = defineStore('lobby', () => {
   const automaticPresenceIdleAvailable = ref(false);
   const loaded = ref(false);
+  /** The friends request has settled, successfully or not. Distinct from `loaded`. */
+  const friendsSettled = ref(false);
   const friends = ref<Friend[]>([]);
   const incomingRequestCount = ref(0);
   const requests = ref<{ incoming: IncomingRequest[]; outgoing: OutgoingRequest[] }>({ incoming: [], outgoing: [] });
@@ -137,6 +139,9 @@ export const useLobbyStore = defineStore('lobby', () => {
   // unread count and last message, and a cleanup that the realtime event
   // already did must not run again over a conversation reopened meanwhile.
   let deletionEpoch = 0;
+  // Bumped when the account is cleared. An answer fetched for the previous one
+  // must not mark this account's friends as settled or put that list back.
+  let accountEpoch = 0;
   const conversationDeletedAt = new Map<string, number>();
 
   function deletedSince(userId: string, epoch: number): boolean {
@@ -182,22 +187,28 @@ export const useLobbyStore = defineStore('lobby', () => {
   // --- Loading ------------------------------------------------------------
 
   async function refreshFriends(): Promise<void> {
+    const account = accountEpoch;
     const epoch = deletionEpoch;
-    const { friends: fetched, incomingRequestCount: incomingCount } = await fetchFriends();
-    // A friend created after the last `ready` snapshot is not represented in the
-    // presence cache yet. Seed that one relationship from the fresh HTTP result;
-    // subsequent presence events remain authoritative.
-    presence.seed(fetched.map((friend) => ({ userId: friend.user.id, online: friend.online })));
-    friends.value = fetched.map((friend) => {
-      const merged = { ...friend, online: presence.onlineOr(friend.user.id, friend.online) };
-      if (!deletedSince(friend.user.id, epoch)) return merged;
-      // The server built this snapshot before a deletion applied here; what the
-      // deletion and the live events since left locally is newer.
-      const current = findFriend(friend.user.id);
-      return { ...merged, unreadCount: current?.unreadCount ?? 0, lastMessage: current?.lastMessage ?? null };
-    });
-    incomingRequestCount.value = incomingCount;
-    loaded.value = true;
+    try {
+      const { friends: fetched, incomingRequestCount: incomingCount } = await fetchFriends();
+      if (account !== accountEpoch) return;
+      // A friend created after the last `ready` snapshot is not represented in the
+      // presence cache yet. Seed that one relationship from the fresh HTTP result;
+      // subsequent presence events remain authoritative.
+      presence.seed(fetched.map((friend) => ({ userId: friend.user.id, online: friend.online })));
+      friends.value = fetched.map((friend) => {
+        const merged = { ...friend, online: presence.onlineOr(friend.user.id, friend.online) };
+        if (!deletedSince(friend.user.id, epoch)) return merged;
+        // The server built this snapshot before a deletion applied here; what the
+        // deletion and the live events since left locally is newer.
+        const current = findFriend(friend.user.id);
+        return { ...merged, unreadCount: current?.unreadCount ?? 0, lastMessage: current?.lastMessage ?? null };
+      });
+      incomingRequestCount.value = incomingCount;
+      loaded.value = true;
+    } finally {
+      if (account === accountEpoch) friendsSettled.value = true;
+    }
   }
 
   async function refreshRequests(): Promise<void> {
@@ -207,7 +218,9 @@ export const useLobbyStore = defineStore('lobby', () => {
 
   // Back to the state of a lobby nobody has opened: nothing of the last account stays.
   function reset(): void {
+    accountEpoch += 1;
     loaded.value = false;
+    friendsSettled.value = false;
     friends.value = [];
     incomingRequestCount.value = 0;
     requests.value = { incoming: [], outgoing: [] };
@@ -244,9 +257,11 @@ export const useLobbyStore = defineStore('lobby', () => {
     }
     stopRealtime = getAppRealtime().subscribe(handleRealtimeEvent);
     conversations.start();
-    void Promise.all([refreshFriends(), refreshRequests()]).catch(() => {
-      loaded.value = true;
-    });
+    // A failed requests fetch must not mark the friends list loaded, and a
+    // failed friends fetch must not look like a successful empty list.
+    // `friendsSettled` is what the chats wait on; it is set either way.
+    void refreshFriends().catch(() => {});
+    void refreshRequests().catch(() => {});
     browserNotifications.start(currentUserId);
     automaticPresenceIdleAvailable.value = false;
     const stopPresenceIdleTracking = startSystemPresenceIdleTracking({
@@ -722,6 +737,7 @@ export const useLobbyStore = defineStore('lobby', () => {
   return {
     automaticPresenceIdleAvailable,
     loaded,
+    friendsSettled,
     friends,
     incomingRequestCount,
     requests,

@@ -17,7 +17,7 @@ import { useSessionStore } from '@/features/auth/session.store';
 import { saveChatDraft } from '@/shared/chat/chat-drafts';
 import { directMessage, publicUser } from '../fixtures/answers.ts';
 import { installFakeWebSocket } from '../fixtures/fake-websocket.ts';
-import { stubFetch } from '../fixtures/fetch.ts';
+import { stubFetch, type Reply } from '../fixtures/fetch.ts';
 import { authUser } from '../fixtures/users.ts';
 import { stubMatchMedia } from '../helpers/match-media.ts';
 import { stubOverlayDom } from '../helpers/overlay-dom';
@@ -60,36 +60,61 @@ afterEach(() => {
   localStorage.clear();
 });
 
+interface PhoneFriend {
+  user: typeof bob;
+  online: boolean;
+}
+
 interface PhoneOptions {
   conversations?: ConversationSummary[];
   /** Holds back the friends answer until it resolves. */
   friendsAfter?: Promise<void>;
+  /** Replaces the default friend (Bob, online). An empty list is a real empty answer. */
+  friends?: readonly PhoneFriend[];
+  friendsStatus?: number;
+  requestsStatus?: number;
   /** Called with the peer of every chat row that renders again. */
   onRowUpdate?: (peerId: string) => void;
+}
+
+function jsonReply(body: unknown, status?: number): Reply {
+  if (status === undefined) return { body };
+  return { status, body };
 }
 
 async function renderPhone({
   conversations = [chat(bob, {}, 2), chat(clea, { kind: 'attachment', preview: '', voice: true })],
   friendsAfter,
+  friends,
+  friendsStatus,
+  requestsStatus,
   onRowUpdate
 }: PhoneOptions = {}) {
   const fetchStub = stubFetch({
     'GET /api/dm/conversations': { body: { ok: true, conversations } },
     'GET /api/auth/rooms': { body: { ok: true, rooms: [] } },
-    'GET /api/friends': {
-      body: {
+    'GET /api/friends': jsonReply(
+      {
         ok: true,
         incomingRequestCount: 1,
-        friends: [{ user: bob, online: true, friendsSince: 1, lastMessage: null, unreadCount: 2 }]
-      }
-    },
-    'GET /api/friends/requests': {
-      body: {
+        friends: (friends ?? [{ user: bob, online: true }]).map((friend) => ({
+          user: friend.user,
+          online: friend.online,
+          friendsSince: 1,
+          lastMessage: null,
+          unreadCount: 2
+        }))
+      },
+      friendsStatus
+    ),
+    'GET /api/friends/requests': jsonReply(
+      {
         ok: true,
         incoming: [{ id: 'r1', user: publicUser({ id: 'sveta', login: 'sveta' }), mutualFriends: 0, createdAt: 1 }],
         outgoing: []
-      }
-    },
+      },
+      requestsStatus
+    ),
     'GET /api/dm/search?q=%D0%BF%D0%B8%D1%80%D0%BE%D0%B3': {
       body: {
         ok: true,
@@ -258,4 +283,63 @@ test('a slow friends answer does not hold the chats back for long', async () => 
   await renderPhone({ friendsAfter: new Promise(() => {}) });
   expect(await screen.findByRole('list', { name: 'Чаты' })).toBeTruthy();
   expect(screen.queryByRole('navigation', { name: 'Друзья в сети' })).toBeNull();
+});
+
+test('friends that arrive after the chats are showing wait until the next visit', async () => {
+  const user = userEvent.setup();
+  const friends = Promise.withResolvers<void>();
+  const { lobby } = await renderPhone({
+    conversations: [chat({ ...bob, presenceStatus: 'online' }), chat({ ...clea, presenceStatus: 'online' })],
+    friendsAfter: friends.promise
+  });
+  const list = await screen.findByRole('list', { name: 'Чаты' });
+  friends.resolve();
+  await vi.waitFor(() => expect(lobby.friendsSettled).toBe(true));
+  await nextTick();
+  expect(screen.queryByRole('navigation', { name: 'Друзья в сети' })).toBeNull();
+  expect(within(list).getByRole('button', { name: 'Боб' }).querySelector('.ui-avatar__dot--online')).toBeTruthy();
+  expect(within(list).getByRole('button', { name: 'Клеа' }).querySelector('.ui-avatar__dot--online')).toBeNull();
+
+  await user.click(tab(/Друзья/));
+  await user.click(tab(/Чаты/));
+  expect(await screen.findByRole('navigation', { name: 'Друзья в сети' })).toBeTruthy();
+  expect(screen.getByRole('list', { name: 'Чаты' })).toBeTruthy();
+});
+
+test('a failed requests answer does not reveal the chats before the friends answer', async () => {
+  const user = userEvent.setup();
+  const friends = Promise.withResolvers<void>();
+  const { lobby } = await renderPhone({ friendsAfter: friends.promise, requestsStatus: 500 });
+  await vi.waitFor(() => expect(lobby.conversationsLoaded).toBe(true));
+  expect(lobby.loaded).toBe(false);
+  expect(lobby.friendsSettled).toBe(false);
+  expect(screen.queryByRole('list', { name: 'Чаты' })).toBeNull();
+
+  friends.resolve();
+  expect(await screen.findByRole('list', { name: 'Чаты' })).toBeTruthy();
+  expect(screen.getByRole('navigation', { name: 'Друзья в сети' })).toBeTruthy();
+  await user.click(tab(/Друзья/));
+  expect(screen.queryByRole('button', { name: 'Принять' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Боб' })).toBeTruthy();
+});
+
+test('no friends leaves the chats in place without a strip', async () => {
+  const { lobby } = await renderPhone({ friends: [] });
+  await vi.waitFor(() => expect(lobby.friendsSettled).toBe(true));
+  expect(lobby.loaded).toBe(true);
+  expect(lobby.friends).toEqual([]);
+  expect(await screen.findByRole('list', { name: 'Чаты' })).toBeTruthy();
+  expect(screen.queryByRole('navigation', { name: 'Друзья в сети' })).toBeNull();
+});
+
+test('a failed friends answer shows the chats without treating the list as loaded', async () => {
+  const user = userEvent.setup();
+  const { lobby } = await renderPhone({ friendsStatus: 500 });
+  await vi.waitFor(() => expect(lobby.friendsSettled).toBe(true));
+  expect(lobby.loaded).toBe(false);
+  expect(await screen.findByRole('list', { name: 'Чаты' })).toBeTruthy();
+  expect(screen.queryByRole('navigation', { name: 'Друзья в сети' })).toBeNull();
+  await user.click(tab(/Друзья/));
+  expect(screen.queryByText('Пока никого нет')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Принять' })).toBeTruthy();
 });

@@ -134,11 +134,27 @@ test('signing out clears what the lobby held, so the next account sees none of i
     incomingRequestCount: 0,
     requests: { incoming: [], outgoing: [] },
     loaded: false,
+    friendsSettled: false,
     mode: 'friends',
     view: 'home',
     selectedFriendId: null
   });
   expect(lobby.outboxFor('anna')).not.toBe(queued);
+});
+
+test('an answer for the signed-out account does not fill the next one', async () => {
+  const lobby = await startLobby();
+  const release = holdRequest('/api/friends');
+  const refreshing = lobby.refreshFriends();
+  stop?.();
+  stop = null;
+  expect(lobby.friends).toEqual([]);
+  expect(lobby.friendsSettled).toBe(false);
+  release();
+  await refreshing;
+  expect(lobby.friends).toEqual([]);
+  expect(lobby.loaded).toBe(false);
+  expect(lobby.friendsSettled).toBe(false);
 });
 
 // Holds the next request to `path` until released; every other request passes through.
