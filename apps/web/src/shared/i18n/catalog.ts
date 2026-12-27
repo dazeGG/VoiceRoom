@@ -1307,7 +1307,17 @@ export const english = {
   'физическое лицо, плательщик налога на профессиональный доход (самозанятый)':
     'individual, payer of professional income tax (self-employed)',
   '1 ноября 2026 г.': 'November 1, 2026',
-  '8 декабря 2026 г.': 'December 8, 2026',
+  'Статистика VoiceRoom R': 'VoiceRoom R statistics',
+  'VoiceRoom R — приложение для Windows в закрытой бета-версии. Если в его настройках включён флажок отправки статистики, раз в день оно отправляет отчёт об одном прошедшем дне: точную модель процессора и видеокарты, число потоков процессора, объём памяти, версии Windows и приложения, нагрузку на компьютер, качество ваших трансляций (кодировщик, размер и частоту кадров), число запусков, сбоев и зависаний.':
+    'VoiceRoom R is a Windows app in closed beta. If the statistics checkbox in its settings is on, once a day it sends a report about one past day: the exact processor and video card model, the number of processor threads, the amount of memory, the Windows and app versions, the load on the computer, the quality of your streams (encoder, size and frame rate), and the number of launches, crashes and freezes.',
+  'В отчёте нет вашего аккаунта, имени и IP-адреса. Вместо них в нём случайный номер: приложение создаёт его на вашем компьютере и меняет каждый месяц. IP-адрес используется при приёме отчёта только для ограничения частоты запросов, не сохраняется и не записывается в журнал.':
+    'The report has no account, name or IP address of yours. It carries a random number instead: the app makes it on your computer and changes it every month. The IP address is used only to limit the request rate when the report arrives; it is not stored or written to a log.',
+  'Отчёты хранятся': 'Reports are kept for',
+  'дней, затем остаются только общие итоги по дням, в которых редкие процессоры и видеокарты не называются. Отключить отправку можно в настройках VoiceRoom R.':
+    'days; after that only daily totals remain, which do not name rare processors or video cards. You can turn sending off in the VoiceRoom R settings.',
+  'Эти отчёты не связаны с данными о качестве звонков: то, что мы храним о вашем участии в звонке, описано отдельно, в разделе 2.':
+    'These reports are not connected to call quality data: what we keep about your part in a call is described separately, in section 2.',
+  '27 декабря 2026 г.': 'December 27, 2026',
   Документы: 'Documents',
   'Редакция от': 'Editorial from',
   'LiveKit (сервер и клиент)': 'LiveKit (server and client)',
@@ -3815,7 +3825,17 @@ export const french: Record<MessageKey, string> = {
   'физическое лицо, плательщик налога на профессиональный доход (самозанятый)':
     "particulier assujetti à l'impôt sur le revenu professionnel (indépendant)",
   '1 ноября 2026 г.': '1er novembre 2026',
-  '8 декабря 2026 г.': '8 décembre 2026',
+  'Статистика VoiceRoom R': 'Statistiques de VoiceRoom R',
+  'VoiceRoom R — приложение для Windows в закрытой бета-версии. Если в его настройках включён флажок отправки статистики, раз в день оно отправляет отчёт об одном прошедшем дне: точную модель процессора и видеокарты, число потоков процессора, объём памяти, версии Windows и приложения, нагрузку на компьютер, качество ваших трансляций (кодировщик, размер и частоту кадров), число запусков, сбоев и зависаний.':
+    'VoiceRoom R est une application Windows en bêta fermée. Si la case d’envoi des statistiques est cochée dans ses réglages, elle envoie une fois par jour un rapport sur une journée écoulée : le modèle exact du processeur et de la carte graphique, le nombre de fils d’exécution du processeur, la quantité de mémoire, les versions de Windows et de l’application, la charge de l’ordinateur, la qualité de vos diffusions (encodeur, taille et fréquence d’images), le nombre de lancements, de plantages et de blocages.',
+  'В отчёте нет вашего аккаунта, имени и IP-адреса. Вместо них в нём случайный номер: приложение создаёт его на вашем компьютере и меняет каждый месяц. IP-адрес используется при приёме отчёта только для ограничения частоты запросов, не сохраняется и не записывается в журнал.':
+    'Le rapport ne contient ni votre compte, ni votre nom, ni votre adresse IP. Il porte à la place un numéro aléatoire : l’application le crée sur votre ordinateur et le change chaque mois. L’adresse IP sert uniquement à limiter la fréquence des requêtes à la réception du rapport ; elle n’est ni conservée ni inscrite dans un journal.',
+  'Отчёты хранятся': 'Les rapports sont conservés',
+  'дней, затем остаются только общие итоги по дням, в которых редкие процессоры и видеокарты не называются. Отключить отправку можно в настройках VoiceRoom R.':
+    'jours ; ensuite, seuls restent des totaux quotidiens, qui ne nomment pas les processeurs et cartes graphiques rares. Vous pouvez désactiver l’envoi dans les réglages de VoiceRoom R.',
+  'Эти отчёты не связаны с данными о качестве звонков: то, что мы храним о вашем участии в звонке, описано отдельно, в разделе 2.':
+    'Ces rapports ne sont pas liés aux données sur la qualité des appels : ce que nous conservons sur votre participation à un appel est décrit séparément, à la section 2.',
+  '27 декабря 2026 г.': '27 décembre 2026',
   Документы: 'Documents',
   'Редакция от': 'Éditorial de',
   'LiveKit (сервер и клиент)': 'LiveKit (serveur et client)',
