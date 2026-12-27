@@ -39,6 +39,7 @@ import { registerCallFeedbackRoutes } from '../domains/feedback/call-feedback.ro
 import { registerReportRoutes } from '../domains/reports/reports.routes.ts';
 import { registerMetricsConversionRoutes } from '../domains/admin/metrics-conversion.routes.ts';
 import { registerMetricsDesktopRoutes } from '../domains/admin/metrics-desktop.routes.ts';
+import { registerRInvitationRoutes } from '../domains/r-beta/r-invitation.routes.ts';
 import { registerMetricsReportRoutes } from '../domains/admin/metrics-report.routes.ts';
 import { registerVoiceDiagnosticsRoutes } from '../domains/admin/voice-diagnostics.routes.ts';
 import { registerSiteCollectionRoutes } from '../domains/admin/site-collection.routes.ts';
@@ -111,6 +112,7 @@ export interface ApiRouteDeps {
     staff: Parameters<typeof registerStaffRoutes>[2]['staff'];
     support: Parameters<typeof registerSupportRoutes>[2]['support'];
     desktopRelease: OpsRouteDeps['desktopRelease'];
+    rInvitation: Parameters<typeof registerRInvitationRoutes>[2]['invitation'];
   };
   limits: RateLimits;
   sessionCookies: ReturnType<typeof createSessionCookies>;
@@ -170,6 +172,7 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
     sessionToken: deps.sessionToken,
     origin: deps.config.SITE_ORIGIN
   });
+  registerRInvitationRoutes(app, ctx, { invitation: deps.domain.rInvitation });
   registerRoomRoutes(app, ctx, {
     async recordCreator(roomId, person, at) {
       const db = metricsDatabase();

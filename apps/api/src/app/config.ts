@@ -233,6 +233,18 @@ export function readBootstrapConfig(env: Env = process.env) {
   });
 }
 
+/** Who is invited to the VoiceRoom R beta; anything unknown invites nobody. */
+function readRBetaInvites(env: Env): 'off' | 'listed' | 'all' {
+  const value = (env.R_BETA_INVITES || '').trim();
+  return value === 'listed' || value === 'all' ? value : 'off';
+}
+
+/** A measured number to promise, or null: unset and invalid values promise nothing. */
+function readRBetaGain(env: Env, name: string): number | null {
+  const value = Number((env[name] || '').trim());
+  return Number.isFinite(value) && value >= 1 ? value : null;
+}
+
 /** Where uploaded chat media lives unless MEDIA_STORAGE_DIR says otherwise. */
 export const DEFAULT_MEDIA_STORAGE_DIR = '/data/media';
 
@@ -385,7 +397,24 @@ export function readApiConfig(env: Env = process.env) {
     // The list of desktop builds on the download server.
     DESKTOP_RELEASE_URL: (env.DESKTOP_RELEASE_URL || 'https://dl.voiceroom.ru/downloads.json').trim(),
     DESKTOP_RELEASE_CACHE_MS: int('DESKTOP_RELEASE_CACHE_MS', 600000, 1000),
-    DESKTOP_RELEASE_TIMEOUT_MS: int('DESKTOP_RELEASE_TIMEOUT_MS', 6000, 1000)
+    DESKTOP_RELEASE_TIMEOUT_MS: int('DESKTOP_RELEASE_TIMEOUT_MS', 6000, 1000),
+    // The signed manifest of VoiceRoom R; cached and timed like the list above.
+    R_RELEASE_URL: (env.R_RELEASE_URL || 'https://dl.voiceroom.ru/windows/latest.json').trim(),
+    R_BETA: Object.freeze({
+      invites: readRBetaInvites(env),
+      logins: Object.freeze(
+        String(env.R_BETA_LOGINS || '')
+          .split(',')
+          .map((login) => login.trim())
+          .filter(Boolean)
+      ),
+      gain: Object.freeze({
+        voiceCpu: readRBetaGain(env, 'R_BETA_VOICE_CPU_GAIN'),
+        streamCpu: readRBetaGain(env, 'R_BETA_STREAM_CPU_GAIN'),
+        voiceMemoryMb: readRBetaGain(env, 'R_BETA_VOICE_MEMORY_MB'),
+        streamMemoryMb: readRBetaGain(env, 'R_BETA_STREAM_MEMORY_MB')
+      })
+    })
   });
 }
 

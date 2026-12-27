@@ -117,6 +117,7 @@ const LOG_EVENTS = Object.freeze({
   GEOIP_UNAVAILABLE: 'geoip.unavailable',
   GEOIP_RELOADED: 'geoip.reloaded',
   DESKTOP_RELEASE_FETCH_FAILED: 'desktop.release_fetch_failed',
+  R_RELEASE_FETCH_FAILED: 'r.release_fetch_failed',
 
   // Browser-sourced records relayed through POST /api/client-logs.
   CLIENT_REPORT: 'client.report',
