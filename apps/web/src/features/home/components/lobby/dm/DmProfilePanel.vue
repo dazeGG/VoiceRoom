@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Avatar, Button, Disclosure, IconButton, ListItem } from '@voiceroom/ui-kit/components';
+import { Avatar, Button, Disclosure, IconButton, ListItem, OverlayPresence } from '@voiceroom/ui-kit/components';
 import { getAvatarColor } from '@voiceroom/ui-kit/avatar-colors';
 import { iconMd } from '@voiceroom/ui-kit/icon-defaults';
 import { Ban, Bell, BellOff, Flag, Phone, Search, Trash2, UserMinus, UserPlus, X } from '@lucide/vue';
@@ -310,13 +310,24 @@ function addFriend(): void {
         </Button>
       </div>
     </div>
-    <BlockContactDialog v-if="blocking" :user="peer" @close="blocking = false" @confirm="confirmBlock" />
-    <DeleteConversationDialog v-if="deleting" :login="peer.login" @close="deleting = false" @confirm="confirmDelete" />
-    <ReportMessageDialog
-      v-if="reporting"
-      :target="{ kind: 'user', userId: peer.id }"
-      @close="reporting = false"
-      @reported="emit('toast', $event)"
-    />
+    <OverlayPresence :show="blocking">
+      <BlockContactDialog v-if="blocking" :user="peer" @close="blocking = false" @confirm="confirmBlock" />
+    </OverlayPresence>
+    <OverlayPresence :show="deleting">
+      <DeleteConversationDialog
+        v-if="deleting"
+        :login="peer.login"
+        @close="deleting = false"
+        @confirm="confirmDelete"
+      />
+    </OverlayPresence>
+    <OverlayPresence :show="Boolean(reporting)">
+      <ReportMessageDialog
+        v-if="reporting"
+        :target="{ kind: 'user', userId: peer.id }"
+        @close="reporting = false"
+        @reported="emit('toast', $event)"
+      />
+    </OverlayPresence>
   </aside>
 </template>

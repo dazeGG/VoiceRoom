@@ -70,11 +70,11 @@ test('language remains recognizable and changing it preserves the chosen theme',
   expect(view.container.querySelector('.language-control__icon')).toBeTruthy();
   await userEvent.click(screen.getByRole('combobox', { name: 'Язык' }));
   await userEvent.click(await screen.findByRole('option', { name: 'English' }));
-  expect(screen.getByText('Theme')).toBeTruthy();
+  expect(await screen.findByText('Theme')).toBeTruthy();
   await userEvent.click(screen.getByRole('combobox', { name: 'Language' }));
   expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Русский', 'English', 'Français']);
   await userEvent.click(screen.getByRole('option', { name: 'Français' }));
-  expect(screen.getByText('Thème')).toBeTruthy();
+  expect(await screen.findByText('Thème')).toBeTruthy();
   expect(screen.getByRole('combobox', { name: 'Langue' })).toBeTruthy();
   expect(screen.getByRole('radio', { name: /Coral/, checked: true })).toBeTruthy();
 });

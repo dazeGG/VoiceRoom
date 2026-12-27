@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Separator, Button, TabsPanel } from '@voiceroom/ui-kit/components';
+import { Separator, Button, TabsPanel, OverlayPresence } from '@voiceroom/ui-kit/components';
 // The one room chat. The in-room rail and the lobby preview differ only in how
 // the viewer is identified and in who owns the surrounding panel chrome, so
 // both render this component instead of keeping parallel implementations.
@@ -10,11 +10,13 @@ import { useProfileCardUiStore } from '@/entities/profile-card/profile-card-ui.s
 import { useRoomMembershipStore } from '@/entities/room/room-membership.store';
 import { useSessionStore } from '@/features/auth/session.store';
 import { getDesktopBoundaryPolicy } from '@/platform/desktop-boundary';
+import { keepGroups } from '@/shared/chat/keep-groups';
 import AttachmentDropOverlay from '@/shared/chat/AttachmentDropOverlay.vue';
 import { downloadAttachment } from '@/shared/chat/attachment-actions';
 import type { AttachmentComposeStore } from '@/shared/chat/attachment-compose';
 import { getAttachmentComposeStore } from '@/shared/chat/attachment-compose-stores';
 import { AttachmentDrop } from '@/shared/chat/attachment-drop';
+import { useGradualRows } from '@/shared/chat/use-gradual-rows';
 import { copyMessageImage, copyMessageText } from '@/shared/chat/use-chat-scroll';
 import {
   DEFAULT_FREQUENT_REACTIONS,
@@ -33,7 +35,12 @@ import { applyRoomDeleted, applyRoomNotFound, applyRoomUpdated } from '@voiceroo
 import { getParticipantById } from '@voiceroom/call/engine/room/participants';
 import { state as roomState } from '@voiceroom/call/engine/core/room-runtime.store';
 import { mentionProfilePerson, participantProfilePerson, roomMessageProfilePerson } from '../profile-card-adapter';
-import { buildChatDays, type ChatGroup } from '../room-chat-view';
+import { buildChatDays, continuesOwnRun, type ChatDay, type ChatGroup } from '../room-chat-view';
+import type { OutgoingContext, ShownMessage } from '@/shared/chat/outbox';
+import OutgoingBubble from '@/shared/chat/OutgoingBubble.vue';
+import RoomRunFrame from './RoomRunFrame.vue';
+import { formatChatDayLabel, isSameDay } from '@/shared/utils/chat-date';
+import { isReservedPeerId } from '@voiceroom/shared/validation';
 import { MAX_ROOM_MESSAGE_LENGTH } from '@voiceroom/shared/room-message-content';
 import { usePortraitCallLayout } from '../mobile-call-layout';
 import { useRoomSocial } from '../social';
@@ -120,13 +127,15 @@ function toast(message: string, options?: { variant?: 'error' }): void {
   emit('toast', message, options);
 }
 
+const aroundMessageId = (): string | undefined =>
+  props.aroundMessageId || new URL(window.location.href).searchParams.get('around') || undefined;
 const chat = useRoomChatSession({
   roomId: () => props.roomId,
   peerId: () => props.peerId,
   sessionToken: () => props.sessionToken,
   displayName: () => props.resolveDisplayName(),
   visible: () => chatVisible.value,
-  aroundMessageId: () => props.aroundMessageId || new URL(window.location.href).searchParams.get('around') || undefined,
+  aroundMessageId,
   onRead: () => emit('read'),
   onUnreadMessage: () => emit('unreadMessage'),
   toast,
@@ -159,7 +168,13 @@ const attachmentDrop = new AttachmentDrop({
   onError: (message) => toast(message, { variant: 'error' })
 });
 
-const days = computed(() => buildChatDays(timeline.messages, isOwnMessage));
+const rows = useGradualRows({
+  rows: () => timeline.messages,
+  whole: () => Boolean(aroundMessageId()),
+  scroll
+});
+const days = computed<ChatDay[]>((previous) => keepGroups(previous, buildChatDays(rows.value, isOwnMessage)));
+const saveEdit = (messageId: string, text: string): Promise<void> => chat.saveEdit(messageId, text);
 
 // Starting an edit clears the last send or edit error under the thread.
 const menu = new MessageMenuState<ChatMessage>({
@@ -299,6 +314,56 @@ function pickReaction(emoji: string): void {
   void reactions.toggle(messageId, emoji);
 }
 
+// Messages on their way stand where their copies will: under the own run they
+// go on with, or with the day line and the header of the run they start.
+const outgoingContinues = computed(() => {
+  const next = outbox.items[0];
+  const last = timeline.messages.at(-1);
+  if (!next || !last || !isOwnMessage(last)) return false;
+  // The server files a message under the live peer that proves itself, else under the account's own id.
+  const sameWriter = props.sessionToken ? last.peerId === props.peerId : isReservedPeerId(last.peerId);
+  return sameWriter && continuesOwnRun(last, next.createdAt);
+});
+/** The label of the day a message on its way opens; '' on a day the chat already has. */
+const outgoingDay = computed(() => {
+  const next = outbox.items[0];
+  const last = timeline.messages.at(-1);
+  if (!next || (last && isSameDay(last.createdAt, next.createdAt))) return '';
+  return formatChatDayLabel(next.createdAt);
+});
+/** The header of a run a message on its way starts, as the server will describe its author. */
+const outgoingGroup = computed<ChatGroup | undefined>(() => {
+  const next = outbox.items[0];
+  if (!next) return undefined;
+  const user = sessionStore.user;
+  const source: ChatMessage = timeline.messages.findLast(isOwnMessage) ?? {
+    id: next.localId,
+    authorUserId: user?.id ?? null,
+    avatarAccent: user?.avatarAccent ?? null,
+    avatarColorKey: user?.avatarColorKey ?? '',
+    avatarUrl: user?.avatarUrl ?? null,
+    createdAt: next.createdAt,
+    editedAt: null,
+    expiresAt: Number.MAX_SAFE_INTEGER,
+    name: props.resolveDisplayName(),
+    peerId: props.peerId,
+    roomId: props.roomId,
+    text: ''
+  };
+  return buildChatDays([{ ...source, createdAt: next.createdAt }], () => true)[0]?.groups[0];
+});
+const ownShown = computed<ShownMessage[]>(() =>
+  outbox.items.length
+    ? timeline.messages.filter(isOwnMessage).map(({ id, createdAt, text, replyTo, attachments }) => ({
+        id,
+        createdAt,
+        text,
+        replyTo: replyTo?.messageId,
+        attachments
+      }))
+    : []
+);
+
 // The context menu acts on the message it was opened on.
 const menuMessage = computed(() => menu.opened?.message ?? null);
 const menuImage = computed(() => menu.opened?.image ?? null);
@@ -395,7 +460,7 @@ const canReport = computed(() =>
               :can-open-profile="canOpenProfile(group)"
               :menu="menu"
               :reactions="reactions"
-              :on-save-edit="(messageId: string, text: string) => chat.saveEdit(messageId, text)"
+              :on-save-edit="saveEdit"
               :on-mention="openMentionProfile"
               :phone="phone"
               @menu="(message: ChatMessage, event: MouseEvent) => menu.open(message, event)"
@@ -411,13 +476,36 @@ const canReport = computed(() =>
           {{ t('Пока пусто. Напишите первое сообщение.') }}
         </p>
         <OutgoingMessages
+          :class="{
+            'room-chat-panel__outgoing--run': days.length && !outgoingContinues && !outgoingDay
+          }"
           :items="outbox.items"
-          :text-of="(outgoing: OutgoingRoomMessage) => outgoing.text"
-          :attachments-of="(outgoing: OutgoingRoomMessage) => outgoing.attachmentIds?.length ?? 0"
+          :messages="ownShown"
+          :continues="outgoingContinues"
           :phone="phone"
           @retry="(localId: string) => outbox.retry(localId)"
           @discard="(localId: string) => outbox.discard(localId)"
-        />
+        >
+          <template #run="{ row }">
+            <Separator
+              v-if="outgoingDay"
+              class="room-chat-panel__day-divider"
+              data-vr-part="chat-day"
+              :aria-label="outgoingDay"
+            >
+              <span class="room-chat-panel__day-label">{{ outgoingDay }}</span>
+            </Separator>
+            <RoomRunFrame
+              v-if="!phone && outgoingGroup"
+              :group="outgoingGroup"
+              :can-open-profile="canOpenProfile(outgoingGroup)"
+              @open-profile="(event: MouseEvent) => outgoingGroup && openUserProfile(outgoingGroup, event)"
+            >
+              <OutgoingBubble v-bind="row" />
+            </RoomRunFrame>
+            <OutgoingBubble v-else v-bind="row" />
+          </template>
+        </OutgoingMessages>
       </TabsPanel>
 
       <p v-if="timeline.error" class="room-chat-panel__error">{{ timeline.error }}</p>
@@ -430,7 +518,7 @@ const canReport = computed(() =>
         :media="media"
         :typing-label="typingLabel"
         :on-edit-last="() => menu.editLast(chat.lastOwnMessage())"
-        @send="(message: OutgoingRoomMessage) => chat.send(message)"
+        @send="(message: OutgoingRoomMessage, context: OutgoingContext) => chat.send(message, context)"
         @jump="chat.jumpTo"
         @toast="toast"
       />
@@ -445,63 +533,69 @@ const canReport = computed(() =>
     </TabsPanel>
   </aside>
 
-  <MessageContextMenu
-    v-if="menu.opened"
-    open
-    :x="menu.opened.x"
-    :y="menu.opened.y"
-    :quick-reactions="phone ? phoneQuickReactions(quickReactions) : quickReactions"
-    :active-reactions="menu.activeReactions"
-    :can-react="Boolean(sessionStore.user?.id)"
-    :can-pin="Boolean(sessionStore.user?.id)"
-    :pinned="roomPins.isMessagePinned(menu.opened.message.id)"
-    :can-edit="isOwnMessage(menu.opened.message)"
-    :can-delete="isOwnMessage(menu.opened.message) || canModerate"
-    :on-copy-image="onMenuImage((image) => void copyMessageImage(image, toast))"
-    :on-download-image="onMenuImage((image) => downloadAttachment(image))"
-    :on-react="(emoji: string) => onMenuMessage((message) => void reactions.toggle(message.id, emoji))()"
-    :sheet="phone"
-    :on-open-reaction-picker="() => onMenuMessage((message) => openPicker(message.id))()"
-    :on-reply="onMenuMessage((message) => menu.replyTo(message))"
-    :on-copy="onMenuMessage((message) => void copyMessageText(message.text, toast))"
-    :on-toggle-pin="onMenuMessage((message) => void chat.togglePinned(message.id))"
-    :on-edit="onMenuMessage((message) => menu.edit(message.id))"
-    :on-delete="onMenuMessage((message) => void chat.deleteMessage(message.id))"
-    :on-report="canReport ? onMenuMessage((message) => menu.report(message.id)) : undefined"
-    @close="menu.close()"
-  >
-    <template v-if="phone && menuMessage" #preview>
-      <div class="phone-message phone-message--last" :class="{ 'phone-message--own': isOwnMessage(menuMessage) }">
-        <MessageBubble
-          phone
-          :message="menuMessage"
-          :text="menuMessage.text"
-          :author="{ name: menuMessage.name, own: isOwnMessage(menuMessage) }"
-          variant="chat-msg"
-          :maxlength="MAX_ROOM_MESSAGE_LENGTH"
-          first
-          :editing="false"
-          :menu-open="false"
-          :reactions="reactions"
-          :user-id="undefined"
-          :on-save-edit="(text: string) => chat.saveEdit(menuMessage?.id ?? '', text)"
-        >
-          <template #content="{ shown }">
-            <div v-if="!shown.codeOnly" class="room-chat-group__content">
-              <StructuredMessageContent :content="shown.content" :fallback="shown.text" />
-            </div>
-          </template>
-        </MessageBubble>
-      </div>
-    </template>
-  </MessageContextMenu>
+  <OverlayPresence :show="Boolean(menu.opened)">
+    <MessageContextMenu
+      v-if="menu.opened"
+      open
+      :x="menu.opened.x"
+      :y="menu.opened.y"
+      :quick-reactions="phone ? phoneQuickReactions(quickReactions) : quickReactions"
+      :active-reactions="menu.activeReactions"
+      :can-react="Boolean(sessionStore.user?.id)"
+      :can-pin="Boolean(sessionStore.user?.id)"
+      :pinned="roomPins.isMessagePinned(menu.opened.message.id)"
+      :can-edit="isOwnMessage(menu.opened.message)"
+      :can-delete="isOwnMessage(menu.opened.message) || canModerate"
+      :on-copy-image="onMenuImage((image) => void copyMessageImage(image, toast))"
+      :on-download-image="onMenuImage((image) => downloadAttachment(image))"
+      :on-react="(emoji: string) => onMenuMessage((message) => void reactions.toggle(message.id, emoji))()"
+      :sheet="phone"
+      :on-open-reaction-picker="() => onMenuMessage((message) => openPicker(message.id))()"
+      :on-reply="onMenuMessage((message) => menu.replyTo(message))"
+      :on-copy="onMenuMessage((message) => void copyMessageText(message.text, toast))"
+      :on-toggle-pin="onMenuMessage((message) => void chat.togglePinned(message.id))"
+      :on-edit="onMenuMessage((message) => menu.edit(message.id))"
+      :on-delete="onMenuMessage((message) => void chat.deleteMessage(message.id))"
+      :on-report="canReport ? onMenuMessage((message) => menu.report(message.id)) : undefined"
+      @close="menu.close()"
+    >
+      <template v-if="phone && menuMessage" #preview>
+        <div class="phone-message phone-message--last" :class="{ 'phone-message--own': isOwnMessage(menuMessage) }">
+          <MessageBubble
+            phone
+            :message="menuMessage"
+            :text="menuMessage.text"
+            :author="{ name: menuMessage.name, own: isOwnMessage(menuMessage) }"
+            variant="chat-msg"
+            :maxlength="MAX_ROOM_MESSAGE_LENGTH"
+            first
+            :editing="false"
+            :menu-open="false"
+            :reactions="reactions"
+            :user-id="undefined"
+            :on-save-edit="(text: string) => chat.saveEdit(menuMessage?.id ?? '', text)"
+          >
+            <template #content="{ shown }">
+              <div v-if="!shown.codeOnly" class="room-chat-group__content">
+                <StructuredMessageContent :content="shown.content" :fallback="shown.text" />
+              </div>
+            </template>
+          </MessageBubble>
+        </div>
+      </template>
+    </MessageContextMenu>
+  </OverlayPresence>
 
-  <ReactionSheet v-if="pickingFor" :frequent-emoji="quickReactions" @pick="pickReaction" @close="pickingFor = ''" />
+  <OverlayPresence :show="Boolean(pickingFor)">
+    <ReactionSheet v-if="pickingFor" :frequent-emoji="quickReactions" @pick="pickReaction" @close="pickingFor = ''" />
+  </OverlayPresence>
 
-  <ReportMessageDialog
-    v-if="menu.reportedId && roomId"
-    :target="{ kind: 'room_message', roomId, messageId: menu.reportedId }"
-    @close="menu.closeReport()"
-    @reported="(message: string) => toast(message)"
-  />
+  <OverlayPresence :show="Boolean(menu.reportedId && roomId)">
+    <ReportMessageDialog
+      v-if="menu.reportedId && roomId"
+      :target="{ kind: 'room_message', roomId, messageId: menu.reportedId }"
+      @close="menu.closeReport()"
+      @reported="(message: string) => toast(message)"
+    />
+  </OverlayPresence>
 </template>

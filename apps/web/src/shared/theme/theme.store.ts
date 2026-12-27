@@ -1,12 +1,20 @@
 import { defineStore } from 'pinia';
 import { computed, ref, shallowRef } from 'vue';
 import { readStorage } from '@voiceroom/ui/storage';
-import type { ThemeSeed } from '@voiceroom/ui-kit/theme-colors';
+import { type ThemeSeed } from '@voiceroom/ui-kit/theme-colors';
 import { reportDesktopAppIconTheme } from '@/platform/desktop-app-icon';
 import { newId } from '@/shared/new-id';
 import { applyTheme } from './apply-theme';
 import { loadCustomCssCompiler } from './custom-css-sheets';
 import { customCssFits } from './custom-css-support';
+import {
+  SAFE_MODE_KEY,
+  THEMES_STORAGE_KEY,
+  THEME_STORAGE_KEY,
+  paintStartupSplash,
+  readSavedTheme,
+  startupSafeMode
+} from './startup-splash';
 import {
   DEFAULT_THEME,
   THEMES,
@@ -23,20 +31,21 @@ import { standardPreset } from './theme-match';
 import { applyChanges, parseEntries, readableThemes, type Change, type Entry } from './theme-storage';
 
 export { DEFAULT_THEME, THEMES, isThemeId, type Theme, type ThemeDraft, type ThemeId } from './theme-data';
+export { THEME_STORAGE_KEY, THEMES_STORAGE_KEY };
 
-export const THEME_STORAGE_KEY = 'voiceroom.theme';
-export const THEMES_STORAGE_KEY = 'voiceroom.themes';
 /** The CSS that stays on whichever theme is chosen. */
 export const GLOBAL_CSS_STORAGE_KEY = 'voiceroom.css';
-const SAFE_MODE_KEY = 'voiceroom.theme.safe';
 const PREVIEW_CSS_DELAY = 250;
+
+/** The module path: the head script paints first, and this repeats it if that script did not run. */
+export function paintStartupTheme(): void {
+  paintStartupSplash();
+}
 
 /** For the start of the app: saved CSS is on screen at once, not a moment later. */
 export async function preloadThemeCss(): Promise<void> {
-  const id = readStorage(THEME_STORAGE_KEY);
-  const themes = readableThemes(parseEntries(readStorage(THEMES_STORAGE_KEY)));
-  const theme = themes.find((candidate) => candidate.id === id);
-  if (theme?.css || readStorage(GLOBAL_CSS_STORAGE_KEY)) await loadCustomCssCompiler();
+  if (startupSafeMode()) return;
+  if (readSavedTheme()?.css || readStorage(GLOBAL_CSS_STORAGE_KEY)) await loadCustomCssCompiler();
 }
 
 const untouched = THEMES.map(standardTheme);
@@ -174,19 +183,13 @@ export const useThemeStore = defineStore('theme', () => {
     const browser = globalThis.window;
     if (browser) {
       const url = new URL(browser.location.href);
-      let storedSafeMode = false;
-      try {
-        storedSafeMode = sessionStorage.getItem(SAFE_MODE_KEY) === '1';
-      } catch {
-        // The URL remains available when session storage is disabled.
-      }
-      const requested = url.searchParams.get('safe') === '1';
+      const requested = startupSafeMode();
       if (url.searchParams.has('safe')) {
         url.searchParams.delete('safe');
         const history: { readonly state: unknown } = browser.history;
         browser.history.replaceState(history.state, '', url);
       }
-      if (requested || storedSafeMode) rememberSafeMode(true);
+      if (requested) rememberSafeMode(true);
     }
     load();
     if (safeMode.value) notify?.(true);

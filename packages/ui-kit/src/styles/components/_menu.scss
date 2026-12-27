@@ -1,3 +1,5 @@
+@use 'panel-motion' as *;
+
 .ui-menu {
   box-sizing: border-box;
   padding: var(--space-4);
@@ -8,6 +10,8 @@
   color: var(--vr-text);
 
   &--panel {
+    @include panel-motion('&.ui-menu--leaving');
+
     z-index: var(--vr-layer-floating);
     display: flex;
     flex-direction: column;
@@ -23,10 +27,6 @@
     overflow: auto;
     overscroll-behavior: contain;
     outline: none;
-
-    @media (prefers-reduced-motion: no-preference) {
-      animation: ui-menu-enter 120ms var(--ease-out);
-    }
   }
 
   &__anchor {
@@ -252,13 +252,6 @@
   }
 }
 
-@keyframes ui-menu-enter {
-  from {
-    opacity: 0;
-    transform: translateY(var(--space-4));
-  }
-}
-
 .ui-menu-backdrop {
   position: fixed;
   inset: 0;
@@ -291,10 +284,6 @@ div:has(> .ui-menu-sheet) {
   color: var(--vr-text);
   outline: none;
   pointer-events: auto;
-
-  @media (prefers-reduced-motion: no-preference) {
-    animation: ui-menu-sheet-in 200ms var(--ease-out);
-  }
 }
 
 .ui-menu-sheet__preview {
@@ -304,14 +293,47 @@ div:has(> .ui-menu-sheet) {
   overflow: hidden;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .ui-menu-backdrop {
+    transition: opacity var(--duration-panel) var(--ease-out);
+
+    &--leaving {
+      opacity: 0;
+    }
+  }
+
+  @starting-style {
+    .ui-menu-backdrop:not(.ui-menu-backdrop--leaving) {
+      opacity: 0;
+    }
+  }
+
+  .ui-menu-sheet {
+    transition: transform var(--duration-sheet) var(--ease-out);
+
+    & {
+      animation: ui-menu-sheet-in var(--duration-sheet) var(--ease-out) both;
+    }
+
+    &--leaving {
+      animation: ui-menu-sheet-out var(--duration-sheet) var(--ease-out) both;
+    }
+  }
+}
+
+.ui-menu-backdrop--leaving,
+.ui-menu-sheet--leaving {
+  pointer-events: none !important;
+}
+
 @keyframes ui-menu-sheet-in {
   from {
     transform: translateY(100%);
   }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .ui-menu--sheet {
-    transition: transform 180ms var(--ease-out);
+@keyframes ui-menu-sheet-out {
+  to {
+    transform: translateY(100%);
   }
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Pressable } from '@voiceroom/ui-kit/components';
+import { Pressable, OverlayPresence } from '@voiceroom/ui-kit/components';
 import { t } from '@/shared/i18n';
 import { computed, ref } from 'vue';
 import type { Attachment } from '@voiceroom/shared/contracts/messages';
@@ -11,8 +11,10 @@ const props = withDefaults(
   defineProps<{
     attachments?: Attachment[];
     onOpen?: ((attachmentId: string) => void) | undefined;
+    /** Shown only: nothing in it takes a click or the focus. */
+    inert?: boolean | undefined;
   }>(),
-  { attachments: () => [], onOpen: undefined }
+  { attachments: () => [], onOpen: undefined, inert: false }
 );
 
 const selected = ref(-1);
@@ -26,6 +28,18 @@ const items = computed(() =>
   }))
 );
 
+// The preview's longest side (PREVIEW_EDGE in the API's media-processing worker).
+const PREVIEW_EDGE = 512;
+/** The size the picture will have, so its row does not grow when it loads. */
+function tileStyle({ width, height }: Attachment): Record<string, string> {
+  if (!width || !height) return {};
+  const scale = Math.min(1, PREVIEW_EDGE / Math.max(width, height));
+  return {
+    '--attachment-aspect': `${width}/${height}`,
+    '--attachment-width': `${Math.round(width * scale)}px`
+  };
+}
+
 function open(attachmentId: string): void {
   if (props.onOpen) props.onOpen(attachmentId);
   else selected.value = ready.value.findIndex((item) => item.id === attachmentId);
@@ -36,6 +50,7 @@ function open(attachmentId: string): void {
   <div
     v-if="attachments.length"
     class="attachment-mosaic"
+    :inert="inert || undefined"
     :class="{
       'attachment-mosaic--single': attachments.length === 1,
       'attachment-mosaic--three': attachments.length === 3
@@ -49,7 +64,7 @@ function open(attachmentId: string): void {
         data-vr-part="attachment"
         :data-attachment-id="attachment.id"
         :aria-label="t('Открыть изображение {p0} из {p1}', { p0: index + 1, p1: attachments.length })"
-        :style="{ '--attachment-aspect': `${attachment.width}/${attachment.height}` }"
+        :style="tileStyle(attachment)"
         @click="open(attachment.id)"
       >
         <img
@@ -74,5 +89,7 @@ function open(attachmentId: string): void {
     </template>
   </div>
 
-  <AttachmentLightbox v-if="selected >= 0" :items="items" :index="selected" @close="selected = -1" />
+  <OverlayPresence :show="selected >= 0">
+    <AttachmentLightbox v-if="selected >= 0" :items="items" :index="selected" @close="selected = -1" />
+  </OverlayPresence>
 </template>

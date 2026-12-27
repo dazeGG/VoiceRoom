@@ -17,6 +17,7 @@ const meta = {
           '',
           '- Opens past 60px; a press outside, a scroll or a choice closes it.',
           '- Closed actions are inert, so the keyboard and screen readers need the same actions elsewhere: a row menu or a button.',
+          '- The action buttons are built when a drag starts or the row opens, so long lists stay cheap.',
           '- `v-model:open` lets a list keep one row open at a time.'
         ].join('\n')
       }

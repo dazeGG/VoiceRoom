@@ -20,7 +20,7 @@ const startRoom = takeStartRoomRequest(useRoute(), useRouter());
 const boundaryReady = ref(false);
 const desktopAllowed = ref(false);
 const roomClientAllowed = ref(false);
-const mobileLobby = computed(() => Boolean(session.user));
+const mobileLobby = computed(() => !startRoom && (!session.loaded || Boolean(session.user)));
 
 const previousTitle = document.title;
 
@@ -30,7 +30,6 @@ onMounted(() => {
   desktopAllowed.value = policy.desktopAllowed;
   roomClientAllowed.value = policy.roomClientAllowed;
   boundaryReady.value = true;
-  if (!policy.desktopAllowed && policy.roomClientAllowed && !startRoom) void session.loadSession().catch(() => {});
 });
 
 onBeforeUnmount(() => {
@@ -39,10 +38,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div
-    v-if="!boundaryReady || (roomClientAllowed && !desktopAllowed && !startRoom && !session.loaded)"
-    class="app-shell"
-  >
+  <div v-if="!boundaryReady" class="app-shell">
     <main class="auth-loader" :aria-label="t('Проверка устройства')" aria-busy="true">
       <div class="auth-loader__card">
         <p class="auth-loader__kicker">{{ t('Проверяем устройство') }}</p>
@@ -50,7 +46,7 @@ onBeforeUnmount(() => {
       </div>
     </main>
   </div>
-  <HomePage v-else-if="desktopAllowed || mobileLobby" :start-room="startRoom" />
+  <HomePage v-else-if="desktopAllowed || (roomClientAllowed && mobileLobby)" :start-room="startRoom" />
   <template v-else-if="roomClientAllowed">
     <MobileStartScreen :start-room="startRoom" @toast="toasts.pushToast" />
   </template>

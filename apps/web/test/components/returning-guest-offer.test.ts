@@ -5,6 +5,7 @@
 import { fireEvent, screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, expect, test, vi } from 'vitest';
+import type { Router } from 'vue-router';
 import { useSessionStore } from '@/features/auth/session.store';
 import HomePage from '@/features/home/HomePage.vue';
 import { GUEST_ROOM_CREATED_KEY, PERMANENT_ROOM_OFFER_DISMISSED_KEY } from '@/features/home/model/returning-guest';
@@ -69,7 +70,13 @@ async function clickCreate() {
   const app = await renderWithApp(HomePage);
   const session = useSessionStore(app.pinia);
   await userEvent.click(await screen.findByRole('button', { name: /Создать комнату/ }));
-  return session;
+  return { session, router: app.router };
+}
+
+// The room opens in the app: the router moves and the document is not loaded again.
+async function expectRoomOpened(router: Router) {
+  await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/r/tmp123'));
+  expect(location.href).toBe('https://voiceroom.ru/');
 }
 
 // The lobby is a chunk the page loads on demand; compiling it here keeps that
@@ -80,9 +87,9 @@ beforeAll(async () => {
 
 test('a first room opens at once and is remembered', async () => {
   const { calls } = stubFetch(createRoute);
-  await clickCreate();
+  const { router } = await clickCreate();
 
-  await vi.waitFor(() => expect(location.href).toBe('/r/tmp123'));
+  await expectRoomOpened(router);
   expect(screen.queryByRole('dialog', { name: 'Снова нужна комната?' })).toBeNull();
   expect(calls.at(-1)?.body).toMatchObject({ isStatic: false, button: 'guest_home' });
   expect(Number(localStorage.getItem(GUEST_ROOM_CREATED_KEY))).toBeGreaterThan(0);
@@ -91,7 +98,7 @@ test('a first room opens at once and is remembered', async () => {
 test('a guest back on another day is asked first and can go on without an account', async () => {
   localStorage.setItem(GUEST_ROOM_CREATED_KEY, String(Date.now() - 2 * DAY_MS));
   const { calls } = stubFetch(createRoute);
-  await clickCreate();
+  const { router } = await clickCreate();
 
   const offer = await screen.findByRole('dialog', { name: 'Снова нужна комната?' });
   expect(roomCalls(calls)).toEqual([]);
@@ -106,7 +113,7 @@ test('a guest back on another day is asked first and can go on without an accoun
   expect(document.activeElement).toBe(within(offer).getByRole('button', { name: 'Создать аккаунт' }));
 
   await userEvent.click(screen.getByRole('button', { name: 'Продолжить без аккаунта' }));
-  await vi.waitFor(() => expect(location.href).toBe('/r/tmp123'));
+  await expectRoomOpened(router);
   expect(calls.at(-1)?.body).toMatchObject({ button: 'permanent_room_offer' });
   expect(Number(localStorage.getItem(PERMANENT_ROOM_OFFER_DISMISSED_KEY))).toBeGreaterThan(0);
 });
@@ -138,7 +145,7 @@ test.each([false, true])('offer registration retains the origin when opened from
   });
   const session = startRoom
     ? useSessionStore((await renderWithApp(HomePage, { props: { startRoom } })).pinia)
-    : await clickCreate();
+    : (await clickCreate()).session;
 
   await userEvent.click(await screen.findByRole('button', { name: 'Создать аккаунт' }));
   await userEvent.type(screen.getByLabelText('Логин'), 'ada');
@@ -172,8 +179,8 @@ test.each([false, true])('offer registration retains the origin when opened from
 test.each([false, true])('a guest starts from the site with a permanent-room offer: %s', async (offer) => {
   if (offer) localStorage.setItem(GUEST_ROOM_CREATED_KEY, String(Date.now() - 2 * DAY_MS));
   const { calls } = stubFetch(createRoute);
-  await renderWithApp(HomePage, { props: { startRoom: true } });
+  const { router } = await renderWithApp(HomePage, { props: { startRoom: true } });
   if (offer) await userEvent.click(await screen.findByRole('button', { name: 'Продолжить без аккаунта' }));
-  await vi.waitFor(() => expect(location.href).toBe('/r/tmp123'));
+  await expectRoomOpened(router);
   expect(calls.at(-1)?.body).toMatchObject({ isStatic: false, button: 'site_cta' });
 });

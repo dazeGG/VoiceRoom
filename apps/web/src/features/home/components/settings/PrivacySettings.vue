@@ -9,7 +9,8 @@ import {
   SegmentControl,
   SettingRow,
   SettingsGroup,
-  TextField
+  TextField,
+  OverlayPresence
 } from '@voiceroom/ui-kit/components';
 import { computed, ref } from 'vue';
 import type { ContactKind } from '@voiceroom/shared/contracts/privacy';
@@ -173,18 +174,20 @@ function chooseAudience(value: string | null): void {
       </SettingRow>
     </SettingsGroup>
   </div>
-  <Dialog
-    v-if="phone && selectedGroup && privacy"
-    open
-    layout="sheet"
-    :title="selectedGroup.label"
-    @close="selectedKind = undefined"
-  >
-    <RadioGroup
-      :aria-label="selectedGroup.label"
-      :model-value="privacy[selectedGroup.key]"
-      :options="sheetOptions"
-      @update:model-value="chooseAudience"
-    />
-  </Dialog>
+  <OverlayPresence :show="Boolean(phone && selectedGroup && privacy)">
+    <Dialog
+      v-if="phone && selectedGroup && privacy"
+      open
+      layout="sheet"
+      :title="selectedGroup.label"
+      @close="selectedKind = undefined"
+    >
+      <RadioGroup
+        :aria-label="selectedGroup.label"
+        :model-value="privacy[selectedGroup.key]"
+        :options="sheetOptions"
+        @update:model-value="chooseAudience"
+      />
+    </Dialog>
+  </OverlayPresence>
 </template>

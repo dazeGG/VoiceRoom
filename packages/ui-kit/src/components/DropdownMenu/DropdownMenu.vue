@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import OverlayExitContent from '../OverlayExitContent';
+import { finishPresenceLeave } from '../overlay-motion';
 import { DropdownMenuContent, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui';
 import { computed, nextTick, shallowRef, useTemplateRef } from 'vue';
 import { provideMenu } from '../Menu/menu-parts';
@@ -61,10 +63,15 @@ function onCloseAutoFocus(event: Event): void {
         <div
           ref="panel"
           class="ui-menu ui-menu--panel"
+          :class="{ 'ui-menu--leaving': !open }"
+          :inert="!open"
           data-vr-part="menu"
           v-bind="{ ...$attrs, ...(ariaLabel ? { 'aria-labelledby': undefined } : {}) }"
+          @leave="finishPresenceLeave"
         >
-          <slot name="content" :close="close" />
+          <OverlayExitContent :open="open">
+            <slot name="content" :close="close" />
+          </OverlayExitContent>
         </div>
       </DropdownMenuContent>
     </DropdownMenuPortal>

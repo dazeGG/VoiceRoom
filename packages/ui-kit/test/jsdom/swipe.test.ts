@@ -37,14 +37,40 @@ function mountRow(props: { disabled?: boolean } = {}) {
     )
   );
   const row = screen.getByRole('button', { name: 'Мария' });
-  const inert = () => screen.getByRole('button', { name: 'Удалить' }).closest('[inert]') !== null;
-  return { row, open, onSelect, onRow, inert };
+  const action = () => screen.queryByRole('button', { name: 'Удалить' });
+  const inert = () => action()?.closest('[inert]') !== null;
+  return { row, open, onSelect, onRow, action, inert };
 }
 
 describe('SwipeActions', () => {
-  test('closed actions are inert; a drag past 60px opens without clicking the row', async () => {
-    const { row, open, onRow, inert } = mountRow();
+  test('actions are built when a drag starts, not before, and stay after closing', async () => {
+    const { row, open, action, inert } = mountRow();
+    expect(action()).toBeNull();
+    const at = (clientX: number) => ({ ...touch, clientX, clientY: 10 });
+    await fireEvent.pointerDown(row, at(300));
+    expect(action()).toBeNull();
+    await fireEvent.pointerMove(row, at(280));
+    // Already there in the first frame of the slide, and inert until it opens.
+    expect(action()).toBeTruthy();
     expect(inert()).toBe(true);
+    await fireEvent.pointerUp(row, at(280));
+    expect(open.value).toBe(false);
+    expect(action()).toBeTruthy();
+  });
+
+  test('a row opened by its host has its actions', async () => {
+    const { open, action, inert } = mountRow();
+    open.value = true;
+    await nextTick();
+    expect(action()).toBeTruthy();
+    expect(inert()).toBe(false);
+    open.value = false;
+    await nextTick();
+    expect(inert()).toBe(true);
+  });
+
+  test('a drag past 60px opens without clicking the row', async () => {
+    const { row, open, onRow, inert } = mountRow();
     await drag(row, [300, 10], [230, 12]);
     await fireEvent.click(row);
     expect(open.value).toBe(true);

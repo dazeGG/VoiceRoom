@@ -40,6 +40,7 @@ export * from './components/MenuRadioItem';
 export * from './components/MenuSeparator';
 export * from './components/MenuSub';
 export * from './components/NumberField';
+export * from './components/OverlayPresence';
 export * from './components/Popover';
 export * from './components/Progress';
 export * from './components/ParticipantTileFace';

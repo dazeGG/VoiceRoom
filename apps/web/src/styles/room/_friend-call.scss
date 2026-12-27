@@ -157,14 +157,10 @@
 
   @media (prefers-reduced-motion: no-preference) {
     html:not(.platform--mobile) .friend-call--dock-autohide {
-      .friend-call__stage {
-        transition: padding-block-end 220ms var(--ease-out);
-      }
-
       .friend-call__dock {
         transition:
           opacity 180ms var(--ease-out),
-          transform 220ms var(--ease-out);
+          transform 180ms var(--ease-out);
       }
     }
   }

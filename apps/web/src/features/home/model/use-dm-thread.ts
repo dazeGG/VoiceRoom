@@ -227,7 +227,8 @@ export function useDmThread(isOpen: (peerId: string) => boolean, onRead: () => v
 
   /** The peer read everything: our sent messages show as read. */
   function markSentRead(isOwnMessage: (message: DirectMessage) => boolean, at: number): void {
-    messages.value = messages.value.map((message) =>
+    // Through the history: a copy changed here alone would be undone by its next update.
+    history.patch((message) =>
       isOwnMessage(message) && message.readAt == null ? { ...message, readAt: at } : message
     );
   }

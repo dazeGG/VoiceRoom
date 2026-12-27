@@ -88,6 +88,11 @@ export function loadChatDraft(userId: string, scope: ChatDraftScope, now = Date.
   return readDrafts(userId, now)[chatDraftScopeKey(scope)] ?? null;
 }
 
+/** Every draft of the account by scope key, read once; for lists that show many chats. */
+export function loadChatDrafts(userId: string, now = Date.now()): Readonly<Record<string, ChatDraft>> {
+  return locked || !userId ? {} : readDrafts(userId, now);
+}
+
 export function saveChatDraft(
   userId: string,
   scope: ChatDraftScope,

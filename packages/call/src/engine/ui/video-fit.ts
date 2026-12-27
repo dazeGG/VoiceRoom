@@ -5,6 +5,7 @@
 // frames, for a few seconds after, and whenever it changes size; Safari then
 // lays it out again. It is kept hidden until the first nudge. A camera that
 // warms up for the first time can settle its size late, hence the later nudges.
+// A picture moved to another box is nudged once more, without being hidden.
 
 /** Frames after the start on which the picture is nudged: early, then less often. */
 const NUDGE_FRAMES = new Set([1, 2, 4, 8, 16, 32, 64]);
@@ -20,7 +21,13 @@ type FrameCallbackVideo = HTMLVideoElement & {
   cancelVideoFrameCallback?: (handle: number) => void;
 };
 
-export function keepVideoFitted(element: HTMLVideoElement): () => void {
+export interface VideoFit {
+  /** Nudges a running picture once more, after it moved to another box. */
+  refit(): void;
+  stop(): void;
+}
+
+export function keepVideoFitted(element: HTMLVideoElement): VideoFit {
   // Older Safari and Firefox lack the frame callbacks lib.dom declares as always there.
   const video: FrameCallbackVideo = element;
   let started = false;
@@ -66,7 +73,7 @@ export function keepVideoFitted(element: HTMLVideoElement): () => void {
   video.addEventListener('resize', nudge);
   timers.push(window.setTimeout(reveal, REVEAL_LIMIT_MS));
 
-  return () => {
+  const stop = (): void => {
     cancelAnimationFrame(nudgeFrame);
     if (frameHandle) video.cancelVideoFrameCallback?.(frameHandle);
     for (const timer of timers) window.clearTimeout(timer);
@@ -76,4 +83,10 @@ export function keepVideoFitted(element: HTMLVideoElement): () => void {
     video.style.width = '';
     video.style.opacity = '';
   };
+
+  const refit = (): void => {
+    if (started) nudge();
+  };
+
+  return { refit, stop };
 }

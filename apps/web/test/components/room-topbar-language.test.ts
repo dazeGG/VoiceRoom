@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { nextTick } from 'vue';
 import userEvent from '@testing-library/user-event';
 import RoomTopbar from '@/features/room/components/RoomTopbar.vue';
@@ -49,7 +49,8 @@ test('guests can change language, while sign-in hides the picker and sign-out re
   expect(view.getAllByRole('option').map((option) => option.textContent)).toEqual(['Русский', 'English', 'Français']);
   expect(view.container.querySelector('.language-control__icon')).toBeTruthy();
   await userEvent.selectOptions(picker, 'fr');
-  expect(localStorage.getItem('voiceroom.locale')).toBe('fr');
+  // The choice is kept once its catalogue has loaded.
+  await vi.waitFor(() => expect(localStorage.getItem('voiceroom.locale')).toBe('fr'));
 
   session.setUser(authUser());
   await nextTick();

@@ -106,7 +106,8 @@
 
 // Unwrapped, so a short text and the time share the line.
 .phone-message .dm-group__content,
-.phone-message .room-chat-group__content {
+.phone-message .room-chat-group__content,
+.phone-message .outgoing-messages__content {
   display: contents;
 }
 
@@ -148,27 +149,23 @@
 .outgoing-messages--phone {
   padding: 0;
 
+  // A bubble of a phone chat stands 8px from the run above and 2px inside it.
+  &.outgoing-messages--continues {
+    margin-top: calc(var(--space-2) - var(--space-8));
+  }
+
   .outgoing-messages__item {
     align-items: flex-end;
+    gap: var(--space-2);
   }
 
-  .outgoing-messages__bubble {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    justify-content: flex-end;
-    gap: var(--space-8);
-    max-width: 82%;
-    padding: var(--space-6) var(--space-12);
-    border-radius: var(--radius-20) var(--radius-20) var(--radius-6) var(--radius-20);
-    background: color-mix(in oklab, var(--vr-accent) 14%, var(--vr-surface-3));
+  .outgoing-messages__item + .outgoing-messages__item {
+    margin-top: var(--space-2);
+  }
+
+  // A direct chat marks the bubble with a clock; a room chat only dims it.
+  .outgoing-messages__message:not(.outgoing-messages__message--room) {
     opacity: 1;
-  }
-
-  .outgoing-messages__text {
-    font-size: var(--phone-message-text-size, 1rem);
-    line-height: 1.36;
-    min-width: 0;
   }
 
   .outgoing-messages__status {

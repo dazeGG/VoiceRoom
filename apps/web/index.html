@@ -8,9 +8,40 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="manifest" href="/manifest.json">
     <title>VoiceRoom</title>
+    <style>
+      body {
+        margin: 0;
+      }
+      .boot-splash {
+        display: grid;
+        place-items: center;
+        min-height: 100dvh;
+        background: var(--splash-bg, oklch(15.5% 0.005 260));
+      }
+
+      .boot-splash__mark {
+        width: 40px;
+        height: 40px;
+        border-radius: 12px;
+        background: var(--splash-surface, oklch(24% 0.006 260));
+        animation: boot-splash-pulse 1.2s ease-in-out infinite;
+      }
+
+      @keyframes boot-splash-pulse {
+        50% {
+          opacity: 0.45;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .boot-splash__mark {
+          animation: none;
+        }
+      }
+    </style>
   </head>
   <body>
-    <!-- Shown from the first paint until the app mounts over it; its styles come with the page's stylesheet. -->
+    <!-- Shown from the first paint until the app mounts over it. -->
     <div id="app"><div class="boot-splash" role="status" aria-label="VoiceRoom"><span class="boot-splash__mark"></span></div></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

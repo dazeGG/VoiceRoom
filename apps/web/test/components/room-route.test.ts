@@ -35,8 +35,8 @@ vi.mock('@voiceroom/call/engine/main', () => engine);
 // The lobby is a chunk the route loads on demand; compiling it here keeps that
 // one-off cost out of the wait for the lobby to render.
 beforeAll(async () => {
-  await import('../../src/features/home/LobbyPage.vue');
-});
+  await Promise.all([import('../../src/features/home/LobbyPage.vue'), import('../../src/features/room/RoomPage.vue')]);
+}, 30_000);
 
 test.each([false, true])('the desktop call bridge follows join and leave (signed in: %s)', async (signedIn) => {
   installFakeWebSocket();
@@ -128,8 +128,8 @@ test('returning to the tab preserves the mounted room after choosing to continue
     const { container, pinia } = await renderWithApp(RoomRoute, { props: { roomId: 'room-1' }, route: '/r/room-1' });
     const continueButton = await screen.findByRole('button', { name: 'Продолжить в браузере' });
     await fireEvent.click(continueButton);
-    const room = defined(container.querySelector('.room-embedded-shell'), 'mounted room');
     await vi.waitFor(() => expect(engine.mountRoomClient).toHaveBeenCalledOnce());
+    const room = defined(container.querySelector('.room-embedded-shell'), 'mounted room');
     const session = useSessionStore(pinia);
     expect(session.user?.id).toBe(user.id);
     const sessionCheck = Promise.withResolvers<void>();

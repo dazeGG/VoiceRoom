@@ -10,8 +10,8 @@ import type { Attachment as MessageAttachment } from '@voiceroom/shared/contract
 
 /** Within this many pixels of the end the reader counts as being at the newest message. */
 const PINNED_THRESHOLD_PX = 48;
-/** Scrolled this close to the top, the older page is asked for. */
-const LOAD_OLDER_THRESHOLD_PX = 32;
+/** The older page is asked for this many screens before the top, so it is there when the reader is. */
+const LOAD_OLDER_SCREENS = 1.5;
 const SETTLE_FRAMES = 4;
 const HIGHLIGHT_MS = 1600;
 
@@ -57,7 +57,7 @@ export function useChatScroll() {
     const element = scrollElement;
     if (!element) return;
     pinned = element.scrollHeight - element.scrollTop - element.clientHeight <= PINNED_THRESHOLD_PX;
-    if (element.scrollTop <= LOAD_OLDER_THRESHOLD_PX) loadOlder(element);
+    if (element.scrollTop <= element.clientHeight * LOAD_OLDER_SCREENS) loadOlder(element);
   };
 
   const toBottom = (): void => {

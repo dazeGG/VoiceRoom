@@ -1,23 +1,21 @@
 // Messages on their way out (shared/chat/OutgoingMessages.vue).
-//
-// Svelte class -> BEM class
-//   .outgoing-messages                         -> .outgoing-messages
-//   .outgoing-message                          -> .outgoing-messages__item
-//   .outgoing-message.is-failed                -> .outgoing-messages__item--failed
-//   .outgoing-message__bubble                  -> .outgoing-messages__bubble
-//   .outgoing-message__text                    -> .outgoing-messages__text
-//   .outgoing-message__meta                    -> .outgoing-messages__meta
-//   .outgoing-message__status                  -> .outgoing-messages__status
+
+@use 'pkg:@voiceroom/ui-kit/styles/mixins' as *;
 
 // Lined up with the text of the messages above: the chat's 32px avatar
-// column and its 10px gap (.chat-msg in the room chat panel).
+// column and its 8px gap. A row is drawn as the sent one will be
+// (OutgoingBubble.vue), so nothing moves when the server's copy takes its place.
 .outgoing-messages {
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
   margin: 0;
   padding: 0 0 0 var(--space-40);
   list-style: none;
+}
+
+// Going on from an own run: without the chat's gap between runs.
+.outgoing-messages--continues {
+  margin-top: calc(-1 * var(--space-16));
 }
 
 .outgoing-messages__item {
@@ -27,39 +25,47 @@
   gap: var(--space-2);
 }
 
-.outgoing-messages__bubble {
-  max-width: 100%;
-  opacity: 0.5;
+.outgoing-messages__item--failed + .outgoing-messages__item {
+  margin-top: var(--space-8);
 }
 
-.outgoing-messages__item--failed .outgoing-messages__bubble {
+// The day line and the header of a new run stand where the sent run has them.
+.outgoing-messages__run {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: var(--space-16);
+}
+
+// A desktop header starts in the avatar column; what stays under it keeps to the text.
+.outgoing-messages:not(.outgoing-messages--phone) > .outgoing-messages__item--opens-run {
+  margin-inline-start: calc(-1 * var(--space-40));
+
+  > .outgoing-messages__status {
+    padding-inline-start: var(--space-40);
+  }
+}
+
+.outgoing-messages__message {
+  align-self: stretch;
+  min-width: 0;
+  opacity: 0.5;
+
+  .message-bubble::before {
+    content: none;
+  }
+}
+
+.outgoing-messages__item--failed .outgoing-messages__message {
   opacity: 0.85;
 }
 
-// Set like a sent message's text (.message-bubble).
-.outgoing-messages__text {
+.outgoing-messages__content {
+  min-width: 0;
+}
+
+.outgoing-messages__count {
   margin: 0;
-  color: var(--vr-text);
-  font-size: 0.875rem;
-  line-height: 1.45;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-// A direct chat's state follows the last word.
-.outgoing-messages__item--marked .outgoing-messages__bubble {
-  > .outgoing-messages__text:not(:has(+ .outgoing-messages__meta)),
-  > .outgoing-messages__meta {
-    display: inline;
-  }
-
-  .message-bubble__state {
-    color: inherit;
-  }
-}
-
-.outgoing-messages__meta {
-  margin: var(--space-4) 0 0;
   color: var(--vr-text-muted);
   font-size: 13px;
 }
@@ -86,4 +92,8 @@
 
 .outgoing-messages__item--failed .outgoing-messages__status {
   color: var(--vr-danger);
+}
+
+.outgoing-messages__announcement {
+  @include visually-hidden;
 }

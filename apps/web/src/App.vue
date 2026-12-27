@@ -25,12 +25,15 @@ import { bindDesktopSystem } from '@/platform/desktop-system';
 import { isMobileRoute } from '@/platform/mobile-routes';
 import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { useMyHatsSync } from '@/entities/hats/use-my-hats-sync';
+import PageLoadFailed from '@/shared/components/PageLoadFailed.vue';
 import { useCallActivityStore } from '@/shared/call-activity.store';
 import { installEmojiCopy } from '@/shared/chat/emoji-copy';
 import { THEME_UPDATE_KEY } from '@/shared/theme/theme-update';
 import EmojiText from '@/shared/chat/EmojiText.vue';
 import { useThemeStore } from '@/shared/theme/theme.store';
 import { LEGACY_APP_HOME } from '@/shared/app-home';
+
+defineProps<{ initialRouteFailed?: boolean }>();
 
 const route = useRoute();
 const router = useRouter();
@@ -186,7 +189,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main v-if="!boundaryReady" class="device-boundary" :aria-label="t('Проверка устройства')" aria-busy="true">
+  <PageLoadFailed v-if="initialRouteFailed" />
+  <main v-else-if="!boundaryReady" class="device-boundary" :aria-label="t('Проверка устройства')" aria-busy="true">
     <section class="device-boundary__card">
       <p class="device-boundary__text">{{ t('Проверяем устройство') }}</p>
       <h1 class="device-boundary__title">{{ t('VoiceRoom запускается') }}</h1>

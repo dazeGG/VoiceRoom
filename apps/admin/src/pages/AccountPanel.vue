@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { OverlayPresence } from '@voiceroom/ui-kit/components';
 import { computed } from 'vue';
 import { ArrowUpRight, PhoneCall, X } from '@lucide/vue';
 import type { AccountDetail, BlockDuration, LiveRoom, RoomCall } from '@voiceroom/shared/contracts/admin';
@@ -298,15 +299,19 @@ function describeCall(call: RoomCall) {
         </template>
       </div>
 
-      <AccountBlockDialog v-if="dialog === 'block'" :name="name" :on-confirm="confirmBlock" @close="closeDialog" />
-      <AccountSignOutDialog
-        v-if="dialog === 'sign-out'"
-        :name="name"
-        :busy="busy"
-        :error="actionError"
-        @close="closeDialog"
-        @confirm="runInline(() => signOutAccount(userId), 'Не удалось завершить сеансы')"
-      />
+      <OverlayPresence :show="dialog === 'block'">
+        <AccountBlockDialog v-if="dialog === 'block'" :name="name" :on-confirm="confirmBlock" @close="closeDialog" />
+      </OverlayPresence>
+      <OverlayPresence :show="dialog === 'sign-out'">
+        <AccountSignOutDialog
+          v-if="dialog === 'sign-out'"
+          :name="name"
+          :busy="busy"
+          :error="actionError"
+          @close="closeDialog"
+          @confirm="runInline(() => signOutAccount(userId), 'Не удалось завершить сеансы')"
+        />
+      </OverlayPresence>
     </template>
   </aside>
 </template>

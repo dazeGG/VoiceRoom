@@ -66,8 +66,13 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .photo-viewer__image {
-    transition: transform 160ms var(--ease-out);
+  .photo-viewer__image--settling,
+  .photo-viewer__image--closing {
+    transition: transform 180ms var(--ease-out);
+  }
+
+  .photo-viewer__image--closing {
+    transform: translateY(100dvh);
   }
 }
 

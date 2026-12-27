@@ -77,6 +77,15 @@
   border: 0;
   background: color-mix(in oklch, var(--vr-bg), var(--vr-text) 10%);
   overflow: hidden;
+
+  // A picture has no width of its own until it loads. This holds the place, so
+  // the messages around it stay where they are.
+  &::before {
+    display: block;
+    width: var(--attachment-width, 0);
+    height: 0;
+    content: '';
+  }
 }
 
 .attachment-mosaic__image {
