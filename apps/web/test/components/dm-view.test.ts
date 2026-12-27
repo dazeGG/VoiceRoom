@@ -213,6 +213,10 @@ test('the outbox counts attachments without the sending capability', async () =>
   lobby.outboxFor(ada.id).items = [
     {
       localId: 'm1',
+      attachments: [],
+      createdAt: 1_000,
+      seen: new Set(),
+      since: 0,
       state: 'failed',
       error: 'Ошибка',
       payload: { text: '', attachmentIds: ['att-1'], replyTo: undefined }
@@ -657,7 +661,7 @@ test('a sent message empties the field at once, shows dimmed, and a failed one w
   await userEvent.click(composer());
   await userEvent.keyboard('привет{Enter}');
   expect(composer().textContent).toBe('');
-  expect(screen.getByText('привет', { selector: '.outgoing-messages__text' })).toBeTruthy();
+  expect(screen.getByText('привет', { selector: '.outgoing-messages__content *' })).toBeTruthy();
   const failed = await screen.findByRole('alert');
   expect(failed.textContent).toMatch(/Не отправлено/);
   for (const action of ['Повторить', 'Удалить']) {

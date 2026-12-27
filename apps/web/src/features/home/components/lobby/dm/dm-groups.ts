@@ -38,6 +38,11 @@ export function buildDmDays(messages: readonly DirectMessage[], selfId: string, 
   return result;
 }
 
+/** Whether an own message written at `at` goes on in the run of `last`, the newest one shown. */
+export function continuesOwnRun(last: DirectMessage | undefined, selfId: string, at: number): boolean {
+  return Boolean(last && last.senderId === selfId && !last.call && isSameDay(last.createdAt, at));
+}
+
 /** Invitations and calls are cards of their own: no menu, no reply. */
 export function isOrdinaryMessage(message: DirectMessage): boolean {
   return !message.invite && !message.call;

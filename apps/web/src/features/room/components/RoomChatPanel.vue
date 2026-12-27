@@ -35,7 +35,12 @@ import { applyRoomDeleted, applyRoomNotFound, applyRoomUpdated } from '@voiceroo
 import { getParticipantById } from '@voiceroom/call/engine/room/participants';
 import { state as roomState } from '@voiceroom/call/engine/core/room-runtime.store';
 import { mentionProfilePerson, participantProfilePerson, roomMessageProfilePerson } from '../profile-card-adapter';
-import { buildChatDays, type ChatDay, type ChatGroup } from '../room-chat-view';
+import { buildChatDays, continuesOwnRun, type ChatDay, type ChatGroup } from '../room-chat-view';
+import type { OutgoingContext, ShownMessage } from '@/shared/chat/outbox';
+import OutgoingBubble from '@/shared/chat/OutgoingBubble.vue';
+import RoomRunFrame from './RoomRunFrame.vue';
+import { formatChatDayLabel, isSameDay } from '@/shared/utils/chat-date';
+import { isReservedPeerId } from '@voiceroom/shared/validation';
 import { MAX_ROOM_MESSAGE_LENGTH } from '@voiceroom/shared/room-message-content';
 import { usePortraitCallLayout } from '../mobile-call-layout';
 import { useRoomSocial } from '../social';
@@ -309,6 +314,56 @@ function pickReaction(emoji: string): void {
   void reactions.toggle(messageId, emoji);
 }
 
+// Messages on their way stand where their copies will: under the own run they
+// go on with, or with the day line and the header of the run they start.
+const outgoingContinues = computed(() => {
+  const next = outbox.items[0];
+  const last = timeline.messages.at(-1);
+  if (!next || !last || !isOwnMessage(last)) return false;
+  // The server files a message under the live peer that proves itself, else under the account's own id.
+  const sameWriter = props.sessionToken ? last.peerId === props.peerId : isReservedPeerId(last.peerId);
+  return sameWriter && continuesOwnRun(last, next.createdAt);
+});
+/** The label of the day a message on its way opens; '' on a day the chat already has. */
+const outgoingDay = computed(() => {
+  const next = outbox.items[0];
+  const last = timeline.messages.at(-1);
+  if (!next || (last && isSameDay(last.createdAt, next.createdAt))) return '';
+  return formatChatDayLabel(next.createdAt);
+});
+/** The header of a run a message on its way starts, as the server will describe its author. */
+const outgoingGroup = computed<ChatGroup | undefined>(() => {
+  const next = outbox.items[0];
+  if (!next) return undefined;
+  const user = sessionStore.user;
+  const source: ChatMessage = timeline.messages.findLast(isOwnMessage) ?? {
+    id: next.localId,
+    authorUserId: user?.id ?? null,
+    avatarAccent: user?.avatarAccent ?? null,
+    avatarColorKey: user?.avatarColorKey ?? '',
+    avatarUrl: user?.avatarUrl ?? null,
+    createdAt: next.createdAt,
+    editedAt: null,
+    expiresAt: Number.MAX_SAFE_INTEGER,
+    name: props.resolveDisplayName(),
+    peerId: props.peerId,
+    roomId: props.roomId,
+    text: ''
+  };
+  return buildChatDays([{ ...source, createdAt: next.createdAt }], () => true)[0]?.groups[0];
+});
+const ownShown = computed<ShownMessage[]>(() =>
+  outbox.items.length
+    ? timeline.messages.filter(isOwnMessage).map(({ id, createdAt, text, replyTo, attachments }) => ({
+        id,
+        createdAt,
+        text,
+        replyTo: replyTo?.messageId,
+        attachments
+      }))
+    : []
+);
+
 // The context menu acts on the message it was opened on.
 const menuMessage = computed(() => menu.opened?.message ?? null);
 const menuImage = computed(() => menu.opened?.image ?? null);
@@ -421,13 +476,36 @@ const canReport = computed(() =>
           {{ t('Пока пусто. Напишите первое сообщение.') }}
         </p>
         <OutgoingMessages
+          :class="{
+            'room-chat-panel__outgoing--run': days.length && !outgoingContinues && !outgoingDay
+          }"
           :items="outbox.items"
-          :text-of="(outgoing: OutgoingRoomMessage) => outgoing.text"
-          :attachments-of="(outgoing: OutgoingRoomMessage) => outgoing.attachmentIds?.length ?? 0"
+          :messages="ownShown"
+          :continues="outgoingContinues"
           :phone="phone"
           @retry="(localId: string) => outbox.retry(localId)"
           @discard="(localId: string) => outbox.discard(localId)"
-        />
+        >
+          <template #run="{ row }">
+            <Separator
+              v-if="outgoingDay"
+              class="room-chat-panel__day-divider"
+              data-vr-part="chat-day"
+              :aria-label="outgoingDay"
+            >
+              <span class="room-chat-panel__day-label">{{ outgoingDay }}</span>
+            </Separator>
+            <RoomRunFrame
+              v-if="!phone && outgoingGroup"
+              :group="outgoingGroup"
+              :can-open-profile="canOpenProfile(outgoingGroup)"
+              @open-profile="(event: MouseEvent) => outgoingGroup && openUserProfile(outgoingGroup, event)"
+            >
+              <OutgoingBubble v-bind="row" />
+            </RoomRunFrame>
+            <OutgoingBubble v-else v-bind="row" />
+          </template>
+        </OutgoingMessages>
       </TabsPanel>
 
       <p v-if="timeline.error" class="room-chat-panel__error">{{ timeline.error }}</p>
@@ -440,7 +518,7 @@ const canReport = computed(() =>
         :media="media"
         :typing-label="typingLabel"
         :on-edit-last="() => menu.editLast(chat.lastOwnMessage())"
-        @send="(message: OutgoingRoomMessage) => chat.send(message)"
+        @send="(message: OutgoingRoomMessage, context: OutgoingContext) => chat.send(message, context)"
         @jump="chat.jumpTo"
         @toast="toast"
       />

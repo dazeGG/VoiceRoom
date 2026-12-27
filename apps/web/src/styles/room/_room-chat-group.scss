@@ -159,7 +159,8 @@ button.room-chat-group__author {
 
 // The message body stacks its parts, so reactions land under the text on the
 // left instead of beside it.
-.room-chat-group .message-bubble__body {
+.room-chat-group .message-bubble__body,
+.outgoing-messages__message--room .message-bubble__body {
   display: grid;
   min-width: 0;
   flex: 1;
@@ -167,7 +168,7 @@ button.room-chat-group__author {
   justify-items: start;
 }
 
-:where(.room-chat-group .message-bubble__body) > * {
+:where(.room-chat-group .message-bubble__body, .outgoing-messages__message--room .message-bubble__body) > * {
   max-width: 100%;
 }
 

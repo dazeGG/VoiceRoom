@@ -11,8 +11,10 @@ const props = withDefaults(
   defineProps<{
     attachments?: Attachment[];
     onOpen?: ((attachmentId: string) => void) | undefined;
+    /** Shown only: nothing in it takes a click or the focus. */
+    inert?: boolean | undefined;
   }>(),
-  { attachments: () => [], onOpen: undefined }
+  { attachments: () => [], onOpen: undefined, inert: false }
 );
 
 const selected = ref(-1);
@@ -36,6 +38,7 @@ function open(attachmentId: string): void {
   <div
     v-if="attachments.length"
     class="attachment-mosaic"
+    :inert="inert || undefined"
     :class="{
       'attachment-mosaic--single': attachments.length === 1,
       'attachment-mosaic--three': attachments.length === 3

@@ -88,4 +88,9 @@
   padding: var(--space-12);
   overflow-x: hidden;
   overscroll-behavior: contain;
+
+  // Runs stand 16px apart inside a day: a run on its way below it does too.
+  > .room-chat-panel__outgoing--run {
+    margin-top: var(--space-8);
+  }
 }

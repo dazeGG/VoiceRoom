@@ -21,7 +21,7 @@ import { useSessionStore } from '@/features/auth/session.store';
 import { createTrailingTask } from '@/shared/utils/trailing-task';
 import { useNotificationPreferencesStore } from '@/shared/notifications/preferences.store';
 import { useChatScroll } from '@/shared/chat/use-chat-scroll';
-import { Outbox } from '@/shared/chat/outbox';
+import { Outbox, type OutgoingContext } from '@/shared/chat/outbox';
 import { createReactionStore } from '@/shared/chat/reaction-store';
 import { createReadReconciliation } from '@/shared/chat/read-reconciliation';
 import { createTypingTracker, formatTypingLabel, typingActivityOf } from '@/shared/chat/typing';
@@ -205,8 +205,8 @@ export function useRoomChatSession(host: RoomChatHost) {
     return endReadSession;
   }
 
-  function send(outgoing: OutgoingRoomMessage): void {
-    outbox.enqueue(outgoing);
+  function send(outgoing: OutgoingRoomMessage, context: OutgoingContext = {}): void {
+    outbox.enqueue(outgoing, { ...context, before: timeline.messages });
     if (host.visible()) void scroll.settle();
   }
 

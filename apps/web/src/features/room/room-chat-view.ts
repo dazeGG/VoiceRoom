@@ -34,6 +34,14 @@ export interface ChatDay {
   groups: ChatGroup[];
 }
 
+/**
+ * Whether an own message written at `at` goes on in the run of `last`, the
+ * newest message shown, when that one is the reader's own.
+ */
+export function continuesOwnRun(last: ChatMessage, at: number): boolean {
+  return isSameDay(last.createdAt, at) && at - last.createdAt < BURST_GAP_MS;
+}
+
 export function buildChatDays(items: ChatMessage[], isOwn: (message: ChatMessage) => boolean): ChatDay[] {
   const result: ChatDay[] = [];
   for (const message of items) {

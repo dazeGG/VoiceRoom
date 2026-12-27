@@ -25,7 +25,9 @@ import { createVoiceThread, VOICE_THREAD } from '@/shared/chat/voice-thread';
 import PhotoViewer, { type PhotoViewerItem } from '@/shared/chat/PhotoViewer.vue';
 import ReactionSheet from '@/shared/chat/ReactionSheet.vue';
 import { MessageMenuState } from '@/shared/chat/message-menu-state';
+import OutgoingBubble from '@/shared/chat/OutgoingBubble.vue';
 import OutgoingMessages from '@/shared/chat/OutgoingMessages.vue';
+import type { ShownMessage } from '@/shared/chat/outbox';
 import { createReactionStore } from '@/shared/chat/reaction-store';
 import ReportMessageDialog from '@/shared/chat/ReportMessageDialog.vue';
 import { formatTypingLabel } from '@/shared/chat/typing';
@@ -34,18 +36,18 @@ import { copyMessageImage, copyMessageText, useChatScroll } from '@/shared/chat/
 import StructuredMessageContent from '@/shared/chat/StructuredMessageContent.vue';
 import type { ProfileCardPerson } from '@/shared/components/profile-card';
 import type { PresenceStatus } from '@/shared/presence';
-import { formatChatDayLabel } from '@/shared/utils/chat-date';
+import { formatChatDayLabel, isSameDay } from '@/shared/utils/chat-date';
 import { clockTime } from '@/shared/utils/date-format';
 import { displayNameOf } from '@/shared/utils/display-name';
 import { useLobby } from '../../../model/lobby-context';
-import type { OutgoingDirectMessage } from '../../../model/lobby.store';
 import { usePendingDeletesStore } from '../../../model/pending-deletes.store';
 import { useThreadPlace } from '../../../model/use-thread-place';
 import { useToastsStore } from '../../../model/toasts.store';
 import DmComposer from './DmComposer.vue';
 import DmCallEvent from './DmCallEvent.vue';
 import DmMessageGroup from './DmMessageGroup.vue';
-import { buildDmDays, isOrdinaryMessage, stateOf, type DmDay } from './dm-groups';
+import DmRunFrame from './DmRunFrame.vue';
+import { buildDmDays, continuesOwnRun, isOrdinaryMessage, stateOf, type DmDay } from './dm-groups';
 import DmContactNotice from './DmContactNotice.vue';
 import BlockContactDialog from '../BlockContactDialog.vue';
 
@@ -442,6 +444,36 @@ async function saveEdit(text: string): Promise<void> {
   }
 }
 
+// Messages on their way stand where their copies will: under the own run they
+// go on with, or with the day line and the header of the run they start.
+const outgoingContinues = computed(() => {
+  const next = outbox.items[0];
+  return Boolean(
+    next && !lobby.thread.hasMoreAfter && continuesOwnRun(messages.value.at(-1), selfId.value, next.createdAt)
+  );
+});
+/** The label of the day a message on its way opens; '' on a day the thread already has. */
+const outgoingDay = computed(() => {
+  const next = outbox.items[0];
+  const last = messages.value.at(-1);
+  if (!next || lobby.thread.hasMoreAfter || (last && isSameDay(last.createdAt, next.createdAt))) return '';
+  return formatChatDayLabel(next.createdAt);
+});
+/** The own messages, to tell which of those on their way are already here. */
+const ownShown = computed<ShownMessage[]>(() =>
+  outbox.items.length
+    ? lobby.thread.messages
+        .filter((message) => message.senderId === selfId.value)
+        .map(({ id, createdAt, body, replyTo, attachments }) => ({
+          id,
+          createdAt,
+          text: body,
+          replyTo: replyTo?.messageId,
+          attachments
+        }))
+    : []
+);
+
 /** A desktop edits in place, in the message's own row. */
 async function saveGroupEdit(messageId: string, text: string): Promise<void> {
   await lobby.editMessage(messageId, text);
@@ -608,13 +640,32 @@ function onMenuImage(action: (image: NonNullable<typeof menuImage.value>) => voi
         </section>
         <OutgoingMessages
           :items="outbox.items"
-          :text-of="(outgoing: OutgoingDirectMessage) => outgoing.text"
-          :attachments-of="(outgoing: OutgoingDirectMessage) => outgoing.attachmentIds.length"
+          :messages="ownShown"
+          :continues="outgoingContinues"
           states
           :phone="portrait"
           @retry="(localId: string) => outbox.retry(localId)"
           @discard="(localId: string) => outbox.discard(localId)"
-        />
+        >
+          <template #run="{ row }">
+            <div v-if="outgoingDay" class="dm-conversation__day-divider" data-vr-part="chat-day">
+              <span class="dm-conversation__day-label">{{ outgoingDay }}</span>
+            </div>
+            <OutgoingBubble v-if="portrait" v-bind="row" />
+            <DmRunFrame
+              v-else
+              from-me
+              :peer-id="peerId"
+              :peer="peer"
+              :self="self"
+              :official="official"
+              :created-at="row.createdAt"
+              @open-profile="(event: MouseEvent) => openProfile(event, true)"
+            >
+              <OutgoingBubble v-bind="row" />
+            </DmRunFrame>
+          </template>
+        </OutgoingMessages>
       </div>
     </div>
     <div v-if="lobby.thread.hasMoreAfter || place.away.value" class="dm-conversation__newest">
