@@ -4,6 +4,7 @@
 // and show the update notice, and /service-worker.js for web push. Assets go
 // to /_app/immutable/ through build.assetsDir in vite.config.ts.
 
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { build, type Plugin } from 'vite';
 import { cspMetaPlugin as createCspMetaPlugin } from '../../../scripts/build/csp-meta.ts';
@@ -87,6 +88,12 @@ export function versionFile(version: string): string {
 /** The build id: SvelteKit's default, the build time. vite.config.ts computes it once for the bundle and the file. */
 export function buildVersion(): string {
   return Date.now().toString();
+}
+
+/** The released version, for people: the one of apps/web/package.json. */
+export function releaseVersion(): string {
+  const manifest: unknown = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  return typeof manifest === 'object' && manifest !== null && 'version' in manifest ? String(manifest.version) : '';
 }
 
 export function versionFilePlugin(version = buildVersion()): Plugin {

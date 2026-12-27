@@ -402,7 +402,9 @@ export const NotificationMessageBrief = Type.Object({
   body: Type.String(),
   createdAt: Type.Number(),
   /** App-generated invitation copy is rendered locally instead of translating its stored body. */
-  invite: Type.Optional(DirectMessageInvite)
+  invite: Type.Optional(DirectMessageInvite),
+  /** A voice message without text. */
+  voice: Type.Optional(Type.Literal(true))
 });
 export type NotificationMessageBrief = Static<typeof NotificationMessageBrief>;
 
@@ -565,6 +567,11 @@ export const ServerEventFrames = {
     Type.Object({ messageId: Type.String(), peerUserId: Type.Optional(Type.String()) })
   ),
   'dm.read': Frame('dm.read', Type.Object({ userId: Type.String() })),
+  /** A voice message was listened to by the person it was sent to; `peerId` is the other person of the chat. */
+  'dm.voice.listened': Frame(
+    'dm.voice.listened',
+    Type.Object({ peerId: Type.String(), messageId: Type.String(), attachmentId: Type.String() })
+  ),
   'dm.typing': Frame('dm.typing', Type.Object({ userId: Type.String(), activity: TypingActivity })),
 
   // Notifications the web may show outside the conversation they are about

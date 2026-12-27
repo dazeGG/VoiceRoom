@@ -27,6 +27,8 @@ export function createRateLimits(config: ApiConfig) {
     dm: limiter(config.DM_RATE_LIMIT, config.DM_RATE_WINDOW_MS),
     friendRequests: limiter(config.FRIEND_REQUEST_RATE_LIMIT, config.FRIEND_REQUEST_RATE_WINDOW_MS),
     friendSearch: limiter(config.FRIEND_SEARCH_RATE_LIMIT, config.FRIEND_SEARCH_RATE_WINDOW_MS),
+    // As often as the friend search, counted apart from it.
+    dmSearch: limiter(config.FRIEND_SEARCH_RATE_LIMIT, config.FRIEND_SEARCH_RATE_WINDOW_MS),
     avatarUploads: limiter(config.AVATAR_UPLOAD_RATE_LIMIT, config.AVATAR_UPLOAD_RATE_WINDOW_MS),
     pushSubscriptions: limiter(config.PUSH_SUBSCRIPTION_RATE_LIMIT, config.PUSH_SUBSCRIPTION_RATE_WINDOW_MS),
     clientLogs: limiter(config.CLIENT_LOG_RATE_LIMIT, config.CLIENT_LOG_RATE_WINDOW_MS),

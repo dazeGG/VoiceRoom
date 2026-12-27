@@ -88,6 +88,7 @@ function drop(event: DragEvent): void {
       hidden
       :aria-label="inputLabel"
       :accept="accept"
+      :capture="capture"
       :multiple="multiple"
       :disabled="disabled"
       @change="pick"

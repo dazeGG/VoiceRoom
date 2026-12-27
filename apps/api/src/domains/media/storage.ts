@@ -201,9 +201,11 @@ function createMediaStorage({ rootDir }: { rootDir: string }) {
     return Object.freeze({ key: received.key, bytes: received.bytes });
   }
 
+  /** `bytes` is the whole object's size; `range` limits only what the stream reads. */
   async function openRead(
     attachmentId: unknown,
-    variant: unknown
+    variant: unknown,
+    range?: Readonly<{ start: number; end: number }>
   ): Promise<Readonly<{ key: string; bytes: number; stream: Readable }>> {
     const directory = await existingAttachmentDirectory(attachmentId);
     if (!directory) throw new MediaError('ENOENT', 'Media object does not exist');
@@ -215,7 +217,7 @@ function createMediaStorage({ rootDir }: { rootDir: string }) {
       return Object.freeze({
         key: createStorageKey(attachmentId, variant),
         bytes: stat.size,
-        stream: handle.createReadStream({ autoClose: true })
+        stream: handle.createReadStream({ autoClose: true, ...range })
       });
     } catch (error) {
       await handle.close().catch(() => {});

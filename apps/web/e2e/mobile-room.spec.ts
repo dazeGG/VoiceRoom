@@ -102,10 +102,11 @@ test('a guest on a phone joins a room, chats, and stays on the room page after l
 
     await test.step('guest chats from the phone', async () => {
       await guest.getByRole('button', { name: 'Чат', exact: true }).click();
-      const composer = guest.getByPlaceholder('Написать в комнату…');
+      const composer = guest.getByRole('textbox', { name: 'Сообщение в комнату' });
       await expect(composer).toBeVisible({ timeout: 20_000 });
       await composer.fill('привет с телефона');
-      await composer.press('Enter');
+      // Enter breaks the line on a touch keyboard.
+      await guest.getByRole('button', { name: 'Отправить', exact: true }).click();
       await expect(guest.getByText('привет с телефона').last()).toBeVisible({ timeout: 15_000 });
       // Paged history is account-only and answered a guest with 401 «Room is not
       // available», which the panel rendered as a chat error.

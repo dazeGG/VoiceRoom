@@ -31,7 +31,7 @@ function greeting(view: FrameSnapshot): string {
     view.layout === 'strip'
       ? `Узкая полоса с козой над участниками, потому что ${stripReason(view)}`
       : 'Большое поздравление с козой вместо плиток: камер и показа экрана нет';
-  return `${shape}. Местная полночь наступила; через 7 секунд свернётся в плашку.`;
+  return `${shape}. Местная полночь наступила; висит, пока его не закроют крестиком, но не дольше 10 минут.`;
 }
 
 function banner(view: FrameSnapshot): string {

@@ -1,0 +1,60 @@
+.phone-settings {
+  display: grid;
+  gap: var(--space-16);
+  padding-inline: var(--space-12);
+}
+
+.phone-settings .phone-settings {
+  padding-inline: 0;
+}
+
+.phone-settings__login-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-16);
+}
+
+// The cards have no padding of their own: their rows do.
+.phone-sub__body :is(.settings__notification-empty, .settings__gate-hint) {
+  padding-inline: var(--space-16);
+}
+
+.phone-settings__note {
+  margin: 0;
+  color: var(--vr-text-2);
+  font-size: 0.8125rem;
+}
+
+.phone-settings__preview {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-6);
+  padding: var(--space-12);
+  border-radius: var(--radius-16);
+  background: var(--vr-surface-2);
+  font-size: var(--phone-message-text-size, 1rem);
+  line-height: 1.36;
+  overflow-wrap: anywhere;
+
+  p {
+    max-width: 85%;
+    margin: 0;
+    padding: var(--space-6) var(--space-12);
+    border-radius: var(--radius-20) var(--radius-20) var(--radius-20) var(--radius-6);
+    background: var(--vr-surface-3);
+  }
+
+  p:last-child {
+    justify-self: end;
+    border-radius: var(--radius-20) var(--radius-20) var(--radius-6) var(--radius-20);
+    background: color-mix(in oklab, var(--vr-accent) 14%, var(--vr-surface-3));
+  }
+}
+
+.phone-settings__appearance {
+  display: grid;
+  gap: var(--space-16);
+  min-width: 0;
+}

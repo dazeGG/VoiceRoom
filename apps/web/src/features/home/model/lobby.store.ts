@@ -44,6 +44,8 @@ import { useNotificationPreferencesStore } from '@/shared/notifications/preferen
 import { startSystemPresenceIdleTracking } from '@/shared/presence-idle';
 import { useDmThread } from './use-dm-thread';
 import { Outbox } from '@/shared/chat/outbox';
+import { discardVoiceNote } from '@/shared/chat/voice-note-store';
+import { useVoiceStore } from '@/shared/chat/voice.store';
 import { useFriendPresence } from './use-friend-presence';
 import { useConversations } from './use-conversations';
 import { BrowserNotificationRouting } from './browser-notification-routing';
@@ -291,7 +293,12 @@ export const useLobbyStore = defineStore('lobby', () => {
     void refreshRequests().catch(() => {});
   }
 
-  async function openDm(userId: string): Promise<void> {
+  const openDm = (userId: string): Promise<void> => openThread(userId);
+
+  /** Opens the thread with the history around one of its messages. */
+  const openDmAt = (peerId: string, messageId: string): Promise<void> => openThread(peerId, messageId);
+
+  async function openThread(userId: string, messageId?: string): Promise<void> {
     setManualUnread(userId, false);
     onBrowse(userId);
     mode.value = 'friends';
@@ -301,7 +308,7 @@ export const useLobbyStore = defineStore('lobby', () => {
     const friend = findFriend(userId);
     if (friend) friend.unreadCount = 0;
     const peer = conversations.entries.value.find((entry) => entry.peer.id === userId)?.peer;
-    await thread.open(userId, friend?.user ?? peer ?? null);
+    await thread.open(userId, friend?.user ?? peer ?? null, messageId);
   }
 
   async function markConversationRead(userId: string): Promise<void> {
@@ -356,8 +363,12 @@ export const useLobbyStore = defineStore('lobby', () => {
           onSent: (message) => {
             if (outboxes.get(peerId) !== created) return;
             if (selectedFriendId.value === peerId) {
-              thread.append(message);
-              void thread.noteRealtimeRendered(peerId, message);
+              // A reply sent from an old part of the thread returns it to the newest messages.
+              if (thread.hasMoreAfter) void thread.showLatest();
+              else {
+                thread.append(message);
+                void thread.noteRealtimeRendered(peerId, message);
+              }
             }
             bumpLastMessage(peerId, message);
             void conversations.refresh();
@@ -508,6 +519,7 @@ export const useLobbyStore = defineStore('lobby', () => {
     const outbox = outboxes.get(userId);
     if (outbox) outbox.items = [];
     outboxes.delete(userId);
+    discardVoiceNote(selfId, userId);
     dmTyping.clear(userId);
     useFriendCallStore().clearPeerMisses(userId);
     dropConversation(userId);
@@ -633,7 +645,9 @@ export const useLobbyStore = defineStore('lobby', () => {
           if (message.senderId !== selfId) {
             void thread.noteRealtimeRendered(peerId, message);
           }
-        } else if (message.senderId !== selfId) {
+        }
+        // A thread opened at an old message does not show the new one.
+        if ((!isOpenThread || thread.hasMoreAfter) && message.senderId !== selfId) {
           // Invites already announced themselves with the ring cue.
           if (
             !message.invite &&
@@ -652,6 +666,10 @@ export const useLobbyStore = defineStore('lobby', () => {
           const now = Date.now();
           thread.markSentRead((message) => message.senderId === selfId, now);
         }
+        break;
+      }
+      case 'dm.voice.listened': {
+        useVoiceStore().noteListened(event.payload.attachmentId);
         break;
       }
       case 'dm.message.deleted': {
@@ -710,6 +728,7 @@ export const useLobbyStore = defineStore('lobby', () => {
     setManualUnread,
     conversationsLoaded: conversations.loaded,
     conversationsFailed: conversations.failed,
+    refreshConversations: conversations.refresh,
     markConversationRead,
     isFriendOnline,
     dmTyping,
@@ -722,6 +741,7 @@ export const useLobbyStore = defineStore('lobby', () => {
     showHome,
     showPeople,
     openDm,
+    openDmAt,
     loadOlderThread,
     toggleProfile,
     closeProfile,

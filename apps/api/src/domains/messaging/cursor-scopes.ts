@@ -21,3 +21,14 @@ export const dmCursorScopes = (userId: string, peerId: string) => {
     read: { purpose: 'dm-read', context }
   };
 };
+
+// A search cursor belongs to the account, the conversation filter and the term.
+export const dmSearchCursorScope = (userId: string, peerId: string | null, term: string): CursorScope => ({
+  purpose: 'dm-search',
+  context: `search:${userId}:${peerId ?? '*'}:${term.toLowerCase()}`
+});
+
+export const dmMediaCursorScope = (userId: string, peerId: string): CursorScope => ({
+  purpose: 'dm-media',
+  context: `dm:${canonicalParticipants(userId, peerId).join(':')}`
+});

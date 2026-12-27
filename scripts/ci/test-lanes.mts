@@ -140,10 +140,10 @@ const browserOwners = [
     groups: ['voice-new-year-decor'],
     // Shared home and room layouts and the settings shell keep the broad fallback.
     inputs: [
-      ...['Garland', 'Snowfall', 'LightTree', 'MascotIcon'].map(
+      ...['Garland', 'Snowfall', 'Fireworks', 'LightTree', 'MascotIcon'].map(
         (name) => 'packages/ui-kit/src/components/' + name + '/'
       ),
-      ...['garland', 'snowfall', 'light-tree', 'mascot-icon'].map(
+      ...['garland', 'snowfall', 'fireworks', 'light-tree', 'mascot-icon'].map(
         (name) => 'packages/ui-kit/src/styles/components/_' + name + '.scss'
       ),
       'apps/web/public/voiceroom-icon-festive.svg',

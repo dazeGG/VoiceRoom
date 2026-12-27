@@ -21,7 +21,7 @@ let windows: FakeWindow[];
 let showNotification: Mock<(title: string, options: NotificationOptions) => Promise<void>>;
 let openWindow: ReturnType<typeof vi.fn>;
 let getNotifications: Mock<(options?: { tag?: string }) => Promise<Array<{ tag: string; close(): void }>>>;
-let workerNavigator: { userAgent: string; platform: string; maxTouchPoints: number };
+let workerNavigator: { userAgent: string };
 const callId = '5acc9260-4005-4551-84ef-006e7d7f848b';
 
 function callPush(type: CallPushPayload['type'], attempt: number, revision: number): CallPushPayload {
@@ -57,9 +57,7 @@ beforeEach(async () => {
   openWindow = vi.fn(async () => null);
   getNotifications = vi.fn(async () => []);
   workerNavigator = {
-    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
-    platform: 'Win32',
-    maxTouchPoints: 0
+    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/146.0 Safari/537.36'
   };
   const cache = new Map<string, Response>();
   vi.stubGlobal('self', {
@@ -182,14 +180,30 @@ test('missed and incoming use different tags and a later connection retracts the
   expect(showNotification).toHaveBeenCalledOnce();
 });
 
-test('a newer attempt dismissal fences an older incoming push and mobile browsers stay quiet', async () => {
+test('a newer attempt dismissal fences an older incoming push', async () => {
   await push(callPush('call.state', 2, 6));
   await push(callPush('call.incoming', 1, 1));
   expect(showNotification).not.toHaveBeenCalled();
+});
 
-  workerNavigator.userAgent = 'Mozilla/5.0 (Linux; Android 15) Mobile';
-  await push(callPush('call.incoming', 3, 7));
-  expect(showNotification).not.toHaveBeenCalled();
+test('a phone browser shows messages and calls', async () => {
+  workerNavigator.userAgent = 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/146.0 Mobile Safari/537.36';
+  await push({ title: 'Ада', body: 'привет' });
+  await push(callPush('call.incoming', 1, 1));
+  expect(showNotification).toHaveBeenCalledTimes(2);
+
+  windows = [fakeWindow({ visibilityState: 'visible', focused: true })];
+  await push({ title: 'Ада', body: 'ещё' });
+  expect(showNotification).toHaveBeenCalledTimes(2);
+});
+
+test('an iPhone shows a push even over a focused window, or iOS would drop the subscription', async () => {
+  workerNavigator.userAgent =
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Mobile/15E148 Safari/604.1';
+  windows = [fakeWindow({ visibilityState: 'visible', focused: true })];
+  await push({ title: 'Ада', body: 'привет' });
+  await push(callPush('call.incoming', 1, 1));
+  expect(showNotification).toHaveBeenCalledTimes(2);
 });
 
 test('call clicks open only the DM and private calls look up the peer even after push expiry', async () => {

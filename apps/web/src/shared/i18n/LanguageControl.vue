@@ -1,21 +1,13 @@
 <script setup lang="ts">
 import { Select } from '@voiceroom/ui-kit/components';
-import { APP_LOCALES, normalizeLocale } from '@voiceroom/shared/localization';
 import { Languages } from '@lucide/vue';
 import { iconMd } from '@voiceroom/ui-kit/icon-defaults';
-import { t, useLocaleStore } from './index';
+import { t } from './index';
+import { useLanguageOptions } from './use-language-options';
 
 withDefaults(defineProps<{ compact?: boolean }>(), { compact: false });
 
-const locale = useLocaleStore();
-const names = { ru: 'Русский', en: 'English', fr: 'Français' };
-
-const options = APP_LOCALES.map((value) => ({ value, label: names[value] }));
-
-function select(value: string): void {
-  const selected = normalizeLocale(value);
-  if (selected) void locale.select(selected);
-}
+const { locale, names, options, select } = useLanguageOptions();
 </script>
 
 <template>

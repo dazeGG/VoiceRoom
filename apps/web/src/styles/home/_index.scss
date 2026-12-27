@@ -27,6 +27,7 @@
 @forward 'sidebar-download';
 @forward 'mobile-start';
 @forward 'open-in-app';
+@forward 'push-prompt';
 @forward 'desktop-app-card';
 @forward 'permanent-room-offer';
 @forward 'notification-inbox';
@@ -38,6 +39,13 @@
 @forward 'recovery-dialog';
 @forward 'login-alert';
 @forward 'people-view';
+@forward 'phone-screen';
+@forward 'phone-sub-screen';
+@forward 'phone-row';
+@forward 'phone-search';
+@forward 'phone-rooms';
+@forward 'phone-me';
+@forward 'phone-call-bar';
 @forward 'dm-view';
 @forward 'dm-conversation';
 @forward 'dm-group';
@@ -46,3 +54,4 @@
 @forward 'dm-invite';
 @forward 'room-preview';
 @forward 'room-preview-dock';
+@forward 'phone-settings';

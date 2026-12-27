@@ -180,9 +180,11 @@ test('seasonal leaves select the decor journey and shared surfaces retain their 
   for (const path of [
     'packages/ui-kit/src/components/Garland/Garland.vue',
     'packages/ui-kit/src/components/Snowfall/Snowfall.vue',
+    'packages/ui-kit/src/components/Fireworks/salute.ts',
     'packages/ui-kit/src/components/LightTree/light-tree-shape.ts',
     'packages/ui-kit/src/components/MascotIcon/MascotIcon.vue',
     'packages/ui-kit/src/styles/components/_garland.scss',
+    'packages/ui-kit/src/styles/components/_fireworks.scss',
     'packages/ui-kit/src/styles/components/_snowfall.scss',
     'packages/ui-kit/src/styles/components/_light-tree.scss',
     'packages/ui-kit/src/styles/components/_mascot-icon.scss',

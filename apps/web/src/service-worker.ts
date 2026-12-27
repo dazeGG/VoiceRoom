@@ -13,18 +13,11 @@ import {
 
 declare const self: ServiceWorkerGlobalScope;
 
-function serviceWorkerRunsOnMobile(): boolean {
-  const nav = self.navigator;
-  if (typeof nav.userAgentData?.mobile === 'boolean') return nav.userAgentData.mobile;
-  const userAgent = nav.userAgent || '';
-  const platform = nav.platform || '';
-  // WorkerNavigator does not declare it, but Chromium's service workers expose it.
-  const touchPoints = 'maxTouchPoints' in nav ? nav.maxTouchPoints : undefined;
-  const maxTouchPoints = typeof touchPoints === 'number' && Number.isFinite(touchPoints) ? touchPoints : 0;
-  return (
-    /android|iphone|ipod|ipad|windows phone|mobile/i.test(userAgent) ||
-    (/^MacIntel$/i.test(platform) && maxTouchPoints > 1)
-  );
+// WebKit drops a subscription after a few pushes that showed nothing, so there
+// a push is shown even over a focused window.
+function everyPushMustShow(): boolean {
+  const { userAgent } = self.navigator;
+  return /AppleWebKit/i.test(userAgent) && !/Chrome|Chromium/i.test(userAgent);
 }
 
 type CallFence = { tag: string; revision: number; expiresAt: number };
@@ -39,7 +32,8 @@ function isCallFence(value: unknown): value is CallFence {
   );
 }
 
-async function focusedWindow(): Promise<boolean> {
+async function suppressedByFocus(): Promise<boolean> {
+  if (everyPushMustShow()) return false;
   const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
   return windows.some((client) => client.visibilityState === 'visible' && client.focused);
 }
@@ -48,7 +42,7 @@ function show(payload: PushPayload) {
   return self.registration.showNotification(payload.title || 'VoiceRoom', {
     body: payload.body || '',
     data: payload,
-    icon: '/voiceroom-icon.svg',
+    icon: '/voiceroom-icon-192.png',
     tag: payload.tag || payload.dedupeKey || 'voice-room'
   });
 }
@@ -95,16 +89,15 @@ async function handleCallPush(payload: CallPushPayload) {
     // A newer attempt supersedes notifications for earlier attempts on this device.
     if (remember(callTag) && remember(payload.tag)) {
       await closeEarlierAttempts(payload);
-      if (!(await focusedWindow()) && payload.expiresAt > Date.now()) await show(payload);
+      if (!(await suppressedByFocus()) && payload.expiresAt > Date.now()) await show(payload);
     }
-  } else if (remember(payload.tag) && !(await focusedWindow()) && payload.expiresAt > Date.now()) {
+  } else if (remember(payload.tag) && !(await suppressedByFocus()) && payload.expiresAt > Date.now()) {
     await show(payload);
   }
   await cache.put(key, Response.json([...fences.values()]));
 }
 
 async function handlePush(event: PushEvent) {
-  if (serviceWorkerRunsOnMobile()) return;
   let input: unknown;
   try {
     input = event.data?.json();
@@ -118,7 +111,7 @@ async function handlePush(event: PushEvent) {
     callPushWork = next.catch(() => {});
     return next;
   }
-  if (await focusedWindow()) return;
+  if (await suppressedByFocus()) return;
   const payload = parsePushPayload(input);
   if (payload.expiresAt === undefined || payload.expiresAt > Date.now()) await show(payload);
 }

@@ -11,6 +11,8 @@ declare module '*.vue' {
 interface ImportMetaEnv {
   /** Opaque web build id, also carried by /_app/version.json (vite.config.ts). */
   readonly VITE_APP_VERSION: string;
+  /** The released version of the web, such as 1.13.0 (vite.config.ts). */
+  readonly VITE_APP_RELEASE: string;
   /** `1` forces the New Year season on in dev builds only (shared/season/new-year.ts). */
   readonly VITE_NEW_YEAR_FORCE?: string;
 }

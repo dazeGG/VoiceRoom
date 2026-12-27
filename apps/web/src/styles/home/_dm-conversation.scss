@@ -14,6 +14,14 @@
   margin: var(--space-12) var(--space-16);
 }
 
+.dm-conversation__body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .dm-conversation__scroll {
   position: relative;
   flex: 1;
@@ -91,4 +99,59 @@
   font-size: 0.6875rem;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+
+.dm-conversation__unread {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--vr-accent);
+  font-size: 0.75rem;
+
+  &::before,
+  &::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--vr-accent-line);
+  }
+}
+
+// The way back to the newest message, over the foot of the thread.
+.dm-conversation__newest {
+  position: absolute;
+  right: var(--space-12);
+  bottom: var(--space-12);
+  z-index: 6;
+}
+
+.dm-conversation__newest-count {
+  position: absolute;
+  top: calc(-1 * var(--space-6));
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+// Phone: bubbles in a narrow column that never scrolls sideways or drags the page along.
+.dm-conversation__scroll--phone {
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+
+  .dm-conversation__thread {
+    gap: var(--space-8);
+    padding: var(--space-8) var(--space-12);
+  }
+
+  .dm-conversation__day {
+    gap: var(--space-8);
+  }
+
+  // Narrow bubbles fill the middle: a pinned date would cover them.
+  .dm-conversation__day-divider {
+    position: static;
+  }
+}
+
+.dm-conversation__call--own {
+  align-self: flex-end;
 }

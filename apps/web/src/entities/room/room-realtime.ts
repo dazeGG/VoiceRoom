@@ -91,6 +91,7 @@ const ROOM_OF: { [Type in ServerEventType]: ((payload: ServerEvents[Type]) => st
   'dm.message.deleted': null,
   'dm.conversation.deleted': null,
   'dm.read': null,
+  'dm.voice.listened': null,
   'dm.typing': null,
   'notification.dm.message': null,
   'notification.room.message': (payload) => payload.room.roomId,

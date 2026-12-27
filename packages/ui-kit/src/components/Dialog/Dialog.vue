@@ -2,7 +2,8 @@
 import { t } from '../../i18n';
 import { X } from '@lucide/vue';
 import { DialogContent, DialogDescription, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui';
-import { useTemplateRef } from 'vue';
+import { useTemplateRef, watch } from 'vue';
+import { useSheetDrag } from '../gestures/use-sheet-drag';
 import IconButton from '../IconButton/IconButton.vue';
 import { isToastPress } from './toast-press';
 import type { DialogProps } from './types';
@@ -26,6 +27,13 @@ const props = withDefaults(defineProps<DialogProps>(), {
 const overlay = useTemplateRef<HTMLElement>('overlay');
 const lock = useDialogLock(() => props.locked);
 registerDialogOverlayTarget(useTemplateRef<HTMLElement>('noticeTarget'));
+
+const sheetDrag = useSheetDrag({
+  grip: '.ui-dialog__grab, .ui-dialog__head',
+  disabled: () => props.layout !== 'sheet' || Boolean(props.closeDisabled),
+  close
+});
+watch(() => props.open, sheetDrag.stop);
 
 // Reka traps Tab, closes on Escape and on a press outside the card, and returns
 // focus to the element that was focused before the dialog opened. Only the
@@ -101,11 +109,14 @@ function onTab(event: KeyboardEvent): void {
             }
           ]"
           :aria-modal="modal || undefined"
+          :style="sheetDrag.style.value"
+          @pointerdown="sheetDrag.pointerdown"
           @open-auto-focus="onOpenAutoFocus"
           @pointer-down-outside="onInteractOutside"
           @interact-outside="onInteractOutside"
           @escape-key-down="onEscape"
         >
+          <div v-if="layout === 'sheet'" class="ui-dialog__grab" aria-hidden="true" />
           <header class="ui-dialog__head" :class="{ 'ui-dialog__head--hidden': trim === 'bare' }">
             <div class="ui-dialog__titles">
               <DialogTitle as="h2" class="ui-dialog__title">{{ title }}</DialogTitle>

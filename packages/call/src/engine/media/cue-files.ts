@@ -23,7 +23,8 @@ const CUE_IDS = [
   'stream-viewer-leave'
 ] as const;
 
-export type CueFileId = (typeof CUE_IDS)[number];
+/** `new-year` is long and needed once a year, so it is not loaded with the rest. */
+export type CueFileId = (typeof CUE_IDS)[number] | 'new-year';
 
 // Hashed build assets: Vite emits each file once and hands back its URL. `no-inline`
 // keeps the small cues out of base64 data: URLs, which the CSP does not let fetch() read.

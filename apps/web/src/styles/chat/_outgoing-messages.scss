@@ -46,6 +46,18 @@
   overflow-wrap: anywhere;
 }
 
+// A direct chat's state follows the last word.
+.outgoing-messages__item--marked .outgoing-messages__bubble {
+  > .outgoing-messages__text:not(:has(+ .outgoing-messages__meta)),
+  > .outgoing-messages__meta {
+    display: inline;
+  }
+
+  .message-bubble__state {
+    color: inherit;
+  }
+}
+
 .outgoing-messages__meta {
   margin: var(--space-4) 0 0;
   color: var(--vr-text-muted);

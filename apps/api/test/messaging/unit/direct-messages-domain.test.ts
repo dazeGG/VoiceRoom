@@ -252,6 +252,13 @@ function harness(options: HarnessOptions = {}) {
               },
               async markDeleted() {
                 return null;
+              },
+              // Marking a voice message listened runs on the real store too.
+              async findById() {
+                return null;
+              },
+              async markListened() {
+                return false;
               }
             },
             jobs: {

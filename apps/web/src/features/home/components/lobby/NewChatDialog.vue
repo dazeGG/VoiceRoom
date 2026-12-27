@@ -11,6 +11,8 @@ import { useLobby } from '../../model/lobby-context';
 import { contactReason } from '../../model/contact-reason';
 
 const emit = defineEmits<{ close: []; open: [userId: string] }>();
+/** A bottom sheet on phones. */
+const { sheet } = defineProps<{ sheet?: boolean }>();
 const lobby = useLobby();
 const query = ref('');
 const term = computed(() => query.value.trim().replace(/^@/, ''));
@@ -56,7 +58,13 @@ function select(result: SearchResult): void {
 </script>
 
 <template>
-  <Dialog open :title="t('Новый чат')" :on-close="() => emit('close')" initial-focus="[data-new-chat-search]">
+  <Dialog
+    open
+    :layout="sheet ? 'sheet' : 'standard'"
+    :title="t('Новый чат')"
+    :on-close="() => emit('close')"
+    initial-focus="[data-new-chat-search]"
+  >
     <div class="new-chat">
       <Field :label="t('Логин или имя')">
         <TextField

@@ -128,7 +128,13 @@ export function createNotificationDispatch(deps: NotificationDispatchDeps) {
   async function broadcastDmNotification(
     recipientUserId: string,
     sender: SocialUser | null | undefined,
-    message: { id: string; body: string; createdAt: number | null; invite?: unknown }
+    message: {
+      id: string;
+      body: string;
+      createdAt: number | null;
+      invite?: unknown;
+      attachments?: ReadonlyArray<{ voice?: unknown }> | undefined;
+    }
   ): Promise<number> {
     if (!recipientUserId || !sender || recipientUserId === sender.id) return 0;
     try {
@@ -137,6 +143,8 @@ export function createNotificationDispatch(deps: NotificationDispatchDeps) {
       const dedupeKey = `dm:${message.id}`;
       const invite = Value.Check(DirectMessageInvite, message.invite) ? message.invite : null;
       const inviteRoom = invite?.roomName ?? '';
+      // A voice message without text has no body of its own to show.
+      const voice = !message.body && Boolean(message.attachments?.some((attachment) => attachment.voice));
       const notification: AccountMessage = {
         type: 'notification.dm.message',
         dedupeKey,
@@ -145,7 +153,8 @@ export function createNotificationDispatch(deps: NotificationDispatchDeps) {
           id: message.id,
           body: message.body,
           createdAt: message.createdAt ?? Date.now(),
-          ...(invite ? { invite } : {})
+          ...(invite ? { invite } : {}),
+          ...(voice ? { voice } : {})
         }
       };
       const push = preparePush(
@@ -153,7 +162,7 @@ export function createNotificationDispatch(deps: NotificationDispatchDeps) {
         {
           type: 'dm.message',
           title: sender.displayName || sender.login || 'Новое сообщение',
-          body: message.body,
+          body: voice ? 'Голосовое сообщение' : message.body,
           privateBody: 'Откройте VoiceRoom, чтобы прочитать сообщение.',
           copy: {
             ...(invite
@@ -164,6 +173,7 @@ export function createNotificationDispatch(deps: NotificationDispatchDeps) {
                   }
                 }
               : {}),
+            ...(voice ? { body: { key: 'voiceMessage' as const } } : {}),
             ...(!sender.displayName && !sender.login ? { title: { key: 'newMessage' as const } } : {}),
             privateBody: { key: 'privateMessage' }
           },

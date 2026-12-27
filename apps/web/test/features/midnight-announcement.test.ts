@@ -56,7 +56,8 @@ test('someone joining or leaving does not have the greeting read again', async (
   expect(midnight.text).toContain('Вера');
   expect(spoken()).toBe(greeting);
 
-  await vi.advanceTimersByTimeAsync(8000);
+  midnight.collapse();
+  await nextTick();
   expect(midnight.phase).toBe('banner');
   state.peers.delete('vera');
   await nextTick();

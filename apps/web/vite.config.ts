@@ -10,6 +10,7 @@ import {
   cspMetaPlugin,
   liveKitE2eeRedPlugin,
   precompressPlugin,
+  releaseVersion,
   serviceWorkerPlugin,
   versionFilePlugin,
   voiceAssetVersion,
@@ -87,6 +88,7 @@ export default defineConfig({
   optimizeDeps: { rolldownOptions: { plugins: [liveKitE2eeRedPlugin()] } },
   define: {
     'import.meta.env.VITE_APP_VERSION': JSON.stringify(APP_VERSION),
+    'import.meta.env.VITE_APP_RELEASE': JSON.stringify(releaseVersion()),
     __VOICE_ASSET_URLS__: JSON.stringify(voiceAssetUrls(voiceAssetVersion()))
   },
   resolve: {

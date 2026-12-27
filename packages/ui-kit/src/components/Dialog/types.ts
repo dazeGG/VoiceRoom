@@ -7,7 +7,8 @@ export interface DialogProps {
   description?: string;
   size?: DialogSize;
   layer?: 'raised' | 'nested' | 'security' | 'auth';
-  layout?: 'standard' | 'media' | 'panel';
+  /** `sheet`: a bottom sheet for phones; drag its handle or header down to close. */
+  layout?: 'standard' | 'media' | 'panel' | 'sheet';
   modal?: boolean;
   /** `flush`: an evenly padded header over a divider and a body without padding, for a NavList running edge to edge. */
   trim?: 'standard' | 'flush' | 'bare';

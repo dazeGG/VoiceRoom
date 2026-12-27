@@ -5,6 +5,7 @@ import { beforeEach, expect, test, vi } from 'vitest';
 import RoomChatPanel from '@/features/room/components/RoomChatPanel.vue';
 import { useSessionStore } from '@/features/auth/session.store';
 import { PostRoomMessageBody, type RoomMessage } from '@voiceroom/shared/contracts/messages';
+import { stubMatchMedia } from '../helpers/match-media.ts';
 import { stubFetch, type Reply } from '../fixtures/fetch.ts';
 import { installFakeWebSocket } from '../fixtures/fake-websocket.ts';
 import { authUser } from '../fixtures/users.ts';
@@ -465,4 +466,20 @@ test('a right-click on a picture offers to copy and save it; on the text it does
   click.mockRestore();
   vi.unstubAllGlobals();
   Reflect.deleteProperty(navigator, 'clipboard');
+});
+
+test('a phone shows bubbles with the name of others only, no hover actions and a menu sheet', async () => {
+  stubMatchMedia(['(orientation: portrait) and (max-width: 600px)']);
+  stubRoom();
+  renderPanel();
+  const theirs = await screen.findByText('от Ады');
+
+  expect(screen.queryByRole('toolbar', { name: 'Действия с сообщением' })).toBeNull();
+  const bubble = instanceOf(theirs.closest('[data-vr-part="message"]'), HTMLElement, 'bubble');
+  expect(within(bubble).getByText('Ада')).toBeTruthy();
+  const mine = instanceOf(screen.getByText('последнее моё').closest('[data-vr-part="message"]'), HTMLElement, 'bubble');
+  expect(mine.querySelector('[data-vr-part="message-author"]')).toBeNull();
+
+  await userEvent.pointer({ keys: '[MouseRight]', target: bubble });
+  expect(await screen.findByRole('menuitem', { name: 'Ответить' })).toBeTruthy();
 });

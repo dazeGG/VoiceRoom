@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { X } from '@lucide/vue';
 import { computed, defineAsyncComponent } from 'vue';
-import { Button, Dialog, IconButton, Snowfall } from '@voiceroom/ui-kit/components';
+import { Button, Dialog, Fireworks, IconButton, Snowfall } from '@voiceroom/ui-kit/components';
 import { decorMotionEnabled, paceDecorMotion } from '@voiceroom/ui-kit/decor-motion';
 import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { t } from '@/shared/i18n';
+import { GOAT_CUE_SECONDS } from '@/shared/season/goat-assets';
 
 // The greeting over the lobby at the first opening on 1 January. Mounted only while it is up.
 const emit = defineEmits<{ close: [] }>();
@@ -15,6 +16,9 @@ const appearance = useAppearanceStore();
 const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const still = computed(() => reducedMotion || !decorMotionEnabled.value);
 const snow = computed(() => !still.value && appearance.festiveDecor);
+// Without a sound: the page may be the first thing someone opens in the morning.
+const openedAt = performance.now();
+const sinceMidnight = () => (performance.now() - openedAt) / 1000 - GOAT_CUE_SECONDS;
 </script>
 
 <template>
@@ -28,7 +32,10 @@ const snow = computed(() => !still.value && appearance.festiveDecor);
     :on-close="() => emit('close')"
   >
     <div class="new-year-greeting">
-      <Snowfall v-if="snow" :count="30" />
+      <template v-if="snow">
+        <Snowfall :count="30" />
+        <Fireworks :elapsed="sinceMidnight" />
+      </template>
       <span class="new-year-greeting__kicker">{{ t('1 января') }}</span>
       <div class="new-year-greeting__goat">
         <span

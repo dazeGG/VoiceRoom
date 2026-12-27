@@ -57,3 +57,12 @@ export const Trigger: Story = {
       '<FileDrop v-slot="{ choose }" v-bind="args"><Button @click="choose">Выбрать изображение</Button></FileDrop>'
   })
 };
+
+export const Camera: Story = {
+  args: { variant: 'trigger', inputLabel: 'Снимок', accept: 'image/*', capture: 'environment', multiple: false },
+  render: (args) => ({
+    components: { FileDrop, Button },
+    setup: () => ({ args }),
+    template: '<FileDrop v-slot="{ choose }" v-bind="args"><Button @click="choose">Снять фото</Button></FileDrop>'
+  })
+};

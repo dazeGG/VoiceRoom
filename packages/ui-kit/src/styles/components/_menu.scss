@@ -122,6 +122,69 @@
     color: var(--vr-accent);
   }
 
+  &__contents {
+    display: contents;
+  }
+
+  &--sheet {
+    display: flex;
+    flex: 0 1 auto;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-height: 0;
+    padding: 0 var(--space-8) calc(var(--space-8) + env(safe-area-inset-bottom));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-width: calc(var(--space-2) / 2) 0 0;
+    border-radius: var(--radius-20) var(--radius-20) 0 0;
+    background: var(--vr-surface);
+    box-shadow: var(--vr-shadow-modal);
+  }
+
+  &__grab {
+    display: flex;
+    flex: none;
+    justify-content: center;
+    padding-block: var(--space-8);
+    cursor: grab;
+    touch-action: none;
+
+    &::before {
+      width: var(--size-36);
+      height: var(--space-4);
+      border-radius: var(--radius-pill);
+      background: var(--vr-line-strong);
+      content: '';
+    }
+  }
+
+  &--sheet &__header {
+    flex: none;
+    justify-content: space-between;
+    min-height: var(--size-44);
+
+    button {
+      border-radius: var(--radius-pill);
+      font-size: 1.5rem;
+    }
+  }
+
+  &--sheet &__item {
+    gap: var(--space-12);
+    min-height: var(--size-48);
+    padding-inline: var(--space-12);
+    font-size: 1rem;
+  }
+
+  &--sheet &__icon svg {
+    width: var(--icon-20);
+    height: var(--icon-20);
+  }
+
+  &--sheet:not(:has([role='menuitemcheckbox'], [role='menuitemradio'])) &__indicator {
+    display: none;
+  }
+
   &--panel:not(:has([role='menuitemcheckbox'], [role='menuitemradio'])) &__indicator {
     display: none;
   }
@@ -193,5 +256,62 @@
   from {
     opacity: 0;
     transform: translateY(var(--space-4));
+  }
+}
+
+.ui-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--vr-layer-floating);
+  background: var(--vr-backdrop);
+  backdrop-filter: blur(var(--space-4));
+  -webkit-backdrop-filter: blur(var(--space-4));
+  pointer-events: auto;
+}
+
+// Reka places menu content at a point with inline styles. A sheet sits at the
+// bottom of the window whatever the point, so its wrapper is pinned over them.
+div:has(> .ui-menu-sheet) {
+  z-index: var(--vr-layer-floating) !important;
+  position: fixed !important;
+  inset: 0 !important;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: 0 !important;
+  transform: none !important;
+  pointer-events: none !important;
+}
+
+.ui-menu-sheet {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-height: 88dvh;
+  color: var(--vr-text);
+  outline: none;
+  pointer-events: auto;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: ui-menu-sheet-in 200ms var(--ease-out);
+  }
+}
+
+.ui-menu-sheet__preview {
+  flex: 0 1 auto;
+  min-height: 0;
+  padding: var(--space-8) var(--space-12);
+  overflow: hidden;
+}
+
+@keyframes ui-menu-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ui-menu--sheet {
+    transition: transform 180ms var(--ease-out);
   }
 }

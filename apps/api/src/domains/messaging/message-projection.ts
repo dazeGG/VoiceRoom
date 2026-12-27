@@ -3,7 +3,7 @@
 
 import type { AttachmentContext, AttachmentKind, AttachmentState } from '@voiceroom/shared/contracts/media';
 import type { Attachment, ReplyPreview } from '@voiceroom/shared/contracts/messages';
-import { attachmentFileName, attachmentKind } from '../media/attachment.policy.ts';
+import { attachmentFileName, attachmentKind, attachmentVoice } from '../media/attachment.policy.ts';
 
 type Context = 'room' | 'dm';
 
@@ -17,6 +17,7 @@ export interface StoredAttachment {
   width?: number | null;
   height?: number | null;
   state: AttachmentState;
+  listenedAt?: Date | null;
   metadata?: unknown;
   [key: string]: unknown;
 }
@@ -47,6 +48,7 @@ function attachmentUrl(attachment: Pick<StoredAttachment, 'id' | 'state'>, kind:
 export function publicAttachment(attachment: StoredAttachment): Attachment {
   const kind = attachmentKind(attachment);
   const name = attachmentFileName(attachment);
+  const voice = attachmentVoice(attachment);
   return {
     id: attachment.id,
     context: attachment.context,
@@ -58,7 +60,8 @@ export function publicAttachment(attachment: StoredAttachment): Attachment {
     state: attachment.state,
     url: attachmentUrl(attachment, kind),
     kind,
-    name
+    name,
+    ...(voice && { voice, voiceListened: attachment.listenedAt !== null })
   };
 }
 

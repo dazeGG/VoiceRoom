@@ -135,6 +135,10 @@ function verifyDeployArtifacts(outDir: string) {
   assert.doesNotMatch(serviceWorker, /(^|[;}])\s*import[\s{*]/m);
   // public/ is served from the root, next to index.html.
   assert.ok(readdirSync(outDir).includes('voiceroom-icon.svg'));
+  assert.match(html, /rel="manifest" href="\/manifest\.json"/);
+  for (const file of ['manifest.json', 'apple-touch-icon.png', 'voiceroom-icon-192.png']) {
+    assert.ok(readdirSync(outDir).includes(file), file);
+  }
   assert.ok(readdirSync(join(outDir, 'rnnoise')).includes('rnnoise.wasm'));
   for (const { video, poster } of WHATS_NEW_SLIDES ?? []) {
     if (video) assert.ok(statSync(join(outDir, video)).size > 0, video);

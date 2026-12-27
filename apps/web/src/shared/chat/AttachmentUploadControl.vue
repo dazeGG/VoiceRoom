@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { IconButton, DropdownMenu, MenuItem, FileDrop } from '@voiceroom/ui-kit/components';
+import { Button, Dialog, DropdownMenu, FileDrop, IconButton, MenuItem, Pressable } from '@voiceroom/ui-kit/components';
 import { t } from '@/shared/i18n';
-import { FileText, Image as ImageIcon, Paperclip, Plus } from '@lucide/vue';
+import { Camera, FileText, Image as ImageIcon, Paperclip, Plus } from '@lucide/vue';
+import { computed, ref } from 'vue';
 import { MAX_ATTACHMENTS } from '@voiceroom/shared/contracts/messages';
 import { iconSm } from '@voiceroom/ui-kit/icon-defaults';
 import type { AttachmentComposeStore } from './attachment-compose';
@@ -10,11 +11,14 @@ import { IMAGE_ATTACHMENT_ACCEPT } from './image-attachment';
 const {
   store,
   disabled,
-  buildDiagnostics = null
+  buildDiagnostics = null,
+  portrait
 } = defineProps<{
   store: AttachmentComposeStore;
   disabled?: boolean;
   buildDiagnostics?: ((signal: AbortSignal) => Promise<File>) | null | undefined;
+  /** A phone: a bottom sheet with the gallery, the camera and files. */
+  portrait?: boolean;
 }>();
 
 const emit = defineEmits<{ error: [message: string] }>();
@@ -36,6 +40,15 @@ function chooseFile(choose: () => void, close: (restoreFocus?: boolean) => void)
   choose();
 }
 
+const sheetOpen = ref(false);
+const unavailable = computed(() => disabled || store.busy || store.drafts.length >= MAX_ATTACHMENTS);
+
+// The chooser opens from the press itself; only then does the sheet go away.
+function chooseFromSheet(choose: () => void): void {
+  choose();
+  sheetOpen.value = false;
+}
+
 async function addSelectedFiles(files: File[]): Promise<void> {
   closeMenu?.(false);
   closeMenu = undefined;
@@ -49,6 +62,76 @@ async function addSelectedFiles(files: File[]): Promise<void> {
 
 <template>
   <FileDrop
+    v-if="portrait"
+    v-slot="{ choose: choosePhoto }"
+    class="attachment-upload"
+    variant="trigger"
+    :input-label="t('Фото')"
+    :accept="IMAGE_ATTACHMENT_ACCEPT"
+    multiple
+    :disabled="unavailable"
+    :validate-accept="false"
+    @files="void addSelectedFiles($event)"
+  >
+    <FileDrop
+      v-slot="{ choose: chooseShot }"
+      variant="trigger"
+      :input-label="t('Камера')"
+      accept="image/*"
+      capture="environment"
+      :disabled="unavailable"
+      :validate-accept="false"
+      @files="void addSelectedFiles($event)"
+    >
+      <FileDrop
+        v-slot="{ choose: chooseAnyFile }"
+        variant="trigger"
+        :input-label="t('Файл')"
+        multiple
+        :disabled="unavailable"
+        @files="void addSelectedFiles($event)"
+      >
+        <IconButton :label="t('Добавить вложение')" :size="44" :disabled="unavailable" @click="sheetOpen = true">
+          <Plus aria-hidden="true" />
+        </IconButton>
+        <Dialog
+          :open="sheetOpen"
+          layout="sheet"
+          trim="bare"
+          :closable="false"
+          :title="t('Добавить вложение')"
+          :on-close="() => (sheetOpen = false)"
+        >
+          <div class="attachment-sheet">
+            <Pressable class="attachment-sheet__choice" @click="chooseFromSheet(choosePhoto)">
+              <ImageIcon aria-hidden="true" />
+              {{ t('Фото') }}
+            </Pressable>
+            <Pressable class="attachment-sheet__choice" @click="chooseFromSheet(chooseShot)">
+              <Camera aria-hidden="true" />
+              {{ t('Камера') }}
+            </Pressable>
+            <Pressable class="attachment-sheet__choice" @click="chooseFromSheet(chooseAnyFile)">
+              <Paperclip aria-hidden="true" />
+              {{ t('Файл') }}
+            </Pressable>
+          </div>
+          <Button
+            v-if="buildDiagnostics"
+            class="attachment-sheet__diagnostics"
+            variant="ghost"
+            size="lg"
+            @click="void attachDiagnostics(() => (sheetOpen = false))"
+          >
+            <template #icon><FileText aria-hidden="true" /></template>
+            {{ t('Приложить диагностику') }}
+          </Button>
+        </Dialog>
+      </FileDrop>
+    </FileDrop>
+  </FileDrop>
+  <FileDrop
+    v-else
     v-slot="{ choose }"
     class="attachment-upload"
     variant="trigger"

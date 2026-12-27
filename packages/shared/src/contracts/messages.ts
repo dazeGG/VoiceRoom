@@ -5,7 +5,7 @@ import { Type, type Static } from 'typebox';
 import { Value } from 'typebox/value';
 import { HatId } from './hats.ts';
 import { Failure, Nullable, Ok } from './http.ts';
-import { AttachmentContext, AttachmentKind, AttachmentState } from './media.ts';
+import { AttachmentContext, AttachmentKind, AttachmentState, VoiceNote } from './media.ts';
 import { ContactDecision } from './privacy.ts';
 import { DirectMessageCall } from './rings.ts';
 import { AccountBadge, PublicUser } from './users.ts';
@@ -44,7 +44,14 @@ export const Attachment = Type.Object({
   /** Absent from servers before 1.6.0, where every attachment is an image. */
   kind: Type.Optional(AttachmentKind),
   /** The stored file name; null for an image. */
-  name: Type.Optional(Nullable(Type.String()))
+  name: Type.Optional(Nullable(Type.String())),
+  /** Present on a voice message only; `url` then plays with `<audio>`. */
+  voice: Type.Optional(VoiceNote),
+  /**
+   * On a voice message only: whether the person it was sent to has started
+   * playing it. Absent from older servers, which reads as listened.
+   */
+  voiceListened: Type.Optional(Type.Boolean())
 });
 export type Attachment = Static<typeof Attachment>;
 
@@ -65,7 +72,9 @@ export const ReplyPreview = Type.Object({
   messageId: Type.String(),
   deleted: Type.Boolean(),
   author: Type.Optional(Type.Object({ id: Type.Optional(Type.String()), name: Type.Optional(Type.String()) })),
-  text: Type.Optional(Type.String())
+  text: Type.Optional(Type.String()),
+  /** The quoted message is a voice message. */
+  voice: Type.Optional(Type.Literal(true))
 });
 export type ReplyPreview = Static<typeof ReplyPreview>;
 
@@ -216,6 +225,8 @@ export const ConversationSummary = Type.Object({
     kind: Type.Union([Type.Literal('text'), Type.Literal('call'), Type.Literal('attachment')]),
     /** The first live chat file on an attachment-only message, if it has one. */
     fileName: Type.Optional(Type.String()),
+    /** A voice message without text; `kind` stays `attachment`. */
+    voice: Type.Optional(Type.Literal(true)),
     at: Type.Number(),
     fromMe: Type.Boolean()
   }),
@@ -377,6 +388,50 @@ export const DirectHistoryFailure = Type.Object({
   ...Failure.properties,
   messageReason: Type.Optional(ContactDecision)
 });
+
+// --- search and photos -----------------------------------------------------------
+
+export const DM_SEARCH_MIN_LENGTH = 2;
+export const DM_SEARCH_MAX_LENGTH = 100;
+export const DM_SEARCH_PAGE_SIZE = 30;
+export const DM_SEARCH_SNIPPET_MAX_LENGTH = 160;
+export const DM_MEDIA_PAGE_SIZE = 30;
+
+/** The service names what is wrong with `q`, so every field is optional here. */
+export const DirectSearchQuery = Type.Object({
+  q: Type.Optional(Type.String()),
+  cursor: Type.Optional(Type.String()),
+  /** Searches one conversation only. */
+  peerId: Type.Optional(Type.String())
+});
+
+export const DirectSearchItem = Type.Object({
+  messageId: Type.String(),
+  peer: ConversationSummary.properties.peer,
+  fromMe: Type.Boolean(),
+  /** At most DM_SEARCH_SNIPPET_MAX_LENGTH characters around the first match, on one line. */
+  snippet: Type.String(),
+  createdAt: Type.Number()
+});
+export type DirectSearchItem = Static<typeof DirectSearchItem>;
+
+/** Newest first; `nextCursor` is null on the last page. */
+export const DirectSearchPage = Ok({ items: Type.Array(DirectSearchItem), nextCursor: Nullable(Type.String()) });
+export type DirectSearchPage = Static<typeof DirectSearchPage>;
+
+export const DirectMediaQuery = Type.Object({ cursor: Type.Optional(Type.String()) });
+
+export const DirectMediaItem = Type.Object({
+  messageId: Type.String(),
+  /** When the message was sent. */
+  createdAt: Type.Number(),
+  attachment: Attachment
+});
+export type DirectMediaItem = Static<typeof DirectMediaItem>;
+
+/** A conversation's photos, newest message first; `nextCursor` is null on the last page. */
+export const DirectMediaPage = Ok({ items: Type.Array(DirectMediaItem), nextCursor: Nullable(Type.String()) });
+export type DirectMediaPage = Static<typeof DirectMediaPage>;
 
 // --- reactions ---------------------------------------------------------------------
 

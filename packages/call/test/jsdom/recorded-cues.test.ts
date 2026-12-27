@@ -13,6 +13,7 @@ class FakeParam {
   setValueAtTime(): void {}
   exponentialRampToValueAtTime(): void {}
   cancelScheduledValues(): void {}
+  setTargetAtTime(): void {}
 }
 
 class FakeNode {
@@ -37,12 +38,16 @@ class FakeBufferSource extends FakeNode {
   loop = false;
   started = 0;
   stopped = 0;
+  stoppedAt = 0;
   private listeners = new Map<string, () => void>();
-  start() {
+  startedWith: number[] = [];
+  start(...when: number[]) {
     this.started += 1;
+    this.startedWith = when;
   }
-  stop() {
+  stop(when = 0) {
     this.stopped += 1;
+    this.stoppedAt = when;
     this.listeners.get('ended')?.();
   }
   addEventListener(name: string, listener: () => void) {
@@ -303,5 +308,103 @@ test('a ringback aborted while the file decodes never starts', async () => {
   controller.abort();
   release();
   await started;
+  expect(created.buffers).toHaveLength(0);
+});
+
+test('the New Year track starts at the second it is now, once its file is there', async () => {
+  const { promise, resolve } = Promise.withResolvers<{ duration: number }>();
+  decode = () => promise;
+  const { cues, files } = await load();
+  let sinceMidnight = -4;
+  const control = new AbortController();
+  cues.playNewYearTrack(
+    () => sinceMidnight,
+    () => 1,
+    control.signal
+  );
+  await settle();
+  expect(created.buffers).toHaveLength(0);
+  sinceMidnight = -3;
+  resolve({ duration: 18.5 });
+  await files.whenCueSettled('new-year');
+  expect(created.buffers).toHaveLength(1);
+  // Three seconds before midnight is the seventh second of the recording.
+  expect(created.buffers[0]?.startedWith).toEqual([0, 7]);
+  control.abort();
+  // It fades out before it stops.
+  expect(created.buffers[0]?.stopped).toBe(1);
+  expect(created.buffers[0]?.stoppedAt).toBeGreaterThan(0);
+});
+
+test('the New Year track is silent for the deafened and heard again with the sound', async () => {
+  decode = async () => ({ duration: 18.5 });
+  const { cues, files, bus } = await load();
+  const { state } = await import('@voiceroom/call/engine/core/room-runtime.store');
+  cues.preloadNewYearTrack();
+  await files.whenCueSettled('new-year');
+  expect(bus.getSharedAudioContext().state).toBe('running');
+  cues.playNewYearTrack(
+    () => 0,
+    () => 1,
+    new AbortController().signal
+  );
+  await settle();
+  const gain = created.buffers[0]?.connected[0];
+  expect(gain?.gain.value).toBe(1);
+  state.outputMuted = true;
+  await settle();
+  expect(gain?.gain.value).toBe(0);
+  state.outputMuted = false;
+  await settle();
+  expect(gain?.gain.value).toBe(1);
+});
+
+test('the New Year track follows its own volume while it plays, and deafening still wins', async () => {
+  decode = async () => ({ duration: 18.5 });
+  const { cues, files } = await load();
+  const { state } = await import('@voiceroom/call/engine/core/room-runtime.store');
+  const { ref } = await import('vue');
+  const volume = ref(0.4);
+  cues.preloadNewYearTrack();
+  await files.whenCueSettled('new-year');
+  cues.playNewYearTrack(
+    () => 0,
+    () => volume.value,
+    new AbortController().signal
+  );
+  await settle();
+  const gain = created.buffers[0]?.connected[0];
+  expect(gain?.gain.value).toBeCloseTo(0.4);
+  volume.value = 0;
+  await settle();
+  expect(gain?.gain.value).toBe(0);
+  volume.value = 0.7;
+  await settle();
+  expect(gain?.gain.value).toBeCloseTo(0.7);
+  state.outputMuted = true;
+  await settle();
+  expect(gain?.gain.value).toBe(0);
+  state.outputMuted = false;
+  await settle();
+  expect(gain?.gain.value).toBeCloseTo(0.7);
+});
+
+test('the New Year track that is already over does not start, and the usual preload leaves it alone', async () => {
+  decode = async () => ({ duration: 18.5 });
+  const { cues, files, bus } = await load();
+  const fetched: string[] = [];
+  vi.stubGlobal('fetch', async (url: string) => {
+    fetched.push(url);
+    return { ok: true, arrayBuffer: async () => new ArrayBuffer(8) };
+  });
+  files.preloadCueFiles(bus.getSharedAudioContext());
+  await settle();
+  expect(fetched.some((url) => url.includes('new-year'))).toBe(false);
+  cues.playNewYearTrack(
+    () => 30,
+    () => 1,
+    new AbortController().signal
+  );
+  await settle();
   expect(created.buffers).toHaveLength(0);
 });

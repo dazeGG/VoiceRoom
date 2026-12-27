@@ -1,6 +1,9 @@
 // The security tab lists where the account is open and ends those sessions,
 // and changes the password, which ends every session including this one.
 
+import PhoneSecuritySettings from '@/features/home/components/phone/settings/PhoneSecuritySettings.vue';
+import PhonePasswordSettings from '@/features/home/components/phone/settings/PhonePasswordSettings.vue';
+import { stubOverlayDom } from '../helpers/overlay-dom';
 import { screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
@@ -110,4 +113,51 @@ test('a mistyped new password is caught before it locks the account', async () =
 
   expect(onToast).toHaveBeenCalledWith('Пароли не совпадают');
   expect(calls.some((call) => call.url === '/api/auth/password')).toBe(false);
+});
+
+test('phone security opens password and the recovery and deletion dialogs, and ends other sessions', async () => {
+  stubOverlayDom();
+  const { calls } = stubSecurity({
+    [`DELETE /api/auth/sessions/${PHONE}`]: { body: { ok: true } },
+    'POST /api/auth/sessions/revoke-others': { body: { ok: true, revoked: 1 } }
+  });
+  const onOpen = vi.fn();
+  await renderWithApp(PhoneSecuritySettings, { props: { login: 'ada', highlight: null, onOpen } });
+  await userEvent.click(screen.getByRole('button', { name: 'Сменить пароль' }));
+  expect(onOpen).toHaveBeenCalledWith('password');
+  await userEvent.click(await screen.findByRole('button', { name: 'Коды восстановления' }));
+  expect(await screen.findByRole('dialog', { name: 'Коды восстановления' })).toBeTruthy();
+  await userEvent.keyboard('{Escape}');
+
+  const phone = within(await screen.findByRole('group', { name: /Chrome/ }));
+  await userEvent.click(phone.getByRole('button', { name: 'Завершить' }));
+  await vi.waitFor(() => expect(calls.some(({ url }) => url.endsWith(PHONE))).toBe(true));
+  await userEvent.click(screen.getByRole('button', { name: 'Выйти на других устройствах' }));
+  await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Выйти на других устройствах' })).toBeNull());
+  await userEvent.click(screen.getByRole('button', { name: 'Удалить аккаунт' }));
+  expect(await screen.findByRole('dialog', { name: 'Удалить аккаунт' })).toBeTruthy();
+});
+
+test('phone password requires a valid match and changing it signs out', async () => {
+  const { calls } = stubSecurity({ 'POST /api/auth/password': { body: { ok: true } } });
+  const { pinia } = await renderWithApp(PhonePasswordSettings, { props: { login: 'ada' } });
+  const session = useSessionStore(pinia);
+  session.setUser(authUser());
+  const change = screen.getByRole('button', { name: 'Сменить пароль' });
+  const password = screen.getByLabelText('Новый пароль');
+  const repeat = screen.getByLabelText('Повторите пароль');
+  await userEvent.type(screen.getByLabelText('Текущий пароль'), 'old-password');
+  await userEvent.type(password, 'short');
+  await userEvent.type(repeat, 'short');
+  expect(change).toHaveProperty('disabled', true);
+  await userEvent.type(password, '-password');
+  expect(change).toHaveProperty('disabled', true);
+  await userEvent.type(repeat, '-password');
+  expect(change).toHaveProperty('disabled', false);
+  await userEvent.click(change);
+  await vi.waitFor(() => expect(session.user).toBeNull());
+  expect(calls.find(({ url }) => url === '/api/auth/password')?.body).toEqual({
+    currentPassword: 'old-password',
+    newPassword: 'short-password'
+  });
 });

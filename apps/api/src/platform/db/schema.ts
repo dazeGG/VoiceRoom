@@ -244,6 +244,7 @@ export interface MessageAttachments {
   failure_code: string | null;
   height: number | null;
   id: string;
+  listened_at: Timestamp | null;
   metadata: Generated<Json>;
   mime_type: string | null;
   original_bytes: Int8 | null;

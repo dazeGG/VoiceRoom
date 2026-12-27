@@ -71,7 +71,7 @@ async function renderDm(peer = ada, messages: DirectMessage[] = []): Promise<Lob
   return lobby;
 }
 
-const composer = () => screen.getByRole('textbox', { name: /Написать сообщение|^$/ });
+const composer = () => screen.getByRole('textbox', { name: /Написать сообщение|^Сообщение$|^$/ });
 
 const allowedContact: DirectContact = {
   peer: ada,

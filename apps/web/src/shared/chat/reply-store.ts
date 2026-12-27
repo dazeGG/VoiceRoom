@@ -8,4 +8,5 @@ export interface ReplyTarget {
   deleted: boolean;
   author?: ReplyAuthor | undefined;
   text?: string | undefined;
+  voice?: boolean | undefined;
 }

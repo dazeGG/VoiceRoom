@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/vue';
+import { fireEvent, render, screen } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { defineComponent, h, ref } from 'vue';
@@ -161,4 +161,43 @@ test('a flush dialog keeps its named title and close button and takes the flush 
   expect(dialog.classList.contains('ui-dialog--flush')).toBe(true);
   await userEvent.click(screen.getByRole('button', { name: 'Закрыть' }));
   expect(onClose).toHaveBeenCalledOnce();
+});
+
+function renderSheet(props: Record<string, unknown> = {}) {
+  const onClose = vi.fn();
+  render(UiDialog, { props: { open: true, title: 'Вложение', layout: 'sheet', onClose, ...props } });
+  return onClose;
+}
+
+async function pull(target: Element, distance: number) {
+  const base = { pointerId: 1, pointerType: 'touch', isPrimary: true, button: 0 };
+  await fireEvent.pointerDown(target, { ...base, clientY: 100 });
+  await fireEvent.pointerMove(target, { ...base, clientY: 100 + distance });
+  await fireEvent.pointerUp(target, { ...base, clientY: 100 + distance });
+}
+
+test('a sheet keeps the title and Escape semantics of a dialog', async () => {
+  const onClose = renderSheet();
+  const dialog = await screen.findByRole('dialog', { name: 'Вложение' });
+  expect(dialog.getAttribute('aria-modal')).toBe('true');
+  await userEvent.keyboard('{Escape}');
+  expect(onClose).toHaveBeenCalledOnce();
+});
+
+test('dragging the sheet header down past 80px closes it, less snaps back', async () => {
+  const onClose = renderSheet();
+  const dialog = await screen.findByRole('dialog');
+  const title = screen.getByRole('heading', { name: 'Вложение' });
+  await pull(title, 80);
+  expect(onClose).not.toHaveBeenCalled();
+  expect(dialog.style.transform).toBe('');
+  await pull(title, 81);
+  expect(onClose).toHaveBeenCalledOnce();
+});
+
+test('a sheet that cannot be closed does not follow the finger', async () => {
+  const onClose = renderSheet({ closeDisabled: true, trim: 'bare' });
+  await screen.findByRole('dialog', { name: 'Вложение' });
+  await pull(screen.getByRole('heading', { name: 'Вложение', hidden: true }), 200);
+  expect(onClose).not.toHaveBeenCalled();
 });
