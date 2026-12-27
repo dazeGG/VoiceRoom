@@ -77,6 +77,11 @@ defineSlots<{
   header?(): unknown;
   /** After the content: the time and the state of the message. */
   footer?(): unknown;
+  /**
+   * How far an own message got, on a desktop: in the corner of a voice card, or beside a message
+   * that has no text. A text takes it on its last line, in the `content` slot.
+   */
+  state?(): unknown;
 }>();
 
 const shown = computed(() => themeMessage(props.text, props.message.content));
@@ -116,6 +121,7 @@ function downloadHandler(file: Attachment): (() => void) | undefined {
   >
     <template v-if="$slots.card">
       <slot name="card" />
+      <span v-if="$slots.state" class="message-bubble__state message-bubble__state--beside"><slot name="state" /></span>
       <slot name="footer" />
     </template>
     <MessageEditor
@@ -141,13 +147,15 @@ function downloadHandler(file: Attachment): (() => void) | undefined {
           :on-open="phone && dm ? (attachmentId: string) => emit('openPhoto', attachmentId) : undefined"
         />
         <VoiceMessage
-          v-for="voice in voices"
+          v-for="(voice, index) in voices"
           :key="voice.id"
           :attachment="voice"
           :own="author.own"
           :message-id="message.id"
           :phone="phone"
-        />
+        >
+          <template v-if="$slots.state && index === voices!.length - 1" #state><slot name="state" /></template>
+        </VoiceMessage>
         <template v-for="file in files" :key="file.id">
           <FileAttachment
             v-if="file.kind === 'file' || (file.name && file.bytes !== null)"
@@ -170,6 +178,11 @@ function downloadHandler(file: Attachment): (() => void) | undefined {
         <ReactionSummary :store="reactions" :message-id="message.id" :can-mutate="Boolean(userId)" />
         <slot v-if="!phone" name="footer" />
       </div>
+      <span
+        v-if="$slots.state && !voices?.length && !shown.text.trim()"
+        class="message-bubble__state message-bubble__state--beside"
+        ><slot name="state"
+      /></span>
       <MessageHoverActions
         v-if="!phone"
         :reaction-store="userId ? reactions : undefined"

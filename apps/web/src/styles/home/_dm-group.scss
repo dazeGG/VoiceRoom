@@ -159,9 +159,15 @@ button.dm-group__author {
   }
 }
 
-.dm-group__state {
+// A list, a quote or a code block ends in a block of its own: the state stands
+// beside it instead of on a new line.
+.dm-group__content:has(> .structured-message:not(.structured-message--inline)):has(> .message-bubble__state) {
   display: flex;
-  color: var(--vr-text-muted);
+  align-items: flex-end;
+
+  > .structured-message {
+    min-width: 0;
+  }
 }
 
 // Phone: the run is a column of bubbles without faces or names.
