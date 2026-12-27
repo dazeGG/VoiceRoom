@@ -22,7 +22,7 @@ import {
 } from '@voiceroom/shared/contracts/messages';
 import { normalizeLinkPreview } from '@voiceroom/shared/link-preview';
 import type { ReplyTarget } from '@/shared/chat/reply-store';
-import type { HistoryPageRequest } from './rooms';
+import { historyPageSize, type HistoryPageRequest } from './rooms';
 import { api } from './client';
 
 export async function fetchConversations(signal?: AbortSignal): Promise<ConversationList['conversations']> {
@@ -78,7 +78,7 @@ export async function fetchThreadPage(
 ): Promise<DirectMessageHistoryPage> {
   const params = new URLSearchParams({
     mode: request.mode ?? 'latest',
-    limit: String(request.limit ?? 50)
+    limit: String(request.limit ?? historyPageSize(request.mode))
   });
   if (request.cursor) params.set('cursor', request.cursor);
   if (request.messageId) params.set('messageId', request.messageId);

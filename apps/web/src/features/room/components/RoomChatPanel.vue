@@ -16,6 +16,7 @@ import { downloadAttachment } from '@/shared/chat/attachment-actions';
 import type { AttachmentComposeStore } from '@/shared/chat/attachment-compose';
 import { getAttachmentComposeStore } from '@/shared/chat/attachment-compose-stores';
 import { AttachmentDrop } from '@/shared/chat/attachment-drop';
+import { useGradualRows } from '@/shared/chat/use-gradual-rows';
 import { copyMessageImage, copyMessageText } from '@/shared/chat/use-chat-scroll';
 import {
   DEFAULT_FREQUENT_REACTIONS,
@@ -121,13 +122,15 @@ function toast(message: string, options?: { variant?: 'error' }): void {
   emit('toast', message, options);
 }
 
+const aroundMessageId = (): string | undefined =>
+  props.aroundMessageId || new URL(window.location.href).searchParams.get('around') || undefined;
 const chat = useRoomChatSession({
   roomId: () => props.roomId,
   peerId: () => props.peerId,
   sessionToken: () => props.sessionToken,
   displayName: () => props.resolveDisplayName(),
   visible: () => chatVisible.value,
-  aroundMessageId: () => props.aroundMessageId || new URL(window.location.href).searchParams.get('around') || undefined,
+  aroundMessageId,
   onRead: () => emit('read'),
   onUnreadMessage: () => emit('unreadMessage'),
   toast,
@@ -160,7 +163,12 @@ const attachmentDrop = new AttachmentDrop({
   onError: (message) => toast(message, { variant: 'error' })
 });
 
-const days = computed<ChatDay[]>((previous) => keepGroups(previous, buildChatDays(timeline.messages, isOwnMessage)));
+const rows = useGradualRows({
+  rows: () => timeline.messages,
+  whole: () => Boolean(aroundMessageId()),
+  scroll
+});
+const days = computed<ChatDay[]>((previous) => keepGroups(previous, buildChatDays(rows.value, isOwnMessage)));
 const saveEdit = (messageId: string, text: string): Promise<void> => chat.saveEdit(messageId, text);
 
 // Starting an edit clears the last send or edit error under the thread.

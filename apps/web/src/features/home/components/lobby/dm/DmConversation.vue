@@ -29,6 +29,7 @@ import OutgoingMessages from '@/shared/chat/OutgoingMessages.vue';
 import { createReactionStore } from '@/shared/chat/reaction-store';
 import ReportMessageDialog from '@/shared/chat/ReportMessageDialog.vue';
 import { formatTypingLabel } from '@/shared/chat/typing';
+import { useGradualRows } from '@/shared/chat/use-gradual-rows';
 import { copyMessageImage, copyMessageText, useChatScroll } from '@/shared/chat/use-chat-scroll';
 import StructuredMessageContent from '@/shared/chat/StructuredMessageContent.vue';
 import type { ProfileCardPerson } from '@/shared/components/profile-card';
@@ -147,8 +148,13 @@ const unreadCount = openedSummary?.unreadCount ?? 0;
 const newestAtOpen = openedSummary?.lastMessage?.at ?? 0;
 const unreadStartId = ref('');
 
+const rows = useGradualRows({
+  rows: () => messages.value,
+  whole: () => Boolean(unreadStartId.value || lobby.thread.anchorMessageId),
+  scroll
+});
 const days = computed<DmDay[]>((previous) =>
-  keepGroups(previous, buildDmDays(messages.value, selfId.value, unreadStartId.value))
+  keepGroups(previous, buildDmDays(rows.value, selfId.value, unreadStartId.value))
 );
 const hasMessages = computed(() => days.value.length > 0);
 
