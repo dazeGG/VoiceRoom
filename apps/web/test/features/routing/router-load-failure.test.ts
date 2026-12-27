@@ -4,7 +4,7 @@
 
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { expect, test, vi } from 'vitest';
-import { loadFailedPagesInFull } from '../../../src/router.ts';
+import { initialRouteFailed, loadFailedPagesInFull } from '../../../src/router.ts';
 
 const Page = { render: () => null };
 const missingChunk = () => Promise.reject(new TypeError('Failed to fetch dynamically imported module'));
@@ -35,7 +35,9 @@ test('the first page failing to load is not loaded again', async () => {
   const load = vi.fn<(href: string) => void>();
   loadFailedPagesInFull(router, load);
 
+  const initialFailure = initialRouteFailed(router);
   await router.push('/privacy').catch(() => undefined);
 
+  expect(await initialFailure).toBe(true);
   expect(load).not.toHaveBeenCalled();
 });

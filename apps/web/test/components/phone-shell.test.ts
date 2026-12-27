@@ -5,7 +5,7 @@ import { screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { PORTRAIT_PHONE_QUERY } from '@voiceroom/call/engine/core/mobile-call-ui.store';
 import type { ConversationSummary } from '@voiceroom/shared/contracts/messages';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { directMessageFromView } from '@/api/dm';
 import LobbyPage from '@/features/home/LobbyPage.vue';
 import { useLobbyStore } from '@/features/home/model/lobby.store';
@@ -42,6 +42,12 @@ function chat(
     muted: false
   };
 }
+
+// The phone screen is a chunk the lobby loads on demand; compiling it here keeps
+// that one-off cost out of the wait for it to render.
+beforeAll(async () => {
+  await import('@/features/home/components/phone/PhoneHome.vue');
+}, 30_000);
 
 beforeEach(() => {
   installFakeWebSocket();

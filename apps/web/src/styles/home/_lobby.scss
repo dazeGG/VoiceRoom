@@ -171,7 +171,6 @@ body:has(.lobby-shell--portrait) {
   border-radius: var(--radius-16);
   background: var(--vr-surface-2);
   box-shadow: var(--vr-shadow-popover);
-  animation: lobby-shell-inbox-in 140ms ease-out;
 
   > * {
     flex: 1 1 auto;
@@ -187,14 +186,17 @@ body:has(.lobby-shell--portrait) {
   }
 }
 
-@keyframes lobby-shell-inbox-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px) scale(0.98);
+@media (prefers-reduced-motion: no-preference) {
+  .lobby-inbox-enter-active,
+  .lobby-inbox-leave-active {
+    transition:
+      opacity 120ms var(--ease-out),
+      transform 120ms var(--ease-out);
   }
 
-  to {
-    opacity: 1;
-    transform: none;
+  .lobby-inbox-enter-from,
+  .lobby-inbox-leave-to {
+    opacity: 0;
+    transform: translateY(4px);
   }
 }

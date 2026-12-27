@@ -5,7 +5,7 @@ import App from './App.vue';
 import { installCallPorts } from '@voiceroom/call/engine/ports';
 import { setDecorVisibilityReader } from '@voiceroom/ui-kit/decor-motion';
 import { createWebCallPorts } from './features/room/adapters/web-call-ports';
-import { createAppRouter, loadFailedPagesInFull } from './router';
+import { createAppRouter, initialRouteFailed, loadFailedPagesInFull } from './router';
 import { installScrollbarVisibility } from './platform/scrollbar-visibility';
 import { isAppVisible } from './platform/app-visibility';
 import { startConversionCapture } from './platform/conversion-capture';
@@ -15,8 +15,8 @@ import { useCallActivityStore } from './shared/call-activity.store';
 import { whenIdle } from './shared/utils/idle';
 import { installBodyClasses } from './stores/page.store';
 import { useLocaleStore } from './shared/i18n';
-import { preloadThemeCss } from './shared/theme/theme.store';
-import './styles/main.scss';
+import { trackLobbySession } from './pages/lobby-startup';
+import { paintStartupTheme, preloadThemeCss } from './shared/theme/theme.store';
 
 setDecorVisibilityReader(isAppVisible);
 
@@ -24,16 +24,31 @@ const pinia = createPinia();
 const router = createAppRouter();
 // Imperative code (the room client, services) reads stores outside components.
 setActivePinia(pinia);
+paintStartupTheme();
+trackLobbySession();
 installCallPorts(createWebCallPorts(pinia, router));
 installBodyClasses();
 installScrollbarVisibility(document);
 
-const app = createApp(App).use(pinia).use(router);
+const rootProps = { initialRouteFailed: false };
 loadFailedPagesInFull(router);
+const app = createApp(App, rootProps).use(pinia).use(router);
 startConversionCapture(router);
 // The first route is known before the shell renders, so a phone never sees the
 // block screen of a route it may open. It mounts also when that route failed.
-const mount = () => app.mount('#app');
-void Promise.all([router.isReady().catch(() => {}), useLocaleStore().init(), preloadThemeCss()]).then(mount);
+// The inline splash can paint while the single app stylesheet downloads.
+// If that file never arrives, mounting the shell would replace the splash with
+// an unstyled app. The same full-page failure as a route chunk that did not
+// load; its reload button fetches the page, and the stylesheet, again.
+const stylesMissing = import('./styles/main.scss').then(
+  () => false,
+  () => true
+);
+void Promise.all([initialRouteFailed(router), useLocaleStore().init(), preloadThemeCss(), stylesMissing]).then(
+  ([failed, , , stylesheetFailed]) => {
+    rootProps.initialRouteFailed = failed || stylesheetFailed;
+    app.mount('#app');
+  }
+);
 whenIdle(() => void startWebVitals().catch(() => {}));
 void startDesktopTelemetry(() => useCallActivityStore(pinia).active);

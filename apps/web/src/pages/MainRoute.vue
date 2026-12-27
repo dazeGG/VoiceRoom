@@ -7,12 +7,16 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import HomeRoute from '@/features/home/HomeRoute.vue';
 import { prefetchRoom } from '@/features/room/prefetch';
-import { isDesktopBoundaryAllowed } from '@/platform/desktop-boundary';
+import { isDesktopBoundaryAllowed, isRoomClientAllowed } from '@/platform/desktop-boundary';
 import { whenIdle } from '@/shared/utils/idle';
 import { isShallowEntry } from '@/shared/utils/shallow-routing';
 import RoomRoute from './RoomRoute.vue';
+import { prefetchRememberedLobby } from './lobby-startup';
 
 const route = useRoute();
+const desktop = isDesktopBoundaryAllowed();
+// A phone opening a room uses the standalone call, even with an account.
+if (desktop || (!route.params.roomId && isRoomClientAllowed())) prefetchRememberedLobby();
 
 // Most visits here on a computer end in a call; its code loads while the
 // visitor reads. A phone, where the landing is rarely the way into a call,

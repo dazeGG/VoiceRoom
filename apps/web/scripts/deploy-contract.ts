@@ -76,8 +76,102 @@ export function pageCspDirectives(env: Env = process.env): Record<string, readon
   };
 }
 
-export function cspMetaPlugin(env: Env = process.env): Plugin {
-  return createCspMetaPlugin(pageCspDirectives(env));
+const MAIN_STYLESHEET = /(?:^|\/)src\/styles\/main\.scss$/;
+
+function isMainStylesheet(name: string): boolean {
+  const path = name.replace(/\\/g, '/').split('?')[0] ?? '';
+  return MAIN_STYLESHEET.test(path);
+}
+
+function stylesheetSources(item: {
+  originalFileNames?: readonly string[];
+  originalFileName?: string | null;
+}): string[] {
+  const names = [...(item.originalFileNames ?? [])];
+  if (item.originalFileName) names.push(item.originalFileName);
+  return names;
+}
+
+type StylesheetAsset = {
+  type: string;
+  fileName: string;
+  originalFileNames?: readonly string[];
+  originalFileName?: string | null;
+};
+
+/** The hashed file Vite will request for `import('./styles/main.scss')`, when the bundle has it. */
+export function mainStylesheetFile(bundle: Readonly<Record<string, StylesheetAsset>> | undefined): string | undefined {
+  if (!bundle) return undefined;
+  for (const item of Object.values(bundle)) {
+    if (item.type !== 'asset') continue;
+    if (!stylesheetSources(item).some(isMainStylesheet)) continue;
+    return item.fileName.replace(/^\//, '');
+  }
+  return undefined;
+}
+
+/**
+ * Same address Vite's runtime stylesheet uses (`base + file`).
+ * A relative base is resolved against the module URL, which a tag in the
+ * document cannot reproduce, so those builds keep the runtime request only.
+ */
+export function mainStylesheetHref(base: string, fileName: string): string | undefined {
+  if (base === './' || base === '') return undefined;
+  const file = fileName.replace(/^\//, '');
+  return base.endsWith('/') ? `${base}${file}` : `${base}/${file}`;
+}
+
+/**
+ * Announce the app stylesheet while the HTML is parsed, without applying it.
+ * `rel="preload"` is not render-blocking, so the inline splash can paint.
+ * `crossorigin` (anonymous, the same mode as Vite's `link.crossOrigin = ""`)
+ * is what makes the browser reuse this response when the entry inserts the
+ * real stylesheet. An inline `onload` swap is not available: script-src has
+ * no `unsafe-inline`.
+ */
+export function earlyStylesheetHtml(html: string, href: string): string {
+  if (html.includes(`href="${href}"`)) return html;
+  const tag = `<link rel="preload" as="style" crossorigin href="${href}">`;
+  const policy = /<meta\s+http-equiv="content-security-policy"[^>]*>/i.exec(html)?.[0];
+  if (policy) return html.replace(policy, () => `${policy}\n    ${tag}`);
+  const head = /<head[^>]*>/i.exec(html)?.[0];
+  if (!head) return html;
+  return html.replace(head, () => `${head}\n    ${tag}`);
+}
+
+/** What the build plugin writes into index.html. Dev never calls it (`apply: 'build'`). */
+export function transformEarlyStylesheet(
+  html: string,
+  base: string,
+  bundle: Parameters<typeof mainStylesheetFile>[0]
+): string {
+  const file = mainStylesheetFile(bundle);
+  if (!file) return html;
+  const href = mainStylesheetHref(base, file);
+  if (!href) return html;
+  return earlyStylesheetHtml(html, href);
+}
+
+export function earlyStylesheetPlugin(): Plugin {
+  let base = '/';
+  return {
+    name: 'voiceroom-early-stylesheet',
+    apply: 'build',
+    configResolved(config) {
+      base = config.base;
+    },
+    transformIndexHtml: {
+      order: 'post',
+      handler(html, ctx) {
+        return transformEarlyStylesheet(html, base, ctx.bundle);
+      }
+    }
+  };
+}
+
+export function cspMetaPlugin(env: Env = process.env): Plugin[] {
+  // The CSP meta is a normal hook, so it is in the HTML before this post hook runs.
+  return [createCspMetaPlugin(pageCspDirectives(env)), earlyStylesheetPlugin()];
 }
 
 /** The same shape SvelteKit writes, so a tab of either build reads the other's file. */

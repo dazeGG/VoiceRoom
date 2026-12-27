@@ -12,6 +12,7 @@ import { provideLobby } from '@/features/home/model/lobby-context';
 import { useLobbyStore } from '@/features/home/model/lobby.store';
 import { useLocaleStore } from '@/shared/i18n';
 import { useNotificationPreferencesStore } from '@/shared/notifications/preferences.store';
+import { installFakeWebSocket } from '../fixtures/fake-websocket';
 import { stubFetch } from '../fixtures/fetch';
 import { authUser, notificationPreferences } from '../fixtures/users';
 import { stubMatchMedia } from '../helpers/match-media';
@@ -21,6 +22,8 @@ import { renderWithApp } from '../helpers/render';
 beforeEach(() => {
   stubMatchMedia();
   stubOverlayDom();
+  // No test here needs a server; without the fake a real socket may reach a local one.
+  installFakeWebSocket();
 });
 
 afterEach(() => {
@@ -111,8 +114,9 @@ test('the Me sheets update presence and language', async () => {
   await user.click(screen.getByRole('button', { name: 'Язык Русский' }));
   const language = within(await screen.findByRole('dialog', { name: 'Язык' }));
   await user.click(language.getByRole('radio', { name: 'English' }));
-  expect(useLocaleStore(page.pinia).current).toBe('en');
+  // The language switches once its catalogue has downloaded.
   expect(await screen.findByRole('button', { name: 'Language English' })).toBeTruthy();
+  expect(useLocaleStore(page.pinia).current).toBe('en');
 });
 
 test('the About logo reveals the promo entry on the tenth press', async () => {

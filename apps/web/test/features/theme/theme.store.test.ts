@@ -6,6 +6,7 @@ import {
   THEMES,
   THEMES_STORAGE_KEY,
   THEME_STORAGE_KEY,
+  paintStartupTheme,
   useThemeStore,
   type ThemeDraft
 } from '@/shared/theme/theme.store';
@@ -363,4 +364,18 @@ test('standard colours are painted by their class in an own theme and in a previ
   store.preview(standardIce, 'body {}');
   expect(root.classList.contains('theme--graphite-ice')).toBe(true);
   expect(document.styleSheets).toHaveLength(before);
+});
+
+test('the startup palette paints the stored background and browser color before mounting the app', () => {
+  const meta = themeMeta();
+  const own = { ...sunset, id: 'custom-startup', standard: false };
+  localStorage.setItem(THEMES_STORAGE_KEY, JSON.stringify([own]));
+  localStorage.setItem(THEME_STORAGE_KEY, own.id);
+  const splash = document.createElement('div');
+  splash.className = 'boot-splash';
+  document.body.append(splash);
+  cleanups.push(() => splash.remove());
+  paintStartupTheme();
+  expect(getComputedStyle(splash).getPropertyValue('--vr-bg')).toBe(sunset.seed.background);
+  expect(meta.content).toBe(sunset.seed.background);
 });

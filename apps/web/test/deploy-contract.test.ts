@@ -8,11 +8,18 @@ import { basename, dirname, join } from 'node:path';
 import { buffer } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
 import { brotliDecompressSync } from 'node:zlib';
-import { build, createServer } from 'vite';
+import { build, createServer, type Plugin } from 'vite';
 import { voiceAssetUrls } from '@voiceroom/call/voice-assets';
 import { WHATS_NEW_SLIDES } from '@/features/home/model/whats-new';
 
-import { metaPolicy, versionFile, voiceAssetDirectory, voiceAssetVersion } from '../scripts/deploy-contract.ts';
+import {
+  cspMetaPlugin,
+  metaPolicy,
+  transformEarlyStylesheet,
+  versionFile,
+  voiceAssetDirectory,
+  voiceAssetVersion
+} from '../scripts/deploy-contract.ts';
 import { buildHeaderPolicy, readMetaPolicy } from '../scripts/emit-caddy-csp.ts';
 
 const webRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -41,6 +48,61 @@ test('the meta policy quotes keywords, not schemes, and leaves out what a meta t
 
 test('version.json has the shape SvelteKit writes, so open tabs of either build can read it', () => {
   assert.deepEqual(JSON.parse(versionFile('1793024058890')), { version: '1793024058890' });
+});
+
+const STYLE_PAGE = `<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="content-security-policy" content="style-src 'self'">
+  </head>
+  <body></body>
+</html>`;
+
+function styleBundle(originalFileNames: string[]) {
+  return {
+    'main.css': {
+      type: 'asset',
+      fileName: '_app/immutable/main-abc.css',
+      originalFileName: originalFileNames[0] ?? null,
+      originalFileNames
+    },
+    'route.css': {
+      type: 'asset',
+      fileName: '_app/immutable/route-def.css',
+      originalFileName: 'src/features/home/home.scss',
+      originalFileNames: ['src/features/home/home.scss']
+    }
+  };
+}
+
+test('the build announces the main stylesheet without blocking first paint', () => {
+  const plugins: readonly Plugin<unknown>[] = cspMetaPlugin({});
+  assert.equal(plugins[0]?.name, 'voiceroom-csp-meta');
+  const early = plugins[1];
+  assert.equal(early?.name, 'voiceroom-early-stylesheet');
+  assert.equal(early?.apply, 'build');
+  const hook = early?.transformIndexHtml;
+  assert.ok(hook && typeof hook !== 'function' && hook.order === 'post');
+  const html = transformEarlyStylesheet(STYLE_PAGE, '/', styleBundle(['src/styles/main.scss']));
+  const tag = '<link rel="preload" as="style" crossorigin href="/_app/immutable/main-abc.css">';
+  assert.equal(html.includes(tag), true);
+  assert.equal(html.split(tag).length, 2);
+  assert.ok(html.indexOf('content-security-policy') < html.indexOf(tag));
+  assert.equal(html.includes('content="style-src \'self\'"'), true);
+  assert.equal(html.includes('rel="stylesheet"'), false);
+  assert.equal(html.includes('route-def.css'), false);
+  assert.equal(transformEarlyStylesheet(html, '/', styleBundle(['src/styles/main.scss'])), html);
+
+  const queried = transformEarlyStylesheet(STYLE_PAGE, '/', styleBundle(['E:/app/src/styles/main.scss?direct']));
+  assert.equal(queried.includes('href="/_app/immutable/main-abc.css"'), true);
+  const windows = transformEarlyStylesheet(STYLE_PAGE, '/', styleBundle(['src\\styles\\main.scss']));
+  assert.equal(windows.includes('href="/_app/immutable/main-abc.css"'), true);
+  const nested = transformEarlyStylesheet(STYLE_PAGE, '/voice/', styleBundle(['src/styles/main.scss']));
+  assert.equal(nested.includes('href="/voice/_app/immutable/main-abc.css"'), true);
+  assert.equal(transformEarlyStylesheet(STYLE_PAGE, './', styleBundle(['src/styles/main.scss'])), STYLE_PAGE);
+  assert.equal(transformEarlyStylesheet(STYLE_PAGE, '/', undefined), STYLE_PAGE);
+  assert.equal(transformEarlyStylesheet(STYLE_PAGE, '/', styleBundle(['src/features/other.scss'])), STYLE_PAGE);
 });
 
 test('generated RNNoise worklet is reproducible and changes the cache-busting voice asset version', () => {
@@ -94,6 +156,17 @@ function verifyDeployArtifacts(outDir: string) {
     .map((file) => readFileSync(join(outDir, '_app', 'immutable', file), 'utf8'))
     .join('\n');
   assert.ok(bundle.includes(String(version.version)), 'the bundle carries the build id of version.json');
+  const stylePreloads = [
+    ...html.matchAll(/<link rel="preload" as="style" crossorigin href="(\/_app\/immutable\/[^"]+\.css)">/g)
+  ];
+  assert.equal(stylePreloads.length, 1, 'the main stylesheet is announced once and is not a render-blocking link');
+  const styleHref = stylePreloads[0]?.[1];
+  assert.ok(styleHref);
+  assert.ok(meta < html.indexOf('rel="preload" as="style"'), 'the CSP meta must come before the stylesheet preload');
+  assert.ok(immutable.includes(basename(styleHref)), styleHref);
+  // The entry requests this exact file, so the preload and the stylesheet are one fetch.
+  assert.ok(bundle.includes(basename(styleHref)), styleHref);
+  assert.equal(html.includes(`rel="stylesheet" crossorigin href="${styleHref}"`), false);
 
   // Fonts are named by content, so the year-long cache of that directory holds for them.
   assert.ok(

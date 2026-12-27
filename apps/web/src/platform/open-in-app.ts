@@ -1,3 +1,5 @@
+import type { Router } from 'vue-router';
+import { isRecord } from '@voiceroom/shared/guards';
 import { PRODUCTION_APP_HOST } from '@/shared/app-home';
 
 export const APP_LINK_SCHEME = 'voiceroom';
@@ -5,7 +7,7 @@ export const DEV_APP_LINK_SCHEME = 'voiceroom-dev';
 
 const IN_APP_NAVIGATION_KEY = 'voice-room:in-app-room-navigation';
 type InAppRoomNavigation = 'created' | 'join' | 'return';
-let inAppNavigation: InAppRoomNavigation | '' | null = null;
+let initialNavigation: { path: string; reason: InAppRoomNavigation | '' } | undefined;
 
 /**
  * Marks a reload onto /r/:id that the web app started itself (joining by code,
@@ -20,17 +22,44 @@ export function markInAppRoomNavigation(reason: InAppRoomNavigation = 'return'):
   }
 }
 
-/** Reads the mark once per page load; every caller on that page gets the same answer. */
-function readInAppRoomNavigation(): InAppRoomNavigation | '' {
-  if (inAppNavigation !== null) return inAppNavigation;
+function readReason(value: unknown): InAppRoomNavigation | '' {
+  return value === 'created' || value === 'join' || value === 'return' ? value : '';
+}
+
+export async function pushInAppRoom(router: Router, roomId: string, reason: 'created' | 'join'): Promise<void> {
+  const path = `/r/${encodeURIComponent(roomId)}`;
+  // The update guard may turn this push into a document navigation.
+  markInAppRoomNavigation(reason);
+  const failure = await router.push({ path, state: { roomEntryPath: path, roomEntryReason: reason } });
+  if (!failure) forgetStoredReason();
+}
+
+function forgetStoredReason(): void {
   try {
-    const mark = sessionStorage.getItem(IN_APP_NAVIGATION_KEY);
-    inAppNavigation = mark === 'created' || mark === 'join' || mark === 'return' ? mark : '';
     sessionStorage.removeItem(IN_APP_NAVIGATION_KEY);
   } catch {
-    inAppNavigation = '';
+    // The router's history state still carries the reason.
   }
-  return inAppNavigation;
+}
+
+function readInAppRoomNavigation(): InAppRoomNavigation | '' {
+  const path = window.location.pathname;
+  const history: { readonly state: unknown } = window.history;
+  const state = history.state;
+  if (isRecord(state) && state.roomEntryPath === path) return readReason(state.roomEntryReason);
+
+  // The legacy mark came from a document navigation and belongs to that room.
+  if (!initialNavigation) {
+    let reason: InAppRoomNavigation | '' = '';
+    try {
+      reason = readReason(sessionStorage.getItem(IN_APP_NAVIGATION_KEY));
+    } catch {
+      // A direct link still works without storage.
+    }
+    forgetStoredReason();
+    initialNavigation = { path, reason };
+  }
+  return initialNavigation.path === path ? initialNavigation.reason : '';
 }
 
 export function consumeInAppRoomNavigation(): boolean {

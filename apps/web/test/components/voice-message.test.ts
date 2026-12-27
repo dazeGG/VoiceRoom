@@ -193,7 +193,7 @@ test('the speed shows once started, is shared by all messages and keeps the pitc
 
 test('the speed uses the decimal separator of the language', async () => {
   await mount();
-  useLocaleStore().current = 'en';
+  await useLocaleStore().select('en');
   await userEvent.click(await screen.findByRole('button', { name: 'Play' }));
   await userEvent.click(screen.getByRole('button', { name: 'Speed 1×' }));
   expect(screen.getByRole('button', { name: 'Speed 1.5×' })).toBeTruthy();

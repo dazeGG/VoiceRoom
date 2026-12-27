@@ -5,7 +5,7 @@
 
 import { fireEvent, screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import LobbyPage from '@/features/home/LobbyPage.vue';
 import type { ToastOptions } from '@/features/home/model/toasts.store';
 import type { ConversationSummary } from '@voiceroom/shared/contracts/messages';
@@ -42,6 +42,12 @@ function chat(
     muted: false
   };
 }
+
+// Settings are a chunk the lobby loads on demand; compiling it here keeps that
+// one-off cost out of the wait for the dialog.
+beforeAll(async () => {
+  await import('@/features/home/components/SettingsModal.vue');
+}, 30_000);
 
 beforeEach(() => {
   installFakeWebSocket();
@@ -474,4 +480,21 @@ test('a manually unread chat shows a dot and can be marked read again', async ()
   );
   await vi.waitFor(() => expect(within(row).queryByRole('img', { name: 'Непрочитанный чат' })).toBeNull());
   expect(calls.some(({ method, url }) => method === 'POST' && url === '/api/dm/bob/read')).toBe(true);
+});
+
+test('the notification panel leaves the DOM after its exit without a transition event', async () => {
+  stubLobby();
+  await renderWithApp(LobbyPage, {
+    props: { user, loggingOut: false, onLogout: vi.fn(), onToast: vi.fn() },
+    global: { stubs: { transition: false } }
+  });
+  await fireEvent.click(screen.getByRole('button', { name: 'Открыть уведомления' }));
+  const panel = screen.getByRole('complementary', { name: 'Панель уведомлений' });
+  panel.style.transitionDuration = '0.12s';
+  panel.style.transitionDelay = '0s';
+  panel.style.transitionProperty = 'opacity';
+  await fireEvent.click(within(panel).getByRole('button', { name: 'Закрыть' }));
+  expect(panel.isConnected).toBe(true);
+  expect(panel.hasAttribute('inert')).toBe(true);
+  await vi.waitFor(() => expect(panel.isConnected).toBe(false));
 });

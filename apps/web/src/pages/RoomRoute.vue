@@ -3,12 +3,14 @@ import { Button, Callout, MascotIcon } from '@voiceroom/ui-kit/components';
 // What /r/:roomId shows on a load or a real navigation: the lobby for a
 // signed-in desktop visit, the room itself for a guest or a phone.
 import { t } from '@/shared/i18n';
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useSessionStore } from '@/features/auth/session.store';
 import { signOut } from '@/features/home/model/sign-out';
 import { useToastsStore, type ToastOptions } from '@/features/home/model/toasts.store';
 import { loadRoomPage } from '@/features/room/prefetch';
-import { lazyPage } from '@/shared/components/lazy-page';
+import PageLoadFailed from '@/shared/components/PageLoadFailed.vue';
+import { whenIdle } from '@/shared/utils/idle';
+import { lazyPage, usePageChunk } from '@/shared/components/lazy-page';
 import { ProfileCardHost } from '@/features/home/components/profile-card';
 import OpenInAppScreen from '@/features/home/components/OpenInAppScreen.vue';
 import { applyDesktopBoundaryToDocument } from '@/platform/desktop-boundary';
@@ -24,12 +26,9 @@ import { usePageHead } from './use-page-head';
 
 const props = defineProps<{ roomId: string }>();
 
-// Both pages are chunks of their own, so the landing does not ship them. The
-// room page, which the lobby embeds too, loads beside the session check; the
-// lobby only once the session says this visit is signed in.
-const LobbyPage = lazyPage(() => import('@/features/home/LobbyPage.vue'));
 const RoomPage = lazyPage(loadRoomPage);
-const GuestCallSettings = lazyPage(() => import('@/features/home/components/settings/GuestCallSettings.vue'));
+const loadGuestSettings = () => import('@/features/home/components/settings/GuestCallSettings.vue');
+const GuestCallSettings = defineAsyncComponent(() => loadGuestSettings().then(({ default: settings }) => settings));
 
 usePageHead('VoiceRoom');
 
@@ -41,6 +40,13 @@ const desktopAllowed = ref(false);
 // A phone may open this page: the room itself works in a mobile browser, but a
 // signed-in phone gets the standalone room, never the desktop lobby.
 const roomAllowed = ref(false);
+const wantsLobby = () => desktopAllowed.value && session.loaded && !session.loadError && Boolean(session.user);
+const { component: LobbyPage, failed: lobbyFailed } = usePageChunk(
+  wantsLobby,
+  () => import('@/features/home/LobbyPage.vue')
+);
+let cancelGuestSettingsPreload = () => {};
+let unmounted = false;
 const loggingOut = ref(false);
 const guestBrowserEntry = ref<'implicit' | 'explicit' | null>(null);
 let guestAppLaunched = false;
@@ -83,7 +89,19 @@ onMounted(() => {
   if (!policy.roomClientAllowed) return;
   loadRoomPage().catch(() => {});
 
-  void session.loadSession().catch(() => {});
+  void session
+    .loadSession()
+    .then((user) => {
+      if (!unmounted && !user) {
+        cancelGuestSettingsPreload = whenIdle(() => void loadGuestSettings().catch(() => {}));
+      }
+    })
+    .catch(() => {});
+});
+
+onBeforeUnmount(() => {
+  unmounted = true;
+  cancelGuestSettingsPreload();
 });
 
 function showToast(message: string, options?: ToastOptions): void {
@@ -133,7 +151,7 @@ async function handleLogout(): Promise<void> {
       </div>
     </main>
   </div>
-  <div v-else-if="!session.loaded" class="app-shell">
+  <div v-else-if="!session.loaded || (wantsLobby() && !LobbyPage && !lobbyFailed)" class="app-shell">
     <main class="auth-loader" :aria-label="t('Загрузка аккаунта')" aria-busy="true">
       <div class="auth-loader__card">
         <span class="auth-loader__orb"><MascotIcon variant="look" :size="52" /></span>
@@ -163,8 +181,9 @@ async function handleLogout(): Promise<void> {
       </div>
     </main>
   </div>
+  <PageLoadFailed v-else-if="wantsLobby() && lobbyFailed" />
   <LobbyPage
-    v-else-if="session.user && desktopAllowed"
+    v-else-if="session.user && wantsLobby() && LobbyPage"
     :key="session.user.id"
     :user="session.user"
     :logging-out="loggingOut"

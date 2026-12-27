@@ -80,6 +80,15 @@ export function createAppRouter(history: RouterHistory = createWebHistory(), hom
   return router;
 }
 
+export async function initialRouteFailed(router: Router): Promise<boolean> {
+  try {
+    await router.isReady();
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 /**
  * A page that fails to load (a deploy replaced its chunk) opens as a full page
  * load instead, as SvelteKit fell back to; not the first page, which would loop.
