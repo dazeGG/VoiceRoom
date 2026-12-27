@@ -7,7 +7,7 @@ import { defineStore } from 'pinia';
 import { computed, ref, shallowRef } from 'vue';
 import { fetchRBetaInvitation, type RBetaInvitation } from '@/api/r-beta';
 import { useToastsStore } from '@/features/home/model/toasts.store';
-import { isAppVisible } from '@/platform/app-visibility';
+import { isAppVisible, onAppVisibilityChange } from '@/platform/app-visibility';
 import { triggerDesktopDownload } from '@/platform/desktop-download';
 import { readDesktopRuntime } from '@/platform/desktop-system';
 import { useCallActivityStore } from '@/shared/call-activity.store';
@@ -29,7 +29,14 @@ import {
   type ModeLoad
 } from './r-beta';
 import { readModeLoads } from './r-beta-load';
-import { readHistory, readPending, writeHistory, writePending, type PendingInvitation } from './r-beta-storage';
+import {
+  PENDING_TTL_MS,
+  readHistory,
+  readPending,
+  writeHistory,
+  writePending,
+  type PendingInvitation
+} from './r-beta-storage';
 
 export type RBetaView = 'invitation' | 'compare' | 'collecting' | 'how';
 
@@ -48,7 +55,6 @@ export interface Offer {
 
 /** A leave is followed by the page it leads to and, sometimes, by «Как прошёл звонок?». */
 const SETTLE_MS = 1500;
-const WAIT_MS = 500;
 /** A call noted longer ago than this did not end with this leave. */
 const FINISHED_TTL_MS = 10_000;
 
@@ -95,12 +101,14 @@ export const useRBetaStore = defineStore('r-beta', () => {
   let generation = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let holdTimer: ReturnType<typeof setTimeout> | undefined;
+  let stopWaiting: (() => void) | undefined;
 
   const comparable = computed(() => (offer.value?.comparison?.state ?? 'none') !== 'none');
 
   /** Puts everything away without counting it as a refusal. */
   function interrupt(): void {
     generation += 1;
+    stopWaiting?.();
     clearTimeout(timer);
     clearTimeout(holdTimer);
     writePending(null);
@@ -156,6 +164,7 @@ export const useRBetaStore = defineStore('r-beta', () => {
     if (!pending || !onWindows()) return;
     generation += 1;
     const current = generation;
+    stopWaiting?.();
     clearTimeout(timer);
     timer = setTimeout(() => void prepare(pending, current), SETTLE_MS);
   }
@@ -172,12 +181,47 @@ export const useRBetaStore = defineStore('r-beta', () => {
   }
 
   // Opening, its animations and the countdown start only in front of the person.
+  // Nothing polls meanwhile: the window coming forward or a dialog closing asks again.
   function openWhenSeen(pending: PendingInvitation, next: Offer, current: number): void {
-    if (current !== generation) return;
-    if (!isAppVisible() || !document.hasFocus() || otherDialogOpen()) {
-      timer = setTimeout(() => openWhenSeen(pending, next, current), WAIT_MS);
-      return;
-    }
+    const dialogs = new MutationObserver(() => check());
+    const stopVisibility = onAppVisibilityChange(() => check());
+    const stop = () => {
+      dialogs.disconnect();
+      stopVisibility();
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
+      clearTimeout(timer);
+      stopWaiting = undefined;
+    };
+    const check = () => {
+      if (current !== generation) return stop();
+      dialogs.disconnect();
+      if (!isAppVisible() || !document.hasFocus()) return;
+      if (otherDialogOpen()) {
+        dialogs.observe(document.body, {
+          subtree: true,
+          childList: true,
+          attributeFilter: ['role', 'aria-modal']
+        });
+        return;
+      }
+      stop();
+      show(pending, next);
+    };
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
+    stopWaiting = stop;
+    timer = setTimeout(
+      () => {
+        stop();
+        writePending(null);
+      },
+      pending.at + PENDING_TTL_MS - Date.now()
+    );
+    check();
+  }
+
+  function show(pending: PendingInvitation, next: Offer): void {
     const history = readHistory();
     if (!mayShowWindow(history)) return;
     writePending(null);

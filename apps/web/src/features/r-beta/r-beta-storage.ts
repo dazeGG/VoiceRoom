@@ -8,8 +8,8 @@ import { NEW_HISTORY, type History, type InvitationKind } from './r-beta';
 
 const HISTORY_KEY = 'voice-room:r-beta';
 const PENDING_KEY = 'voice-room:r-beta:pending';
-/** The page after a leave loads within seconds; an older invitation is dropped. */
-const PENDING_TTL_MS = 5 * 60_000;
+/** People play on after a stream: an invitation waits for them this long, then it is dropped. */
+export const PENDING_TTL_MS = 2 * 60 * 60_000;
 
 const StoredHistory = Type.Object({
   refusals: Type.Integer({ minimum: 0 }),

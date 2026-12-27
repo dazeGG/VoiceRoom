@@ -145,9 +145,26 @@ test('it waits for the window to be in front and for another dialog to close', a
   await pass(5000);
   expect(invitation()).toBeNull();
 
+  window.dispatchEvent(new Event('focus'));
+  await pass(100);
+  expect(invitation()).toBeNull();
+
   other.remove();
-  await pass(600);
+  await pass(100);
   expect(invitation()).not.toBeNull();
+});
+
+test('an app left in the background gives the invitation up after two hours and stops listening', async () => {
+  answer();
+  const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+  const app = await host();
+  await call(app, 6 * minute, true);
+  await pass(120 * minute);
+  focus.mockReturnValue(true);
+  window.dispatchEvent(new Event('focus'));
+  await pass(1000);
+  expect(invitation()).toBeNull();
+  expect(sessionStorage.getItem('voice-room:r-beta:pending')).toBeNull();
 });
 
 test('without a number the stream window makes no claim and draws no bars', async () => {
