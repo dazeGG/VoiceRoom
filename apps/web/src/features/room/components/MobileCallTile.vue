@@ -4,12 +4,12 @@ import { Avatar, Pressable, Button } from '@voiceroom/ui-kit/components';
 // whole, and a blurred copy of the same frame fills the rest of the tile.
 import { t } from '@/shared/i18n';
 import { HeadphoneOff, MicOff, MonitorPlay } from '@lucide/vue';
-import { computed, useTemplateRef, watch, type Directive } from 'vue';
+import { computed, shallowRef, watch } from 'vue';
+import { CameraVideo } from '@voiceroom/call/views';
 import { presentRemoteCamera } from '@voiceroom/call/engine/services/livekit/remote-participants';
 import type { Participant } from '@voiceroom/call/engine/core/types';
 import { state as roomState } from '@voiceroom/call/engine/core/room-runtime.store';
 import { enterScreenView } from '@voiceroom/call/engine/ui/screen-view';
-import { keepVideoFitted } from '@voiceroom/call/engine/ui/video-fit';
 import EmojiText from '@/shared/chat/EmojiText.vue';
 import { createLogger, errorContext } from '@/shared/log';
 import { getAvatarPresentation } from '@voiceroom/ui/avatar-presentation';
@@ -37,7 +37,7 @@ const hat = computed(() => (guestTile.value ? tryOn.tileHat : participant.hat));
 // The kit Avatar draws the picture, the initials and the hat; a size per layout stands in for the old fluid one.
 const AVATAR_SIZES = { pip: 28, strip: 40, grid: 64, focus: 80, bleed: 96 } as const;
 const cameraStream = computed(() => participant.cameraStream);
-const cameraVideo = useTemplateRef<HTMLVideoElement>('cameraVideo');
+const cameraVideo = shallowRef<HTMLVideoElement | null>(null);
 const mirrored = computed(() => participant.isLocal && roomState.cameraFacing !== 'environment');
 const canWatch = computed(() => !participant.isLocal && participant.screen);
 // Public hook for user CSS, the same names as on the desktop tile.
@@ -64,11 +64,6 @@ watch(
   { immediate: true, flush: 'post' }
 );
 
-function showCamera(video: HTMLVideoElement, stream: MediaStream): void {
-  video.srcObject = stream;
-  void video.play().catch(() => {});
-}
-
 // A phone camera can change its shape while it starts or turns, so the size
 // is reported on every change, not only once.
 function reportFrame(video: HTMLVideoElement): () => void {
@@ -85,34 +80,13 @@ function reportFrame(video: HTMLVideoElement): () => void {
   };
 }
 
-interface CameraBinding {
-  stream: MediaStream;
-  /** The picture itself (not the blurred copy) reports its size and is kept fitted. */
-  main: boolean;
-}
-
-const stopWatching = new WeakMap<HTMLVideoElement, () => void>();
-
-const vCamera: Directive<HTMLVideoElement, CameraBinding> = {
-  mounted(video, { value }) {
-    showCamera(video, value.stream);
-    if (!value.main) return;
-    const stopReport = variant === 'pip' ? reportFrame(video) : undefined;
-    const stopFit = keepVideoFitted(video);
-    stopWatching.set(video, () => {
-      stopReport?.();
-      stopFit();
-    });
+watch(
+  [cameraVideo, () => variant],
+  ([video, presentation], _previous, onCleanup) => {
+    if (video && presentation === 'pip') onCleanup(reportFrame(video));
   },
-  updated(video, { value, oldValue }) {
-    if (value.stream !== oldValue?.stream) showCamera(video, value.stream);
-  },
-  unmounted(video) {
-    video.srcObject = null;
-    stopWatching.get(video)?.();
-    stopWatching.delete(video);
-  }
-};
+  { flush: 'post' }
+);
 
 // The button also identifies my tile for assistive technology.
 const spokenLabel = computed(() =>
@@ -150,25 +124,19 @@ function watchScreen(event: MouseEvent): void {
       <!-- The picture-in-picture takes the camera's own shape, so nothing is left to fill:
            its picture fills the box outright, and Safari on iPhone has no stale size to fit
            it by (WebKit bug 275210). -->
-      <video
+      <CameraVideo
         v-if="variant !== 'pip'"
-        v-camera="{ stream: cameraStream, main: false }"
-        :class="['mobile-call-tile__backdrop', { 'mobile-call-tile__backdrop--mirrored': mirrored }]"
-        aria-hidden="true"
-        autoplay
-        playsinline
-        muted
-      ></video>
-      <video
-        ref="cameraVideo"
-        v-camera="{ stream: cameraStream, main: true }"
-        :class="['mobile-call-tile__video', { 'mobile-call-tile__video--mirrored': mirrored }]"
-        data-vr-part="participant-video"
-        :style="{ objectFit: variant === 'pip' ? 'fill' : undefined }"
-        autoplay
-        playsinline
-        muted
-      ></video>
+        backdrop
+        :stream="cameraStream"
+        :video-class="['mobile-call-tile__backdrop', { 'mobile-call-tile__backdrop--mirrored': mirrored }]"
+      />
+      <CameraVideo
+        :stream="cameraStream"
+        :video-class="['mobile-call-tile__video', { 'mobile-call-tile__video--mirrored': mirrored }]"
+        part="participant-video"
+        :fill="variant === 'pip'"
+        @video="cameraVideo = $event"
+      />
     </template>
     <div v-else class="mobile-call-tile__face">
       <Avatar

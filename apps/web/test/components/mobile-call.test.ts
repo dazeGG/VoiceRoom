@@ -4,10 +4,11 @@
 import { fireEvent, render, screen, within } from '@testing-library/vue';
 import { createPinia, setActivePinia, type Pinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { nextTick, shallowReactive } from 'vue';
+import { defineComponent, h, nextTick, shallowReactive } from 'vue';
 import type { Participant } from '@voiceroom/call/engine/core/types';
 import { defined, instanceOf } from '../helpers/assert';
 import { participant } from '../fixtures/participant';
+import { FakeStream, logVideos, parkedVideos, removeSourceLog } from '../fixtures/camera';
 import { authUser } from '../fixtures/users';
 import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { useSessionStore } from '@/features/auth/session.store';
@@ -30,6 +31,7 @@ vi.mock('@voiceroom/call/engine/room/room', async (importOriginal) => ({
 }));
 
 const { default: MobileCallStage } = await import('@/features/room/components/MobileCallStage.vue');
+const { default: StageTiles } = await import('@/features/room/components/StageTiles.vue');
 const { state } = await import('@voiceroom/call/engine/core/room-runtime.store');
 const { useRoomUiStore } = await import('@/features/room/room-ui.store');
 const { PORTRAIT_PHONE_QUERY, useMobileCallUiStore } = await import('@/features/room/mobile-call-ui.store');
@@ -42,14 +44,6 @@ const portrait = { matches: true, listeners: new Set<(event: Event) => void>() }
 function turnPhone(upright: boolean): void {
   portrait.matches = upright;
   for (const listener of portrait.listeners) listener(Object.assign(new Event('change'), { matches: upright }));
-}
-
-// A class instance, like a real MediaStream: Vue does not proxy a value whose type tag is not a plain object.
-// Registered as the global MediaStream, so `new MediaStream()` builds one.
-class FakeStream {
-  get [Symbol.toStringTag](): string {
-    return 'MediaStream';
-  }
 }
 
 let pinia: Pinia;
@@ -271,7 +265,7 @@ test('PiP keeps the last camera ratio through stream replacement and restart', a
   const self = defined(state.self, 'self');
   self.cameraStream = new MediaStream();
   await nextTick();
-  expect(video.srcObject).toBe(self.cameraStream);
+  expect(instanceOf(box.querySelector('video'), HTMLVideoElement, 'new PiP camera').srcObject).toBe(self.cameraStream);
   expect(pipRatio()).toBeCloseTo(16 / 9);
   self.cameraStream = null;
   await nextTick();
@@ -644,4 +638,143 @@ test('hiding phone chrome keeps the garland mounted so it can leave with the con
   expect(chrome()).toBe('visible');
   expect(controls.hasAttribute('inert')).toBe(false);
   expect(document.querySelector('.mobile-call__garland')).toBe(garland);
+});
+
+function videoOf(id: string, part: 'video' | 'backdrop' = 'video'): HTMLVideoElement {
+  return instanceOf(tile(id).querySelector(`.mobile-call-tile__${part}`), HTMLVideoElement, `${part} of ${id}`);
+}
+
+// The first frames are over and the picture is shown.
+async function startCamera(video: HTMLVideoElement): Promise<void> {
+  await fireEvent(video, new Event('playing'));
+  await vi.waitFor(() => {
+    expect(video.style.opacity).toBe('');
+    expect(video.style.width).toBe('');
+  });
+}
+
+test('a camera keeps its video and backdrop through the grid, focus, the strip and back', async () => {
+  const log = logVideos();
+  try {
+    const stream = new MediaStream();
+    enterRoom(3);
+    peer('p1').camera = true;
+    peer('p1').cameraStream = stream;
+    await mount();
+    const ui = useMobileCallUiStore();
+    const video = videoOf('p1');
+    const backdrop = videoOf('p1', 'backdrop');
+    await startCamera(video);
+
+    for (const [variant, go] of [
+      ['focus', () => ui.pinInFocus('p1')],
+      ['strip', () => ui.pinInFocus('p2')],
+      [
+        'grid',
+        () => {
+          ui.unpin();
+          ui.toggleMobileCallView();
+        }
+      ]
+    ] as const) {
+      go();
+      await nextTick();
+      expect(variantOf('p1')).toBe(variant);
+      expect(videoOf('p1')).toBe(video);
+      expect(videoOf('p1', 'backdrop')).toBe(backdrop);
+      expect(video.className).toBe('mobile-call-tile__video');
+      expect(video.getAttribute('data-vr-part')).toBe('participant-video');
+      expect(backdrop.className).toBe('mobile-call-tile__backdrop');
+      expect(backdrop.getAttribute('aria-hidden')).toBe('true');
+      expect(video.style.opacity).toBe('');
+      expect(parkedVideos()).toEqual([]);
+    }
+    expect(log.sources(video)).toEqual([stream]);
+    expect(log.sources(backdrop)).toEqual([stream]);
+  } finally {
+    removeSourceLog();
+  }
+});
+
+test('a swap face to face exchanges the two videos, and the small picture knows its shape at once', async () => {
+  const log = logVideos();
+  try {
+    const mine = new MediaStream();
+    const theirs = new MediaStream();
+    enterRoom(1, { camera: true, cameraStream: mine });
+    peer('p1').camera = true;
+    peer('p1').cameraStream = theirs;
+    state.localCameraStream = mine;
+    await mount();
+    const myVideo = videoOf('me');
+    const theirVideo = videoOf('p1');
+    // Their picture is wider than tall, and has been playing on the big screen.
+    await sendFrames(theirVideo, 1280, 720);
+    await startCamera(theirVideo);
+    await startCamera(myVideo);
+    expect(myVideo.style.objectFit).toBe('fill');
+
+    await tap('me');
+    await tap('me');
+    expect(variantOf('me')).toBe('bleed');
+    expect(videoOf('me')).toBe(myVideo);
+    expect(videoOf('p1')).toBe(theirVideo);
+    expect(myVideo.style.objectFit).toBe('');
+    expect(myVideo.className).toBe('mobile-call-tile__video mobile-call-tile__video--mirrored');
+    expect(theirVideo.style.objectFit).toBe('fill');
+    expect(theirVideo.className).toBe('mobile-call-tile__video');
+    expect(myVideo.style.opacity).toBe('');
+    expect(theirVideo.style.opacity).toBe('');
+    // No new frame has arrived: the shape comes from the video as it plays.
+    expect(pipRatio()).toBeCloseTo(16 / 9);
+
+    await tap('p1');
+    expect(videoOf('me')).toBe(myVideo);
+    expect(videoOf('p1')).toBe(theirVideo);
+    expect(log.sources(myVideo)).toEqual([mine]);
+    expect(log.sources(theirVideo)).toEqual([theirs]);
+  } finally {
+    removeSourceLog();
+  }
+});
+
+test('turning the phone on its side and back hands the same video to the room stage', async () => {
+  const log = logVideos();
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe(): void {}
+      disconnect(): void {}
+    }
+  );
+  try {
+    const stream = new MediaStream();
+    enterRoom(3);
+    peer('p1').camera = true;
+    peer('p1').cameraStream = stream;
+    const ui = useMobileCallUiStore();
+    render(
+      defineComponent(() => () => [h(MobileCallStage), ui.isMobileCallActive() ? null : h(StageTiles)]),
+      { global: { plugins: [pinia] } }
+    );
+    await nextTick();
+    const video = videoOf('p1');
+    await startCamera(video);
+
+    turnPhone(false);
+    await nextTick();
+    expect(call()).toBeNull();
+    expect(document.querySelector('.participant[data-peer-id="p1"] > video')).toBe(video);
+    expect(video.className).toBe('participant__camera');
+    expect(video.style.opacity).toBe('');
+
+    turnPhone(true);
+    await nextTick();
+    expect(videoOf('p1')).toBe(video);
+    expect(video.className).toBe('mobile-call-tile__video');
+    expect(video.style.opacity).toBe('');
+    expect(log.sources(video)).toEqual([stream]);
+  } finally {
+    removeSourceLog();
+  }
 });
