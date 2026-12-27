@@ -18,6 +18,7 @@ import { useCallFeedbackStore } from '@/features/call-feedback/call-feedback.sto
 import CallFeedbackPrompt from '@/features/call-feedback/CallFeedbackPrompt.vue';
 import FriendCallHost from '@/features/friend-call/FriendCallHost.vue';
 import { useToastsStore } from '@/features/home/model/toasts.store';
+import RBetaHost from '@/features/r-beta/RBetaHost.vue';
 import { useLeaveScreenStore } from '@/features/room/leave-screen.store';
 import { applyDesktopBoundaryToDocument } from '@/platform/desktop-boundary';
 import { syncDesktopCallState } from '@/platform/desktop-call';
@@ -201,6 +202,8 @@ onBeforeUnmount(() => {
     <AppUpdateNotice :in-call="callActivity.active" />
     <!-- The leave screen asks the question itself, as the bottom of its own window. -->
     <CallFeedbackPrompt :hidden="callActivity.active || leaveScreen.open" />
+    <!-- After the question above, never together with it. -->
+    <RBetaHost />
   </template>
   <main v-else class="device-boundary" :aria-label="t('Неподдерживаемое устройство')" aria-live="polite">
     <section class="device-boundary__card">
