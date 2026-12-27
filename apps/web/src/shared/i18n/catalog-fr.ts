@@ -2588,8 +2588,8 @@ export const french: Record<MessageKey, string> = {
   'Приложение измеряет само себя во время звонков. Нужен хотя бы час голоса, а для показа экрана — 20 минут. Берём не больше 10 последних часов. Показываем медиану: половину времени нагрузка была ниже, половину — выше.':
     'L’application se mesure pendant les appels. Il faut au moins une heure de voix, et 20 minutes de partage d’écran. Nous prenons au plus les 10 dernières heures. Nous affichons la médiane : la moitié du temps la charge était plus basse, l’autre moitié plus haute.',
   Прогноз: 'Prévision',
-  'Тестеры звонили в обоих приложениях. Нагрузку на процессор мы делим на разницу, которая обычно получалась у них. Память берём ту, что была у них в VoiceRoom R.':
-    'Les testeurs ont appelé avec les deux applications. Nous divisons votre charge processeur par l’écart qu’ils obtenaient d’habitude. La mémoire est celle qu’ils avaient avec VoiceRoom R.',
+  'Тестеры звонили в обоих приложениях. Нагрузку на процессор мы делим на разницу, которая обычно получалась у них. Память берём ту, что была у них в VoiceRoom R. Память везде считаем только собственную, без общей.':
+    'Les testeurs ont appelé avec les deux applications. Nous divisons votre charge processeur par l’écart qu’ils obtenaient d’habitude. La mémoire est celle qu’ils avaient avec VoiceRoom R. Partout, seule la mémoire privée compte, pas la mémoire partagée.',
   'Что уходит на сервер': 'Ce qui part au serveur',
   'Это сравнение ничего не отправляет. Нагрузку во время звонков VoiceRoom передаёт и без него, чтобы разбираться с качеством связи.':
     'Cette comparaison n’envoie rien. VoiceRoom transmet de toute façon la charge pendant les appels, pour analyser la qualité de connexion.',

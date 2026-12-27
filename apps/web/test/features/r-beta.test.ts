@@ -151,10 +151,10 @@ test('damaged or closed storage never breaks and never forgets a refusal on this
   expect(readPending(1)).toBeNull();
 });
 
-test('a left invitation is dropped after five minutes', () => {
+test('a left invitation waits two hours and no longer', () => {
   writePending({ kind: 'web', durationMs: 1, shareMs: 1, at: 0 });
-  expect(readPending(5 * minute)?.kind).toBe('web');
-  expect(readPending(5 * minute + 1)).toBeNull();
+  expect(readPending(120 * minute)?.kind).toBe('web');
+  expect(readPending(120 * minute + 1)).toBeNull();
 });
 
 test('each minute of a call is the difference of two readings; a slept minute is skipped', async () => {
@@ -162,18 +162,23 @@ test('each minute of a call is the difference of two readings; a slept minute is
   let readings = 0;
   const sampler = createLoadSampler(async () => {
     readings += 1;
-    return { appCpuMs: readings * 3_000, systemTotalMs: readings * 60_000, memory: { total: { memoryMb: 500 } } };
+    const total = { memoryMb: 1500, ...(readings < 4 && { privateMemoryMb: 500 }) };
+    return { appCpuMs: readings * 3_000, systemTotalMs: readings * 60_000, memory: { total } };
   });
   sampler.start('stream');
   await vi.advanceTimersByTimeAsync(2 * minute);
   expect(readModeLoads().stream).toEqual({ minutes: 2, cpu: 5, memoryMb: 500 });
 
+  await vi.advanceTimersByTimeAsync(minute);
+  // A reading without private memory keeps its processor and no inflated total.
+  expect(readModeLoads().stream).toEqual({ minutes: 3, cpu: 5, memoryMb: 500 });
+
   vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 60 * minute);
   await vi.advanceTimersByTimeAsync(minute);
-  expect(readModeLoads().stream.minutes).toBe(2);
+  expect(readModeLoads().stream.minutes).toBe(3);
   vi.restoreAllMocks();
 
   sampler.stop();
   await vi.advanceTimersByTimeAsync(5 * minute);
-  expect(readModeLoads().stream.minutes).toBe(2);
+  expect(readModeLoads().stream.minutes).toBe(3);
 });

@@ -2,7 +2,6 @@
 // without an own screen share. It stays on this computer: processor percent and
 // memory only, no rooms and no people.
 
-import { parseDesktopMemory } from '@voiceroom/call/engine/desktop-load';
 import { isRecord } from '@voiceroom/shared/guards';
 import { Type, type Static } from 'typebox';
 import { Value } from 'typebox/value';
@@ -13,8 +12,11 @@ const LOAD_KEY = 'voice-room:r-beta:load';
 export const KEPT_MINUTES = 600;
 export const SAMPLE_MS = 60_000;
 
-// A minute is [processor in tenths of a percent, memory in MB].
-const Minute = Type.Tuple([Type.Integer({ minimum: 0, maximum: 1000 }), Type.Integer({ minimum: 0 })]);
+// A minute is [processor in tenths of a percent, private memory in MB or null where the app cannot tell it].
+const Minute = Type.Tuple([
+  Type.Integer({ minimum: 0, maximum: 1000 }),
+  Type.Union([Type.Integer({ minimum: 0 }), Type.Null()])
+]);
 const Minutes = Type.Array(Minute, { maxItems: KEPT_MINUTES });
 const Stored = Type.Object({ voice: Minutes, stream: Minutes });
 type Samples = Static<typeof Stored>;
@@ -30,9 +32,10 @@ function readSamples(): Samples {
   return { voice: [], stream: [] };
 }
 
-export function recordMinute(mode: Mode, cpuPct: number, memoryMb: number): void {
+export function recordMinute(mode: Mode, cpuPct: number, memoryMb: number | null): void {
   const samples = readSamples();
-  samples[mode].push([Math.round(Math.min(100, Math.max(0, cpuPct)) * 10), Math.round(memoryMb)]);
+  const memory = memoryMb === null ? null : Math.round(memoryMb);
+  samples[mode].push([Math.round(Math.min(100, Math.max(0, cpuPct)) * 10), memory]);
   samples[mode] = samples[mode].slice(-KEPT_MINUTES);
   try {
     localStorage.setItem(LOAD_KEY, JSON.stringify(samples));
@@ -55,10 +58,19 @@ export function readModeLoads(): Record<Mode, ModeLoad> {
     return {
       minutes: minutes.length,
       cpu: cpu === null ? null : cpu / 10,
-      memoryMb: median(minutes.map(([, mb]) => mb))
+      memoryMb: median(minutes.flatMap(([, mb]) => (mb === null ? [] : [mb])))
     };
   };
   return { voice: summary(samples.voice), stream: summary(samples.stream) };
+}
+
+/**
+ * The app's private memory: its working sets added up would count what its
+ * processes share several times. Windows apps report it since desktop 1.10.
+ */
+function privateMemoryMb(memory: unknown): number | null {
+  const value = isRecord(memory) && isRecord(memory.total) ? memory.total.privateMemoryMb : undefined;
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
 interface Counters {
@@ -91,12 +103,11 @@ export function createLoadSampler(read: () => Promise<unknown>) {
       const { appCpuMs, systemTotalMs } = value;
       if (typeof appCpuMs !== 'number' || typeof systemTotalMs !== 'number') return;
       const now = { appCpuMs, systemTotalMs, at: performance.now() };
-      const memory = parseDesktopMemory(value.memory);
       // A computer that slept in between did not spend that minute in a call.
-      if (before && memory && now.at - before.at < SAMPLE_MS * 2) {
+      if (before && now.at - before.at < SAMPLE_MS * 2) {
         const total = now.systemTotalMs - before.systemTotalMs;
         const app = now.appCpuMs - before.appCpuMs;
-        if (total > 0 && app >= 0) recordMinute(mode, (app / total) * 100, memory.totalMb);
+        if (total > 0 && app >= 0) recordMinute(mode, (app / total) * 100, privateMemoryMb(value.memory));
       }
       before = now;
     };

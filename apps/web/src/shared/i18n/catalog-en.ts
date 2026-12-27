@@ -2542,8 +2542,8 @@ export const english = {
   'Приложение измеряет само себя во время звонков. Нужен хотя бы час голоса, а для показа экрана — 20 минут. Берём не больше 10 последних часов. Показываем медиану: половину времени нагрузка была ниже, половину — выше.':
     'The app measures itself during calls. It needs at least an hour of voice, or 20 minutes for screen sharing. We take no more than the last 10 hours. We show the median: half of the time the load was lower, half higher.',
   Прогноз: 'Forecast',
-  'Тестеры звонили в обоих приложениях. Нагрузку на процессор мы делим на разницу, которая обычно получалась у них. Память берём ту, что была у них в VoiceRoom R.':
-    'Testers made calls in both apps. We divide your processor load by the difference they usually got. Memory is what they had in VoiceRoom R.',
+  'Тестеры звонили в обоих приложениях. Нагрузку на процессор мы делим на разницу, которая обычно получалась у них. Память берём ту, что была у них в VoiceRoom R. Память везде считаем только собственную, без общей.':
+    'Testers made calls in both apps. We divide your processor load by the difference they usually got. Memory is what they had in VoiceRoom R. Everywhere we count only private memory, not shared.',
   'Что уходит на сервер': 'What goes to the server',
   'Это сравнение ничего не отправляет. Нагрузку во время звонков VoiceRoom передаёт и без него, чтобы разбираться с качеством связи.':
     'This comparison sends nothing. VoiceRoom reports load during calls without it anyway, to investigate connection quality.',
