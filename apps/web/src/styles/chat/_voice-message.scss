@@ -30,6 +30,21 @@
   margin-inline-start: auto;
 }
 
+.voice-message__state {
+  margin-inline-start: auto;
+  color: var(--vr-text-2);
+
+  svg {
+    display: block;
+    width: 14px;
+    height: 14px;
+  }
+}
+
+.voice-message__speed + .voice-message__state {
+  margin-inline-start: 0;
+}
+
 .voice-message__time,
 .voice-message__error {
   color: var(--vr-text-2);

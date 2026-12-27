@@ -197,13 +197,6 @@ const days = computed<Day[]>(() => {
 });
 const hasMessages = computed(() => days.value.length > 0);
 
-// Only the last own message says how far it got on a desktop; while one is on
-// its way, that one is the last.
-const lastOwnId = computed(() =>
-  outbox.items.length
-    ? ''
-    : (messages.value.findLast((message) => message.senderId === selfId.value && !message.call)?.id ?? '')
-);
 const stateOf = (message: DirectMessage) => (message.readAt != null ? 'read' : 'sent');
 
 let stopReactions = (): void => {};
@@ -784,12 +777,12 @@ function onMenuImage(action: (image: NonNullable<typeof menuImage.value>) => voi
                         v-if="bubble.editedAt"
                         class="dm-group__edited"
                         >{{ t('(изменено)') }}</span
-                      >
+                      ><span v-if="group.fromMe && shown.text.trim()" class="message-bubble__state"
+                        ><MessageState :state="stateOf(bubble)"
+                      /></span>
                     </div>
                   </template>
-                  <template v-if="bubble.id === lastOwnId" #footer>
-                    <span class="dm-group__state"><MessageState :state="stateOf(bubble)" /></span>
-                  </template>
+                  <template v-if="group.fromMe" #state><MessageState :state="stateOf(bubble)" /></template>
                 </MessageBubble>
               </div>
             </div>
@@ -799,7 +792,7 @@ function onMenuImage(action: (image: NonNullable<typeof menuImage.value>) => voi
           :items="outbox.items"
           :text-of="(outgoing: OutgoingDirectMessage) => outgoing.text"
           :attachments-of="(outgoing: OutgoingDirectMessage) => outgoing.attachmentIds.length"
-          :states="portrait ? 'all' : 'last'"
+          states
           :phone="portrait"
           @retry="(localId: string) => outbox.retry(localId)"
           @discard="(localId: string) => outbox.discard(localId)"

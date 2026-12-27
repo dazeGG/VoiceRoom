@@ -110,3 +110,37 @@
   max-width: 100%;
   justify-self: start;
 }
+
+// How far an own message got: after its last word, or beside a message without
+// text. It keeps its place while hidden, so nothing moves when it appears.
+.message-bubble__state {
+  display: inline-block;
+  flex: none;
+  margin-inline-start: var(--space-6);
+  color: var(--vr-text-muted);
+  vertical-align: -2px;
+
+  svg {
+    display: block;
+    width: 14px;
+    height: 14px;
+  }
+}
+
+.message-bubble__state--beside {
+  align-self: flex-end;
+}
+
+// Where nothing can hover, it stays visible.
+@media (hover: hover) {
+  .message-bubble__state:not(.message-bubble__state--shown) {
+    opacity: 0;
+    transition: opacity 120ms ease;
+  }
+
+  .message-bubble:hover .message-bubble__state,
+  .message-bubble:focus-within .message-bubble__state,
+  .message-bubble--context .message-bubble__state {
+    opacity: 1;
+  }
+}

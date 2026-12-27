@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { createPinia, setActivePinia, type Pinia } from 'pinia';
 import { nextTick } from 'vue';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import type { Attachment } from '@voiceroom/shared/contracts/messages';
 import type { DirectMessage } from '@/api/dm';
 import DmView from '@/features/home/components/lobby/DmView.vue';
 import { useSessionStore } from '@/features/auth/session.store';
@@ -13,6 +14,7 @@ import { defined } from '../helpers/assert.ts';
 import { installFakeWebSocket } from '../fixtures/fake-websocket.ts';
 import { stubFetch } from '../fixtures/fetch.ts';
 import { authUser } from '../fixtures/users.ts';
+import { stubPlayback, voiceAttachment } from '../helpers/voice';
 
 const self = authUser({ id: 'me', login: 'me', displayName: 'Я' });
 const ada = authUser({ id: 'ada', login: 'ada', displayName: 'Ада' });
@@ -82,7 +84,7 @@ async function longPress(element: HTMLElement): Promise<void> {
   vi.useRealTimers();
 }
 
-test('a phone shows the state of every own message, a desktop only of the last one', async () => {
+test('every own message carries its state, on a phone and on a desktop', async () => {
   const thread = [
     message('m1', 'me', 'первое', { readAt: 2_000 }),
     message('m2', 'me', 'второе'),
@@ -95,8 +97,38 @@ test('a phone shows the state of every own message, a desktop only of the last o
   view.unmount();
 
   await renderPhone(thread, { portrait: false });
-  expect(screen.queryByRole('img', { name: 'Прочитано' })).toBeNull();
+  const read = screen.getByRole('img', { name: 'Прочитано' });
+  expect(defined(read.closest('.dm-group__content'), 'the text it follows').textContent).toContain('первое');
   expect(screen.getAllByRole('img', { name: 'Отправлено' })).toHaveLength(1);
+});
+
+test('a desktop puts the state into a voice card and beside a message without text', async () => {
+  stubPlayback();
+  const voice = voiceAttachment('v1');
+  const { voice: _voice, ...plain } = voiceAttachment('p1');
+  const photo: Attachment = { ...plain, kind: 'image', width: 4, height: 3 };
+  await renderPhone(
+    [message('m1', 'me', '', { attachments: [voice] }), message('m2', 'me', '', { attachments: [photo] })],
+    { portrait: false }
+  );
+  const [inCard, beside, ...rest] = screen.getAllByRole('img', { name: 'Отправлено' });
+  expect(rest).toHaveLength(0);
+  expect(defined(inCard, 'the state of the voice message').closest('.voice-message__foot')).toBeTruthy();
+  expect(defined(beside, 'the state of the photo').closest('.message-bubble__state--beside')).toBeTruthy();
+});
+
+test('a desktop marks every message on its way and every failed one after its text', async () => {
+  const { lobby } = await renderPhone([], { portrait: false });
+  const payload = (text: string) => ({ text, attachmentIds: [], replyTo: undefined });
+  lobby.outboxFor(ada.id).items = [
+    { localId: 'a', state: 'sending', error: '', payload: payload('раз') },
+    { localId: 'b', state: 'sending', error: '', payload: payload('два') },
+    { localId: 'c', state: 'failed', error: 'Ошибка', payload: payload('упало') }
+  ];
+  const list = await screen.findByRole('list', { name: 'Неотправленные сообщения' });
+  expect(within(list).getAllByRole('img', { name: 'Отправляется' })).toHaveLength(2);
+  expect(within(list).getAllByRole('img', { name: 'Не отправлено' })).toHaveLength(1);
+  expect(within(within(list).getByRole('alert')).getByRole('button', { name: 'Повторить' })).toBeTruthy();
 });
 
 test('a phone marks a message on its way with a clock and a failed one with its two ways out', async () => {
