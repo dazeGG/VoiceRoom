@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
-import { defineComponent, h, ref } from 'vue';
+import { defineComponent, h, nextTick, ref } from 'vue';
 import { Dialog as UiDialog, Toast } from '@voiceroom/ui-kit/components';
 import type { ToastItem } from '@voiceroom/ui-kit/toast';
 
@@ -201,3 +201,95 @@ test('a sheet that cannot be closed does not follow the finger', async () => {
   await pull(screen.getByRole('heading', { name: 'Вложение', hidden: true }), 200);
   expect(onClose).not.toHaveBeenCalled();
 });
+
+test('an animated close releases focus immediately and removes the dialog without an end event', async () => {
+  const { opener, dialog, onClosed } = await openDialog();
+  const overlay = dialog.parentElement;
+  if (!overlay) throw new Error('dialog has no overlay');
+  overlay.style.transitionDuration = '120ms';
+  vi.useFakeTimers();
+  try {
+    await fireEvent.keyDown(dialog, { key: 'Escape' });
+    await nextTick();
+    expect(document.activeElement).toBe(opener);
+    expect(overlay.hasAttribute('inert')).toBe(true);
+    expect(dialog.isConnected).toBe(true);
+
+    await fireEvent.keyDown(opener, { key: 'Escape' });
+    expect(onClosed).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(dialog.isConnected).toBe(false);
+    expect(document.activeElement).toBe(opener);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('reopening a leaving dialog cancels removal and moves focus back inside', async () => {
+  const { opener, dialog } = await openDialog();
+  const overlay = dialog.parentElement;
+  if (!overlay) throw new Error('dialog has no overlay');
+  overlay.style.transitionDuration = '120ms';
+  vi.useFakeTimers();
+  try {
+    await fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(dialog.isConnected).toBe(true);
+
+    await fireEvent.click(opener);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Закрыть' }));
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('a sheet drag keeps its downward release until the slide has finished', async () => {
+  const onClose = renderSheet();
+  const dialog = await screen.findByRole('dialog');
+  const css = document.createElement('style');
+  css.textContent = '.ui-dialog--sheet { transition-duration: 200ms; }';
+  document.head.append(css);
+  vi.useFakeTimers();
+  try {
+    await pull(screen.getByRole('heading', { name: 'Вложение' }), 100);
+    expect(dialog.style.transform).toBe('translateY(100%)');
+    expect(onClose).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(250);
+    expect(onClose).toHaveBeenCalledOnce();
+  } finally {
+    css.remove();
+    vi.useRealTimers();
+  }
+});
+
+test.each([true, false])(
+  'closing a nested dialog returns focus to the parent (kept mounted: %s)',
+  async (keepMounted) => {
+    render(
+      defineComponent(() => {
+        const open = ref(false);
+        return () =>
+          h(UiDialog, { open: true, title: 'Outer dialog' }, () => [
+            h('button', { type: 'button', onClick: () => (open.value = true) }, 'Open nested'),
+            keepMounted || open.value
+              ? h(UiDialog, {
+                  open: open.value,
+                  title: 'Nested dialog',
+                  layer: 'nested',
+                  onClose: () => (open.value = false)
+                })
+              : null
+          ]);
+      })
+    );
+    const opener = await screen.findByRole('button', { name: 'Open nested' });
+    await userEvent.click(opener);
+    const nested = await screen.findByRole('dialog', { name: 'Nested dialog' });
+    if (nested.parentElement) nested.parentElement.style.transitionDuration = '120ms';
+    await userEvent.keyboard('{Escape}');
+    expect(document.activeElement).toBe(opener);
+    expect(nested.isConnected).toBe(keepMounted);
+    expect(screen.getByRole('dialog', { name: 'Outer dialog' })).toBeTruthy();
+  }
+);

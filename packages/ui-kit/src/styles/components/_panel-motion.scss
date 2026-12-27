@@ -1,0 +1,29 @@
+@mixin panel-motion($leaving: '&--leaving') {
+  #{$leaving} {
+    pointer-events: none !important;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    & {
+      animation: ui-panel-in var(--duration-panel) var(--ease-out) both;
+    }
+
+    #{$leaving} {
+      animation: ui-panel-out var(--duration-panel) var(--ease-out) both;
+    }
+  }
+}
+
+@keyframes ui-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-4));
+  }
+}
+
+@keyframes ui-panel-out {
+  to {
+    opacity: 0;
+    transform: translateY(var(--space-4));
+  }
+}

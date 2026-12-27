@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/vue';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { defineComponent, h, ref } from 'vue';
@@ -171,4 +171,24 @@ test('call menu typeahead uses the label and exposes its trailing hint once', as
   await waitFor(() => expect(document.activeElement).toBe(call));
   await user.keyboard('{Enter}');
   expect(onSelect).toHaveBeenCalledOnce();
+});
+
+test('a closing menu stays for the exit and unmounts without an animation event', async () => {
+  const { trigger } = renderMenu();
+  await userEvent.click(trigger);
+  const menu = await screen.findByRole('menu', { name: 'Действия' });
+  const css = document.createElement('style');
+  css.textContent = '.ui-menu--leaving { animation-name: test-menu-exit; animation-duration: 120ms; }';
+  document.head.append(css);
+  vi.useFakeTimers();
+  try {
+    await fireEvent.keyDown(menu, { key: 'Escape' });
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(menu.isConnected).toBe(true);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(menu.isConnected).toBe(false);
+  } finally {
+    css.remove();
+    vi.useRealTimers();
+  }
 });

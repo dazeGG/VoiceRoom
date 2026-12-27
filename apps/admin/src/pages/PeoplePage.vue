@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { OverlayPresence } from '@voiceroom/ui-kit/components';
 import { computed, ref, watch } from 'vue';
 import { MAX_PEOPLE_DAYS, type PeopleQuery } from '@voiceroom/shared/contracts/metrics';
 import { fetchPeople } from '../api/metrics.ts';
@@ -111,12 +112,14 @@ function changeKind(value: string) {
         >
       </div>
     </PageSection>
-    <PersonCard
-      v-if="personRef"
-      :key="personRef"
-      :person-ref="personRef"
-      @close="personRef = ''"
-      @open-account="emit('openAccount', $event)"
-    />
+    <OverlayPresence :show="Boolean(personRef)">
+      <PersonCard
+        v-if="personRef"
+        :key="personRef"
+        :person-ref="personRef"
+        @close="personRef = ''"
+        @open-account="emit('openAccount', $event)"
+      />
+    </OverlayPresence>
   </div>
 </template>
