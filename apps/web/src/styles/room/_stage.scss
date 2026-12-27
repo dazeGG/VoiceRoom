@@ -46,12 +46,7 @@ body.screen-view--open {
       padding-block-end: var(--space-20);
 
       > .room-cta-slot {
-        opacity: 0;
         translate: 0 calc(var(--space-64) + var(--space-16));
-
-        > * {
-          pointer-events: none;
-        }
       }
 
       > .stage__dock {
@@ -67,9 +62,7 @@ body.screen-view--open {
 
     @media (prefers-reduced-motion: no-preference) {
       > .room-cta-slot {
-        transition:
-          opacity 180ms var(--ease-out),
-          translate 180ms var(--ease-out);
+        transition: translate 180ms var(--ease-out);
       }
 
       > .stage__dock {
