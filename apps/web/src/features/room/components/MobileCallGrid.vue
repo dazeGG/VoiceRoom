@@ -29,7 +29,10 @@ function syncPage(): void {
 }
 
 function goToPage(index: number): void {
-  scroller.value?.scrollTo({ left: index * scroller.value.clientWidth, behavior: 'smooth' });
+  scroller.value?.scrollTo({
+    left: index * scroller.value.clientWidth,
+    behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+  });
 }
 
 /** Tiles in reading order, each spanning its share of the six columns. */

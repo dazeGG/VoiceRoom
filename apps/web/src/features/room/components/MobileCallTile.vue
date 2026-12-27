@@ -4,7 +4,7 @@ import { Avatar, Pressable, Button } from '@voiceroom/ui-kit/components';
 // whole, and a blurred copy of the same frame fills the rest of the tile.
 import { t } from '@/shared/i18n';
 import { HeadphoneOff, MicOff, MonitorPlay } from '@lucide/vue';
-import { computed, watch, type Directive } from 'vue';
+import { computed, useTemplateRef, watch, type Directive } from 'vue';
 import { presentRemoteCamera } from '@voiceroom/call/engine/services/livekit/remote-participants';
 import type { Participant } from '@voiceroom/call/engine/core/types';
 import { state as roomState } from '@voiceroom/call/engine/core/room-runtime.store';
@@ -37,6 +37,7 @@ const hat = computed(() => (guestTile.value ? tryOn.tileHat : participant.hat));
 // The kit Avatar draws the picture, the initials and the hat; a size per layout stands in for the old fluid one.
 const AVATAR_SIZES = { pip: 28, strip: 40, grid: 64, focus: 80, bleed: 96 } as const;
 const cameraStream = computed(() => participant.cameraStream);
+const cameraVideo = useTemplateRef<HTMLVideoElement>('cameraVideo');
 const mirrored = computed(() => participant.isLocal && roomState.cameraFacing !== 'environment');
 const canWatch = computed(() => !participant.isLocal && participant.screen);
 // Public hook for user CSS, the same names as on the desktop tile.
@@ -55,9 +56,10 @@ const vrState = computed(
 );
 
 watch(
-  [cameraStream, () => participant.isLocal],
-  ([stream, local], _previous, onCleanup) => {
-    if (stream && !local) onCleanup(presentRemoteCamera(stream));
+  [cameraVideo, cameraStream, () => participant.isLocal, () => variant],
+  ([video, stream, local, presentation], _previous, onCleanup) => {
+    if (!video || !stream || local) return;
+    onCleanup(presentRemoteCamera(stream, presentation === 'grid' || presentation === 'strip' ? video : undefined));
   },
   { immediate: true, flush: 'post' }
 );
@@ -95,10 +97,10 @@ const vCamera: Directive<HTMLVideoElement, CameraBinding> = {
   mounted(video, { value }) {
     showCamera(video, value.stream);
     if (!value.main) return;
-    const stopReport = reportFrame(video);
+    const stopReport = variant === 'pip' ? reportFrame(video) : undefined;
     const stopFit = keepVideoFitted(video);
     stopWatching.set(video, () => {
-      stopReport();
+      stopReport?.();
       stopFit();
     });
   },
@@ -158,6 +160,7 @@ function watchScreen(event: MouseEvent): void {
         muted
       ></video>
       <video
+        ref="cameraVideo"
         v-camera="{ stream: cameraStream, main: true }"
         :class="['mobile-call-tile__video', { 'mobile-call-tile__video--mirrored': mirrored }]"
         data-vr-part="participant-video"

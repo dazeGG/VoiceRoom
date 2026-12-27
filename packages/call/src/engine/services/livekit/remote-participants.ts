@@ -409,19 +409,27 @@ async function applyRemoteScreenVideoDemand(peer: Participant, publication: Remo
   publication.setVideoQuality(quality);
 }
 
-async function applyRemoteCameraDemand(peer: Participant, publication: RemoteTrackPublication): Promise<boolean> {
-  if (getInstalledCallPorts()?.mediaPolicy.camera === false) return false;
-  const { VideoQuality } = await loadLiveKitClient();
-  if (publication.isDesired === false) return false;
-  if (!isCurrentVideoPublication(peer, publication)) return false;
-  const demand = getCameraReceiverDemand(peer.id, {
+function cameraDemandContext(): Parameters<typeof getCameraReceiverDemand>[1] {
+  return {
     // A phone draws its own layout; the desktop spotlight under it may be stale.
     focusedPeerId: useMobileCallUiStore().isMobileCallActive()
       ? useMobileCallUiStore().getMobileSpotlightPeerId()
       : useParticipantsUiStore().focusedParticipantId,
     participantCount: state.peers.size + (state.self ? 1 : 0),
     screenOnStage: Boolean(state.viewedScreenPeerId)
-  });
+  };
+}
+
+async function applyRemoteCameraDemand(
+  peer: Participant,
+  publication: RemoteTrackPublication,
+  getContext = cameraDemandContext
+): Promise<boolean> {
+  if (getInstalledCallPorts()?.mediaPolicy.camera === false) return false;
+  const { VideoQuality } = await loadLiveKitClient();
+  if (publication.isDesired === false) return false;
+  if (!isCurrentVideoPublication(peer, publication)) return false;
+  const demand = getCameraReceiverDemand(peer.id, getContext());
   // An overloaded computer decodes the smallest layer of every camera it does not show large.
   const shown = state.videoRelieved && demand !== 'high' ? 'low' : demand;
   publication.setVideoQuality(
@@ -481,9 +489,11 @@ function syncRemoteCameraVisibility(stream: MediaStream): void {
 /** Re-picks every camera layer after the layout changed (focus, a screen, a join). */
 export async function syncRemoteCameraDemand(): Promise<boolean> {
   const updates: Array<Promise<boolean>> = [];
+  let context: ReturnType<typeof cameraDemandContext> | undefined;
+  const getContext = (): ReturnType<typeof cameraDemandContext> => (context ??= cameraDemandContext());
   for (const peer of state.peers.values()) {
     videoParticipant(peer)?.trackPublications.forEach((publication) => {
-      if (isCameraPublication(publication)) updates.push(applyRemoteCameraDemand(peer, publication));
+      if (isCameraPublication(publication)) updates.push(applyRemoteCameraDemand(peer, publication, getContext));
     });
   }
   return (await Promise.all(updates)).some(Boolean);

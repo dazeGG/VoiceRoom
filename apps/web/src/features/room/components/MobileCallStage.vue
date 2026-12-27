@@ -98,7 +98,7 @@ onUnmounted(() => {
       `mobile-call--${scene.kind}`,
       {
         'mobile-call--chrome-hidden': !mobileCall.chromeVisible,
-        'mobile-call--festive': appearance.festiveDecor && mobileCall.chromeVisible
+        'mobile-call--festive': appearance.festiveDecor
       }
     ]"
     :style="{ '--mc-row': `${rowHeight}px` }"
@@ -112,13 +112,19 @@ onUnmounted(() => {
           @tap="mobileCall.tapStage({ pipExpanded: scene.pipExpanded })"
         />
       </div>
-      <div v-if="selfBigFlip" class="mobile-call__bleed-controls" :inert="!mobileCall.chromeVisible">
+      <div v-if="selfBigFlip" class="mobile-call__bleed-controls" :inert="mobileCall.chromeVisible ? undefined : true">
         <MobileCameraFlip />
       </div>
     </template>
 
     <div ref="row" class="mobile-call__row">
-      <NewYearTimer v-if="mobileCall.chromeVisible" variant="pill" />
+      <div
+        v-if="midnight.countdown"
+        class="mobile-call__countdown"
+        :inert="mobileCall.chromeVisible ? undefined : true"
+      >
+        <NewYearTimer variant="pill" />
+      </div>
       <MidnightBanner />
     </div>
 
@@ -136,9 +142,9 @@ onUnmounted(() => {
     </div>
 
     <!-- Hidden controls leave the tab order and the screen reader with the picture. -->
-    <div class="mobile-call__chrome" :inert="!mobileCall.chromeVisible">
+    <div class="mobile-call__chrome" :inert="mobileCall.chromeVisible ? undefined : true">
       <MobileCallTopbar :duo="scene.kind === 'duo'" @media-settings-open-change="mediaSettingsOpen = $event" />
-      <div v-if="appearance.festiveDecor && mobileCall.chromeVisible" class="mobile-call__garland">
+      <div v-if="appearance.festiveDecor" class="mobile-call__garland">
         <Garland />
       </div>
       <MobileCallDock :on-open-settings="onOpenSettings" />
@@ -149,7 +155,7 @@ onUnmounted(() => {
     <Pressable
       class="mobile-call__bubble"
       :aria-label="t('Показать управление')"
-      :inert="mobileCall.chromeVisible"
+      :inert="mobileCall.chromeVisible || undefined"
       @click="mobileCall.showChrome"
     >
       <RoomCallTimer variant="bubble" />

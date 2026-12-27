@@ -9,6 +9,7 @@ import type { Participant } from '@voiceroom/call/engine/core/types';
 import { defined, instanceOf } from '../helpers/assert';
 import { participant } from '../fixtures/participant';
 import { authUser } from '../fixtures/users';
+import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { useSessionStore } from '@/features/auth/session.store';
 
 const platform = vi.hoisted(() => ({ platformClass: 'mobile' }));
@@ -31,7 +32,8 @@ vi.mock('@voiceroom/call/engine/room/room', async (importOriginal) => ({
 const { default: MobileCallStage } = await import('@/features/room/components/MobileCallStage.vue');
 const { state } = await import('@voiceroom/call/engine/core/room-runtime.store');
 const { useRoomUiStore } = await import('@/features/room/room-ui.store');
-const { PORTRAIT_PHONE_QUERY } = await import('@/features/room/mobile-call-ui.store');
+const { PORTRAIT_PHONE_QUERY, useMobileCallUiStore } = await import('@/features/room/mobile-call-ui.store');
+const { isCameraOffscreen } = await import('@voiceroom/call/engine/services/livekit/camera-presentation');
 const { usePageStore } = await import('@/stores/page.store');
 
 // The screen the layout asks about: upright and narrow unless a test turns it.
@@ -247,42 +249,40 @@ async function sendFrames(video: HTMLVideoElement, width: number, height: number
   await fireEvent(video, new Event('resize'));
 }
 
-test('two people: my picture-in-picture takes the shape my camera sends, with nothing left over', async () => {
-  const self = person('me', {
-    isLocal: true,
-    name: 'Кирилл',
-    camera: true,
-    cameraStream: new MediaStream()
-  });
-  enterRoom(1);
-  state.self = self;
+function pipRatio(box = pip()): number {
+  return Number(box.style.getPropertyValue('--pip-ratio'));
+}
+
+test('PiP keeps the last camera ratio through stream replacement and restart', async () => {
+  enterRoom(1, { camera: true, cameraStream: new MediaStream() });
   await mount();
   const box = pip();
-  // One picture only: no blurred copy to fill bars that are not there.
-  const videos = box.querySelectorAll('video');
-  expect(videos).toHaveLength(1);
-  const video = defined(videos[0], 'videos[0]');
+  const video = instanceOf(box.querySelector('video'), HTMLVideoElement, 'PiP camera');
+  expect(pipRatio()).toBeCloseTo(100 / 178);
+  expect(box.querySelectorAll('video')).toHaveLength(1);
+  expect(video.style.objectFit).toBe('fill');
 
   await sendFrames(video, 1280, 720);
-  expect(Number(box.style.getPropertyValue('--pip-ratio'))).toBeCloseTo(16 / 9);
-  // The box has the camera's shape, so the picture fills it outright.
-  expect(video.style.objectFit).toBe('fill');
-  // Safari on iPhone is made to lay the new size out again: a pixel wider, then back.
+  expect(pipRatio()).toBeCloseTo(16 / 9);
+  // Safari's fitting workaround only nudges the main video inside the frame.
   expect(video.style.width).toBe('calc(100% + 1px)');
   await vi.waitFor(() => expect(video.style.width).toBe(''));
-  await sendFrames(video, 720, 1080);
-  expect(Number(box.style.getPropertyValue('--pip-ratio'))).toBeCloseTo(2 / 3);
 
-  // The shape stays when the picture grows to show the camera switch.
-  await tap('me');
-  expect(box.classList.contains('mobile-call-pip--expanded')).toBe(true);
-  expect(Number(box.style.getPropertyValue('--pip-ratio'))).toBeCloseTo(2 / 3);
-
-  // Without my camera (theirs still on) my bubble is an upright phone frame again.
-  peer('p1').camera = true;
-  self.camera = false;
+  const self = defined(state.self, 'self');
+  self.cameraStream = new MediaStream();
+  await nextTick();
+  expect(video.srcObject).toBe(self.cameraStream);
+  expect(pipRatio()).toBeCloseTo(16 / 9);
   self.cameraStream = null;
-  await vi.waitFor(() => expect(Number(box.style.getPropertyValue('--pip-ratio'))).toBeCloseTo(100 / 178));
+  await nextTick();
+  expect(pipRatio()).toBeCloseTo(16 / 9);
+  self.cameraStream = new MediaStream();
+  await nextTick();
+  expect(pipRatio()).toBeCloseTo(16 / 9);
+
+  const restarted = instanceOf(box.querySelector('video'), HTMLVideoElement, 'restarted PiP camera');
+  await sendFrames(restarted, 720, 1080);
+  expect(pipRatio()).toBeCloseTo(2 / 3);
 });
 
 test('two people: a tap beside my grown picture shrinks it back instead of hiding the controls', async () => {
@@ -404,30 +404,59 @@ test('the room stage returns when the lobby or another screen takes the page', a
   await vi.waitFor(() => expect(call()).not.toBeNull());
 });
 
-test('two people: dragging my picture drops it in the nearest corner and is not taken for a tap', async () => {
-  enterRoom(1, { camera: true });
-  await mount();
-  const box = pip();
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-    const rect = this.classList.contains('mobile-call-pip')
-      ? { left: 20, top: 30, width: 100, height: 178 }
-      : { left: 0, top: 0, width: 390, height: 500 };
-    return new DOMRect(rect.left, rect.top, rect.width, rect.height);
-  });
+test.each([
+  { corner: 'tl', x: 66, y: 50, targetX: 10, targetY: 4 },
+  { corner: 'tr', x: 265, y: 62, targetX: 202, targetY: 4 },
+  { corner: 'bl', x: 54, y: 410, targetX: 10, targetY: 396 },
+  { corner: 'br', x: 290, y: 452, targetX: 202, targetY: 396 }
+])(
+  'a landscape PiP preserves its ratio through the drag and snap to $corner',
+  async ({ corner, x, y, targetX, targetY }) => {
+    vi.useFakeTimers();
+    enterRoom(1, { camera: true, cameraStream: new MediaStream() });
+    await mount();
+    const box = pip();
+    const video = instanceOf(box.querySelector('video'), HTMLVideoElement, 'PiP camera');
+    await sendFrames(video, 1280, 720);
+    const area = instanceOf(box.parentElement, HTMLElement, 'PiP area');
+    vi.spyOn(area, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 390, 500));
+    const snapped = () => cornerOf(box) === corner;
+    vi.spyOn(box, 'offsetLeft', 'get').mockImplementation(() => (snapped() ? targetX : 202));
+    vi.spyOn(box, 'offsetTop', 'get').mockImplementation(() => (snapped() ? targetY : 396));
+    vi.spyOn(box, 'offsetWidth', 'get').mockReturnValue(178);
+    vi.spyOn(box, 'offsetHeight', 'get').mockReturnValue(100);
+    const inverse: string[] = [];
+    vi.spyOn(box, 'getBoundingClientRect').mockImplementation(() => {
+      if (snapped() && box.style.transform) inverse.push(box.style.transform);
+      return new DOMRect(box.offsetLeft, box.offsetTop, 178, 100);
+    });
 
-  await fireEvent.pointerDown(tile('me'), { button: 0, clientX: 330, clientY: 400, pointerId: 1 });
-  await fireEvent.pointerMove(tile('me'), { clientX: 60, clientY: 90, pointerId: 1 });
-  expect(box.classList.contains('mobile-call-pip--dragging')).toBe(true);
-  await fireEvent.pointerUp(tile('me'), { clientX: 60, clientY: 90, pointerId: 1 });
-  await tap('me');
+    await fireEvent.pointerDown(tile('me'), { button: 0, clientX: 250, clientY: 425, pointerId: 1 });
+    await fireEvent.pointerMove(tile('me'), { clientX: x - 5, clientY: y - 5, pointerId: 1 });
+    expect(box.classList.contains('mobile-call-pip--dragging')).toBe(true);
+    await sendFrames(video, 720, 1080);
+    expect(pipRatio()).toBeCloseTo(16 / 9);
 
-  expect(cornerOf(box)).toBe('tl');
-  expect(box.classList.contains('mobile-call-pip--dragging')).toBe(false);
-  expect(box.classList.contains('mobile-call-pip--expanded')).toBe(false);
-  // The next plain tap counts again.
-  await tap('me');
-  expect(box.classList.contains('mobile-call-pip--expanded')).toBe(true);
-});
+    await fireEvent.pointerUp(tile('me'), { clientX: x, clientY: y, pointerId: 1 });
+    await nextTick();
+    expect(inverse).toEqual([`translate(${x - 48 - targetX}px, ${y - 29 - targetY}px)`]);
+    await nextTick();
+    expect(box.style.transform).toBe('');
+    expect(cornerOf(box)).toBe(corner);
+    expect(box.classList.contains('mobile-call-pip--dragging')).toBe(false);
+
+    await sendFrames(video, 1080, 1080);
+    await vi.advanceTimersByTimeAsync(179);
+    expect(pipRatio()).toBeCloseTo(16 / 9);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(pipRatio()).toBe(1);
+
+    await tap('me');
+    expect(box.classList.contains('mobile-call-pip--expanded')).toBe(false);
+    await tap('me');
+    expect(box.classList.contains('mobile-call-pip--expanded')).toBe(true);
+  }
+);
 
 test('a phone turned on its side, or a tablet, keeps the room stage', async () => {
   enterRoom(3);
@@ -505,4 +534,114 @@ test('the room name shares the invite link through the phone for a signed-in use
   await mount();
   await fireEvent.click(screen.getByRole('button', { name: 'Пригласить в «Свадьба»' }));
   expect(share).toHaveBeenCalledWith({ title: 'Свадьба', url: `${location.origin}/r/wedding` });
+});
+
+test('an offscreen page releases camera demand while preserving its video, and the focus tile stays live', async () => {
+  vi.useFakeTimers();
+  const presentations = new Map<Element, (intersecting: boolean) => void>();
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      private video: Element | undefined;
+
+      constructor(private callback: (entries: IntersectionObserverEntry[]) => void) {}
+
+      observe(element: Element): void {
+        this.video = element;
+        presentations.set(element, (isIntersecting) => {
+          const rect = new DOMRect(0, 0, 100, 100);
+          this.callback([
+            {
+              target: element,
+              time: 0,
+              isIntersecting,
+              boundingClientRect: rect,
+              rootBounds: rect,
+              intersectionRect: isIntersecting ? rect : new DOMRect(),
+              intersectionRatio: isIntersecting ? 1 : 0
+            }
+          ]);
+        });
+      }
+
+      disconnect(): void {
+        if (this.video) presentations.delete(this.video);
+      }
+    }
+  );
+  const stream = new MediaStream();
+  enterRoom(10);
+  peer('p10').camera = true;
+  peer('p10').cameraStream = stream;
+  await mount();
+
+  const video = instanceOf(tile('p10').querySelector('.mobile-call-tile__video'), HTMLVideoElement, 'grid camera');
+  const visibility = defined(presentations.get(video), 'camera visibility observer');
+  visibility(false);
+  await vi.advanceTimersByTimeAsync(300);
+  expect(isCameraOffscreen(stream)).toBe(true);
+  expect(tile('p10').querySelector('.mobile-call-tile__video')).toBe(video);
+  expect(video.srcObject).toBe(stream);
+  visibility(true);
+  expect(isCameraOffscreen(stream)).toBe(false);
+
+  useMobileCallUiStore().pinInFocus('p10');
+  await nextTick();
+  expect(variantOf('p10')).toBe('focus');
+  expect(presentations.size).toBe(0);
+  expect(isCameraOffscreen(stream)).toBe(false);
+});
+
+test('phone grid and duo keep their scene while the last speaker is recorded for focus', async () => {
+  enterRoom(10);
+  await mount();
+  const ui = useMobileCallUiStore();
+  const grid = ui.getMobileCallScene();
+  peer('p10').speaking = true;
+  await nextTick();
+  peer('p10').speaking = false;
+  await nextTick();
+  expect(ui.getMobileCallScene()).toBe(grid);
+  expect(variantOf('p10')).toBe('grid');
+  ui.toggleMobileCallView();
+  await nextTick();
+  expect(variantOf('p10')).toBe('focus');
+
+  ui.pinInFocus('p2');
+  await nextTick();
+  const pinned = ui.getMobileCallScene();
+  peer('p3').speaking = true;
+  await nextTick();
+  expect(ui.getMobileCallScene()).toBe(pinned);
+  ui.unpin();
+  await nextTick();
+  expect(variantOf('p3')).toBe('focus');
+
+  for (const id of state.peers.keys()) if (id !== 'p3') state.peers.delete(id);
+  peer('p3').camera = true;
+  await nextTick();
+  const duo = ui.getMobileCallScene();
+  expect(duo.kind).toBe('duo');
+  peer('p3').speaking = false;
+  await nextTick();
+  expect(ui.getMobileCallScene()).toBe(duo);
+});
+
+test('hiding phone chrome keeps the garland mounted so it can leave with the controls', async () => {
+  useAppearanceStore().newYearSeason = true;
+  useAppearanceStore().newYearDecor = true;
+  enterRoom(3);
+  await mount();
+  const garland = defined(document.querySelector('.mobile-call__garland'), 'garland');
+  const controls = defined(document.querySelector('.mobile-call__chrome'), 'controls');
+
+  await tap('p1');
+  expect(chrome()).toBe('hidden');
+  expect(controls.hasAttribute('inert')).toBe(true);
+  expect(document.querySelector('.mobile-call__garland')).toBe(garland);
+
+  await tap('p1');
+  expect(chrome()).toBe('visible');
+  expect(controls.hasAttribute('inert')).toBe(false);
+  expect(document.querySelector('.mobile-call__garland')).toBe(garland);
 });
