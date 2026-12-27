@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Avatar, Button, EmptyState, IconButton } from '@voiceroom/ui-kit/components';
+import { Avatar, Button, EmptyState, IconButton, OverlayPresence } from '@voiceroom/ui-kit/components';
 import { UserPlus, Users, X } from '@lucide/vue';
 import { computed, reactive, ref, shallowRef } from 'vue';
 import type { AuthUser } from '@/api/auth';
@@ -131,6 +131,8 @@ const avatarOf = ({ user: person }: IncomingRequest | OutgoingRequest) => ({
       </template>
     </EmptyState>
   </div>
-  <AddFriendDialog v-if="adding" :login="user.login" @close="adding = false" @toast="emit('toast', $event)" />
+  <OverlayPresence :show="adding">
+    <AddFriendDialog v-if="adding" :login="user.login" @close="adding = false" @toast="emit('toast', $event)" />
+  </OverlayPresence>
   <FriendContextMenu v-model="menu" presentation="sheet" @toast="emit('toast', $event)" />
 </template>

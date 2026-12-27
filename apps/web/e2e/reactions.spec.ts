@@ -11,8 +11,11 @@ import { createPermanentRoom, enableCapabilities, enterRoom, registerViaUi, uniq
 const enableReactions = (target: Page) => enableCapabilities(target, ['reactions']);
 
 async function messageActions(page: Page, message: Locator) {
+  const menu = page.getByRole('menu', { name: 'Действия с сообщением' });
+  // A closed menu stays addressable until its exit finishes.
+  await expect(menu).toHaveCount(0);
   await message.click({ button: 'right' });
-  return page.getByRole('menu', { name: 'Действия с сообщением' });
+  return menu;
 }
 
 test('G70 supplemental mocked keyboard and pagination rendering remains deterministic', async ({ page }) => {

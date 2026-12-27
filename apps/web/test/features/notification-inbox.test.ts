@@ -57,7 +57,7 @@ test('a live refresh keeps the further pages the reader opened, with their place
   const at = (id: string, createdAt: number) => ({ ...item(id), createdAt });
   const first = { pageInfo: { hasMore: true, nextCursor: 'c2' } };
   const list = vi
-    .fn()
+    .fn<(cursor?: string) => Promise<InboxPage>>()
     .mockResolvedValueOnce(envelope([at('4', 4), at('3', 3)], first))
     .mockResolvedValueOnce(envelope([at('2', 2), at('1', 1)], { pageInfo: { hasMore: true, nextCursor: 'c3' } }))
     .mockResolvedValue(envelope([at('5', 5), at('4', 4)], { ...first, unreadCount: 5 }));

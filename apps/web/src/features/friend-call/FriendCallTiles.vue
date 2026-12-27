@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { OverlayPresence } from '@voiceroom/ui-kit/components';
 import { computed, shallowRef } from 'vue';
 import { ParticipantTile } from '@voiceroom/call/views';
 import { state } from '@voiceroom/call/engine/core/room-runtime.store';
@@ -89,13 +90,15 @@ function openMenu(x: number, y: number, tile: HTMLElement | null): void {
         <template #name><EmojiText :text="remoteSeat.name" /></template>
       </ParticipantTile>
     </div>
-    <FriendCallContextMenu
-      v-if="menu"
-      :key="peer.id"
-      :peer="peer"
-      :participant="remote"
-      :position="menu"
-      @close="menu = null"
-    />
+    <OverlayPresence :show="Boolean(menu)">
+      <FriendCallContextMenu
+        v-if="menu"
+        :key="peer.id"
+        :peer="peer"
+        :participant="remote"
+        :position="menu"
+        @close="menu = null"
+      />
+    </OverlayPresence>
   </div>
 </template>

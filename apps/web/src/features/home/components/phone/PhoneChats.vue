@@ -6,7 +6,8 @@ import {
   IconButton,
   Pressable,
   Skeleton,
-  type SwipeAction
+  type SwipeAction,
+  OverlayPresence
 } from '@voiceroom/ui-kit/components';
 import { iconSm } from '@voiceroom/ui-kit/icon-defaults';
 import { Bell, BellOff, CheckCheck, MessageSquare, Search, SquarePen, Trash2 } from '@lucide/vue';
@@ -191,10 +192,12 @@ function confirmDelete(): void {
     </ul>
   </div>
   <ChatContextMenu v-model="menu" presentation="sheet" @toast="emit('toast', $event)" />
-  <DeleteConversationDialog
-    v-if="deleteTarget"
-    :login="deleteTarget.login"
-    @close="deleteTarget = null"
-    @confirm="confirmDelete"
-  />
+  <OverlayPresence :show="Boolean(deleteTarget)">
+    <DeleteConversationDialog
+      v-if="deleteTarget"
+      :login="deleteTarget.login"
+      @close="deleteTarget = null"
+      @confirm="confirmDelete"
+    />
+  </OverlayPresence>
 </template>

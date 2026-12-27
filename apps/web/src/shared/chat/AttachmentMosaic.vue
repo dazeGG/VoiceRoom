@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Pressable } from '@voiceroom/ui-kit/components';
+import { Pressable, OverlayPresence } from '@voiceroom/ui-kit/components';
 import { t } from '@/shared/i18n';
 import { computed, ref } from 'vue';
 import type { Attachment } from '@voiceroom/shared/contracts/messages';
@@ -74,5 +74,7 @@ function open(attachmentId: string): void {
     </template>
   </div>
 
-  <AttachmentLightbox v-if="selected >= 0" :items="items" :index="selected" @close="selected = -1" />
+  <OverlayPresence :show="selected >= 0">
+    <AttachmentLightbox v-if="selected >= 0" :items="items" :index="selected" @close="selected = -1" />
+  </OverlayPresence>
 </template>

@@ -2,7 +2,7 @@
 import { isDeletedAccountLogin } from '@voiceroom/shared/account-security';
 import { useMyHatsStore } from '@/entities/hats/my-hats.store';
 import { isOfficialAccount } from '@voiceroom/shared/official-account';
-import { EmptyState, Badge, Button, IconButton } from '@voiceroom/ui-kit/components';
+import { EmptyState, Badge, Button, IconButton, OverlayPresence } from '@voiceroom/ui-kit/components';
 import { ChevronDown } from '@lucide/vue';
 import { attachmentVariantUrl } from '@/api/attachments';
 // One open thread: its messages and its compose field. The DM view mounts it
@@ -657,88 +657,98 @@ function onMenuImage(action: (image: NonNullable<typeof menuImage.value>) => voi
     @jump="jumpToMessage"
   />
 
-  <MessageContextMenu
-    v-if="menu.opened"
-    open
-    :x="menu.opened.x"
-    :y="menu.opened.y"
-    :quick-reactions="quickReactions"
-    :active-reactions="menu.activeReactions"
-    :can-react="Boolean(selfId)"
-    :sheet="portrait"
-    :can-edit="menuFromMe && contact?.canMessage !== false"
-    :can-delete="menuFromMe"
-    :on-copy-image="onMenuImage((image) => void copyMessageImage(image, pushToast))"
-    :on-download-image="onMenuImage((image) => downloadAttachment(image))"
-    :on-react="(emoji: string) => onMenuMessage((message) => void reactions.toggle(message.id, emoji))()"
-    :on-open-reaction-picker="() => onMenuMessage((message) => openPicker(message.id))()"
-    :on-reply="contact?.canMessage === false ? undefined : onMenuMessage((message) => menu.replyTo(message))"
-    :on-copy="
-      portrait && !menuMessage?.body
-        ? undefined
-        : onMenuMessage((message) => void copyMessageText(message.body, pushToast))
-    "
-    :on-edit="contact?.canMessage === false ? undefined : onMenuMessage((message) => menu.edit(message.id))"
-    :on-delete="onMenuMessage((message) => void deleteMessage(message.id))"
-    :on-report="menuFromMe ? undefined : onMenuMessage((message) => menu.report(message.id))"
-    @close="menu.close()"
-  >
-    <template v-if="portrait && menuMessage" #preview>
-      <div class="phone-message phone-message--last" :class="{ 'phone-message--own': menuFromMe }">
-        <MessageBubble
-          phone
-          :message="menuMessage"
-          :text="menuMessage.body"
-          :author="{ name: peerName, own: menuFromMe }"
-          variant="dm-msg"
-          :maxlength="2000"
-          first
-          :editing="false"
-          :menu-open="false"
-          :reactions="reactions"
-          :user-id="undefined"
-          :on-save-edit="saveEdit"
-        >
-          <template #content="{ shown }">
-            <div v-if="shown.text.trim()" class="dm-group__content">
-              <StructuredMessageContent :fallback="shown.text" />
-            </div>
-          </template>
-          <template #footer>
-            <span class="phone-message__meta">
-              <span>{{ clockTime(menuMessage.createdAt) }}</span>
-              <MessageState v-if="menuFromMe" :state="stateOf(menuMessage)" />
-            </span>
-          </template>
-        </MessageBubble>
-      </div>
-    </template>
-  </MessageContextMenu>
+  <OverlayPresence :show="Boolean(menu.opened)">
+    <MessageContextMenu
+      v-if="menu.opened"
+      open
+      :x="menu.opened.x"
+      :y="menu.opened.y"
+      :quick-reactions="quickReactions"
+      :active-reactions="menu.activeReactions"
+      :can-react="Boolean(selfId)"
+      :sheet="portrait"
+      :can-edit="menuFromMe && contact?.canMessage !== false"
+      :can-delete="menuFromMe"
+      :on-copy-image="onMenuImage((image) => void copyMessageImage(image, pushToast))"
+      :on-download-image="onMenuImage((image) => downloadAttachment(image))"
+      :on-react="(emoji: string) => onMenuMessage((message) => void reactions.toggle(message.id, emoji))()"
+      :on-open-reaction-picker="() => onMenuMessage((message) => openPicker(message.id))()"
+      :on-reply="contact?.canMessage === false ? undefined : onMenuMessage((message) => menu.replyTo(message))"
+      :on-copy="
+        portrait && !menuMessage?.body
+          ? undefined
+          : onMenuMessage((message) => void copyMessageText(message.body, pushToast))
+      "
+      :on-edit="contact?.canMessage === false ? undefined : onMenuMessage((message) => menu.edit(message.id))"
+      :on-delete="onMenuMessage((message) => void deleteMessage(message.id))"
+      :on-report="menuFromMe ? undefined : onMenuMessage((message) => menu.report(message.id))"
+      @close="menu.close()"
+    >
+      <template v-if="portrait && menuMessage" #preview>
+        <div class="phone-message phone-message--last" :class="{ 'phone-message--own': menuFromMe }">
+          <MessageBubble
+            phone
+            :message="menuMessage"
+            :text="menuMessage.body"
+            :author="{ name: peerName, own: menuFromMe }"
+            variant="dm-msg"
+            :maxlength="2000"
+            first
+            :editing="false"
+            :menu-open="false"
+            :reactions="reactions"
+            :user-id="undefined"
+            :on-save-edit="saveEdit"
+          >
+            <template #content="{ shown }">
+              <div v-if="shown.text.trim()" class="dm-group__content">
+                <StructuredMessageContent :fallback="shown.text" />
+              </div>
+            </template>
+            <template #footer>
+              <span class="phone-message__meta">
+                <span>{{ clockTime(menuMessage.createdAt) }}</span>
+                <MessageState v-if="menuFromMe" :state="stateOf(menuMessage)" />
+              </span>
+            </template>
+          </MessageBubble>
+        </div>
+      </template>
+    </MessageContextMenu>
+  </OverlayPresence>
 
-  <ReactionSheet v-if="pickingFor" :frequent-emoji="quickReactions" @pick="pickReaction" @close="pickingFor = ''" />
+  <OverlayPresence :show="Boolean(pickingFor)">
+    <ReactionSheet v-if="pickingFor" :frequent-emoji="quickReactions" @pick="pickReaction" @close="pickingFor = ''" />
+  </OverlayPresence>
 
-  <PhotoViewer
-    v-if="viewing && photos.some((photo) => photo.id === viewing)"
-    :items="photos"
-    :start-id="viewing"
-    :quick-reactions="quickReactions"
-    :reactions-of="reactionsOf"
-    :can-reply="canReply"
-    @close="viewing = ''"
-    @reply="replyToPhoto"
-    @react="(messageId: string, emoji: string) => void reactions.toggle(messageId, emoji)"
-  />
+  <OverlayPresence :show="Boolean(viewing) && photos.some((photo) => photo.id === viewing)">
+    <PhotoViewer
+      v-if="viewing && photos.some((photo) => photo.id === viewing)"
+      :items="photos"
+      :start-id="viewing"
+      :quick-reactions="quickReactions"
+      :reactions-of="reactionsOf"
+      :can-reply="canReply"
+      @close="viewing = ''"
+      @reply="replyToPhoto"
+      @react="(messageId: string, emoji: string) => void reactions.toggle(messageId, emoji)"
+    />
+  </OverlayPresence>
 
-  <ReportMessageDialog
-    v-if="menu.reportedId"
-    :target="{ kind: 'direct_message', messageId: menu.reportedId }"
-    @close="menu.closeReport()"
-    @reported="(message: string) => pushToast(message)"
-  />
-  <BlockContactDialog
-    v-if="showBlock && peer"
-    :user="peer"
-    @close="showBlock = false"
-    @confirm="void blockContact($event)"
-  />
+  <OverlayPresence :show="Boolean(menu.reportedId)">
+    <ReportMessageDialog
+      v-if="menu.reportedId"
+      :target="{ kind: 'direct_message', messageId: menu.reportedId }"
+      @close="menu.closeReport()"
+      @reported="(message: string) => pushToast(message)"
+    />
+  </OverlayPresence>
+  <OverlayPresence :show="Boolean(showBlock && peer)">
+    <BlockContactDialog
+      v-if="showBlock && peer"
+      :user="peer"
+      @close="showBlock = false"
+      @confirm="void blockContact($event)"
+    />
+  </OverlayPresence>
 </template>

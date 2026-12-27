@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { AlertDialog, Button, NavList, NavListGroup, NavListItem, Dialog } from '@voiceroom/ui-kit/components';
+import {
+  AlertDialog,
+  Button,
+  NavList,
+  NavListGroup,
+  NavListItem,
+  Dialog,
+  OverlayPresence
+} from '@voiceroom/ui-kit/components';
 // The open settings. Mounted fresh on every opening, so each tab starts from
 // what is saved; only the profile edits live here, so they survive a look at
 // another tab before saving.
@@ -294,5 +302,7 @@ onMounted(() => {
       @cancel="answer(false)"
     />
   </Dialog>
-  <PromoCodeDialog v-if="promoOpen" @close="promoOpen = false" />
+  <OverlayPresence :show="promoOpen">
+    <PromoCodeDialog v-if="promoOpen" @close="promoOpen = false" />
+  </OverlayPresence>
 </template>

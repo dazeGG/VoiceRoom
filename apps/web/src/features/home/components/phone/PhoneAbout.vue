@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Pressable, SettingsGroup } from '@voiceroom/ui-kit/components';
+import { Button, Pressable, SettingsGroup, OverlayPresence } from '@voiceroom/ui-kit/components';
 import { ChevronRight, Ticket } from '@lucide/vue';
 import { ref, useId } from 'vue';
 import { t } from '@/shared/i18n';
@@ -50,6 +50,8 @@ const version = import.meta.env.VITE_APP_RELEASE;
         {{ t('Промокод') }}
       </Button>
     </div>
-    <PromoCodeDialog v-if="promoOpen" @close="promoOpen = false" />
+    <OverlayPresence :show="promoOpen">
+      <PromoCodeDialog v-if="promoOpen" @close="promoOpen = false" />
+    </OverlayPresence>
   </PhoneSubScreen>
 </template>

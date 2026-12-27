@@ -19,7 +19,7 @@ function sameItems(left: readonly unknown[], right: readonly unknown[]): boolean
 
 function sameGroup(left: object, right: object): boolean {
   const known = new Map<string, unknown>(Object.entries(left));
-  const entries = Object.entries(right);
+  const entries: Array<[string, unknown]> = Object.entries(right);
   return (
     entries.length === known.size &&
     entries.every(([field, value]) => {

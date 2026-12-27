@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Separator, Button, TabsPanel } from '@voiceroom/ui-kit/components';
+import { Separator, Button, TabsPanel, OverlayPresence } from '@voiceroom/ui-kit/components';
 // The one room chat. The in-room rail and the lobby preview differ only in how
 // the viewer is identified and in who owns the surrounding panel chrome, so
 // both render this component instead of keeping parallel implementations.
@@ -455,63 +455,69 @@ const canReport = computed(() =>
     </TabsPanel>
   </aside>
 
-  <MessageContextMenu
-    v-if="menu.opened"
-    open
-    :x="menu.opened.x"
-    :y="menu.opened.y"
-    :quick-reactions="phone ? phoneQuickReactions(quickReactions) : quickReactions"
-    :active-reactions="menu.activeReactions"
-    :can-react="Boolean(sessionStore.user?.id)"
-    :can-pin="Boolean(sessionStore.user?.id)"
-    :pinned="roomPins.isMessagePinned(menu.opened.message.id)"
-    :can-edit="isOwnMessage(menu.opened.message)"
-    :can-delete="isOwnMessage(menu.opened.message) || canModerate"
-    :on-copy-image="onMenuImage((image) => void copyMessageImage(image, toast))"
-    :on-download-image="onMenuImage((image) => downloadAttachment(image))"
-    :on-react="(emoji: string) => onMenuMessage((message) => void reactions.toggle(message.id, emoji))()"
-    :sheet="phone"
-    :on-open-reaction-picker="() => onMenuMessage((message) => openPicker(message.id))()"
-    :on-reply="onMenuMessage((message) => menu.replyTo(message))"
-    :on-copy="onMenuMessage((message) => void copyMessageText(message.text, toast))"
-    :on-toggle-pin="onMenuMessage((message) => void chat.togglePinned(message.id))"
-    :on-edit="onMenuMessage((message) => menu.edit(message.id))"
-    :on-delete="onMenuMessage((message) => void chat.deleteMessage(message.id))"
-    :on-report="canReport ? onMenuMessage((message) => menu.report(message.id)) : undefined"
-    @close="menu.close()"
-  >
-    <template v-if="phone && menuMessage" #preview>
-      <div class="phone-message phone-message--last" :class="{ 'phone-message--own': isOwnMessage(menuMessage) }">
-        <MessageBubble
-          phone
-          :message="menuMessage"
-          :text="menuMessage.text"
-          :author="{ name: menuMessage.name, own: isOwnMessage(menuMessage) }"
-          variant="chat-msg"
-          :maxlength="MAX_ROOM_MESSAGE_LENGTH"
-          first
-          :editing="false"
-          :menu-open="false"
-          :reactions="reactions"
-          :user-id="undefined"
-          :on-save-edit="(text: string) => chat.saveEdit(menuMessage?.id ?? '', text)"
-        >
-          <template #content="{ shown }">
-            <div v-if="!shown.codeOnly" class="room-chat-group__content">
-              <StructuredMessageContent :content="shown.content" :fallback="shown.text" />
-            </div>
-          </template>
-        </MessageBubble>
-      </div>
-    </template>
-  </MessageContextMenu>
+  <OverlayPresence :show="Boolean(menu.opened)">
+    <MessageContextMenu
+      v-if="menu.opened"
+      open
+      :x="menu.opened.x"
+      :y="menu.opened.y"
+      :quick-reactions="phone ? phoneQuickReactions(quickReactions) : quickReactions"
+      :active-reactions="menu.activeReactions"
+      :can-react="Boolean(sessionStore.user?.id)"
+      :can-pin="Boolean(sessionStore.user?.id)"
+      :pinned="roomPins.isMessagePinned(menu.opened.message.id)"
+      :can-edit="isOwnMessage(menu.opened.message)"
+      :can-delete="isOwnMessage(menu.opened.message) || canModerate"
+      :on-copy-image="onMenuImage((image) => void copyMessageImage(image, toast))"
+      :on-download-image="onMenuImage((image) => downloadAttachment(image))"
+      :on-react="(emoji: string) => onMenuMessage((message) => void reactions.toggle(message.id, emoji))()"
+      :sheet="phone"
+      :on-open-reaction-picker="() => onMenuMessage((message) => openPicker(message.id))()"
+      :on-reply="onMenuMessage((message) => menu.replyTo(message))"
+      :on-copy="onMenuMessage((message) => void copyMessageText(message.text, toast))"
+      :on-toggle-pin="onMenuMessage((message) => void chat.togglePinned(message.id))"
+      :on-edit="onMenuMessage((message) => menu.edit(message.id))"
+      :on-delete="onMenuMessage((message) => void chat.deleteMessage(message.id))"
+      :on-report="canReport ? onMenuMessage((message) => menu.report(message.id)) : undefined"
+      @close="menu.close()"
+    >
+      <template v-if="phone && menuMessage" #preview>
+        <div class="phone-message phone-message--last" :class="{ 'phone-message--own': isOwnMessage(menuMessage) }">
+          <MessageBubble
+            phone
+            :message="menuMessage"
+            :text="menuMessage.text"
+            :author="{ name: menuMessage.name, own: isOwnMessage(menuMessage) }"
+            variant="chat-msg"
+            :maxlength="MAX_ROOM_MESSAGE_LENGTH"
+            first
+            :editing="false"
+            :menu-open="false"
+            :reactions="reactions"
+            :user-id="undefined"
+            :on-save-edit="(text: string) => chat.saveEdit(menuMessage?.id ?? '', text)"
+          >
+            <template #content="{ shown }">
+              <div v-if="!shown.codeOnly" class="room-chat-group__content">
+                <StructuredMessageContent :content="shown.content" :fallback="shown.text" />
+              </div>
+            </template>
+          </MessageBubble>
+        </div>
+      </template>
+    </MessageContextMenu>
+  </OverlayPresence>
 
-  <ReactionSheet v-if="pickingFor" :frequent-emoji="quickReactions" @pick="pickReaction" @close="pickingFor = ''" />
+  <OverlayPresence :show="Boolean(pickingFor)">
+    <ReactionSheet v-if="pickingFor" :frequent-emoji="quickReactions" @pick="pickReaction" @close="pickingFor = ''" />
+  </OverlayPresence>
 
-  <ReportMessageDialog
-    v-if="menu.reportedId && roomId"
-    :target="{ kind: 'room_message', roomId, messageId: menu.reportedId }"
-    @close="menu.closeReport()"
-    @reported="(message: string) => toast(message)"
-  />
+  <OverlayPresence :show="Boolean(menu.reportedId && roomId)">
+    <ReportMessageDialog
+      v-if="menu.reportedId && roomId"
+      :target="{ kind: 'room_message', roomId, messageId: menu.reportedId }"
+      @close="menu.closeReport()"
+      @reported="(message: string) => toast(message)"
+    />
+  </OverlayPresence>
 </template>

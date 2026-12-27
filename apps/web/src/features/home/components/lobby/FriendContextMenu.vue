@@ -8,7 +8,7 @@ import { useProfileCardUiStore } from '@/entities/profile-card/profile-card-ui.s
 import { t } from '@/shared/i18n';
 import { useNotificationPreferencesStore } from '@/shared/notifications/preferences.store';
 import { effectivePresenceStatus } from '@/shared/presence';
-import { ContextMenu, MenuSeparator, MenuItem, MenuLabel } from '@voiceroom/ui-kit/components';
+import { ContextMenu, MenuSeparator, MenuItem, MenuLabel, OverlayPresence } from '@voiceroom/ui-kit/components';
 import { iconSm } from '@voiceroom/ui-kit/icon-defaults';
 import { displayNameOf } from '@/shared/utils/display-name';
 import { useFriendMenuCall, type FriendMenuTarget } from '../../model/friend-menu';
@@ -150,68 +150,79 @@ function confirmDelete(): void {
 </script>
 
 <template>
-  <ContextMenu
-    v-if="target"
-    open
-    :x="target.x"
-    :y="target.y"
-    v-bind="{ ariaLabel: t('Действия для {p0}', { p0: name }) }"
-    :restore-focus="target.anchor"
-    :presentation="presentation"
-    @close="target = null"
-  >
-    <template #default="{ close }">
-      <MenuLabel :text="official || isFriend ? name : t('Не друг')" />
-      <MenuItem v-if="!onMarkRead" :label="t('Написать')" @select.prevent="message(close)">
-        <template #icon><MessageSquare v-bind="iconSm" /></template>
-      </MenuItem>
-      <MenuItem
-        v-if="!official && call.visible && target.canCall !== false"
-        :label="call.menuLabel"
-        :hint="call.menuHint"
-        :tone="call.accent ? 'accent' : 'default'"
-        :disabled="call.disabled"
-        @select.prevent="openCall(close)"
-      >
-        <template #icon><CallEntryIcon :mode="call.mode" v-bind="iconSm" /></template>
-      </MenuItem>
-      <MenuItem v-if="!official" :label="t('Профиль')" @select.prevent="profile(close)">
-        <template #icon><UserRound v-bind="iconSm" /></template>
-      </MenuItem>
-      <MenuItem v-if="!isFriend && !official" :label="t('Добавить в друзья')" @select.prevent="addFriend(close)">
-        <template #icon><UserPlus v-bind="iconSm" /></template>
-      </MenuItem>
-      <MenuItem
-        v-if="onMarkRead"
-        :label="friend && isUnread?.(friend.id) ? t('Отметить прочитанным') : t('Отметить непрочитанным')"
-        @select.prevent="markRead(close)"
-      >
-        <template #icon><CheckCheck v-bind="iconSm" /></template>
-      </MenuItem>
-      <MenuItem
-        :label="muted ? t('Включить уведомления') : t('Выключить уведомления')"
-        @select.prevent="toggleMute(close)"
-      >
-        <template #icon><component :is="muted ? BellOff : Bell" v-bind="iconSm" /></template>
-      </MenuItem>
-      <MenuSeparator />
-      <MenuItem v-if="onMarkRead" :label="t('Удалить переписку')" tone="danger" @select.prevent="requestDelete(close)">
-        <template #icon><Trash2 v-bind="iconSm" /></template>
-      </MenuItem>
-      <MenuItem v-if="isFriend" :label="t('Удалить из друзей')" tone="danger" @select.prevent="remove(close)">
-        <template #icon><UserMinus v-bind="iconSm" /></template>
-      </MenuItem>
-      <MenuItem v-if="!official" :label="t('Заблокировать')" tone="danger" @select.prevent="requestBlock(close)">
-        <template #icon><Ban v-bind="iconSm" /></template>
-      </MenuItem>
-    </template>
-  </ContextMenu>
+  <OverlayPresence :show="Boolean(target)">
+    <ContextMenu
+      v-if="target"
+      open
+      :x="target.x"
+      :y="target.y"
+      v-bind="{ ariaLabel: t('Действия для {p0}', { p0: name }) }"
+      :restore-focus="target.anchor"
+      :presentation="presentation"
+      @close="target = null"
+    >
+      <template #default="{ close }">
+        <MenuLabel :text="official || isFriend ? name : t('Не друг')" />
+        <MenuItem v-if="!onMarkRead" :label="t('Написать')" @select.prevent="message(close)">
+          <template #icon><MessageSquare v-bind="iconSm" /></template>
+        </MenuItem>
+        <MenuItem
+          v-if="!official && call.visible && target.canCall !== false"
+          :label="call.menuLabel"
+          :hint="call.menuHint"
+          :tone="call.accent ? 'accent' : 'default'"
+          :disabled="call.disabled"
+          @select.prevent="openCall(close)"
+        >
+          <template #icon><CallEntryIcon :mode="call.mode" v-bind="iconSm" /></template>
+        </MenuItem>
+        <MenuItem v-if="!official" :label="t('Профиль')" @select.prevent="profile(close)">
+          <template #icon><UserRound v-bind="iconSm" /></template>
+        </MenuItem>
+        <MenuItem v-if="!isFriend && !official" :label="t('Добавить в друзья')" @select.prevent="addFriend(close)">
+          <template #icon><UserPlus v-bind="iconSm" /></template>
+        </MenuItem>
+        <MenuItem
+          v-if="onMarkRead"
+          :label="friend && isUnread?.(friend.id) ? t('Отметить прочитанным') : t('Отметить непрочитанным')"
+          @select.prevent="markRead(close)"
+        >
+          <template #icon><CheckCheck v-bind="iconSm" /></template>
+        </MenuItem>
+        <MenuItem
+          :label="muted ? t('Включить уведомления') : t('Выключить уведомления')"
+          @select.prevent="toggleMute(close)"
+        >
+          <template #icon><component :is="muted ? BellOff : Bell" v-bind="iconSm" /></template>
+        </MenuItem>
+        <MenuSeparator />
+        <MenuItem
+          v-if="onMarkRead"
+          :label="t('Удалить переписку')"
+          tone="danger"
+          @select.prevent="requestDelete(close)"
+        >
+          <template #icon><Trash2 v-bind="iconSm" /></template>
+        </MenuItem>
+        <MenuItem v-if="isFriend" :label="t('Удалить из друзей')" tone="danger" @select.prevent="remove(close)">
+          <template #icon><UserMinus v-bind="iconSm" /></template>
+        </MenuItem>
+        <MenuItem v-if="!official" :label="t('Заблокировать')" tone="danger" @select.prevent="requestBlock(close)">
+          <template #icon><Ban v-bind="iconSm" /></template>
+        </MenuItem>
+      </template>
+    </ContextMenu>
+  </OverlayPresence>
 
-  <BlockContactDialog v-if="blockTarget" :user="blockTarget" @close="blockTarget = null" @confirm="confirmBlock" />
-  <DeleteConversationDialog
-    v-if="deleteTarget"
-    :login="deleteTarget.login"
-    @close="deleteTarget = null"
-    @confirm="confirmDelete"
-  />
+  <OverlayPresence :show="Boolean(blockTarget)">
+    <BlockContactDialog v-if="blockTarget" :user="blockTarget" @close="blockTarget = null" @confirm="confirmBlock" />
+  </OverlayPresence>
+  <OverlayPresence :show="Boolean(deleteTarget)">
+    <DeleteConversationDialog
+      v-if="deleteTarget"
+      :login="deleteTarget.login"
+      @close="deleteTarget = null"
+      @confirm="confirmDelete"
+    />
+  </OverlayPresence>
 </template>

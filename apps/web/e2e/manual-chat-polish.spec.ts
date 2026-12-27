@@ -183,6 +183,8 @@ test('the lobby preview runs the same room chat as the rail, with jumpable quote
   await expect(menu).toHaveCount(0);
 
   // Answering shows an icon-cancelled row whose quote jumps back to the message.
+  // The toolbar is built and clickable only while the pointer is on the row.
+  await row.hover();
   await row.getByRole('button', { name: 'Ответить' }).click();
   const replyTarget = page.locator('.reply-target');
   await expect(replyTarget).toBeVisible();
