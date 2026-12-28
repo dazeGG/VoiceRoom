@@ -49,6 +49,14 @@
     }
   }
 
+  &--beta[aria-checked='true'] {
+    background: var(--vr-beta);
+
+    .ui-switch__thumb {
+      background: var(--vr-beta-ink);
+    }
+  }
+
   &:disabled {
     cursor: not-allowed;
     opacity: 0.55;

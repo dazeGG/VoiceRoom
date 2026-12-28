@@ -12,6 +12,7 @@ import {
   SupportRead,
   SupportReplied,
   SupportResolved,
+  SupportRTesterUpdated,
   SupportThread,
   SupportThreadList,
   SupportUnread
@@ -20,7 +21,7 @@ import { checked } from '../../helpers/checked.ts';
 import type { ApiContext } from '../../../src/app/context.ts';
 import { registerSupportRoutes } from '../../../src/domains/support/support.routes.ts';
 import type { SupportService } from '../../../src/domains/support/support.service.ts';
-import { registerHttpKit } from '../../../src/platform/http/http-kit.ts';
+import { AJV_OPTIONS, registerHttpKit } from '../../../src/platform/http/http-kit.ts';
 import { OFFICIAL_ACCOUNT_ID } from '@voiceroom/shared/official-account';
 import {
   createAdminAccountsService,
@@ -41,7 +42,7 @@ const MESSAGE = { id: 'm', fromPerson: false, body: 'Ответ', createdAt: 1, 
 const NOTE = { id: 'n', body: 'Заметка', createdAt: 2, authorName: 'Root' };
 
 function routeApp(t: TestContext, outcomes: Answers<SupportService> = {}, { staff = true } = {}) {
-  const app = fastify();
+  const app = fastify({ ajv: AJV_OPTIONS });
   registerHttpKit(app, { securityHeaders: () => ({}), recordRequest() {}, logRequest() {}, logHandlerFailure() {} });
   const { service, seen } = recordingService<SupportService>({
     list: {
@@ -67,11 +68,13 @@ function routeApp(t: TestContext, outcomes: Answers<SupportService> = {}, { staf
       threadStatus: 'open',
       resolvedAt: null,
       conversationDeleted: false,
+      rTester: true,
       messages: [MESSAGE],
       notes: [NOTE]
     },
     markRead: { status: 'read', openUnread: 0 },
     reply: { status: 'sent', message: MESSAGE },
+    setRTester: { status: 'updated', rTester: true, message: MESSAGE },
     note: { status: 'noted', note: NOTE },
     resolve: { status: 'resolved', resolvedAt: 3 },
     attachment: {
@@ -106,6 +109,7 @@ const ROUTES: Array<[Method, string, object | undefined]> = [
   ['GET', '/api/admin/support/threads/u-1', undefined],
   ['POST', '/api/admin/support/threads/u-1/read', {}],
   ['POST', '/api/admin/support/threads/u-1/reply', { text: 'Ответ' }],
+  ['POST', '/api/admin/support/threads/u-1/r-tester', { accepted: true }],
   ['POST', '/api/admin/support/threads/u-1/notes', { text: 'Заметка' }],
   ['POST', '/api/admin/support/threads/u-1/resolve', {}],
   ['GET', '/api/admin/support/attachments/att-1/preview', undefined]
@@ -127,6 +131,10 @@ test('every route answers staff with the service result', async (t) => {
   assert.equal(thread.status, 'open');
   assert.equal(thread.notes[0]?.body, 'Заметка');
   assert.equal(thread.personState, 'active');
+  assert.equal(thread.rTester, true);
+  const tester = await call(app, 'POST', '/api/admin/support/threads/u-1/r-tester', { accepted: true });
+  assert.deepEqual(checked(SupportRTesterUpdated, tester.body), { ok: true, rTester: true, message: MESSAGE });
+  assert.deepEqual(seen.setRTester, ['staff-1', 'u-1', true]);
   const read = await call(app, 'POST', '/api/admin/support/threads/u-1/read', {});
   assert.deepEqual(checked(SupportRead, read.body), { ok: true, openUnread: 0 });
   assert.deepEqual(seen.markRead, ['staff-1', 'u-1']);
@@ -170,6 +178,7 @@ test('refusals keep their statuses and codes', async (t) => {
     read: { status: 'forbidden' },
     markRead: { status: 'forbidden' },
     reply: { status: 'forbidden' },
+    setRTester: { status: 'forbidden' },
     note: { status: 'forbidden' },
     resolve: { status: 'forbidden' },
     attachment: { status: 'forbidden' }
@@ -184,10 +193,11 @@ test('refusals keep their statuses and codes', async (t) => {
     read: { status: 'not_found' },
     markRead: { status: 'not_found' },
     reply: { status: 'not_found' },
+    setRTester: { status: 'not_found' },
     note: { status: 'not_found' },
     resolve: { status: 'not_found' }
   });
-  for (const [method, url, payload] of ROUTES.slice(2, 7)) {
+  for (const [method, url, payload] of ROUTES.slice(2, 8)) {
     const answer = await call(missing.app, method, url, payload);
     assert.equal(answer.status, 404, url);
     assert.equal(code(answer), 'support_thread_not_found', url);
@@ -207,6 +217,12 @@ test('refusals keep their statuses and codes', async (t) => {
   // The schema refuses an empty or missing text before the service.
   assert.equal((await call(empty.app, 'POST', '/api/admin/support/threads/u-1/reply', { text: '' })).status, 400);
   assert.equal((await call(empty.app, 'GET', '/api/admin/support/threads?status=closed')).status, 400);
+
+  const malformedTester = await call(empty.app, 'POST', '/api/admin/support/threads/u-1/r-tester', {
+    accepted: 'true'
+  });
+  assert.equal(malformedTester.status, 400);
+  assert.equal(empty.seen.setRTester, undefined);
 
   const limited = routeApp(t, { reply: { status: 'rate_limited', retryAfterSeconds: 7 } });
   const tooMany = await call(limited.app, 'POST', '/api/admin/support/threads/u-1/reply', { text: 'Ответ' });

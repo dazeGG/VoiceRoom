@@ -18,12 +18,14 @@ import {
   markSupportRead,
   noteSupport,
   replySupport,
-  resolveSupport
+  resolveSupport,
+  setSupportRTester
 } from '../api/support.ts';
 import { formatDateTime } from '../format.ts';
 import { useRefreshStatus } from '../frame.ts';
 import Notice from '../Notice.vue';
 import { Avatar, Button, Callout, EmptyState, ListItem, Pill, SegmentControl } from '../ui';
+import Dialog from '../ui/Dialog.vue';
 import { useAdminResource } from '../use-admin-resource.ts';
 
 const REFRESH_MS = 60_000;
@@ -255,6 +257,41 @@ async function send(): Promise<void> {
   }
 }
 
+const changingRTester = ref(false);
+const confirmRRemoval = ref<string | null>(null);
+watch(selected, () => {
+  confirmRRemoval.value = null;
+});
+
+async function changeRTester(accepted: boolean): Promise<void> {
+  const current = thread.value;
+  if (!current || changingRTester.value) return;
+  const userId = current.person.id;
+  confirmRRemoval.value = null;
+  changingRTester.value = true;
+  error.value = '';
+  try {
+    const { rTester, message } = await setSupportRTester(userId, accepted);
+    withThread(userId, (value) => ({
+      ...value,
+      rTester,
+      messages:
+        message && !value.messages.some((item) => item.id === message.id)
+          ? [...value.messages, message]
+          : value.messages
+    }));
+    if (accepted && message === null && selected.value === userId) reloadThread();
+    reload();
+  } catch (cause) {
+    if (selected.value === userId) {
+      error.value = failureText(cause, accepted ? 'Не удалось принять в тест' : 'Не удалось убрать из теста');
+      reloadThread();
+    }
+  } finally {
+    changingRTester.value = false;
+  }
+}
+
 async function resolve(): Promise<void> {
   const current = thread.value;
   if (!current || resolving.value) return;
@@ -356,12 +393,34 @@ const avatarOf = (who: {
               >
             </span>
           </span>
+          <template v-if="thread.rTester === true">
+            <Pill tone="success">В тесте R</Pill>
+            <Button :disabled="changingRTester" @click="confirmRRemoval = thread.person.id">Убрать из теста</Button>
+          </template>
+          <Button
+            v-else-if="thread.rTester === false"
+            :disabled="changingRTester || thread.personState !== 'active' || thread.conversationDeleted"
+            @click="changeRTester(true)"
+            >Принять в тест</Button
+          >
           <Button v-if="thread.status === 'open'" :disabled="resolving" @click="resolve">
             <template #icon><Check aria-hidden="true" /></template>
             Отметить решённым
           </Button>
           <Pill v-else tone="success">Решено {{ formatWhen(thread.resolvedAt) }}</Pill>
         </header>
+        <Dialog
+          v-if="confirmRRemoval === thread.person.id"
+          open
+          title="Убрать из теста R?"
+          description="VoiceRoom R завершит сеансы этого аккаунта. Чтобы войти снова, понадобится приглашение в тест."
+          @close="confirmRRemoval = null"
+        >
+          <template #footer>
+            <Button variant="ghost" @click="confirmRRemoval = null">Отмена</Button>
+            <Button variant="danger" @click="changeRTester(false)">Убрать из теста</Button>
+          </template>
+        </Dialog>
 
         <div
           ref="history"

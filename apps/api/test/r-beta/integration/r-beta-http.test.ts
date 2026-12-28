@@ -4,11 +4,10 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import http from 'node:http';
 import { setTimeout } from 'node:timers/promises';
 import { Pool } from 'pg';
 import { Type } from 'typebox';
-import { SignedIn } from '@voiceroom/shared/contracts/account';
+import { RecoveryCodesGenerated, SignedIn } from '@voiceroom/shared/contracts/account';
 import { RBetaInvitation, RStatisticsSummary } from '@voiceroom/shared/contracts/r-beta';
 import { hashPassword } from '../../../src/lib/password.ts';
 import { cookieFrom, registerAccount, request, startApiServer } from '../../fakes/server-process.ts';
@@ -19,40 +18,25 @@ import { dayFromNow, report } from './r-fixtures.ts';
 const skip = !process.env.TEST_DATABASE_URL;
 const ADMIN_ID = '00000000-0000-4000-8000-0000000000ad';
 
-async function manifestServer(t: test.TestContext): Promise<string> {
-  const manifest = JSON.stringify({
-    app: 'voiceroom-windows',
-    version: '1.0.0',
-    files: { 'win-x64': { url: 'r.exe', size: 10 } }
-  });
-  const server = http.createServer((_req, res) => res.end(JSON.stringify({ manifest, signature: 'ab' })));
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => void server.close());
-  const address = server.address();
-  assert.ok(address && typeof address === 'object');
-  return `http://127.0.0.1:${address.port}/latest.json`;
-}
-
-async function setup(t: test.TestContext) {
-  const releaseUrl = await manifestServer(t);
+async function setup(t: test.TestContext, env: Record<string, string> = {}) {
   const { socketPath, databaseUrl, beforeCleanup, logs } = await startApiServer(t, {
     prefix: 'voice-room-r-beta-',
     env: {
       LOG_LEVEL: 'info',
       AUTH_RATE_LIMIT: '0',
       PLATFORM_ADMIN_USER_IDS: ADMIN_ID,
-      R_BETA_INVITES: 'all',
-      R_RELEASE_URL: releaseUrl,
-      R_BETA_VOICE_CPU_GAIN: '3'
+      R_ACCESS: 'testers',
+      R_BETA_INVITES: 'on',
+      ...env
     }
   });
   const pool = new Pool({ connectionString: databaseUrl });
   beforeCleanup(() => pool.end());
-  return { socketPath, pool, logs, releaseUrl };
+  return { socketPath, pool, logs };
 }
 
 test('the invitation answers a guest and an account, and stops once the account used R', { skip }, async (t) => {
-  const { socketPath, pool, releaseUrl } = await setup(t);
+  const { socketPath, pool } = await setup(t);
   const read = async (cookie?: string) => {
     const answer = await request(socketPath, { pathname: '/api/r-beta', cookie }, RBetaInvitation);
     assert.equal(answer.status, 200);
@@ -61,19 +45,30 @@ test('the invitation answers a guest and an account, and stops once the account 
 
   assert.deepEqual(await read(), {
     ok: true,
-    invite: true,
-    gain: { voiceCpu: 3, streamCpu: null, voiceMemoryMb: null, streamMemoryMb: null },
-    download: { version: '1.0.0', url: new URL('r.exe', releaseUrl).href, size: 10 }
+    apply: false,
+    invite: false,
+    gain: { voiceCpu: null, streamCpu: null, voiceMemoryMb: null, streamMemoryMb: null },
+    download: null
   });
 
   const cookie = await registerAccount(socketPath, 'ada');
-  assert.equal((await read(cookie)).invite, true);
+  assert.equal((await read(cookie)).apply, true);
   await pool.query(`INSERT INTO rooms (id, creator_ip, is_static, name) VALUES ('porch', '', false, 'Porch')`);
   await pool.query(
     `INSERT INTO voice_sessions (room_id, user_id, joined_at, left_at, client)
      SELECT 'porch', id, now() - interval '1 minute', now(), 'desktop_rust' FROM users WHERE login = 'ada'`
   );
-  assert.equal((await read(cookie)).invite, false);
+  assert.equal((await read(cookie)).apply, false);
+
+  const bob = await registerAccount(socketPath, 'bob');
+  assert.equal((await read(bob)).apply, true);
+  await pool.query(`INSERT INTO r_testers (user_id) SELECT id FROM users WHERE login = 'bob'`);
+  assert.equal((await read(bob)).apply, false);
+  await pool.query(`DELETE FROM r_testers`);
+  await pool.query(
+    `UPDATE sessions SET user_agent = 'VoiceRoomRust/0.10.0' WHERE user_id = (SELECT id FROM users WHERE login = 'bob')`
+  );
+  assert.equal((await read(bob)).apply, false);
 });
 
 test('statistics need no session, keep no account or address, and a later report replaces', { skip }, async (t) => {
@@ -200,4 +195,113 @@ test('staff read a summary of a range of days; others are refused', { skip }, as
     encoderFallbacks: 1
   });
   assert.equal((await request(socketPath, { pathname })).status, 401);
+});
+
+const rustHeaders = { 'user-agent': 'VoiceRoomRust/0.10.1' };
+
+test(
+  'closed access checks credentials first and issues no token, cookie or account on refusal',
+  { skip },
+  async (t) => {
+    const { socketPath, pool } = await setup(t);
+    const post = (path: string, body: object, headers = rustHeaders) =>
+      request(socketPath, { method: 'POST', pathname: '/api/auth/' + path, body, headers });
+    const password = 'password123';
+    const registration = { login: 'ada', displayName: 'Ada', password, passwordConfirm: password };
+    const credentials = { login: 'ada', password };
+    const refused = async (result: ReturnType<typeof post>) => {
+      const answer = await result;
+      assert.equal(answer.status, 403);
+      assert.deepEqual(answer.setCookie, []);
+      assert.deepEqual(answer.body, { ok: false, code: 'r_test_closed', error: 'Закрытый тест VoiceRoom R' });
+    };
+
+    await refused(post('register', registration));
+    assert.equal((await pool.query("SELECT id FROM users WHERE login = 'ada'")).rowCount, 0);
+    const browser = await registerAccount(socketPath, 'ada');
+    const generated = await request(
+      socketPath,
+      {
+        method: 'POST',
+        pathname: '/api/auth/recovery-codes',
+        cookie: browser,
+        body: { currentPassword: password }
+      },
+      RecoveryCodesGenerated
+    );
+    const code = generated.body.codes[0];
+    assert.ok(code);
+    const wrong = await post('login', { ...credentials, password: 'wrong-password' });
+    assert.equal(wrong.status, 401);
+    assert.deepEqual(wrong.setCookie, []);
+    await refused(post('login', credentials));
+    await pool.query("UPDATE users SET blocked_at = now() WHERE login = 'ada'");
+    const blocked = await post('login', credentials);
+    assert.equal(blocked.status, 403);
+    assert.equal(blocked.body.code, 'account_blocked');
+    assert.deepEqual(blocked.setCookie, []);
+    await pool.query("UPDATE users SET blocked_at = NULL WHERE login = 'ada'");
+    const recovery = { login: 'ada', code, newPassword: 'newpassword123' };
+    const wrongRecovery = await post('recover', { ...recovery, code: 'WRONGCODE' });
+    assert.equal(wrongRecovery.status, 401);
+    await refused(post('recover', recovery));
+    const rows = await pool.query<{ user_agent: string }>(
+      `SELECT s.user_agent FROM sessions s JOIN users u ON u.id = s.user_id WHERE u.login = 'ada'`
+    );
+    assert.equal(rows.rowCount, 1);
+    assert.equal((await pool.query('SELECT 1 FROM account_recovery_codes WHERE used_at IS NOT NULL')).rowCount, 0);
+    assert.equal(
+      (
+        await request(socketPath, {
+          method: 'POST',
+          pathname: '/api/auth/account/deletion',
+          cookie: browser,
+          body: { currentPassword: password }
+        })
+      ).status,
+      200
+    );
+
+    assert.equal((await post('account/restore', { ...credentials, password: 'wrong-password' })).status, 401);
+    await refused(post('account/restore', credentials));
+    assert.equal(
+      (await pool.query("SELECT 1 FROM users WHERE login = 'ada' AND deletion_requested_at IS NOT NULL")).rowCount,
+      1
+    );
+    await pool.query("INSERT INTO r_testers (user_id) SELECT id FROM users WHERE login = 'ada'");
+    const restored = await post('account/restore', credentials);
+    assert.equal(restored.status, 200);
+    assert.ok(restored.setCookie.length);
+    const recovered = await post('recover', recovery);
+    assert.equal(recovered.status, 200);
+    assert.ok(recovered.setCookie.length);
+  }
+);
+
+test('open self-hosting allows R registration and sign-in and keeps the invitation off', { skip }, async (t) => {
+  const { socketPath } = await setup(t, { R_ACCESS: '' });
+  const password = 'password123';
+  const registered = await request(socketPath, {
+    method: 'POST',
+    pathname: '/api/auth/register',
+    headers: rustHeaders,
+    body: { login: 'ada', displayName: 'Ada', password, passwordConfirm: password }
+  });
+  assert.equal(registered.status, 201);
+  const signedIn = await request(socketPath, {
+    method: 'POST',
+    pathname: '/api/auth/login',
+    headers: rustHeaders,
+    body: { login: 'ada', password }
+  });
+  assert.equal(signedIn.status, 200);
+  const read = await request(
+    socketPath,
+    {
+      pathname: '/api/r-beta',
+      cookie: cookieFrom(signedIn.setCookie)
+    },
+    RBetaInvitation
+  );
+  assert.equal(read.body.apply, false);
 });

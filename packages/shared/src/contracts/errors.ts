@@ -221,6 +221,7 @@ export const ERROR_CODES = [
   // Support inbox in the admin app
   'support_thread_not_found',
   'support_conversation_deleted',
+  'r_test_closed',
   'support_thread_changed',
 
   // Staff roles and the admin app

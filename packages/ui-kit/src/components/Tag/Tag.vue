@@ -13,7 +13,11 @@ const content = computed(() => (props.selectable ? RekaToggle : 'span'));
 
 <template>
   <span
-    :class="['ui-tag', `ui-tag--${size}`, { 'ui-tag--selected': !selectable && variant === 'reaction' && pressed }]"
+    :class="[
+      'ui-tag',
+      `ui-tag--${size}`,
+      { 'ui-tag--beta': variant === 'beta', 'ui-tag--selected': !selectable && variant === 'reaction' && pressed }
+    ]"
   >
     <component
       :is="content"

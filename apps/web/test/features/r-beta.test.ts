@@ -1,184 +1,114 @@
+// The pure decisions of the closed test of VoiceRoom R: who is invited, what a
+// refusal costs, what the application says and what is remembered.
+
 import { afterEach, expect, test, vi } from 'vitest';
-import type { RBetaInvitation } from '@voiceroom/shared/contracts/r-beta';
 import {
-  compare,
-  downloadUrl,
-  forecast,
-  hasWindowFor,
-  invitationKind,
-  isWindows,
+  invites,
+  letter,
   mayShowCard,
   mayShowWindow,
   NEW_HISTORY,
   refused,
-  SILENCE_MS,
-  wholeTimes,
-  type ModeLoad
+  SILENCE_MS
 } from '@/features/r-beta/r-beta';
-import { createLoadSampler, KEPT_MINUTES, median, readModeLoads, recordMinute } from '@/features/r-beta/r-beta-load';
-import { readHistory, readPending, writeHistory, writePending } from '@/features/r-beta/r-beta-storage';
-import { tagline, timesLess } from '@/features/r-beta/r-beta-copy';
+import { hasApplied, readHistory, readPending, rememberApplied, writePending } from '@/features/r-beta/r-beta-storage';
+import { describeComputer, graphicsName } from '@/features/r-beta/r-computer';
 
 const minute = 60_000;
-const gain: RBetaInvitation['gain'] = { voiceCpu: 2.4, streamCpu: 4.5, voiceMemoryMb: 170, streamMemoryMb: 340 };
-const invitation: RBetaInvitation = {
-  ok: true,
-  invite: true,
-  gain,
-  download: { version: '0.2.0', url: 'https://dl.voiceroom.ru/r/VoiceRoomR.exe', size: 1 }
-};
-const load = (minutes: number, cpu: number | null = 10, memoryMb: number | null = 600): ModeLoad => ({
-  minutes,
-  cpu,
-  memoryMb
-});
 
 afterEach(() => {
-  vi.useRealTimers();
+  vi.restoreAllMocks();
   localStorage.clear();
   sessionStorage.clear();
+  Reflect.deleteProperty(navigator, 'userAgentData');
 });
 
-test('a share of five minutes or, in the app, a call of ten earns an invitation', () => {
-  expect(invitationKind({ durationMs: 6 * minute, shareMs: 5 * minute }, true)).toBe('stream');
-  expect(invitationKind({ durationMs: 6 * minute, shareMs: 5 * minute }, false)).toBe('web');
-  expect(invitationKind({ durationMs: 10 * minute, shareMs: 5 * minute - 1 }, true)).toBe('voice');
-  expect(invitationKind({ durationMs: 10 * minute - 1, shareMs: 0 }, true)).toBeNull();
-  expect(invitationKind({ durationMs: 60 * minute, shareMs: 0 }, false)).toBeNull();
-  expect(isWindows('Mozilla/5.0 (Windows NT 10.0; Win64; x64)')).toBe(true);
-  expect(isWindows('Mozilla/5.0 (Macintosh; Intel Mac OS X 14)')).toBe(false);
+test('five minutes of own screen or ten of talk are worth an invitation', () => {
+  expect(invites({ durationMs: 5 * minute, shareMs: 5 * minute })).toBe(true);
+  expect(invites({ durationMs: 10 * minute, shareMs: 0 })).toBe(true);
+  expect(invites({ durationMs: 10 * minute - 1, shareMs: 5 * minute - 1 })).toBe(false);
 });
 
-test('the first no silences for a month and leaves only the card; the second ends it', () => {
-  const now = 1_000_000;
+test('the first no leads to the card a month later, the second to nothing', () => {
   expect(mayShowWindow(NEW_HISTORY)).toBe(true);
-  expect(mayShowCard(NEW_HISTORY, now)).toBe(false);
-  const once = refused(NEW_HISTORY, now);
+  const once = refused(NEW_HISTORY, 0);
   expect(mayShowWindow(once)).toBe(false);
-  expect(mayShowCard(once, now + SILENCE_MS - 1)).toBe(false);
-  expect(mayShowCard(once, now + SILENCE_MS)).toBe(true);
-  const twice = refused(once, now + SILENCE_MS);
-  expect(mayShowCard(twice, now + 100 * SILENCE_MS)).toBe(false);
-  expect(mayShowWindow({ ...NEW_HISTORY, downloaded: true })).toBe(false);
+  expect(mayShowCard(once, SILENCE_MS - 1)).toBe(false);
+  expect(mayShowCard(once, SILENCE_MS)).toBe(true);
+  expect(mayShowCard(refused(once, SILENCE_MS), SILENCE_MS * 10)).toBe(false);
 });
 
-test('only an installer from our download server is offered, and only when invited', () => {
-  expect(downloadUrl(invitation)).toBe(invitation.download?.url);
-  expect(downloadUrl({ ...invitation, invite: false })).toBeNull();
-  expect(downloadUrl({ ...invitation, download: null })).toBeNull();
-  expect(
-    downloadUrl({ ...invitation, download: { version: '0.2.0', url: 'https://example.com/r.exe', size: 1 } })
-  ).toBeNull();
+test('the application is the person’s own message, with only what they gave', () => {
+  expect(letter({ uses: ['watch', 'talk'], wish: '  Стрим тормозит  ', computer: 'Windows 11' })).toBe(
+    [
+      'Хочу в закрытый тест VoiceRoom R.',
+      'В VoiceRoom я общаюсь в играх, смотрю кино с друзьями.',
+      'Хочется улучшить: Стрим тормозит',
+      'Компьютер: Windows 11'
+    ].join('\n')
+  );
+  expect(letter({ uses: ['stream'], wish: ' ', computer: '' })).toBe(
+    'Хочу в закрытый тест VoiceRoom R.\nВ VoiceRoom я стримлю игры.'
+  );
 });
 
-test('claims round down, take the right Russian form and are absent without a number', () => {
-  expect(wholeTimes(4.5)).toBe(4);
-  expect(wholeTimes(1.9)).toBeNull();
-  expect(wholeTimes(null)).toBeNull();
-  expect(tagline('stream', 4)).toBe('Стримы в 4 раза легче для процессора');
-  expect(tagline('voice', 5)).toBe('Звонки в 5 раз легче для процессора');
-  expect([1.5, 2, 5, 11, 21, 22].map(timesLess)).toEqual([
-    'В 1,5 раза',
-    'В 2 раза',
-    'В 5 раз',
-    'В 11 раз',
-    'В 21 раз',
-    'В 22 раза'
-  ]);
-  expect(hasWindowFor('voice', gain)).toBe(true);
-  expect(hasWindowFor('voice', { ...gain, voiceMemoryMb: null })).toBe(false);
-  expect(hasWindowFor('voice', { ...gain, voiceCpu: null })).toBe(false);
-  expect(hasWindowFor('stream', { ...gain, streamCpu: null })).toBe(true);
+test('memory of an application belongs to the account that sent it', () => {
+  rememberApplied('anya');
+  expect(hasApplied('anya')).toBe(true);
+  expect(hasApplied('boris')).toBe(false);
+  rememberApplied('boris');
+  expect(hasApplied('anya')).toBe(true);
 });
 
-test('a forecast is the own median divided by the gain, and only when it is better', () => {
-  expect(forecast('stream', load(20, 17.5, 843), gain)).toEqual({
-    cpu: 17.5,
-    cpuAfter: 3.9,
-    memoryMb: 840,
-    memoryAfterMb: 340,
-    times: 4,
-    savedMb: 500
-  });
-  expect(forecast('stream', load(19), gain)).toBeNull();
-  expect(forecast('voice', load(59), gain)).toBeNull();
-  expect(forecast('voice', load(60, 4, 160), gain)).toBeNull();
-  expect(forecast('voice', load(60), { ...gain, voiceCpu: 1 })).toBeNull();
-  expect(forecast('voice', load(60), { ...gain, voiceCpu: null })).toBeNull();
-});
-
-test('the comparison is ready, still collecting, or not offered at all', () => {
-  const nothing = load(0, null, null);
-  expect(compare({ voice: load(60), stream: nothing }, gain).state).toBe('ready');
-  expect(compare({ voice: load(25), stream: nothing }, gain)).toEqual({
-    state: 'collecting',
-    modes: ['voice', 'stream']
-  });
-  expect(compare({ voice: load(60, 5, 100), stream: nothing }, gain)).toEqual({ state: 'none' });
-  expect(
-    compare(
-      { voice: nothing, stream: nothing },
-      { voiceCpu: null, streamCpu: null, voiceMemoryMb: null, streamMemoryMb: null }
-    )
-  ).toEqual({ state: 'none' });
-});
-
-test('the own load is kept as the newest ten hours and read as medians', () => {
-  expect(median([])).toBeNull();
-  expect(median([9, 1, 5])).toBe(5);
-  expect(median([1, 3, 5, 100])).toBe(4);
-  for (let index = 0; index < KEPT_MINUTES + 5; index += 1) recordMinute('voice', index < 5 ? 90 : 4, 600);
-  expect(readModeLoads().voice).toEqual({ minutes: KEPT_MINUTES, cpu: 4, memoryMb: 600 });
-  expect(readModeLoads().stream.minutes).toBe(0);
-});
-
-test('damaged or closed storage never breaks and never forgets a refusal on this page', () => {
+test('what web 1.15 stored breaks nothing', () => {
+  localStorage.setItem(
+    'voice-room:r-beta',
+    JSON.stringify({ refusals: 1, silentUntil: 5, downloaded: false, shown: true })
+  );
+  localStorage.setItem('voice-room:r-beta:load', '{"voice":[[1,2]],"stream":[]}');
+  sessionStorage.setItem('voice-room:r-beta:pending', '{"kind":"stream","durationMs":1,"shareMs":1,"at":10}');
+  expect(readHistory()).toMatchObject({ refusals: 1, silentUntil: 5, shown: true });
+  expect(readPending(20)).toMatchObject({ at: 10 });
   localStorage.setItem('voice-room:r-beta', '{');
-  localStorage.setItem('voice-room:r-beta:load', '{"voice":[["a",1]],"stream":[]}');
+  localStorage.setItem('voice-room:r-beta:applied', '{"a":1}');
   expect(readHistory()).toEqual(NEW_HISTORY);
-  expect(readModeLoads().voice.minutes).toBe(0);
-
-  const closed = () => {
-    throw new DOMException('denied', 'SecurityError');
-  };
-  vi.stubGlobal('localStorage', { getItem: closed, setItem: closed, removeItem: closed, clear: () => {} });
-  vi.stubGlobal('sessionStorage', { getItem: closed, setItem: closed, removeItem: closed, clear: () => {} });
-  expect(readHistory()).toEqual(NEW_HISTORY);
-  writeHistory(refused(NEW_HISTORY, 1));
-  expect(readHistory().refusals).toBe(1);
-  recordMinute('voice', 4, 600);
-  writePending({ kind: 'voice', durationMs: 1, shareMs: 0, at: 1 });
-  expect(readPending(1)).toBeNull();
+  expect(hasApplied('anya')).toBe(false);
+  writePending({ at: 0 });
+  expect(readPending(3 * 60 * minute)).toBeNull();
 });
 
-test('a left invitation waits two hours and no longer', () => {
-  writePending({ kind: 'web', durationMs: 1, shareMs: 1, at: 0 });
-  expect(readPending(120 * minute)?.kind).toBe('web');
-  expect(readPending(120 * minute + 1)).toBeNull();
+test.each([
+  ['ANGLE (NVIDIA, NVIDIA GeForce GTX 1660 (0x00002184) Direct3D11 vs_5_0 ps_5_0, D3D11)', 'NVIDIA GeForce GTX 1660'],
+  ['ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)', 'Intel UHD Graphics 630'],
+  ['ANGLE (AMD, AMD Radeon RX 6600 (0x000073FF) Direct3D11 vs_5_0 ps_5_0, D3D11-31.0.1)', 'AMD Radeon RX 6600'],
+  ['ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)', null],
+  ['ANGLE (NVIDIA, NVIDIA GeForce GTX 980 Direct3D11 vs_5_0 ps_5_0), or similar', null],
+  ['', null]
+])('the renderer %s names the card %s', (renderer, name) => {
+  expect(graphicsName(renderer)).toBe(name);
 });
 
-test('each minute of a call is the difference of two readings; a slept minute is skipped', async () => {
-  vi.useFakeTimers();
-  let readings = 0;
-  const sampler = createLoadSampler(async () => {
-    readings += 1;
-    const total = { memoryMb: 1500, ...(readings < 4 && { privateMemoryMb: 500 }) };
-    return { appCpuMs: readings * 3_000, systemTotalMs: readings * 60_000, memory: { total } };
+test('another system’s version is not taken for Windows', async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh)');
+  Object.defineProperty(navigator, 'userAgentData', {
+    configurable: true,
+    value: { getHighEntropyValues: async () => ({ platformVersion: '15.0.0' }) }
   });
-  sampler.start('stream');
-  await vi.advanceTimersByTimeAsync(2 * minute);
-  expect(readModeLoads().stream).toEqual({ minutes: 2, cpu: 5, memoryMb: 500 });
+  expect(await describeComputer()).toBe('');
+});
 
-  await vi.advanceTimersByTimeAsync(minute);
-  // A reading without private memory keeps its processor and no inflated total.
-  expect(readModeLoads().stream).toEqual({ minutes: 3, cpu: 5, memoryMb: 500 });
-
-  vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 60 * minute);
-  await vi.advanceTimersByTimeAsync(minute);
-  expect(readModeLoads().stream.minutes).toBe(3);
-  vi.restoreAllMocks();
-
-  sampler.stop();
-  await vi.advanceTimersByTimeAsync(5 * minute);
-  expect(readModeLoads().stream.minutes).toBe(3);
+test.each([
+  ['15.0.0', 'Windows 11'],
+  ['13.0.0', 'Windows 11'],
+  ['10.0.0', 'Windows 10'],
+  ['0.3.0', '']
+])('platform version %s reads as «%s»', async (platformVersion, expected) => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Windows NT 10.0; Win64; x64)');
+  Object.defineProperty(navigator, 'userAgentData', {
+    configurable: true,
+    value: { getHighEntropyValues: async () => ({ platformVersion }) }
+  });
+  expect(await describeComputer()).toBe(expected);
 });

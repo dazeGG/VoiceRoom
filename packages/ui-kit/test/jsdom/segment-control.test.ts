@@ -72,11 +72,3 @@ test('the touch size stays a radio group that reports the choice', async () => {
   await userEvent.click(screen.getByRole('radio', { name: 'Участники' }));
   expect(onChange).toHaveBeenCalledWith('people');
 });
-
-test('an icon is decoration: the segment keeps its name', () => {
-  render(SegmentControl<string>, {
-    props: { ariaLabel: 'Чем вы заняты', value: 'voice', options: [{ value: 'voice', label: 'Голос' }] },
-    slots: { icon: '<svg></svg>' }
-  });
-  expect(screen.getByRole('radio', { name: 'Голос' }).querySelector('svg')).not.toBeNull();
-});

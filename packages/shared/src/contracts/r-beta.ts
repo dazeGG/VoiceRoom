@@ -2,25 +2,27 @@ import { Type, type Static } from 'typebox';
 import { Nullable } from './http.ts';
 
 // VoiceRoom R is the native Windows client in closed beta. Two separate things live here:
-// an invitation shown to a signed-in person or a guest, and anonymous daily statistics R sends.
+// an invitation for signed-in accounts and the anonymous daily statistics R sends.
 // They must never be joined: statistics carry no account, no session and no address.
 
 const strict = { additionalProperties: false };
 const Version = Type.String({ maxLength: 32, pattern: '^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$' });
 
-/** GET /api/r-beta: whether to invite this person, and what may be promised to them. */
+/**
+ * GET /api/r-beta: whether to show this person the invitation to the closed test.
+ * `invite`, `gain` and `download` are frozen for tabs still running web 1.15.
+ */
 export const RBetaInvitation = Type.Object({
   ok: Type.Literal(true),
-  invite: Type.Boolean(),
-  /** How many times less R takes, as the testers' median. Null while there is no honest number: promise nothing. */
+  apply: Type.Boolean(),
+  invite: Type.Literal(false),
   gain: Type.Object({
-    voiceCpu: Nullable(Type.Number({ minimum: 1 })),
-    streamCpu: Nullable(Type.Number({ minimum: 1 })),
-    /** Memory of R in a call, MB. */
-    voiceMemoryMb: Nullable(Type.Number({ minimum: 1 })),
-    streamMemoryMb: Nullable(Type.Number({ minimum: 1 }))
+    voiceCpu: Type.Null(),
+    streamCpu: Type.Null(),
+    voiceMemoryMb: Type.Null(),
+    streamMemoryMb: Type.Null()
   }),
-  download: Nullable(Type.Object({ version: Version, url: Type.String(), size: Type.Integer({ minimum: 1 }) }))
+  download: Type.Null()
 });
 export type RBetaInvitation = Static<typeof RBetaInvitation>;
 

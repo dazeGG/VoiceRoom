@@ -95,3 +95,9 @@ test('revealing a password toggles its input type and the pressed state', async 
   expect(input.getAttribute('type')).toBe('password');
   expect(screen.getByRole('button', { name: 'Показать пароль', pressed: false })).toBeTruthy();
 });
+
+test('other words can say that a field may be skipped', () => {
+  render(Field, { props: { label: 'Что улучшить?', optional: 'можно пропустить' } });
+  expect(screen.getByText('можно пропустить')).toBeTruthy();
+  expect(screen.queryByText('· необязательно')).toBeNull();
+});

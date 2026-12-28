@@ -1,7 +1,7 @@
 @use 'pkg:@voiceroom/ui-kit/styles/mixins' as *;
 
-// The invitation to VoiceRoom R and its comparison: layout of our own content.
-// Surfaces, buttons and bars are the kit's.
+// The closed test of VoiceRoom R: the invitation, the application form and the
+// home card. Layout of our own content; surfaces, controls and bars are the kit's.
 
 .r-sr {
   @include visually-hidden;
@@ -46,44 +46,13 @@
 
 .r-mascot {
   display: grid;
+  width: calc(var(--size-48) * 2);
+  height: calc(var(--size-48) * 2);
   flex: none;
   place-items: center;
+  border-radius: var(--radius-24);
   background: var(--vr-video-bg);
   box-shadow: var(--vr-shadow-toast);
-
-  &--window {
-    width: calc(var(--size-56) * 2);
-    height: calc(var(--size-56) * 2);
-    border-radius: var(--radius-24);
-  }
-
-  &--card {
-    width: calc(var(--size-48) * 2);
-    height: calc(var(--size-48) * 2);
-    border-radius: var(--radius-24);
-  }
-}
-
-.r-race {
-  display: grid;
-  width: 100%;
-  max-width: calc(var(--size-40) * 10);
-  gap: var(--space-8);
-  color: var(--vr-beta-text);
-  font-size: 0.75rem;
-  text-align: left;
-
-  &__row {
-    display: grid;
-    grid-template-columns: calc(var(--size-40) * 2 + var(--space-4)) 1fr;
-    align-items: center;
-    gap: var(--space-12);
-  }
-
-  &__row--r {
-    color: var(--vr-beta);
-    font-weight: 600;
-  }
 }
 
 .r-promo {
@@ -101,14 +70,13 @@
     margin: 0;
   }
 
-  &__done {
-    padding: 0 var(--space-32);
-    color: var(--vr-beta-text);
-    font-size: 0.8125rem;
+  .r-mascot {
+    margin-bottom: var(--space-16);
   }
 
-  .r-mascot {
-    margin: var(--space-24) 0 var(--space-20);
+  // Two classes: the paragraph reset above must not take its margin.
+  .r-promo__title {
+    margin-top: var(--space-12);
   }
 
   &__title {
@@ -119,29 +87,44 @@
     line-height: 1.1;
   }
 
-  &__tagline {
+  .r-promo__tagline {
+    margin-top: var(--space-12);
     color: var(--vr-text);
     font-size: 1.1875rem;
     line-height: 1.35;
     text-wrap: balance;
 
-    .r-promo & {
-      margin-top: var(--space-12);
+    span {
+      display: block;
     }
   }
 
-  .r-race {
-    margin-top: var(--space-32);
-  }
-
+  &__numbers,
   &__features {
     display: grid;
     width: 100%;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-20);
     margin: var(--space-32) 0 0;
     padding: 0;
     list-style: none;
+
+    sup {
+      margin-left: var(--space-2);
+      font-size: 0.6em;
+      letter-spacing: 0;
+      line-height: 0;
+      opacity: 0.75;
+      vertical-align: 0.45em;
+    }
+  }
+
+  &__numbers {
+    gap: var(--space-24);
+    text-align: left;
+  }
+
+  &__features {
+    gap: var(--space-20);
 
     li {
       display: grid;
@@ -168,6 +151,7 @@
       font-size: 0.8125rem;
       line-height: 1.35;
       text-wrap: balance;
+      white-space: pre-line;
     }
   }
 
@@ -194,67 +178,51 @@
 
   .r-fine {
     margin-top: var(--space-12);
+    line-height: 1.5;
+
+    span {
+      display: block;
+      text-wrap: balance;
+    }
   }
 }
 
-.r-compare {
-  &__tabs {
-    align-self: flex-start;
-  }
+.r-number {
+  min-width: 0;
 
-  &__columns {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-32);
-  }
-
-  &__actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-8);
-  }
-}
-
-.r-metric {
-  display: grid;
-  align-content: start;
-
-  p {
-    margin: 0;
-  }
-
-  .r-metric__gain {
-    margin-top: var(--space-16);
+  &__gain {
+    display: block;
     color: var(--vr-beta);
-    font-size: 2.125rem;
-    font-variant-numeric: tabular-nums;
+    font-size: 1.625rem;
     font-weight: 600;
     letter-spacing: -0.035em;
     line-height: 1.1;
     white-space: nowrap;
   }
 
-  .r-metric__label {
-    margin: var(--space-4) 0 var(--space-20);
-    color: var(--vr-text-2);
-    font-size: 0.875rem;
+  &__label {
+    display: block;
+    margin: var(--space-4) 0 var(--space-12);
+    color: var(--vr-beta-text);
+    font-size: 0.8125rem;
   }
 
   &__row {
     display: grid;
     grid-template-columns: 1fr auto;
-    gap: var(--space-8);
+    gap: var(--space-4);
     padding: var(--space-4) 0;
     color: var(--vr-text-2);
-    font-size: 0.8125rem;
+    font-size: 0.75rem;
 
-    strong {
+    b {
       color: var(--vr-text);
       font-variant-numeric: tabular-nums;
+      font-weight: 600;
+      white-space: nowrap;
     }
 
-    &--r strong {
+    &--r b {
       color: var(--vr-beta);
     }
   }
@@ -262,81 +230,83 @@
   &__bar {
     grid-column: 1 / -1;
   }
-
-  .r-fine {
-    margin-top: var(--space-8);
-  }
 }
 
-.r-goal {
+.r-form {
   display: grid;
-  gap: var(--space-8);
-  font-size: 0.8125rem;
+  gap: var(--space-24);
 
-  &__head {
-    display: flex;
-    justify-content: space-between;
-    gap: var(--space-12);
-    margin: 0;
-  }
-
-  &__name {
-    display: flex;
-    align-items: center;
-    gap: var(--space-8);
-
-    svg {
-      width: var(--icon-16);
-      height: var(--icon-16);
-      color: var(--vr-beta);
-    }
-  }
-}
-
-.r-how {
-  display: grid;
-  grid-template-columns: var(--size-32) minmax(0, 1fr);
-  column-gap: var(--space-16);
-  font-size: 0.875rem;
-
-  .r-chip {
-    grid-row: span 2;
+  // It takes the focus when the form opens, so that no choice is made by chance.
+  &:focus {
+    outline: none;
   }
 
   h3,
-  p,
-  dl,
-  dd {
+  p {
     margin: 0;
   }
 
   h3 {
-    margin-bottom: var(--space-4);
     font-size: 0.875rem;
     font-weight: 600;
   }
 
-  p {
-    color: var(--vr-text-2);
+  &__field {
+    display: grid;
+    gap: var(--space-12);
   }
 
-  &__hardware {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: var(--space-6) var(--space-16);
-    font-size: 0.8125rem;
+  &__chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-8);
+  }
 
-    dt {
-      color: var(--vr-text-2);
+  &__error {
+    color: var(--vr-danger);
+    font-size: 0.8125rem;
+  }
+
+  &__switch {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-12);
+  }
+
+  &__computer {
+    display: grid;
+    grid-template-columns: var(--size-32) minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-12);
+    padding: var(--space-12);
+    border-radius: var(--radius-12);
+    background: var(--vr-surface-2);
+    font-size: 0.8125rem;
+    overflow-wrap: anywhere;
+    transition: opacity 0.2s ease;
+
+    &--off {
+      opacity: 0.35;
+
+      p {
+        text-decoration: line-through;
+      }
     }
+  }
+
+  &__foot {
+    display: grid;
+    justify-items: start;
+    gap: var(--space-8);
   }
 }
 
 .r-card {
   position: relative;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-24);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-20) var(--space-24);
   padding: var(--space-32);
 
   h2,
@@ -345,7 +315,9 @@
   }
 
   h2 {
-    font-size: 1.25rem;
+    margin-top: var(--space-12);
+    padding-right: var(--space-20);
+    font-size: 1.375rem;
     font-weight: 600;
     letter-spacing: -0.015em;
     line-height: 1.25;
@@ -353,9 +325,15 @@
   }
 
   p {
-    margin: var(--space-8) 0 var(--space-20);
+    max-width: calc(var(--size-48) * 10);
+    margin-top: var(--space-6);
     color: var(--vr-beta-text);
     font-size: 0.875rem;
+  }
+
+  .r-mascot {
+    grid-row: span 2;
+    align-self: start;
   }
 
   &__close {
@@ -366,14 +344,10 @@
 
   &__text {
     min-width: 0;
-    flex: 1 1 calc(var(--size-48) * 6);
   }
 
-  .r-race {
-    max-width: none;
-    flex: 0 1 calc(var(--size-48) * 6 + var(--space-24));
-    align-self: center;
-    margin-right: var(--space-24);
+  &__main {
+    justify-self: start;
   }
 }
 
@@ -388,40 +362,23 @@
     animation: r-up 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.18s backwards;
   }
 
-  .r-promo__tagline {
+  .r-promo .r-promo__tagline {
     animation: r-up 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.26s backwards;
   }
 
+  .r-promo__numbers li,
   .r-promo__features li {
-    animation: r-up 0.4s cubic-bezier(0.22, 1, 0.36, 1) 0.5s backwards;
+    animation: r-up 0.4s cubic-bezier(0.22, 1, 0.36, 1) 0.35s backwards;
   }
 
-  .r-promo__features .r-promo__feature--2 {
-    animation-delay: 0.59s;
+  .r-promo__numbers li:nth-child(2),
+  .r-promo__features li:nth-child(2) {
+    animation-delay: 0.44s;
   }
 
-  .r-promo__features .r-promo__feature--3 {
-    animation-delay: 0.68s;
-  }
-
-  .r-metric,
-  .r-how,
-  .r-goal {
-    animation: r-up 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.08s backwards;
-  }
-
-  .r-metric + .r-metric,
-  .r-how + .r-how,
-  .r-goal + .r-goal {
-    animation-delay: 0.16s;
-  }
-
-  .r-how + .r-how + .r-how {
-    animation-delay: 0.24s;
-  }
-
-  .r-how + .r-how + .r-how + .r-how {
-    animation-delay: 0.32s;
+  .r-promo__numbers li:nth-child(3),
+  .r-promo__features li:nth-child(3) {
+    animation-delay: 0.53s;
   }
 
   .r-promo__features li:hover {
@@ -429,19 +386,7 @@
       animation: r-clap 0.5s ease-in-out;
     }
 
-    .lucide-audio-lines path {
-      animation: r-beat 0.5s ease-in-out;
-    }
-
-    .lucide-audio-lines path:nth-child(even) {
-      animation-delay: 0.12s;
-    }
-
-    .lucide-gamepad-2 {
-      animation: r-shake 0.45s ease-in-out;
-    }
-
-    .lucide-headphones {
+    .lucide-layers {
       animation: r-nod 0.5s ease-in-out;
     }
   }
@@ -450,11 +395,6 @@
 .r-chip .lucide-clapperboard path {
   transform-box: view-box;
   transform-origin: 3px 11px;
-}
-
-.r-chip .lucide-audio-lines path {
-  transform-box: fill-box;
-  transform-origin: center;
 }
 
 @keyframes r-pop {
@@ -486,26 +426,6 @@
   }
 }
 
-@keyframes r-beat {
-  35% {
-    transform: scaleY(0.4);
-  }
-
-  70% {
-    transform: scaleY(1.2);
-  }
-}
-
-@keyframes r-shake {
-  25% {
-    transform: rotate(-10deg);
-  }
-
-  60% {
-    transform: rotate(8deg);
-  }
-}
-
 @keyframes r-nod {
   40% {
     transform: translateY(-3px) scale(1.06);
@@ -514,6 +434,11 @@
 
 @include below($bp-phone) {
   .r-promo {
+    .r-promo__numbers {
+      grid-template-columns: 1fr;
+      gap: var(--space-16);
+    }
+
     .r-promo__features {
       grid-template-columns: 1fr;
       gap: var(--space-16);
@@ -541,8 +466,25 @@
     font-size: 2.25rem;
   }
 
-  .r-compare__columns {
-    grid-template-columns: 1fr;
-    gap: var(--space-24);
+  .r-card {
+    gap: var(--space-16);
+    padding: var(--space-16);
+
+    .r-mascot {
+      width: var(--size-56);
+      height: var(--size-56);
+      grid-row: auto;
+      border-radius: var(--radius-12);
+
+      svg {
+        width: var(--size-40);
+        height: var(--size-40);
+      }
+    }
+
+    &__main {
+      grid-column: 1 / -1;
+      justify-self: stretch;
+    }
   }
 }
