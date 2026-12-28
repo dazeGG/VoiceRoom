@@ -21,3 +21,9 @@ test('the remove button emits remove without toggling the tag', async () => {
   expect(view.emitted('remove')).toEqual([[]]);
   expect(screen.getByRole('button', { name: 'Аня', pressed: false })).toBeTruthy();
 });
+
+test('a beta tag is a plain label', () => {
+  render(Tag, { props: { variant: 'beta' }, slots: { default: 'Закрытый тест' } });
+  expect(screen.getByText('Закрытый тест').closest('.ui-tag--beta')).not.toBeNull();
+  expect(screen.queryByRole('button')).toBeNull();
+});

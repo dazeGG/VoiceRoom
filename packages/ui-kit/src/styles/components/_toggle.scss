@@ -63,6 +63,26 @@
   color: var(--vr-danger);
 }
 
+.ui-toggle--tone-beta {
+  color: var(--vr-text);
+}
+
+.ui-toggle--tone-beta svg {
+  width: var(--icon-16);
+  height: var(--icon-16);
+  color: var(--vr-text-2);
+}
+
+.ui-toggle--tone-beta[aria-pressed='true'] svg {
+  color: inherit;
+}
+
+.ui-toggle--tone-beta[aria-pressed='true'] {
+  border-color: var(--vr-beta);
+  background: var(--vr-beta-soft);
+  color: var(--vr-beta);
+}
+
 .ui-toggle:disabled,
 .ui-toggle[aria-disabled='true'] {
   cursor: not-allowed;

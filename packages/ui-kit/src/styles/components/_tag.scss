@@ -16,6 +16,13 @@
     font-size: 12px;
   }
 
+  &--beta {
+    border-color: var(--vr-beta-line);
+    background: var(--vr-beta-soft);
+    color: var(--vr-beta);
+    font-weight: 600;
+  }
+
   &__content,
   &__remove {
     display: inline-flex;

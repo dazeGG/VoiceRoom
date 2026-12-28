@@ -18,6 +18,7 @@ const meta = {
           '- Use sizes sm 32 and lg 44.',
           '- Expose the state with `aria-pressed`, and tint the pressed toggle with the accent.',
           '- For a call rating, use `success` or `danger` with an icon.',
+          '- `tone: beta` is a choice in the application to the VoiceRoom R test.',
           '- When the user picks one option out of several, use SegmentControl or RadioGroup instead.'
         ].join('\n')
       }
@@ -26,7 +27,7 @@ const meta = {
   args: { size: 'sm', tone: 'default', pressed: false, disabled: false },
   argTypes: {
     size: { control: 'inline-radio', options: ['sm', 'lg'] },
-    tone: { control: 'inline-radio', options: ['default', 'good', 'bad'] }
+    tone: { control: 'inline-radio', options: ['default', 'good', 'bad', 'beta'] }
   },
   render: (args: ToggleProps & { pressed?: boolean }) => ({
     components: { Toggle, StoryIcon },
@@ -42,6 +43,7 @@ export const Default: Story = {};
 export const Small: Story = { args: { size: 'sm' } };
 export const Large: Story = { args: { size: 'lg' } };
 export const Pressed: Story = { args: { pressed: true } };
+export const Beta: Story = { args: { tone: 'beta', size: 'lg', pressed: true } };
 export const Disabled: Story = { args: { disabled: true } };
 export const DisabledPressed: Story = { args: { pressed: true, disabled: true } };
 export const Good: Story = {

@@ -2,7 +2,7 @@
 import { SwitchRoot, SwitchThumb } from 'reka-ui';
 import type { SwitchProps } from './types';
 
-withDefaults(defineProps<SwitchProps>(), { disabled: false, size: 'md' });
+withDefaults(defineProps<SwitchProps>(), { disabled: false, size: 'md', tone: 'accent' });
 
 const checked = defineModel<boolean>({ required: true });
 </script>
@@ -11,7 +11,7 @@ const checked = defineModel<boolean>({ required: true });
   <SwitchRoot
     v-model="checked"
     class="ui-switch"
-    :class="`ui-switch--${size}`"
+    :class="[`ui-switch--${size}`, { 'ui-switch--beta': tone === 'beta' }]"
     :aria-label="ariaLabel"
     :disabled="disabled"
   >
