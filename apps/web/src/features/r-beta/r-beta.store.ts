@@ -1,57 +1,34 @@
-// The invitation to VoiceRoom R. A call the person left may queue it; it opens
-// only once somebody can see it and nothing else is in the way, and anything
-// more urgent (a call, a ring, a room) puts it away without counting as a no.
+// The invitation to the closed test of VoiceRoom R. A call the person left may
+// queue it; it opens only once somebody can see it and nothing else is in the
+// way, and anything more urgent (a call, a ring, a room) puts it away without
+// counting as a no.
 
-import { isRecord } from '@voiceroom/shared/guards';
+import { OFFICIAL_ACCOUNT_ID } from '@voiceroom/shared/official-account';
 import { defineStore } from 'pinia';
-import { computed, ref, shallowRef } from 'vue';
-import { fetchRBetaInvitation, type RBetaInvitation } from '@/api/r-beta';
+import { ref } from 'vue';
+import { ApiError } from '@/api/client';
+import { sendDirectMessage } from '@/api/dm';
+import { fetchRBetaInvitation } from '@/api/r-beta';
+import { useSessionStore } from '@/features/auth/session.store';
 import { useToastsStore } from '@/features/home/model/toasts.store';
 import { isAppVisible, onAppVisibilityChange } from '@/platform/app-visibility';
-import { triggerDesktopDownload } from '@/platform/desktop-download';
 import { readDesktopRuntime } from '@/platform/desktop-system';
 import { useCallActivityStore } from '@/shared/call-activity.store';
 import { t } from '@/shared/i18n';
+import { newId } from '@/shared/new-id';
+import { HOLD_MS, invites, isWindows, mayShowCard, mayShowWindow, refused, type FinishedCall } from './r-beta';
 import {
-  compare,
-  downloadUrl,
-  hasWindowFor,
-  HOLD_MS,
-  invitationKind,
-  isWindows,
-  mayShowCard,
-  mayShowWindow,
-  refused,
-  type Comparison,
-  type FinishedCall,
-  type History,
-  type Mode,
-  type ModeLoad
-} from './r-beta';
-import { readModeLoads } from './r-beta-load';
-import {
+  hasApplied,
   PENDING_TTL_MS,
   readHistory,
   readPending,
+  rememberApplied,
+  readLink,
   writeHistory,
+  writeLink,
   writePending,
   type PendingInvitation
 } from './r-beta-storage';
-
-export type RBetaView = 'invitation' | 'compare' | 'collecting' | 'how';
-
-export interface Hardware {
-  cpu: string;
-  memoryGb: number;
-}
-
-/** What one window or card is about: the answer of the API and this computer's own minutes. */
-export interface Offer {
-  invitation: RBetaInvitation;
-  loads: Record<Mode, ModeLoad>;
-  /** Null where the app cannot measure itself: a browser. */
-  comparison: Comparison | null;
-}
 
 /** A leave is followed by the page it leads to and, sometimes, by «Как прошёл звонок?». */
 const SETTLE_MS = 1500;
@@ -59,40 +36,35 @@ const SETTLE_MS = 1500;
 const FINISHED_TTL_MS = 10_000;
 
 const onWindows = () => typeof navigator !== 'undefined' && isWindows(navigator.userAgent);
-const inDesktopApp = () => readDesktopRuntime()?.isDesktop === true;
 
 /** A dialog that would be covered; popovers and inline panels are not modal. */
 const otherDialogOpen = () =>
   Boolean(document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"]'));
 
-function offerOf(invitation: RBetaInvitation): Offer {
-  const loads = readModeLoads();
-  const measures = inDesktopApp() && typeof window.voiceRoomDesktopLoad?.read === 'function';
-  return { invitation, loads, comparison: measures ? compare(loads, invitation.gain) : null };
-}
-
-async function fetchOffer(): Promise<Offer | null> {
+/** Whether the server has a place in the test for this person; null when it did not answer. */
+async function mayApply(): Promise<boolean | null> {
   try {
-    const invitation = await fetchRBetaInvitation();
-    return downloadUrl(invitation) ? offerOf(invitation) : null;
+    return (await fetchRBetaInvitation()).apply;
   } catch {
-    // No invitation is the same as no endpoint: nothing to show and nothing to report.
+    // No answer is the same as no endpoint: nothing to show and nothing to report.
     return null;
   }
 }
 
 export const useRBetaStore = defineStore('r-beta', () => {
   const callActivity = useCallActivityStore();
+  const session = useSessionStore();
   const toasts = useToastsStore();
 
-  const view = ref<RBetaView | null>(null);
-  /** The window the open view came from: closing one that was an invitation is a no. */
-  const origin = ref<'invitation' | 'card'>('invitation');
-  const offer = shallowRef<Offer | null>(null);
-  const call = shallowRef<PendingInvitation | null>(null);
+  const view = ref<'invitation' | 'form' | null>(null);
+  /** Where the form was opened from: closing one that came from the window is a no. */
+  const origin = ref<'invitation' | 'card' | 'link'>('invitation');
+  /** The window and the card speak differently in the Windows app and in a browser. */
+  const desktopApp = ref(false);
   const held = ref(false);
-  const card = shallowRef<Offer | null>(null);
-  const hardware = shallowRef<Hardware | null>(null);
+  const card = ref(false);
+  const sending = ref(false);
+  const error = ref('');
 
   let started: { at: number; shareMs: number; shareSince: number | null } | null = null;
   let finished: (FinishedCall & { at: number }) | null = null;
@@ -102,8 +74,15 @@ export const useRBetaStore = defineStore('r-beta', () => {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let holdTimer: ReturnType<typeof setTimeout> | undefined;
   let stopWaiting: (() => void) | undefined;
+  /** The last message tried: sending the same words again is the same message. */
+  let outgoing: { userId: string; text: string; key: string } | null = null;
+  let followingLink = false;
 
-  const comparable = computed(() => (offer.value?.comparison?.state ?? 'none') !== 'none');
+  /** The signed-in account that has not applied from this browser. */
+  function applicant(): string | null {
+    const userId = session.user?.id;
+    return userId && !hasApplied(userId) ? userId : null;
+  }
 
   /** Puts everything away without counting it as a refusal. */
   function interrupt(): void {
@@ -152,9 +131,8 @@ export const useRBetaStore = defineStore('r-beta', () => {
     finished = null;
     const now = Date.now();
     if (!last || asked || now - last.at > FINISHED_TTL_MS || !onWindows()) return;
-    const kind = invitationKind(last, inDesktopApp());
-    if (!kind || !mayShowWindow(readHistory())) return;
-    writePending({ kind, durationMs: last.durationMs, shareMs: last.shareMs, at: now });
+    if (!invites(last) || !applicant() || !mayShowWindow(readHistory())) return;
+    writePending({ at: now });
     resume();
   }
 
@@ -170,19 +148,20 @@ export const useRBetaStore = defineStore('r-beta', () => {
   }
 
   async function prepare(pending: PendingInvitation, current: number): Promise<void> {
-    if (current !== generation || callActivity.active || !mayShowWindow(readHistory())) return;
-    const next = await fetchOffer();
+    // Without an account yet the invitation stays: the host asks again once there is one.
+    if (current !== generation || callActivity.active || !applicant() || !mayShowWindow(readHistory())) return;
+    const apply = await mayApply();
     if (current !== generation) return;
-    if (!next || !hasWindowFor(pending.kind, next.invitation.gain)) {
+    if (!apply) {
       writePending(null);
       return;
     }
-    openWhenSeen(pending, next, current);
+    openWhenSeen(pending, current);
   }
 
   // Opening, its animations and the countdown start only in front of the person.
   // Nothing polls meanwhile: the window coming forward or a dialog closing asks again.
-  function openWhenSeen(pending: PendingInvitation, next: Offer, current: number): void {
+  function openWhenSeen(pending: PendingInvitation, current: number): void {
     const dialogs = new MutationObserver(() => check());
     const stopVisibility = onAppVisibilityChange(() => check());
     const stop = () => {
@@ -209,7 +188,7 @@ export const useRBetaStore = defineStore('r-beta', () => {
         return;
       }
       stop();
-      show(pending, next);
+      show();
     };
     window.addEventListener('focus', check);
     document.addEventListener('visibilitychange', check);
@@ -224,14 +203,12 @@ export const useRBetaStore = defineStore('r-beta', () => {
     check();
   }
 
-  function show(pending: PendingInvitation, next: Offer): void {
+  function show(): void {
     const history = readHistory();
-    if (!mayShowWindow(history)) return;
+    if (!applicant() || !mayShowWindow(history)) return;
     writePending(null);
     writeHistory({ ...history, shown: true });
-    offer.value = next;
-    call.value = pending;
-    origin.value = 'invitation';
+    desktopApp.value = readDesktopRuntime()?.isDesktop === true;
     open(!history.shown);
   }
 
@@ -242,7 +219,11 @@ export const useRBetaStore = defineStore('r-beta', () => {
     view.value = 'invitation';
   }
 
-  function refusalToast(message: string, previous: History, again: () => void): void {
+  function refuse(again: () => void): void {
+    const previous = readHistory();
+    const next = refused(previous, Date.now());
+    writeHistory(next);
+    const message = next.refusals === 1 ? t('Напомним не раньше чем через месяц') : t('Больше не будем напоминать');
     const id = toasts.pushToast(message, {
       actions: [
         {
@@ -257,89 +238,108 @@ export const useRBetaStore = defineStore('r-beta', () => {
     });
   }
 
-  function refuse(again: () => void): void {
-    const previous = readHistory();
-    const next = refused(previous, Date.now());
-    writeHistory(next);
-    const message = next.refusals === 1 ? t('Напомним не раньше чем через месяц') : t('Больше не будем напоминать');
-    refusalToast(message, previous, again);
-  }
-
   /** «Не сейчас», the cross or Escape of the invitation. */
   function decline(): void {
-    if (held.value || view.value === null) return;
+    if (held.value || view.value !== 'invitation') return;
     view.value = null;
     refuse(() => open(false));
   }
 
-  /** The cross or Escape of the comparison windows. */
-  function close(): void {
-    if (view.value === null) return;
-    const last = view.value;
-    if (origin.value === 'card') view.value = null;
-    else {
-      view.value = null;
-      refuse(() => (view.value = last));
-    }
+  function openForm(from: 'invitation' | 'card' | 'link'): void {
+    clearTimeout(holdTimer);
+    held.value = false;
+    origin.value = from;
+    error.value = '';
+    view.value = 'form';
   }
 
-  function showComparison(): void {
-    const state = offer.value?.comparison?.state;
-    if (state === 'ready') view.value = 'compare';
-    else if (state === 'collecting') view.value = 'collecting';
-  }
-
-  async function showHow(): Promise<void> {
-    view.value = 'how';
-    try {
-      const value: unknown = await window.voiceRoomDesktopLoad?.hardware?.();
-      if (isRecord(value) && typeof value.cpu === 'string' && typeof value.memoryGb === 'number') {
-        hardware.value = { cpu: value.cpu, memoryGb: value.memoryGb };
-      }
-    } catch {
-      // The block stays hidden.
-    }
-  }
-
-  function download(from: Offer | null = offer.value): void {
-    const url = from && downloadUrl(from.invitation);
-    if (!url) return;
-    writeHistory({ ...readHistory(), downloaded: true });
+  /** The cross or Escape of the form. */
+  function closeForm(): void {
+    if (view.value !== 'form') return;
     view.value = null;
-    card.value = null;
-    triggerDesktopDownload(url);
-    toasts.pushToast(t('VoiceRoom R скачивается'));
+    if (origin.value === 'invitation') refuse(() => (view.value = 'form'));
+  }
+
+  /**
+   * Posts the application as the person's own message to VoiceRoom. True when it
+   * went through and the form was still there, so that the chat should open.
+   */
+  async function send(text: string): Promise<boolean> {
+    const userId = session.user?.id;
+    if (!userId || sending.value) return false;
+    if (outgoing?.userId !== userId || outgoing.text !== text) outgoing = { userId, text, key: newId() };
+    const current = generation;
+    sending.value = true;
+    error.value = '';
+    try {
+      await sendDirectMessage(OFFICIAL_ACCOUNT_ID, text, [], undefined, outgoing.key);
+    } catch (failure) {
+      error.value = failure instanceof ApiError ? failure.message : t('Не удалось отправить заявку');
+      return false;
+    } finally {
+      sending.value = false;
+    }
+    rememberApplied(userId);
+    card.value = false;
+    if (current !== generation || view.value !== 'form') return false;
+    view.value = null;
+    return true;
+  }
+
+  /** `?r-test` was opened: the person asked for the form, perhaps before signing in. */
+  function askByLink(): void {
+    writeLink(Date.now());
+  }
+
+  /**
+   * Opens the form a link asked for, once somebody is signed in. Refusals do not
+   * matter here. True when this account applied already, so that the chat should open.
+   */
+  async function followLink(): Promise<boolean> {
+    const userId = session.user?.id;
+    if (!userId || followingLink || !readLink(Date.now())) return false;
+    if (hasApplied(userId)) {
+      writeLink(null);
+      return true;
+    }
+    followingLink = true;
+    const apply = await mayApply();
+    followingLink = false;
+    // Without an answer the wish stays for the next page, until it grows old.
+    if (apply === null || session.user?.id !== userId) return false;
+    writeLink(null);
+    if (apply) {
+      // Whatever a call left waiting gives way to what the person asked for.
+      interrupt();
+      openForm('link');
+    }
+    return false;
   }
 
   /** The home screen's card, a month after the first no. */
   async function loadCard(): Promise<void> {
-    if (!onWindows() || !mayShowCard(readHistory(), Date.now())) return;
-    const next = await fetchOffer();
-    if (next && mayShowCard(readHistory(), Date.now())) card.value = next;
+    card.value = false;
+    const userId = applicant();
+    if (!userId || !onWindows() || !mayShowCard(readHistory(), Date.now())) return;
+    const apply = await mayApply();
+    if (!apply || applicant() !== userId || !mayShowCard(readHistory(), Date.now())) return;
+    desktopApp.value = readDesktopRuntime()?.isDesktop === true;
+    card.value = true;
   }
 
   function dismissCard(): void {
-    const shown = card.value;
-    card.value = null;
-    refuse(() => (card.value = shown));
-  }
-
-  function compareFromCard(): void {
-    if (!card.value) return;
-    offer.value = card.value;
-    origin.value = 'card';
-    showComparison();
+    card.value = false;
+    refuse(() => (card.value = true));
   }
 
   return {
     view,
     origin,
-    offer,
-    call,
+    desktopApp,
     held,
     card,
-    hardware,
-    comparable,
+    sending,
+    error,
     interrupt,
     callStarted,
     sharingChanged,
@@ -347,12 +347,12 @@ export const useRBetaStore = defineStore('r-beta', () => {
     callLeft,
     resume,
     decline,
-    close,
-    showComparison,
-    showHow,
-    download,
+    openForm,
+    closeForm,
+    send,
     loadCard,
     dismissCard,
-    compareFromCard
+    askByLink,
+    followLink
   };
 });

@@ -1,7 +1,7 @@
 import { fetchDesktopRelease, type DesktopRelease } from '@/api/desktop';
 import { DESKTOP_BUILDS, DOWNLOADS_ORIGIN, detectDesktopBuildId, type DesktopBuildId } from './desktop-builds';
 
-export function triggerDesktopDownload(url: string): void {
+function triggerDesktopDownload(url: string): void {
   const link = document.createElement('a');
   link.href = url;
   link.rel = 'noopener';
