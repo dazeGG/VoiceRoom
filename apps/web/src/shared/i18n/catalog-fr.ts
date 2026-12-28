@@ -429,6 +429,8 @@ export const french: Record<MessageKey, string> = {
   'Раздел доступен только администратору сервиса':
     "Cette section est disponible uniquement pour l'administrateur du service",
   'Аккаунт заблокирован': 'Compte bloqué',
+  'VoiceRoom R пока в закрытом тесте, и этот аккаунт в него ещё не принят.':
+    "VoiceRoom R est encore en test fermé, et ce compte n'y a pas encore été accepté.",
   'Это имя зарезервировано за VoiceRoom': 'Ce nom est réservé à VoiceRoom',
   'Аккаунт администратора нельзя заблокировать или удалить':
     'Le compte administrateur ne peut pas être bloqué ou supprimé',

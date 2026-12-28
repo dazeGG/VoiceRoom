@@ -415,6 +415,8 @@ export const english = {
   'Жалоба уже рассмотрена': 'The complaint has already been considered',
   'Раздел доступен только администратору сервиса': 'This section is available only to the service administrator',
   'Аккаунт заблокирован': 'Account blocked',
+  'VoiceRoom R пока в закрытом тесте, и этот аккаунт в него ещё не принят.':
+    'VoiceRoom R is still in a closed test, and this account has not been accepted into it.',
   'Это имя зарезервировано за VoiceRoom': 'This name is reserved for VoiceRoom',
   'Аккаунт администратора нельзя заблокировать или удалить': 'The administrator account cannot be blocked or deleted',
   'Логин не совпадает с этим аккаунтом': 'Login does not match this account',

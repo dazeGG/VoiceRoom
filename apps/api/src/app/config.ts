@@ -386,8 +386,11 @@ export function readApiConfig(env: Env = process.env) {
     DESKTOP_RELEASE_URL: (env.DESKTOP_RELEASE_URL || 'https://dl.voiceroom.ru/downloads.json').trim(),
     DESKTOP_RELEASE_CACHE_MS: int('DESKTOP_RELEASE_CACHE_MS', 600000, 1000),
     DESKTOP_RELEASE_TIMEOUT_MS: int('DESKTOP_RELEASE_TIMEOUT_MS', 6000, 1000),
-    // The signed manifest of VoiceRoom R; cached and timed like the list above.
+    // `testers` lets VoiceRoom R sign in only after support accepts the account.
+    // Anything else, including an unknown value, leaves R open to every account.
     R_ACCESS: env.R_ACCESS?.trim() === 'testers' ? ('testers' as const) : ('open' as const),
+    // `on` invites a signed-in account that is not a tester and has never used R,
+    // and only while access is limited to testers. Anything else invites nobody.
     R_BETA_INVITES: env.R_BETA_INVITES?.trim() === 'on' ? ('on' as const) : ('off' as const)
   });
 }
