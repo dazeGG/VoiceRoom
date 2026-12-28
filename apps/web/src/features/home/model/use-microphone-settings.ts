@@ -2,8 +2,10 @@ import { computed, onMounted, ref, watch } from 'vue';
 import {
   GATE_ON_DEFAULT_DB,
   restoreOutputDevice,
+  selectMicrophone,
   setMicrophoneVolume,
   setOutputDevice,
+  updateGateThresholdFromSlider,
   useRoomDeviceUiStore
 } from '@voiceroom/call/engine';
 import { withSavedDeviceMissing } from '@/shared/audio/device-list';
@@ -14,8 +16,6 @@ import {
   gateMeterPosition,
   gateValueLabel,
   isGateDisabled,
-  persistGateThreshold,
-  persistMicrophone,
   persistSpeaker,
   readSoundSettings,
   startMicMeter,
@@ -115,9 +115,9 @@ export function useMicrophoneSettings(toast: (message: string, options?: ToastOp
     { immediate: true }
   );
 
-  function onMicChange(value: string): void {
+  async function onMicChange(value: string): Promise<void> {
     micId.value = value;
-    persistMicrophone(micId.value);
+    micId.value = await selectMicrophone(value);
   }
 
   async function onSpeakerChange(value: string): Promise<void> {
@@ -138,7 +138,7 @@ export function useMicrophoneSettings(toast: (message: string, options?: ToastOp
   }
 
   function persistGate(): void {
-    persistGateThreshold(gateOn.value ? gateDb.value : GATE_THRESHOLD_MIN_DB);
+    updateGateThresholdFromSlider(gateOn.value ? gateDb.value : GATE_THRESHOLD_MIN_DB);
   }
 
   function toggleGate(): void {

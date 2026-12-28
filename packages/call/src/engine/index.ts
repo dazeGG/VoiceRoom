@@ -25,7 +25,6 @@ export {
   DEFAULT_NOISE_MODE,
   DEFAULT_NOTIFICATION_VOLUME,
   GATE_ON_DEFAULT_DB,
-  GATE_THRESHOLD_DB_STORAGE_KEY,
   GATE_THRESHOLD_MAX_DB,
   GATE_THRESHOLD_MIN_DB,
   MICROPHONE_DEVICE_STORAGE_KEY,
@@ -38,7 +37,6 @@ export {
 } from './core/config';
 export {
   amplitudeToDb,
-  clampGateThresholdDb,
   getDbMeterPosition,
   getNoiseMode,
   getNotificationVolumeMultiplier,
@@ -54,13 +52,13 @@ export {
   resolveNoiseMode
 } from './core/settings';
 export { acquireBrowserInput } from './core/native-capture-cutoff';
-export { applyNativeInputSettings, requireBrowserMedia } from './services/native-voice-owner';
+export { requireBrowserMedia } from './services/native-voice-owner';
 export { clientRoomName, isLocalSpeaking, onCallCaptureScopeChange } from './core/room-runtime.store';
 export { restoreOutputDevice, setOutputDevice, syncAudioBusSettings } from './services/audio-bus';
 export { syncNativeVoiceReceive } from './services/native-voice-receive';
 export { setMicrophoneVolume } from './services/microphone-service';
 export { setMicrophoneMode } from './ui/controls';
-export { switchNoiseMode } from './ui/devices';
+export { selectMicrophone, switchNoiseMode, updateGateThresholdFromSlider } from './ui/devices';
 export { NOISE_MODE_SELECT_OPTIONS, useRoomDeviceUiStore } from './core/room-device-ui.store';
 export { syncLocalHat, syncLocalProfile } from './room/participants';
 export { getDisplayName, getRememberedGuestName } from './ui/names';

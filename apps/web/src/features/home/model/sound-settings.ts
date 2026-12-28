@@ -1,25 +1,20 @@
-// The Settings → «Звук» tab edits the very same localStorage keys the in-room
-// microphone/output pipeline reads on join (see
-// room/client/model/room-state.ts + room/client/ui/devices.ts), so anything the
-// user changes here is already applied the next time they enter a room. We reuse
-// the room's config + settings helpers to keep the contract in one place, and
-// mirror the dock's gate control (a single slider over a live meter — the floor
-// threshold means «off», there is no separate toggle).
+// The Settings → «Звук» tab reads the very same localStorage keys as the in-room
+// microphone/output pipeline. That pipeline reads them once per page, so a change
+// made here must also go through the room's own actions (use-microphone-settings.ts);
+// writing the key alone would not reach a call until the app restarts. The gate
+// control mirrors the dock's: a slider over a live meter whose floor means «off».
 import { t } from '@/shared/i18n';
 import {
   acquireBrowserInput,
-  applyNativeInputSettings,
   onCallCaptureScopeChange,
   requireBrowserMedia,
   amplitudeToDb,
-  clampGateThresholdDb,
   DEFAULT_GATE_THRESHOLD_DB,
   DEFAULT_MASTER_VOLUME,
   DEFAULT_MICROPHONE_MODE,
   DEFAULT_MICROPHONE_VOLUME,
   DEFAULT_NOISE_MODE,
   DEFAULT_NOTIFICATION_VOLUME,
-  GATE_THRESHOLD_DB_STORAGE_KEY,
   GATE_THRESHOLD_MAX_DB,
   GATE_THRESHOLD_MIN_DB,
   getDbMeterPosition,
@@ -119,24 +114,8 @@ function persistDeviceId(key: string, deviceId: string): void {
   }
 }
 
-export function persistMicrophone(deviceId: string): void {
-  persistDeviceId(MICROPHONE_DEVICE_STORAGE_KEY, deviceId);
-  applyNativeInputSettings({ microphoneDeviceId: deviceId });
-}
-
 export function persistSpeaker(deviceId: string): void {
   persistDeviceId(OUTPUT_DEVICE_STORAGE_KEY, deviceId);
-}
-
-export function persistGateThreshold(thresholdDb: number): number {
-  const value = clampGateThresholdDb(Math.round(thresholdDb));
-  applyNativeInputSettings({ gateThresholdDb: value });
-  try {
-    localStorage.setItem(GATE_THRESHOLD_DB_STORAGE_KEY, String(value));
-  } catch {
-    // Ignore storage failures.
-  }
-  return value;
 }
 
 async function enumerate(kind: MediaDeviceKind, fallback: string): Promise<DeviceOption[]> {

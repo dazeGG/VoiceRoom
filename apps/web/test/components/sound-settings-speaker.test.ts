@@ -167,6 +167,47 @@ test('native audio persists explicit choices and turns off the active connection
   expect(nativeVoiceSwitch().getAttribute('aria-checked')).toBe('true');
 });
 
+test('the gate in the settings reaches the running call at once', async () => {
+  await installWebCallPortsForTest();
+  stubDevices([]);
+  const setThreshold = vi.fn();
+  const before = { ...state };
+  Object.assign(state, { joined: true, localStream: {}, micProcessor: [{ type: 'gate', setThreshold }] });
+  try {
+    state.gateThresholdDb = -100;
+    await renderWithApp(SoundSettings, { props: { desktopApp: false } });
+    await userEvent.click(screen.getByRole('switch', { name: 'Шумовой гейт' }));
+    expect(state.gateThresholdDb).toBe(-40);
+    expect(setThreshold).toHaveBeenLastCalledWith(expect.closeTo(0.01, 6));
+
+    screen.getByRole('slider', { name: 'Порог гейта в децибелах' }).focus();
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(state.gateThresholdDb).toBe(-41);
+    expect(readSoundSettings().gateThresholdDb).toBe(-41);
+
+    await userEvent.click(screen.getByRole('switch', { name: 'Шумовой гейт' }));
+    expect(setThreshold).toHaveBeenLastCalledWith(0);
+  } finally {
+    Object.assign(state, before);
+  }
+});
+
+test('a microphone picked in the settings is the one the next call opens', async () => {
+  await installWebCallPortsForTest();
+  stubDevices([{ ...speaker('usb-mic'), kind: 'audioinput' }]);
+  await renderWithApp(SoundSettings, { props: { desktopApp: false } });
+  const microphone = screen.getByRole('combobox', { name: 'Микрофон' });
+  await userEvent.click(microphone);
+  await userEvent.click(await screen.findByRole('option', { name: 'usb-mic' }));
+  expect(state.microphoneDeviceId).toBe('usb-mic');
+  expect(readSoundSettings().microphoneDeviceId).toBe('usb-mic');
+
+  await userEvent.click(microphone);
+  await userEvent.click(await screen.findByRole('option', { name: 'Системный' }));
+  expect(state.microphoneDeviceId).toBe('');
+  expect(readSoundSettings().microphoneDeviceId).toBe('');
+});
+
 async function renderWithMeter(getUserMedia: () => unknown) {
   await installWebCallPortsForTest();
   localStorage.setItem('voice-room:gate-threshold-db', '-50');
