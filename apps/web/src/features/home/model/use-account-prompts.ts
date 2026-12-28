@@ -13,6 +13,7 @@ import {
   type AuthUser,
   type RecoveryCodesStatus
 } from '@/api/auth';
+import { useRBetaStore } from '@/features/r-beta/r-beta.store';
 import { shouldOpenAppPrompt } from '@/features/room/room-cta';
 import { readOpenInAppSignals, shouldOfferOpenInApp } from '@/platform/open-in-app';
 import { useAppearanceStore } from '@/shared/appearance/appearance.store';
@@ -51,6 +52,7 @@ export function useAccountPrompts(options: {
   const pushPrompt = ref<PushPromptKind | null>(null);
   const push = usePushNotificationsStore();
   const appearance = useAppearanceStore();
+  const rBeta = useRBetaStore();
   const started = ref(false);
   const newYearSeen = ref(readStorage(NEW_YEAR_SEEN_KEY) === '1');
   const lobbyBusy = computed(
@@ -59,6 +61,7 @@ export function useAccountPrompts(options: {
       options.phoneSettings?.busy() ||
       loginAlertOpen.value ||
       whatsNewOpen.value ||
+      rBeta.busy ||
       options.lobbyDialogOpen()
   );
   // The greeting of 1 January goes before every other prompt: while it is owed they wait.

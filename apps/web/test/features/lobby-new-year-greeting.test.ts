@@ -10,6 +10,7 @@ import { setDecorMotion } from '@voiceroom/ui-kit/decor-motion';
 import NewYearLobbyGreeting from '@/features/home/components/NewYearLobbyGreeting.vue';
 import { LOBBY_GREETING_STORAGE_PREFIX } from '@/features/home/model/new-year-greeting';
 import { useAccountPrompts } from '@/features/home/model/use-account-prompts';
+import { useRBetaStore } from '@/features/r-beta/r-beta.store';
 import { MET_STORAGE_KEY } from '@/features/room/new-year/midnight.store';
 import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { stubFetch } from '../fixtures/fetch';
@@ -142,4 +143,18 @@ test('with reduced motion there is no video and no snow', async () => {
   await expect.poll(() => document.body.querySelector('.fire-goat img')?.getAttribute('src')).toContain('goat-2027');
   expect(document.body.querySelector('.fire-goat video')).toBeNull();
   expect(document.body.querySelector('.new-year-greeting .ui-snowfall')).toBeNull();
+});
+
+test('the announcements wait while the VoiceRoom R form is open', async () => {
+  const { prompts } = lobby();
+  const rBeta = useRBetaStore();
+  rBeta.openForm('card');
+  prompts.start();
+  await nextTick();
+  expect(prompts.greetingOpen.value).toBe(false);
+  expect(prompts.newYearOpen.value).toBe(false);
+  expect(prompts.appPromptOpen.value).toBe(false);
+  rBeta.closeForm();
+  await nextTick();
+  expect(prompts.greetingOpen.value).toBe(true);
 });

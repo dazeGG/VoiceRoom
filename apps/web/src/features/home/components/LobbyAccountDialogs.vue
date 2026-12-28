@@ -4,6 +4,7 @@ import { defineAsyncComponent, onMounted, onUnmounted, shallowRef, watch } from 
 import type { AuthUser, OwnedRoom } from '@/api/auth';
 import type { PublicUser } from '@/api/friends';
 import { useHatSectionStore } from '@/entities/hats/hat-section.store';
+import { useRBetaStore } from '@/features/r-beta/r-beta.store';
 import AppBenefitsModal from '@/shared/components/AppBenefitsModal.vue';
 import type { AccountPrompts, SecurityHighlight } from '../model/use-account-prompts';
 import type { ToastOptions } from '../model/toasts.store';
@@ -55,6 +56,7 @@ watch(
 );
 
 const hatSection = useHatSectionStore();
+const rBeta = useRBetaStore();
 
 let cancelSettingsPreload = () => {};
 onMounted(() => {
@@ -106,7 +108,7 @@ function chooseNewYearHat(): void {
   <WhatsNewDialog
     v-if="WHATS_NEW_SLIDES"
     :slides="WHATS_NEW_SLIDES"
-    :paused="prompts.loginAlertOpen.value || prompts.newYearOpen.value || prompts.greetingDue.value"
+    :paused="prompts.loginAlertOpen.value || prompts.newYearOpen.value || prompts.greetingDue.value || rBeta.busy"
     @act="openWhatsNew"
     @open-change="(open: boolean) => (whatsNewOpen = open)"
   />

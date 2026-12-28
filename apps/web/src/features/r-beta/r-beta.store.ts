@@ -5,7 +5,7 @@
 
 import { OFFICIAL_ACCOUNT_ID } from '@voiceroom/shared/official-account';
 import { defineStore } from 'pinia';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { ApiError } from '@/api/client';
 import { sendDirectMessage } from '@/api/dm';
 import { fetchRBetaInvitation } from '@/api/r-beta';
@@ -76,7 +76,9 @@ export const useRBetaStore = defineStore('r-beta', () => {
   let stopWaiting: (() => void) | undefined;
   /** The last message tried: sending the same words again is the same message. */
   let outgoing: { userId: string; text: string; key: string } | null = null;
-  let followingLink = false;
+  const followingLink = ref(false);
+  /** Our window is open, or a link is about to open the form: the lobby's announcements wait. */
+  const busy = computed(() => view.value !== null || followingLink.value);
 
   /** The signed-in account that has not applied from this browser. */
   function applicant(): string | null {
@@ -297,14 +299,14 @@ export const useRBetaStore = defineStore('r-beta', () => {
    */
   async function followLink(): Promise<boolean> {
     const userId = session.user?.id;
-    if (!userId || followingLink || !readLink(Date.now())) return false;
+    if (!userId || followingLink.value || !readLink(Date.now())) return false;
     if (hasApplied(userId)) {
       writeLink(null);
       return true;
     }
-    followingLink = true;
+    followingLink.value = true;
     const apply = await mayApply();
-    followingLink = false;
+    followingLink.value = false;
     // Without an answer the wish stays for the next page, until it grows old.
     if (apply === null || session.user?.id !== userId) return false;
     writeLink(null);
@@ -333,6 +335,7 @@ export const useRBetaStore = defineStore('r-beta', () => {
   }
 
   return {
+    busy,
     view,
     origin,
     desktopApp,
