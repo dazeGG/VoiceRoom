@@ -194,7 +194,10 @@ export const useRBetaStore = defineStore('r-beta', () => {
       stopWaiting = undefined;
     };
     const check = () => {
-      if (current !== generation) return stop();
+      if (current !== generation) {
+        stop();
+        return;
+      }
       dialogs.disconnect();
       if (!isAppVisible() || !document.hasFocus()) return;
       if (otherDialogOpen()) {
