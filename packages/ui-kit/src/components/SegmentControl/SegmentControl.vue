@@ -15,7 +15,7 @@ const tabStop = computed(() => {
 });
 
 type SlotProps = { option: SegmentControlProps<T>['options'][number] };
-defineSlots<{ icon?: (props: SlotProps) => unknown; suffix?: (props: SlotProps) => unknown }>();
+defineSlots<{ suffix?: (props: SlotProps) => unknown }>();
 
 // Choosing the selected segment again deselects it in Reka; the segment stays and reports itself, as before.
 function choose(next: unknown): void {
@@ -67,9 +67,6 @@ function move(event: KeyboardEvent, index: number): void {
         @keydown="move($event, index)"
       >
         <span v-if="option.dot" class="ui-segment__dot" aria-hidden="true"></span>
-        <span v-if="$slots.icon" class="ui-segment__icon" aria-hidden="true"
-          ><slot name="icon" :option="option"
-        /></span>
         <span>{{ option.label }}</span>
         <span
           v-if="option.count !== undefined"
