@@ -5,7 +5,7 @@ import { computed, ref, watch } from 'vue';
 import { banRoomPeer, kickRoomPeer, setRoomPeerServerMute, undoRoomBan } from '@/api/rooms';
 import { useSessionStore } from '@/features/auth/session.store';
 import { useProfileCardUiStore } from '@/entities/profile-card/profile-card-ui.store';
-import { ContextMenu, MenuSeparator, MenuItem, MenuLabel, Slider } from '@voiceroom/ui-kit/components';
+import { ContextMenu, MenuSeparator, MenuItem, MenuLabel, Slider, OverlayPresence } from '@voiceroom/ui-kit/components';
 import { iconMd, iconSm } from '@voiceroom/ui-kit/icon-defaults';
 import {
   getParticipantAudioPreference,
@@ -200,117 +200,119 @@ function friendRequestToast(status: 'sent' | 'accepted' | 'already_sent' | 'alre
 </script>
 
 <template>
-  <ContextMenu
-    v-if="participantContextMenu.open && peer && !peer.isLocal"
-    :open="participantContextMenu.open"
-    :x="participantContextMenu.x"
-    :y="participantContextMenu.y"
-    v-bind="{ ariaLabel: t('Действия для {p0}', { p0: peer.name }) }"
-    :restore-focus="participantContextMenu.restoreFocus"
-    @close="participantContextMenu.closeParticipantContextMenu('', false)"
-  >
-    <div class="participant-menu" :data-peer-id="peer.id">
-      <MenuLabel :text="showAudioControls ? t('Плитка в сетке') : t('Участник')" />
+  <OverlayPresence :show="Boolean(participantContextMenu.open && peer && !peer.isLocal)">
+    <ContextMenu
+      v-if="participantContextMenu.open && peer && !peer.isLocal"
+      :open="participantContextMenu.open"
+      :x="participantContextMenu.x"
+      :y="participantContextMenu.y"
+      v-bind="{ ariaLabel: t('Действия для {p0}', { p0: peer.name }) }"
+      :restore-focus="participantContextMenu.restoreFocus"
+      @close="participantContextMenu.closeParticipantContextMenu('', false)"
+    >
+      <div class="participant-menu" :data-peer-id="peer.id">
+        <MenuLabel :text="showAudioControls ? t('Плитка в сетке') : t('Участник')" />
 
-      <MenuItem v-if="peer.accountUserId" :label="t('Профиль')" @select.prevent="showProfile">
-        <template #icon><User v-bind="iconMd" aria-hidden="true" /></template>
-      </MenuItem>
-
-      <template v-if="canUseSocialActions">
-        <MenuItem :label="t('Написать')" @select.prevent="openDirectMessage">
-          <template #icon><MessageSquare v-bind="iconMd" aria-hidden="true" /></template>
+        <MenuItem v-if="peer.accountUserId" :label="t('Профиль')" @select.prevent="showProfile">
+          <template #icon><User v-bind="iconMd" aria-hidden="true" /></template>
         </MenuItem>
 
-        <MenuItem
-          v-if="relationship === 'friend'"
-          :label="t('Удалить из друзей')"
-          tone="danger"
-          @select.prevent="dropFriend"
-        >
-          <template #icon><UserMinus v-bind="iconMd" aria-hidden="true" /></template>
-        </MenuItem>
-        <MenuItem
-          v-else-if="relationship === 'incoming'"
-          :label="t('Принять заявку')"
-          tone="friendly"
-          @select.prevent="acceptFriendRequest"
-        >
-          <template #icon><Check v-bind="iconMd" aria-hidden="true" /></template>
-        </MenuItem>
-        <MenuItem v-else-if="relationship === 'outgoing'" :label="t('Заявка отправлена')" tone="friendly" disabled>
-          <template #icon><UserPlus v-bind="iconMd" aria-hidden="true" /></template>
-        </MenuItem>
-        <MenuItem v-else :label="t('Добавить в друзья')" tone="friendly" @select.prevent="sendFriendRequest">
-          <template #icon><UserPlus v-bind="iconMd" aria-hidden="true" /></template>
-        </MenuItem>
-      </template>
-      <p v-else-if="!peer.accountUserId" class="participant-menu__note">
-        {{ t('Гость: доступны только локальные настройки звука.') }}
-      </p>
+        <template v-if="canUseSocialActions">
+          <MenuItem :label="t('Написать')" @select.prevent="openDirectMessage">
+            <template #icon><MessageSquare v-bind="iconMd" aria-hidden="true" /></template>
+          </MenuItem>
 
-      <template v-if="showAudioControls">
-        <MenuSeparator />
+          <MenuItem
+            v-if="relationship === 'friend'"
+            :label="t('Удалить из друзей')"
+            tone="danger"
+            @select.prevent="dropFriend"
+          >
+            <template #icon><UserMinus v-bind="iconMd" aria-hidden="true" /></template>
+          </MenuItem>
+          <MenuItem
+            v-else-if="relationship === 'incoming'"
+            :label="t('Принять заявку')"
+            tone="friendly"
+            @select.prevent="acceptFriendRequest"
+          >
+            <template #icon><Check v-bind="iconMd" aria-hidden="true" /></template>
+          </MenuItem>
+          <MenuItem v-else-if="relationship === 'outgoing'" :label="t('Заявка отправлена')" tone="friendly" disabled>
+            <template #icon><UserPlus v-bind="iconMd" aria-hidden="true" /></template>
+          </MenuItem>
+          <MenuItem v-else :label="t('Добавить в друзья')" tone="friendly" @select.prevent="sendFriendRequest">
+            <template #icon><UserPlus v-bind="iconMd" aria-hidden="true" /></template>
+          </MenuItem>
+        </template>
+        <p v-else-if="!peer.accountUserId" class="participant-menu__note">
+          {{ t('Гость: доступны только локальные настройки звука.') }}
+        </p>
 
-        <div class="participant-menu__volume">
-          <div class="participant-menu__volume-head">
-            <span class="participant-menu__volume-label">
-              <Volume2 v-bind="iconSm" aria-hidden="true" />
-              <span>{{ t('Громкость') }}</span>
-            </span>
-            <output class="participant-menu__volume-value">{{ volumeLabel }}</output>
+        <template v-if="showAudioControls">
+          <MenuSeparator />
+
+          <div class="participant-menu__volume">
+            <div class="participant-menu__volume-head">
+              <span class="participant-menu__volume-label">
+                <Volume2 v-bind="iconSm" aria-hidden="true" />
+                <span>{{ t('Громкость') }}</span>
+              </span>
+              <output class="participant-menu__volume-value">{{ volumeLabel }}</output>
+            </div>
+            <Slider
+              v-model="volumePercent"
+              :min="0"
+              :max="200"
+              :step="1"
+              :default-value="100"
+              snap
+              :snap-threshold="6"
+              :aria-label="t('Громкость {p0}', { p0: peer.name })"
+              :aria-value-text="volumeLabel"
+              @value-change="setVolume"
+            />
           </div>
-          <Slider
-            v-model="volumePercent"
-            :min="0"
-            :max="200"
-            :step="1"
-            :default-value="100"
-            snap
-            :snap-threshold="6"
-            :aria-label="t('Громкость {p0}', { p0: peer.name })"
-            :aria-value-text="volumeLabel"
-            @value-change="setVolume"
-          />
-        </div>
 
-        <MenuItem
-          :label="localMuted ? t('Включить для меня') : t('Заглушить для меня')"
-          @select.prevent="toggleLocalMute"
-        >
-          <template #icon><VolumeX v-bind="iconMd" aria-hidden="true" /></template>
-        </MenuItem>
-      </template>
+          <MenuItem
+            :label="localMuted ? t('Включить для меня') : t('Заглушить для меня')"
+            @select.prevent="toggleLocalMute"
+          >
+            <template #icon><VolumeX v-bind="iconMd" aria-hidden="true" /></template>
+          </MenuItem>
+        </template>
 
-      <template v-if="canModerate">
-        <MenuSeparator />
-        <MenuLabel :text="t('Модерация')" />
+        <template v-if="canModerate">
+          <MenuSeparator />
+          <MenuLabel :text="t('Модерация')" />
 
-        <MenuItem
-          v-if="showAudioControls"
-          :label="peer.serverMuted ? t('Включить микрофон') : t('Выключить микрофон')"
-          :disabled="moderating"
-          @select.prevent="toggleServerMute"
-        >
-          <template #icon><MicOff v-bind="iconMd" aria-hidden="true" /></template>
-        </MenuItem>
+          <MenuItem
+            v-if="showAudioControls"
+            :label="peer.serverMuted ? t('Включить микрофон') : t('Выключить микрофон')"
+            :disabled="moderating"
+            @select.prevent="toggleServerMute"
+          >
+            <template #icon><MicOff v-bind="iconMd" aria-hidden="true" /></template>
+          </MenuItem>
 
-        <MenuItem
-          :label="t('Исключить из комнаты')"
-          tone="danger"
-          :disabled="moderating"
-          @select.prevent="kickParticipant"
-        >
-          <template #icon><LogOut v-bind="iconMd" aria-hidden="true" /></template>
-        </MenuItem>
-        <MenuItem
-          :label="t('Заблокировать в комнате')"
-          tone="danger"
-          :disabled="moderating"
-          @select.prevent="banParticipant"
-        >
-          <template #icon><Ban v-bind="iconMd" aria-hidden="true" /></template>
-        </MenuItem>
-      </template>
-    </div>
-  </ContextMenu>
+          <MenuItem
+            :label="t('Исключить из комнаты')"
+            tone="danger"
+            :disabled="moderating"
+            @select.prevent="kickParticipant"
+          >
+            <template #icon><LogOut v-bind="iconMd" aria-hidden="true" /></template>
+          </MenuItem>
+          <MenuItem
+            :label="t('Заблокировать в комнате')"
+            tone="danger"
+            :disabled="moderating"
+            @select.prevent="banParticipant"
+          >
+            <template #icon><Ban v-bind="iconMd" aria-hidden="true" /></template>
+          </MenuItem>
+        </template>
+      </div>
+    </ContextMenu>
+  </OverlayPresence>
 </template>

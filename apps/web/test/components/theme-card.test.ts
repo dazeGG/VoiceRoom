@@ -358,6 +358,7 @@ test('a direct message shows the card, and copying still takes the whole message
 
   expect(screen.getByRole('article', { name: 'Тема: Марк' })).toBeTruthy();
   expect(view.container.querySelector('.dm-group__content')?.textContent).toBe('Вот код моей темы');
+  await user.hover(screen.getByText('Вот код моей темы'));
   await user.click(screen.getByRole('button', { name: 'Копировать текст' }));
   expect(writeText).toHaveBeenCalledWith(message.body);
 });

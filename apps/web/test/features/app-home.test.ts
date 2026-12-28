@@ -32,7 +32,7 @@ const CREATED_ROOM = {
 
 beforeAll(async () => {
   await import('@/features/home/LobbyPage.vue');
-});
+}, 30_000);
 
 test('a navigation to `/` lands on /app with its query, as an old link or a notification route does', async () => {
   const router = createAppRouter(createMemoryHistory());
@@ -82,8 +82,9 @@ test('a guest who came from the site gets the room at once', async () => {
   const location = { href: 'https://voiceroom.ru/app' };
   stubWindow({ location });
 
-  await renderWithApp(HomePage, { props: { startRoom: true } });
-  await vi.waitFor(() => expect(location.href).toBe('/r/tmp123'));
+  const { router } = await renderWithApp(HomePage, { props: { startRoom: true } });
+  await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/r/tmp123'));
+  expect(location.href).toBe('https://voiceroom.ru/app');
   expect(calls.filter((call) => call.method === 'POST' && call.url === '/api/rooms')).toHaveLength(1);
 });
 
@@ -121,6 +122,7 @@ test('a phone that came from the site gets the room at once', async () => {
   const location = { href: 'https://voiceroom.ru/app' };
   stubWindow({ location });
 
-  await renderWithApp(MobileStartScreen, { props: { startRoom: true } });
-  await vi.waitFor(() => expect(location.href).toBe('/r/tmp123'));
+  const { router } = await renderWithApp(MobileStartScreen, { props: { startRoom: true } });
+  await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/r/tmp123'));
+  expect(location.href).toBe('https://voiceroom.ru/app');
 });

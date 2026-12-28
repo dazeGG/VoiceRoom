@@ -3,7 +3,7 @@
 // picture-in-picture sits. Desktop never reaches this state.
 
 import { defineStore } from 'pinia';
-import { onScopeDispose, ref } from 'vue';
+import { computed, onScopeDispose, ref, watchEffect } from 'vue';
 import { state } from './room-runtime.store';
 import type { Participant } from './types';
 import { useParticipantsUiStore } from './participants-ui.store';
@@ -15,15 +15,12 @@ import {
   type PipCorner
 } from './mobile-call-layout';
 import { useCallPageStore } from './call-page.store';
+import { PORTRAIT_PHONE_QUERY } from '../../portrait-phone-query';
 
 /** Untouched for this long, the top bar and the dock get out of the picture. */
 export const CHROME_HIDE_DELAY_MS = 5000;
 
-/**
- * The layout is drawn for a phone held upright. A tablet or a phone on its side
- * keeps the room stage, where the chat panel also has its place beside the call.
- */
-export const PORTRAIT_PHONE_QUERY = '(orientation: portrait) and (max-width: 600px)';
+export { PORTRAIT_PHONE_QUERY };
 
 export type MobileCallScene =
   | { kind: 'duo'; big: Participant; pip: Participant; pipExpanded: boolean }
@@ -45,7 +42,20 @@ export const useMobileCallUiStore = defineStore('mobile-call-ui', () => {
   const pipCorner = ref<PipCorner>('br');
   const outputOpen = ref(false);
 
-  let activeSpeakerId = '';
+  let lastSpeakerId = '';
+  const activeSpeakerId = ref('');
+  const everyone = computed(() => useParticipantsUiStore().getSortedParticipants());
+  const self = computed(() => everyone.value.find((participant) => participant.isLocal) ?? null);
+  const others = computed(() => everyone.value.filter((participant) => !participant.isLocal));
+
+  watchEffect(
+    () => {
+      if (!enabled.value) return;
+      lastSpeakerId = nextActiveSpeaker(lastSpeakerId, others.value);
+      activeSpeakerId.value = lastSpeakerId;
+    },
+    { flush: 'sync' }
+  );
   let chromeTimer = 0;
   // Whether the screen is a portrait phone; follows the media query once it has been asked.
   const portraitPhone = ref(true);
@@ -75,49 +85,54 @@ export const useMobileCallUiStore = defineStore('mobile-call-ui', () => {
     );
   }
 
-  function getMobileCallScene(): MobileCallScene {
-    const everyone = useParticipantsUiStore().getSortedParticipants();
-    const self = everyone.find((participant) => participant.isLocal) ?? null;
-    const others = everyone.filter((participant) => !participant.isLocal);
-    activeSpeakerId = nextActiveSpeaker(activeSpeakerId, others);
+  const scene = computed<MobileCallScene>(() => {
+    const local = self.value;
+    const remotes = others.value;
 
     // Two people face to face once either camera is on; without one they sit in
     // the grid like on the room stage. A swap or a grown picture belongs to the
     // person it was made with; someone new in their place starts from the plain layout.
     const withCamera = (participant: Participant): boolean => participant.camera || Boolean(participant.cameraStream);
-    const [other] = others;
-    if (self && other && others.length === 1 && (withCamera(self) || withCamera(other))) {
+    const [other] = remotes;
+    if (local && other && remotes.length === 1 && (withCamera(local) || withCamera(other))) {
       const swapped = duoSwappedWith.value === other.id;
       return swapped
-        ? { kind: 'duo', big: self, pip: other, pipExpanded: false }
-        : { kind: 'duo', big: other, pip: self, pipExpanded: pipExpandedWith.value === other.id };
+        ? { kind: 'duo', big: local, pip: other, pipExpanded: false }
+        : { kind: 'duo', big: other, pip: local, pipExpanded: pipExpandedWith.value === other.id };
     }
 
-    const byId = (id: string) => everyone.find((participant) => participant.id === id);
-    const otherIds = others.map((participant) => participant.id);
-    if (view.value === 'focus' && everyone.length > 1) {
+    const byId = new Map(everyone.value.map((participant) => [participant.id, participant]));
+    const otherIds = remotes.map((participant) => participant.id);
+    if (view.value === 'focus' && byId.size > 1) {
+      const pinned = pinnedId.value;
       const bigId = focusSpotlight({
-        selfId: self?.id ?? '',
+        selfId: local?.id ?? '',
         otherIds,
-        pinnedId: pinnedId.value,
-        activeSpeakerId
+        pinnedId: pinned,
+        activeSpeakerId: byId.has(pinned) ? '' : activeSpeakerId.value
       });
-      const big = byId(bigId);
+      const big = byId.get(bigId);
       if (big) {
         return {
           kind: 'focus',
           big,
-          self: big.isLocal ? null : self,
-          strip: others.filter((participant) => participant.id !== bigId)
+          self: big.isLocal ? null : local,
+          strip: remotes.filter((participant) => participant.id !== bigId)
         };
       }
     }
 
     return {
       kind: 'grid',
-      pages: gridPages(self?.id ?? '', otherIds).map((rows) => rows.map((row) => row.flatMap((id) => byId(id) ?? []))),
-      voiceOnly: !everyone.some(withCamera)
+      pages: gridPages(local?.id ?? '', otherIds).map((rows) =>
+        rows.map((row) => row.flatMap((id) => byId.get(id) ?? []))
+      ),
+      voiceOnly: !everyone.value.some(withCamera)
     };
+  });
+
+  function getMobileCallScene(): MobileCallScene {
+    return scene.value;
   }
 
   /** Whom the phone shows big, so their camera is received at the top layer. */
@@ -204,7 +219,8 @@ export const useMobileCallUiStore = defineStore('mobile-call-ui', () => {
   /** Leaving the room page starts the next call from the defaults. */
   function resetMobileCall(): void {
     window.clearTimeout(chromeTimer);
-    activeSpeakerId = '';
+    lastSpeakerId = '';
+    activeSpeakerId.value = '';
     chromeVisible.value = true;
     view.value = 'grid';
     pinnedId.value = '';

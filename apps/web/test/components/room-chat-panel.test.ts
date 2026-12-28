@@ -214,7 +214,7 @@ test('a failed message stays in the chat with its error and goes out again, as t
   expect(composer().textContent).toBe('');
   const failed = await screen.findByRole('alert');
   expect(failed.textContent).toMatch(/Не отправлено/);
-  expect(screen.getByText('привет всем', { selector: '.outgoing-messages__text' })).toBeTruthy();
+  expect(screen.getByText('привет всем', { selector: '.outgoing-messages__content *' })).toBeTruthy();
 
   fail = false;
   await userEvent.click(within(failed).getByRole('button', { name: 'Повторить' }));
@@ -283,11 +283,12 @@ test('messages sent while one is on its way show dimmed and go out in order; a f
   expect(composer().textContent).toBe('');
   await userEvent.keyboard('второе{Enter}');
   expect(composer().textContent).toBe('');
-  expect([...document.querySelectorAll('.outgoing-messages__text')].map((element) => element.textContent)).toEqual([
+  expect([...document.querySelectorAll('.outgoing-messages__content')].map((element) => element.textContent)).toEqual([
     'первое',
     'второе'
   ]);
-  expect(screen.getAllByText('Отправляется…')).toHaveLength(2);
+  const sending = within(screen.getByRole('list', { name: 'Неотправленные сообщения' })).getAllByRole('status');
+  expect(sending.map((status) => status.textContent?.trim())).toEqual(['Отправляется…', 'Отправляется…']);
   await releaseNext();
   await releaseNext();
   expect(await screen.findByText('второе', { selector: MESSAGE_TEXT })).toBeTruthy();
@@ -307,7 +308,7 @@ test('messages sent while one is on its way show dimmed and go out in order; a f
   await releaseNext();
   expect(await screen.findByText('четвёртое', { selector: MESSAGE_TEXT })).toBeTruthy();
   expect(texts()).toEqual(['первое', 'второе', 'третье', 'четвёртое']);
-  expect(screen.getByText('третье', { selector: '.outgoing-messages__text' })).toBeTruthy();
+  expect(screen.getByText('третье', { selector: '.outgoing-messages__content *' })).toBeTruthy();
   expect(composer().textContent).toBe('');
 });
 

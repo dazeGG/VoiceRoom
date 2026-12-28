@@ -24,6 +24,10 @@ export function setDecorVisibilityReader(reader: () => boolean): void {
   readVisible = reader;
 }
 
+export function isDecorVisible(): boolean {
+  return readVisible();
+}
+
 const paced = new Set<Animation>();
 let timer: ReturnType<typeof setInterval> | undefined;
 let last = 0;
@@ -33,7 +37,7 @@ function advance(): void {
   // After a pause the decor continues from where it stopped instead of jumping.
   const elapsed = Math.min(now - last, 100);
   last = now;
-  if (!readVisible()) return;
+  if (!isDecorVisible()) return;
   for (const animation of paced) {
     // The browser cancels a CSS animation when its element or its rule goes away.
     if (animation.playState !== 'paused' || typeof animation.currentTime !== 'number') paced.delete(animation);

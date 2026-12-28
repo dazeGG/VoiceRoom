@@ -18,6 +18,7 @@ import { useCallFeedbackStore } from '@/features/call-feedback/call-feedback.sto
 import CallFeedbackPrompt from '@/features/call-feedback/CallFeedbackPrompt.vue';
 import FriendCallHost from '@/features/friend-call/FriendCallHost.vue';
 import { useToastsStore } from '@/features/home/model/toasts.store';
+import RBetaHost from '@/features/r-beta/RBetaHost.vue';
 import { useLeaveScreenStore } from '@/features/room/leave-screen.store';
 import { applyDesktopBoundaryToDocument } from '@/platform/desktop-boundary';
 import { syncDesktopCallState } from '@/platform/desktop-call';
@@ -25,12 +26,15 @@ import { bindDesktopSystem } from '@/platform/desktop-system';
 import { isMobileRoute } from '@/platform/mobile-routes';
 import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { useMyHatsSync } from '@/entities/hats/use-my-hats-sync';
+import PageLoadFailed from '@/shared/components/PageLoadFailed.vue';
 import { useCallActivityStore } from '@/shared/call-activity.store';
 import { installEmojiCopy } from '@/shared/chat/emoji-copy';
 import { THEME_UPDATE_KEY } from '@/shared/theme/theme-update';
 import EmojiText from '@/shared/chat/EmojiText.vue';
 import { useThemeStore } from '@/shared/theme/theme.store';
 import { LEGACY_APP_HOME } from '@/shared/app-home';
+
+defineProps<{ initialRouteFailed?: boolean }>();
 
 const route = useRoute();
 const router = useRouter();
@@ -186,7 +190,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main v-if="!boundaryReady" class="device-boundary" :aria-label="t('Проверка устройства')" aria-busy="true">
+  <PageLoadFailed v-if="initialRouteFailed" />
+  <main v-else-if="!boundaryReady" class="device-boundary" :aria-label="t('Проверка устройства')" aria-busy="true">
     <section class="device-boundary__card">
       <p class="device-boundary__text">{{ t('Проверяем устройство') }}</p>
       <h1 class="device-boundary__title">{{ t('VoiceRoom запускается') }}</h1>
@@ -201,6 +206,8 @@ onBeforeUnmount(() => {
     <AppUpdateNotice :in-call="callActivity.active" />
     <!-- The leave screen asks the question itself, as the bottom of its own window. -->
     <CallFeedbackPrompt :hidden="callActivity.active || leaveScreen.open" />
+    <!-- After the question above, never together with it. -->
+    <RBetaHost />
   </template>
   <main v-else class="device-boundary" :aria-label="t('Неподдерживаемое устройство')" aria-live="polite">
     <section class="device-boundary__card">

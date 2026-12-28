@@ -3,9 +3,14 @@
 
 import { fireEvent, screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, expect, test, vi } from 'vitest';
+import { beforeAll, expect, onTestFinished, test, vi } from 'vitest';
 import { useProfileCardUiStore } from '@/entities/profile-card/profile-card-ui.store';
 import HomePage from '@/features/home/HomePage.vue';
+import { createRouter, createWebHistory, RouterView } from 'vue-router';
+import { createPinia, setActivePinia } from 'pinia';
+import { render } from '@testing-library/vue';
+import { APP_HOME } from '@/shared/app-home';
+import { initialRoomEntryReason } from '@/platform/open-in-app';
 import { AUTH_INVALIDATION_KEY } from '@/features/auth/session.store';
 import { stubFetch } from '../fixtures/fetch';
 import { installFakeWebSocket } from '../fixtures/fake-websocket';
@@ -167,4 +172,41 @@ test('a guest on the landing opens the sign-in from the header in place', async 
 
   expect(await screen.findByRole('dialog', { name: 'Вход' })).toBeTruthy();
   expect(router.currentRoute.value.fullPath).toBe('/app?auth=login');
+});
+
+test('after a direct room visit and back, a room code makes a marked router entry', async () => {
+  installFakeWebSocket();
+  stubMatchMedia();
+  stubFetch({ 'GET /api/auth/me': { body: { ok: true, user: null } } });
+  const originalUrl = window.location.href;
+  const browserHistory: { readonly state: unknown } = window.history;
+  const originalState = browserHistory.state;
+  window.history.replaceState(null, '', APP_HOME);
+  const history = createWebHistory();
+  onTestFinished(() => {
+    history.destroy();
+    window.history.replaceState(originalState, '', originalUrl);
+  });
+  const router = createRouter({
+    history,
+    routes: [
+      { path: APP_HOME, component: HomePage },
+      { path: '/:pathMatch(.*)*', component: { render: () => null } }
+    ]
+  });
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  await router.push(APP_HOME);
+  await router.push('/r/direct');
+  expect(initialRoomEntryReason()).toBe('link');
+  render(RouterView, { global: { plugins: [pinia, router] } });
+  router.back();
+
+  const code = await screen.findByRole('searchbox', { name: 'Код комнаты' });
+  await userEvent.type(code, 'another-room');
+  await userEvent.click(screen.getByRole('button', { name: 'Войти' }));
+  await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/r/another-room'));
+  expect(initialRoomEntryReason()).toBe('join');
+  router.back();
+  expect(await screen.findByRole('searchbox', { name: 'Код комнаты' })).toBeTruthy();
 });

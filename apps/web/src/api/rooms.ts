@@ -114,6 +114,9 @@ export interface HistoryPageRequest {
   messageId?: string;
 }
 
+/** The newest messages come a screenful and more; earlier ones in smaller pages, which render without a pause. */
+export const historyPageSize = (mode: HistoryMode | undefined): number => (mode === 'before' ? 25 : 50);
+
 export async function createRoom(options: Omit<CreateRoomBody, 'proof'> = {}): Promise<string> {
   const proof = await createRoomProof();
   const guestId = guestBrowserId();
@@ -218,7 +221,7 @@ export async function fetchRoomChatPage(
 ): Promise<RoomChatHistoryPage> {
   const params = new URLSearchParams({
     mode: request.mode ?? 'latest',
-    limit: String(request.limit ?? 50)
+    limit: String(request.limit ?? historyPageSize(request.mode))
   });
   if (request.cursor) params.set('cursor', request.cursor);
   if (request.messageId) params.set('messageId', request.messageId);

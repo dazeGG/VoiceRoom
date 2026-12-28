@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Avatar, IconButton, Button } from '@voiceroom/ui-kit/components';
+import { Avatar, IconButton, Button, OverlayPresence } from '@voiceroom/ui-kit/components';
 import { t } from '@/shared/i18n';
 import { MonitorDown, UserPlus, X } from '@lucide/vue';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
@@ -204,13 +204,15 @@ function close(): void {
     </p>
   </div>
 
-  <AuthDialog
-    v-if="authMode"
-    v-model:mode="authMode"
-    :on-authenticated="rejoin"
-    :hat-preview="hatPreview"
-    @close="closeAuth"
-  />
+  <OverlayPresence :show="Boolean(authMode)">
+    <AuthDialog
+      v-if="authMode"
+      v-model:mode="authMode"
+      :on-authenticated="rejoin"
+      :hat-preview="hatPreview"
+      @close="closeAuth"
+    />
+  </OverlayPresence>
 
   <AppBenefitsModal :open="benefitsOpen" @close="benefitsOpen = false" />
 </template>

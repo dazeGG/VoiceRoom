@@ -13,7 +13,8 @@ import {
   Garland,
   LightTree,
   Pressable,
-  Snowfall
+  Snowfall,
+  OverlayPresence
 } from '@voiceroom/ui-kit/components';
 import { t } from '@/shared/i18n';
 import { BellOff, Plus, ShieldCheck, UserPlus, X } from '@lucide/vue';
@@ -28,6 +29,7 @@ import { roomPeerAvatarItems } from '../../model/room-avatars';
 import { roomDisplayName } from '../../model/rooms';
 import { useLobby } from '../../model/lobby-context';
 import { useFestiveHeaderHeight } from '../../model/use-festive-header-height';
+import RBetaHomeCard from '@/features/r-beta/RBetaHomeCard.vue';
 
 const lobby = useLobby();
 const appearance = useAppearanceStore();
@@ -191,6 +193,8 @@ function closeRoomContextMenu(): void {
 
     <Garland v-if="appearance.festiveDecor" :seed="11" />
     <div class="voice-home__content">
+      <RBetaHomeCard />
+
       <div v-if="recoveryCodesReminder" class="voice-home__callout">
         <Pressable class="voice-home__callout-main" @click="emit('openRecoveryCodes')">
           <span class="voice-home__callout-icon voice-home__callout-icon--warning">
@@ -338,30 +342,32 @@ function closeRoomContextMenu(): void {
     </div>
   </div>
 
-  <ContextMenu
-    v-if="contextRoom"
-    :open="Boolean(contextRoomId)"
-    :x="contextX"
-    :y="contextY"
-    v-bind="{ ariaLabel: t('Меню комнаты {p0}', { p0: roomDisplayName(contextRoom) }) }"
-    :restore-focus="contextTrigger"
-    @close="closeRoomContextMenu"
-  >
-    <template #default="{ close }">
-      <RoomMenuContent
-        :key="contextRoom.roomId"
-        :room-id="contextRoom.roomId"
-        :name="roomDisplayName(contextRoom)"
-        :avatar-url="contextRoom.avatarUrl"
-        :relationship="contextRoom.relationship"
-        :friends="lobby.friends"
-        :present-user-ids="roomPresentUserIds(contextRoom.roomId)"
-        :can-close="(roomId: string) => contextRoomId === roomId"
-        :on-open-settings="settingsOpener(contextRoom)"
-        @close="close"
-        @rooms-changed="emit('roomsChanged')"
-        @toast="(message: string) => emit('toast', message)"
-      />
-    </template>
-  </ContextMenu>
+  <OverlayPresence :show="Boolean(contextRoom)">
+    <ContextMenu
+      v-if="contextRoom"
+      :open="Boolean(contextRoomId)"
+      :x="contextX"
+      :y="contextY"
+      v-bind="{ ariaLabel: t('Меню комнаты {p0}', { p0: roomDisplayName(contextRoom) }) }"
+      :restore-focus="contextTrigger"
+      @close="closeRoomContextMenu"
+    >
+      <template #default="{ close }">
+        <RoomMenuContent
+          :key="contextRoom.roomId"
+          :room-id="contextRoom.roomId"
+          :name="roomDisplayName(contextRoom)"
+          :avatar-url="contextRoom.avatarUrl"
+          :relationship="contextRoom.relationship"
+          :friends="lobby.friends"
+          :present-user-ids="roomPresentUserIds(contextRoom.roomId)"
+          :can-close="(roomId: string) => contextRoomId === roomId"
+          :on-open-settings="settingsOpener(contextRoom)"
+          @close="close"
+          @rooms-changed="emit('roomsChanged')"
+          @toast="(message: string) => emit('toast', message)"
+        />
+      </template>
+    </ContextMenu>
+  </OverlayPresence>
 </template>

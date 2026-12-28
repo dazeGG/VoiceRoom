@@ -36,3 +36,9 @@ test('a neutral tone is marked on the bar', () => {
   render(Progress, { props: { label: 'Память', value: 30, tone: 'neutral' } });
   expect(screen.getByRole('progressbar', { name: 'Память' }).classList.contains('ui-progress--neutral')).toBe(true);
 });
+
+test('a meter is decoration: its numbers are written next to it', () => {
+  const { container } = render(Progress, { props: { label: '', variant: 'meter', size: 'lg', value: 40 } });
+  expect(screen.queryByRole('progressbar')).toBeNull();
+  expect(container.querySelector('.ui-progress--meter')?.getAttribute('aria-hidden')).toBe('true');
+});

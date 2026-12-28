@@ -90,6 +90,9 @@ process. It correlates records inside one incident window and nothing beyond it.
 Native third-party diagnostics, including LiveKit, can contain address information;
 the host journal must therefore remain private and expire automatically.
 
+A route marked `anonymous` (`POST /api/metrics/r`) logs its request line without
+`userId` and `ipHash`.
+
 Message bodies, room chat content and attachment contents are never logged.
 
 ## Storage across deployments

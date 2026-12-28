@@ -2,7 +2,7 @@
 // The small picture of a call between two people. It can be dragged to any
 // corner; a tap grows my own picture to show the camera switch, a second tap
 // puts me full screen, and a tap on the other person swaps straight back.
-import { computed, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
 import { nearestCorner, type PipCorner } from '@/features/room/mobile-call-layout';
 import { useMobileCallUiStore, type MobileCallScene } from '@/features/room/mobile-call-ui.store';
 import { useRoomUiStore } from '@/features/room/room-ui.store';
@@ -16,28 +16,29 @@ const roomUi = useRoomUiStore();
 
 /** Past this many pixels a touch is a drag, not a tap: a finger wobbles a few on its own. */
 const DRAG_THRESHOLD_PX = 10;
+const SNAP_DURATION_MS = 180;
+
+/** The shape before there is a known camera picture: an upright phone frame. */
+const AVATAR_RATIO = 100 / 178;
+const ratio = ref(AVATAR_RATIO);
+let lastFrameRatio = AVATAR_RATIO;
+let snapTimer: number | undefined;
+onBeforeUnmount(() => window.clearTimeout(snapTimer));
 
 const box = ref<HTMLElement>();
 const dragging = ref(false);
 const offsetX = ref(0);
 const offsetY = ref(0);
-let start: { x: number; y: number } | null = null;
+let start: { x: number; y: number; id: number; offsetX: number; offsetY: number } | null = null;
 // The click that ends a drag must not count as a tap.
 let dragged = false;
 
-/** The shape without a camera picture: an upright phone frame. */
-const AVATAR_RATIO = 100 / 178;
-
-const frame = ref<number | null>(null);
-
 const participant = computed(() => props.scene.pip);
-// The picture-in-picture takes the shape of what the camera sends, within
-// sane bounds for a broken report.
-const ratio = computed(() =>
-  participant.value.cameraStream && frame.value ? Math.min(Math.max(frame.value, 1 / 3), 3) : AVATAR_RATIO
-);
+
 function followFrame(next: number | null): void {
-  frame.value = next;
+  if (next === null) return;
+  lastFrameRatio = Math.min(Math.max(next, 1 / 3), 3);
+  if (!dragging.value && snapTimer === undefined) ratio.value = lastFrameRatio;
 }
 
 const expanded = computed(() => props.scene.pipExpanded);
@@ -47,13 +48,22 @@ function handlePointerDown(event: PointerEvent): void {
   // The stage underneath would take this touch as a tap on the big picture.
   event.stopPropagation();
   mobileCall.restartChromeTimer(() => roomUi.chatOpen);
-  if (event.button !== 0) return;
-  start = { x: event.clientX, y: event.clientY };
+  const element = box.value;
+  if (event.button !== 0 || !element || (start && start.id !== event.pointerId)) return;
+  const rect = element.getBoundingClientRect();
+  const area = element.parentElement?.getBoundingClientRect();
+  start = {
+    x: event.clientX,
+    y: event.clientY,
+    id: event.pointerId,
+    offsetX: area ? rect.left - area.left - element.offsetLeft : 0,
+    offsetY: area ? rect.top - area.top - element.offsetTop : 0
+  };
   dragged = false;
 }
 
 function handlePointerMove(event: PointerEvent): void {
-  if (!start) return;
+  if (!start || event.pointerId !== start.id) return;
   // A mouse let go outside the box never sent its pointerup here.
   if (event.pointerType === 'mouse' && event.buttons === 0) {
     handlePointerCancel();
@@ -66,32 +76,71 @@ function handlePointerMove(event: PointerEvent): void {
   // this box instead of the tile, and the tap would be lost.
   if (!dragging.value) box.value?.setPointerCapture?.(event.pointerId);
   dragging.value = true;
-  offsetX.value = x;
-  offsetY.value = y;
+  offsetX.value = start.offsetX + x;
+  offsetY.value = start.offsetY + y;
 }
 
-function handlePointerUp(): void {
+async function handlePointerUp(event: PointerEvent): Promise<void> {
+  const pointer = start;
+  if (!pointer || event.pointerId !== pointer.id) return;
   start = null;
   if (!dragging.value) return;
   dragged = true;
-  const area = box.value?.parentElement?.getBoundingClientRect();
-  const rect = box.value?.getBoundingClientRect();
-  if (area && rect) {
-    mobileCall.setPipCorner(
-      nearestCorner(
-        { x: rect.left + rect.width / 2 - area.left, y: rect.top + rect.height / 2 - area.top },
-        { width: area.width, height: area.height }
-      )
-    );
+
+  const element = box.value;
+  const area = element?.parentElement?.getBoundingClientRect();
+  if (!element || !area) {
+    resetDrag();
+    return;
   }
-  dragging.value = false;
+
+  const x = area.left + element.offsetLeft + pointer.offsetX + event.clientX - pointer.x;
+  const y = area.top + element.offsetTop + pointer.offsetY + event.clientY - pointer.y;
+  mobileCall.setPipCorner(
+    nearestCorner(
+      { x: x + element.offsetWidth / 2 - area.left, y: y + element.offsetHeight / 2 - area.top },
+      { width: area.width, height: area.height }
+    )
+  );
   offsetX.value = 0;
   offsetY.value = 0;
+  if (reducedMotion()) {
+    resetDrag();
+    return;
+  }
+
+  // Commit the new corner and start its transform from the release point.
+  await nextTick();
+  if (box.value !== element || start) return;
+  const target = element.getBoundingClientRect();
+  offsetX.value = x - target.left;
+  offsetY.value = y - target.top;
+  await nextTick();
+  if (box.value !== element || start) return;
+  element.getBoundingClientRect();
+  resetDrag(true);
 }
 
-function handlePointerCancel(): void {
+function handlePointerCancel(event?: PointerEvent): void {
+  if (event && start?.id !== event.pointerId) return;
   start = null;
+  resetDrag(dragging.value && !reducedMotion());
+}
+
+function reducedMotion(): boolean {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+}
+
+function resetDrag(animate = false): void {
+  if (animate && (offsetX.value || offsetY.value)) {
+    window.clearTimeout(snapTimer);
+    snapTimer = window.setTimeout(() => {
+      snapTimer = undefined;
+      if (!dragging.value) ratio.value = lastFrameRatio;
+    }, SNAP_DURATION_MS);
+  }
   dragging.value = false;
+  if (snapTimer === undefined) ratio.value = lastFrameRatio;
   offsetX.value = 0;
   offsetY.value = 0;
 }
@@ -116,12 +165,14 @@ function handleTap(): void {
     ]"
     :style="{
       '--pip-ratio': ratio,
-      transform: dragging ? `translate(${offsetX}px, ${offsetY}px)` : undefined
+      '--pip-snap-duration': `${SNAP_DURATION_MS}ms`,
+      transform: offsetX || offsetY ? `translate(${offsetX}px, ${offsetY}px)` : undefined
     }"
     @pointerdown="handlePointerDown"
     @pointermove="handlePointerMove"
     @pointerup="handlePointerUp"
     @pointercancel="handlePointerCancel"
+    @lostpointercapture="handlePointerCancel"
   >
     <MobileCallTile :participant="participant" variant="pip" @tap="handleTap" @frame="followFrame" />
     <div v-if="canFlip" class="mobile-call-pip__flip"><MobileCameraFlip variant="round" /></div>

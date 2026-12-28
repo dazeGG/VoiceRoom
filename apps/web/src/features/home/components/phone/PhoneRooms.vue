@@ -1,10 +1,19 @@
 <script setup lang="ts">
-import { Button, ContextMenu, EmptyState, Field, IconButton, TextField } from '@voiceroom/ui-kit/components';
+import {
+  Button,
+  ContextMenu,
+  EmptyState,
+  Field,
+  IconButton,
+  TextField,
+  OverlayPresence
+} from '@voiceroom/ui-kit/components';
 import { iconSm } from '@voiceroom/ui-kit/icon-defaults';
 import { AudioLines, Plus } from '@lucide/vue';
 import { computed, ref, shallowRef } from 'vue';
 import type { OwnedRoom } from '@/api/auth';
 import { useRoomPresenceStore } from '@/entities/room/room-presence.store';
+import { useGradualList } from '@/shared/chat/use-gradual-rows';
 import { t } from '@/shared/i18n';
 import { RoomMenuContent } from '@/shared/components/room-menu';
 import { useNotificationPreferencesStore } from '@/shared/notifications/preferences.store';
@@ -30,6 +39,7 @@ const joinCode = ref('');
 const sortedRooms = computed(() =>
   [...props.rooms].sort((a, b) => b.peers - a.peers || (b.lastMessageAt ?? 0) - (a.lastMessageAt ?? 0))
 );
+const shownRooms = useGradualList(() => sortedRooms.value, 12);
 const contextRoomId = ref('');
 const contextTrigger = shallowRef<HTMLElement | null>(null);
 const contextRoom = computed(() => props.rooms.find((room) => room.roomId === contextRoomId.value));
@@ -89,7 +99,7 @@ const presentUserIds = (roomId: string): Set<string> =>
       </template>
     </EmptyState>
     <ul v-else class="phone-screen__list" :aria-label="t('Комнаты')">
-      <li v-for="room in sortedRooms" :key="room.roomId">
+      <li v-for="room in shownRooms" :key="room.roomId">
         <PhoneRoomRow
           :room="room"
           :peers="roomPresence.peersByRoomId[room.roomId] ?? []"
@@ -102,33 +112,35 @@ const presentUserIds = (roomId: string): Set<string> =>
     </ul>
   </div>
 
-  <ContextMenu
-    v-if="contextRoom"
-    open
-    presentation="sheet"
-    :x="0"
-    :y="0"
-    v-bind="{ ariaLabel: t('Меню комнаты {p0}', { p0: roomDisplayName(contextRoom) }) }"
-    :restore-focus="contextTrigger"
-    @close="contextRoomId = ''"
-  >
-    <template #default="{ close }">
-      <RoomMenuContent
-        :key="contextRoom.roomId"
-        :room-id="contextRoom.roomId"
-        :name="roomDisplayName(contextRoom)"
-        :avatar-url="contextRoom.avatarUrl"
-        :relationship="contextRoom.relationship"
-        :friends="lobby.friends"
-        :present-user-ids="presentUserIds(contextRoom.roomId)"
-        :can-close="(roomId: string) => contextRoomId === roomId"
-        :on-open-settings="
-          contextRoom.relationship === 'owner' ? () => emit('openRoomSettings', contextRoomId) : undefined
-        "
-        @close="close"
-        @rooms-changed="emit('roomsChanged')"
-        @toast="(message: string) => emit('toast', message)"
-      />
-    </template>
-  </ContextMenu>
+  <OverlayPresence :show="Boolean(contextRoom)">
+    <ContextMenu
+      v-if="contextRoom"
+      open
+      presentation="sheet"
+      :x="0"
+      :y="0"
+      v-bind="{ ariaLabel: t('Меню комнаты {p0}', { p0: roomDisplayName(contextRoom) }) }"
+      :restore-focus="contextTrigger"
+      @close="contextRoomId = ''"
+    >
+      <template #default="{ close }">
+        <RoomMenuContent
+          :key="contextRoom.roomId"
+          :room-id="contextRoom.roomId"
+          :name="roomDisplayName(contextRoom)"
+          :avatar-url="contextRoom.avatarUrl"
+          :relationship="contextRoom.relationship"
+          :friends="lobby.friends"
+          :present-user-ids="presentUserIds(contextRoom.roomId)"
+          :can-close="(roomId: string) => contextRoomId === roomId"
+          :on-open-settings="
+            contextRoom.relationship === 'owner' ? () => emit('openRoomSettings', contextRoomId) : undefined
+          "
+          @close="close"
+          @rooms-changed="emit('roomsChanged')"
+          @toast="(message: string) => emit('toast', message)"
+        />
+      </template>
+    </ContextMenu>
+  </OverlayPresence>
 </template>

@@ -39,6 +39,8 @@ import { registerCallFeedbackRoutes } from '../domains/feedback/call-feedback.ro
 import { registerReportRoutes } from '../domains/reports/reports.routes.ts';
 import { registerMetricsConversionRoutes } from '../domains/admin/metrics-conversion.routes.ts';
 import { registerMetricsDesktopRoutes } from '../domains/admin/metrics-desktop.routes.ts';
+import { registerRInvitationRoutes } from '../domains/r-beta/r-invitation.routes.ts';
+import { registerRStatisticsRoutes } from '../domains/r-beta/r-statistics.routes.ts';
 import { registerMetricsReportRoutes } from '../domains/admin/metrics-report.routes.ts';
 import { registerVoiceDiagnosticsRoutes } from '../domains/admin/voice-diagnostics.routes.ts';
 import { registerSiteCollectionRoutes } from '../domains/admin/site-collection.routes.ts';
@@ -111,6 +113,9 @@ export interface ApiRouteDeps {
     staff: Parameters<typeof registerStaffRoutes>[2]['staff'];
     support: Parameters<typeof registerSupportRoutes>[2]['support'];
     desktopRelease: OpsRouteDeps['desktopRelease'];
+    rInvitation: Parameters<typeof registerRInvitationRoutes>[2]['invitation'];
+    rStatistics: Parameters<typeof registerRStatisticsRoutes>[2]['repository'];
+    rMetrics: Parameters<typeof registerMetricsReportRoutes>[2]['r'];
   };
   limits: RateLimits;
   sessionCookies: ReturnType<typeof createSessionCookies>;
@@ -169,6 +174,11 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
     addressKey: deps.services.ipKeyOf,
     sessionToken: deps.sessionToken,
     origin: deps.config.SITE_ORIGIN
+  });
+  registerRInvitationRoutes(app, ctx, { invitation: deps.domain.rInvitation });
+  registerRStatisticsRoutes(app, ctx, {
+    repository: deps.domain.rStatistics,
+    addressKey: deps.services.ipKeyOf
   });
   registerRoomRoutes(app, ctx, {
     async recordCreator(roomId, person, at) {
@@ -316,6 +326,7 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
   registerMetricsReportRoutes(app, ctx, {
     metrics: deps.domain.metricsReport,
     desktop: deps.domain.desktopMetrics,
+    r: deps.domain.rMetrics,
     acquisition: deps.domain.siteAcquisition,
     roomCreation: deps.domain.roomCreation,
     people: deps.domain.people,

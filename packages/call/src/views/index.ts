@@ -1,3 +1,4 @@
+export { default as CameraVideo } from './CameraVideo.vue';
 export { default as ParticipantTile } from './ParticipantTile.vue';
 export { default as RoomDock } from './RoomDock.vue';
 export { default as RoomStage } from './RoomStage.vue';

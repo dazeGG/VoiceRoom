@@ -176,6 +176,15 @@ test('a late history refusal cannot close the composer after a newer resync allo
   expect(thread.messages.value.map(({ id }) => id)).toEqual(['refusal-race-1', 'latest']);
 });
 
+test('a read receipt outlives the messages that come after it', async () => {
+  const thread = useDmThread(() => true);
+  await thread.open('receipts', null);
+  thread.append(message('mine', 5));
+  thread.markSentRead((item) => item.id === 'mine', 6);
+  thread.append(message('answer', 7));
+  expect(thread.messages.value.find((item) => item.id === 'mine')?.readAt).toBe(6);
+});
+
 test('DM resync preserves concurrent live edits and deletions', async () => {
   const thread = useDmThread(() => true);
   await thread.open('live-resync', null);

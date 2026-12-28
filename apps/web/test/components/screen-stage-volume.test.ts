@@ -2,6 +2,7 @@
 // popover shows the chosen percent, and the controls stay up while the pointer
 // rests on them.
 
+import { nextTick } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import { fireEvent, render, screen } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
@@ -15,7 +16,7 @@ import { MAX_STREAM_VOLUME } from '@voiceroom/call/engine/core/config';
 import { isTypingTarget } from '@voiceroom/call/engine/core/hotkeys';
 import { createParticipant } from '@voiceroom/call/engine/room/participants';
 import { applyScreenMediaElementVolume } from '@voiceroom/call/engine/services/media-playback-service';
-import { instanceOf } from '../helpers/assert.ts';
+import { defined, instanceOf } from '../helpers/assert.ts';
 import { FakeMediaStream, FakeMediaStreamTrack } from '../helpers/fake-media';
 import { stubOverlayDom } from '../helpers/overlay-dom';
 
@@ -125,4 +126,95 @@ test('the controls do not idle out while the pointer rests on them', async () =>
   vi.advanceTimersByTime(1000);
   expect(screenUi.uiActive).toBe(false);
   idleAbort.abort();
+});
+
+test('the connecting placeholder waits for a frame from the current stream and stage opening', async () => {
+  const ui = useScreenUiStore();
+  const first = new FakeMediaStream([new FakeMediaStreamTrack('first', 'video')]);
+  const second = new FakeMediaStream([new FakeMediaStreamTrack('second', 'video')]);
+  const { container } = render(ScreenStage);
+  const video = instanceOf(container.querySelector('video'), HTMLVideoElement, 'screen video');
+  const placeholder = instanceOf(screen.getByText('Подключение к экрану'), HTMLElement, 'screen placeholder');
+  const callbacks: Array<() => void> = [];
+  const cancel = vi.fn<(handle: number) => void>();
+  Object.defineProperties(video, {
+    requestVideoFrameCallback: {
+      value: (callback: () => void) => callbacks.push(callback)
+    },
+    cancelVideoFrameCallback: { value: cancel }
+  });
+
+  ui.stageVisible = true;
+  ui.activeStream = first;
+  await nextTick();
+  expect(video.srcObject).toBe(first);
+  expect(placeholder.hidden).toBe(false);
+  ui.activeStream = second;
+  await nextTick();
+  expect(cancel).toHaveBeenCalledWith(1);
+  defined(callbacks[0], 'first stream callback')();
+  await nextTick();
+  expect(placeholder.hidden).toBe(false);
+
+  ui.stageVisible = false;
+  await nextTick();
+  expect(cancel).toHaveBeenCalledWith(2);
+  ui.stageVisible = true;
+  await nextTick();
+  defined(callbacks[1], 'previous opening callback')();
+  await nextTick();
+  expect(placeholder.hidden).toBe(false);
+  defined(callbacks[2], 'current stream callback')();
+  await nextTick();
+  expect(placeholder.hidden).toBe(true);
+});
+
+test.each([false, true])('loaded frame data clears the placeholder with callback support %s', async (hasCallback) => {
+  const ui = useScreenUiStore();
+  const { container } = render(ScreenStage);
+  const video = instanceOf(container.querySelector('video'), HTMLVideoElement, 'screen video');
+  const request = vi.fn(() => 1);
+  Object.defineProperty(video, 'requestVideoFrameCallback', { value: hasCallback ? request : undefined });
+  const width = vi.spyOn(video, 'videoWidth', 'get').mockReturnValue(0);
+  const readyState = vi.spyOn(video, 'readyState', 'get').mockReturnValue(HTMLMediaElement.HAVE_METADATA);
+  ui.stageVisible = true;
+  ui.activeStream = new FakeMediaStream([new FakeMediaStreamTrack('screen', 'video')]);
+  await nextTick();
+
+  const placeholder = instanceOf(screen.getByText('Подключение к экрану'), HTMLElement, 'screen placeholder');
+  await fireEvent(video, new Event('loadedmetadata'));
+  expect(placeholder.hidden).toBe(false);
+  readyState.mockReturnValue(HTMLMediaElement.HAVE_CURRENT_DATA);
+  await fireEvent(video, new Event('loadeddata'));
+  expect(placeholder.hidden).toBe(false);
+  width.mockReturnValue(1280);
+  await fireEvent(video, new Event('playing'));
+  expect(placeholder.hidden).toBe(true);
+});
+
+test('reopening a static share shows the frame already held by the video', async () => {
+  const ui = useScreenUiStore();
+  const { container } = render(ScreenStage);
+  const video = instanceOf(container.querySelector('video'), HTMLVideoElement, 'screen video');
+  const placeholder = instanceOf(screen.getByText('Подключение к экрану'), HTMLElement, 'screen placeholder');
+  const request = vi.fn((_callback: () => void) => 1);
+  Object.defineProperty(video, 'requestVideoFrameCallback', { value: request });
+  const readyState = vi.spyOn(video, 'readyState', 'get').mockReturnValue(HTMLMediaElement.HAVE_NOTHING);
+  const stream = new FakeMediaStream([new FakeMediaStreamTrack('static-screen', 'video')]);
+  ui.activeStream = stream;
+  ui.stageVisible = true;
+  await nextTick();
+  expect(placeholder.hidden).toBe(false);
+
+  readyState.mockReturnValue(HTMLMediaElement.HAVE_CURRENT_DATA);
+  defined(request.mock.calls[0]?.[0], 'initial frame callback')();
+  await nextTick();
+  expect(placeholder.hidden).toBe(true);
+  ui.stageVisible = false;
+  await nextTick();
+  ui.stageVisible = true;
+  await nextTick();
+  expect(video.srcObject).toBe(stream);
+  expect(placeholder.hidden).toBe(true);
+  expect(request).toHaveBeenCalledOnce();
 });

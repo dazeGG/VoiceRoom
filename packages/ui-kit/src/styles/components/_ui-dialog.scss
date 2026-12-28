@@ -26,7 +26,6 @@
   border-radius: var(--radius-20);
   background: var(--vr-surface);
   box-shadow: var(--vr-shadow-modal);
-  animation: ui-dialog-in 120ms var(--ease-out);
 }
 
 .ui-dialog--sm {
@@ -237,6 +236,79 @@
   }
 }
 
+// An announcement: the title is only read, the cross floats, the body draws the rest.
+.ui-dialog--spotlight {
+  --dialog-width: 560px;
+
+  position: relative;
+
+  .ui-dialog__head {
+    position: absolute;
+    z-index: 1;
+    top: var(--space-16);
+    right: var(--space-16);
+    padding: 0;
+  }
+
+  .ui-dialog__titles {
+    @include visually-hidden;
+  }
+
+  .ui-dialog__body {
+    align-items: center;
+    gap: 0;
+    padding: var(--space-32) var(--space-40);
+    text-align: center;
+  }
+}
+
+.ui-dialog--beta {
+  @include pointer-glow;
+
+  border-color: var(--vr-beta-line);
+  background: radial-gradient(120% 70% at 50% 0, var(--vr-beta-surface-top), var(--vr-beta-surface) 75%);
+}
+
+.ui-dialog__close--holding {
+  position: relative;
+
+  // The ring says it is coming; the cross alone is dimmed.
+  &:disabled {
+    background: transparent;
+    cursor: default;
+    opacity: 1;
+  }
+
+  > svg:not(.ui-dialog__hold) {
+    opacity: 0.35;
+  }
+
+  > .ui-dialog__hold {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    fill: none;
+    stroke: var(--vr-beta);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-dasharray: 88;
+    transform: rotate(-90deg);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ui-dialog__close--holding > .ui-dialog__hold {
+    animation: ui-dialog-hold var(--ui-dialog-hold) linear both;
+  }
+}
+
+@keyframes ui-dialog-hold {
+  to {
+    stroke-dashoffset: 88;
+  }
+}
+
 .ui-dialog__grab {
   display: flex;
   flex: none;
@@ -251,19 +323,6 @@
     border-radius: var(--radius-pill);
     background: var(--vr-line-strong);
     content: '';
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .ui-dialog--sheet {
-    animation: ui-sheet-in 200ms var(--ease-out);
-    transition: transform 180ms var(--ease-out);
-  }
-}
-
-@keyframes ui-sheet-in {
-  from {
-    transform: translateY(100%);
   }
 }
 
@@ -323,21 +382,56 @@
   padding: 0 var(--space-24) var(--space-24);
 }
 
-@keyframes ui-dialog-in {
-  from {
-    opacity: 0;
-    transform: translateY(var(--space-4));
-  }
+// Keep only the visual layer while Reka releases focus and dismissal on close.
+.ui-overlay--leaving {
+  pointer-events: none;
 
-  to {
-    opacity: 1;
-    transform: none;
+  > .ui-dialog {
+    pointer-events: none !important;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
+@media (prefers-reduced-motion: no-preference) {
+  .ui-overlay {
+    transition: opacity var(--duration-panel) var(--ease-out);
+
+    &.ui-overlay--leaving {
+      opacity: 0;
+    }
+  }
+
   .ui-dialog {
-    animation: none;
+    transition: transform var(--duration-panel) var(--ease-out);
+  }
+
+  .ui-overlay--leaving > .ui-dialog {
+    transform: translateY(var(--space-4));
+  }
+
+  .ui-overlay--sheet {
+    transition-duration: var(--duration-sheet);
+  }
+
+  .ui-overlay--sheet > .ui-dialog {
+    transition-duration: var(--duration-sheet);
+  }
+
+  .ui-overlay--sheet.ui-overlay--leaving > .ui-dialog {
+    transform: translateY(100%);
+  }
+
+  @starting-style {
+    .ui-overlay:not(.ui-overlay--leaving) {
+      opacity: 0;
+
+      > .ui-dialog {
+        transform: translateY(var(--space-4));
+      }
+    }
+
+    .ui-overlay--sheet:not(.ui-overlay--leaving) > .ui-dialog {
+      transform: translateY(100%);
+    }
   }
 }
 
@@ -360,5 +454,9 @@
 
   .ui-dialog:not(.ui-dialog--alert, .ui-dialog--media, .ui-dialog--panel, .ui-dialog--sheet) .ui-dialog__body {
     flex: 1;
+  }
+
+  .ui-dialog--spotlight .ui-dialog__body {
+    padding: var(--space-24) var(--space-20);
   }
 }

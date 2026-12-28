@@ -11,8 +11,11 @@ import { createPermanentRoom, enableCapabilities, enterRoom, registerViaUi, uniq
 const enableReactions = (target: Page) => enableCapabilities(target, ['reactions']);
 
 async function messageActions(page: Page, message: Locator) {
+  const menu = page.getByRole('menu', { name: 'Действия с сообщением' });
+  // A closed menu stays addressable until its exit finishes.
+  await expect(menu).toHaveCount(0);
   await message.click({ button: 'right' });
-  return page.getByRole('menu', { name: 'Действия с сообщением' });
+  return menu;
 }
 
 test('G70 supplemental mocked keyboard and pagination rendering remains deterministic', async ({ page }) => {
@@ -55,7 +58,7 @@ test('G70 supplemental mocked keyboard and pagination rendering remains determin
   const input = page.getByPlaceholder('Написать в комнату…');
   await input.fill('keyboard reaction');
   await input.press('Enter');
-  const message = page.locator('.message-bubble', { hasText: 'keyboard reaction' });
+  const message = page.locator('.message-bubble[data-message-id]', { hasText: 'keyboard reaction' });
   await expect(message).toBeVisible();
   await message.hover();
   const pickerButton = message.getByRole('button', { name: 'Открыть выбор эмодзи' });
@@ -116,7 +119,7 @@ test('G70-A03 late reaction response cannot revive a deleted message', async ({ 
   const input = page.getByPlaceholder('Написать в комнату…');
   await input.fill('hostile reaction race');
   await input.press('Enter');
-  const message = page.locator('.message-bubble', { hasText: 'hostile reaction race' });
+  const message = page.locator('.message-bubble[data-message-id]', { hasText: 'hostile reaction race' });
   await expect(message).toBeVisible();
   const menu = await messageActions(page, message);
   const mutationRequest = page.waitForRequest(
@@ -166,8 +169,12 @@ test('G70-A04 two accounts and a guest enforce the real mutation boundary across
   const input = page.getByPlaceholder('Написать в комнату…');
   await input.fill('three-context reaction boundary');
   await input.press('Enter');
-  const memberMessage = member.locator('.message-bubble', { hasText: 'three-context reaction boundary' });
-  const guestMessage = guest.locator('.message-bubble', { hasText: 'three-context reaction boundary' });
+  const memberMessage = member.locator('.message-bubble[data-message-id]', {
+    hasText: 'three-context reaction boundary'
+  });
+  const guestMessage = guest.locator('.message-bubble[data-message-id]', {
+    hasText: 'three-context reaction boundary'
+  });
   await expect(memberMessage).toBeVisible();
   await expect(guestMessage).toBeVisible();
   const memberMenu = await messageActions(member, memberMessage);
@@ -200,11 +207,11 @@ test('G70-A04 two accounts and a guest enforce the real mutation boundary across
   await reconnected.getByRole('button', { name: 'Чат', exact: true }).click();
   await expect(
     reconnected
-      .locator('.message-bubble', { hasText: 'three-context reaction boundary' })
+      .locator('.message-bubble[data-message-id]', { hasText: 'three-context reaction boundary' })
       .locator('.reaction-summary .ui-tag')
       .getByText('1')
   ).toBeVisible();
-  const ownerMessage = page.locator('.message-bubble', { hasText: 'three-context reaction boundary' });
+  const ownerMessage = page.locator('.message-bubble[data-message-id]', { hasText: 'three-context reaction boundary' });
   const ownerMenu = await messageActions(page, ownerMessage);
   await ownerMenu.getByRole('button', { name: 'Реакция 👍', exact: true }).click();
   for (const target of [page, reconnected, guest])
@@ -224,7 +231,7 @@ test('G70-A02 real storage paginates 120 reactors through the production API', a
   const input = page.getByPlaceholder('Написать в комнату…');
   await input.fill('real 120 reactors');
   await input.press('Enter');
-  const message = page.locator('.message-bubble', { hasText: 'real 120 reactors' });
+  const message = page.locator('.message-bubble[data-message-id]', { hasText: 'real 120 reactors' });
   await expect(message).toBeVisible();
   const messageId = await message.getAttribute('data-message-id');
   expect(messageId).toBeTruthy();
@@ -258,7 +265,7 @@ test('G70-A02 real storage paginates 120 reactors through the production API', a
   await page.reload();
   await expect(page.locator('body')).toHaveClass(/\bscreen--room\b/);
   await page.getByRole('button', { name: 'Чат', exact: true }).click();
-  const restored = page.locator('.message-bubble', { hasText: 'real 120 reactors' });
+  const restored = page.locator('.message-bubble[data-message-id]', { hasText: 'real 120 reactors' });
   await expect(restored).toBeVisible();
   const count = restored.getByRole('button', { name: 'Показать пользователей: 120' });
   await count.click();

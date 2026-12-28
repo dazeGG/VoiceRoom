@@ -1,16 +1,23 @@
 import { formatNumber, getLocale, setLocaleReader, setMessageReader, t as translate } from '@voiceroom/ui-kit/i18n';
 import type { AppLocale } from '@voiceroom/shared/localization';
-import { english, french, russian, type MessageKey } from './catalog.ts';
+import type { MessageKey } from './catalog-en.ts';
+import { russian } from './catalog-ru.ts';
 
-const catalogs: Readonly<Record<AppLocale, Readonly<Record<string, string | undefined>>>> = {
-  en: english,
-  fr: french,
-  ru: russian
+type Catalog = Readonly<Record<string, string | undefined>>;
+
+const catalogs: Partial<Record<AppLocale, Catalog>> = { ru: russian };
+const loaders = {
+  en: () => import('./catalog-en.ts').then(({ english }) => english),
+  fr: () => import('./catalog-fr.ts').then(({ french }) => french)
 };
+
+export async function loadLocaleMessages(locale: AppLocale): Promise<void> {
+  if (locale !== 'ru' && !catalogs[locale]) catalogs[locale] = await loaders[locale]();
+}
 
 setMessageReader((locale, key) => {
   const catalog = catalogs[locale];
-  return Object.hasOwn(catalog, key) ? catalog[key] : undefined;
+  return catalog && Object.hasOwn(catalog, key) ? catalog[key] : undefined;
 });
 
 export { formatNumber, getLocale, setLocaleReader };

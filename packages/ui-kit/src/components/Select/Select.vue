@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import OverlayExitContent from '../OverlayExitContent';
+import { finishPresenceLeave } from '../overlay-motion';
 import { Check, ChevronDown } from '@lucide/vue';
 import {
   SelectContent,
@@ -118,9 +120,10 @@ function onNativeChange(event: Event): void {
 
     <SelectPortal :to="target">
       <SelectContent
+        :inert="!open"
         class="ui-menu ui-select__panel"
         data-vr-part="menu"
-        :class="{ 'ui-select__panel--with-footer': $slots.footer }"
+        :class="{ 'ui-select__panel--with-footer': $slots.footer, 'ui-select__panel--leaving': !open }"
         position="popper"
         loop
         :side="axis.vertical"
@@ -131,44 +134,47 @@ function onNativeChange(event: Event): void {
         :aria-label="panelLabel ? undefined : label || undefined"
         :aria-labelledby="panelLabel ? panelLabelId : undefined"
         :aria-describedby="$slots.footer ? footerId : undefined"
+        @leave="finishPresenceLeave"
       >
-        <div v-if="panelLabel" :id="panelLabelId" class="ui-menu__label" aria-hidden="true">{{ panelLabel }}</div>
-        <SelectViewport class="ui-select__viewport">
-          <SelectItem
-            v-for="(option, index) in options"
-            :key="option.value"
-            class="ui-menu__item"
-            data-vr-part="menu-item"
-            :class="{ 'ui-select__item--rich': $slots['option-trailing'] }"
-            :lang="option.lang"
-            :value="toItem(option.value)"
-            :disabled="Boolean(option.disabled)"
-            :aria-describedby="option.description ? `${panelLabelId}-option-${index}` : undefined"
-          >
-            <span v-if="$slots['option-trailing']" class="ui-menu__indicator" aria-hidden="true">
-              <SelectItemIndicator as-child><Check /></SelectItemIndicator>
-            </span>
-            <SelectItemText class="ui-menu__text">
-              <span class="ellipsis" :title="option.label || undefined"
-                ><slot name="option-label" :text="option.label">{{ option.label }}</slot></span
-              >
-            </SelectItemText>
-            <span v-if="option.description" :id="`${panelLabelId}-option-${index}`" hidden>
-              {{ option.description }}
-            </span>
-            <span
-              v-if="$slots['option-trailing']"
-              class="ui-select__trailing"
-              :aria-hidden="option.description ? true : undefined"
+        <OverlayExitContent :open="open">
+          <div v-if="panelLabel" :id="panelLabelId" class="ui-menu__label" aria-hidden="true">{{ panelLabel }}</div>
+          <SelectViewport class="ui-select__viewport">
+            <SelectItem
+              v-for="(option, index) in options"
+              :key="option.value"
+              class="ui-menu__item"
+              data-vr-part="menu-item"
+              :class="{ 'ui-select__item--rich': $slots['option-trailing'] }"
+              :lang="option.lang"
+              :value="toItem(option.value)"
+              :disabled="Boolean(option.disabled)"
+              :aria-describedby="option.description ? `${panelLabelId}-option-${index}` : undefined"
             >
-              <slot name="option-trailing" :option="option" />
-            </span>
-            <SelectItemIndicator v-else class="ui-menu__indicator" aria-hidden="true"><Check /></SelectItemIndicator>
-          </SelectItem>
-        </SelectViewport>
-        <div v-if="$slots.footer" :id="footerId" class="ui-select__footer" aria-hidden="true">
-          <slot name="footer" />
-        </div>
+              <span v-if="$slots['option-trailing']" class="ui-menu__indicator" aria-hidden="true">
+                <SelectItemIndicator as-child><Check /></SelectItemIndicator>
+              </span>
+              <SelectItemText class="ui-menu__text">
+                <span class="ellipsis" :title="option.label || undefined"
+                  ><slot name="option-label" :text="option.label">{{ option.label }}</slot></span
+                >
+              </SelectItemText>
+              <span v-if="option.description" :id="`${panelLabelId}-option-${index}`" hidden>
+                {{ option.description }}
+              </span>
+              <span
+                v-if="$slots['option-trailing']"
+                class="ui-select__trailing"
+                :aria-hidden="option.description ? true : undefined"
+              >
+                <slot name="option-trailing" :option="option" />
+              </span>
+              <SelectItemIndicator v-else class="ui-menu__indicator" aria-hidden="true"><Check /></SelectItemIndicator>
+            </SelectItem>
+          </SelectViewport>
+          <div v-if="$slots.footer" :id="footerId" class="ui-select__footer" aria-hidden="true">
+            <slot name="footer" />
+          </div>
+        </OverlayExitContent>
       </SelectContent>
     </SelectPortal>
   </SelectRoot>

@@ -32,6 +32,7 @@ import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { FakeWebSocket, installFakeWebSocket } from '../fixtures/fake-websocket';
 import { stubFetch, type Reply } from '../fixtures/fetch';
 import { authUser } from '../fixtures/users';
+import { instanceOf } from '../helpers/assert';
 import { stubOverlayDom } from '../helpers/overlay-dom';
 import { stubSplitterLayout } from '../helpers/splitter-layout';
 
@@ -291,6 +292,62 @@ test('the stack is keyboard reachable inside a modal, keeps its other card after
   await vi.advanceTimersByTimeAsync(3_000);
   expect(within(modal).queryByRole('region', { name: 'Боб звонит вам' })).toBeNull();
   expect(muteRinger.mock.lastCall?.[0].aborted).toBe(true);
+});
+
+test('declining a call removes it from focus and lets its card fade, including the final card', async () => {
+  const { socket } = await start({
+    [`POST /api/call-rings/${firstId}/actions`]: {
+      body: answer(snapshot({ caller: ada, recipient: self, revision: 2, phase: 'closed', attemptResult: 'declined' }))
+    },
+    [`POST /api/call-rings/${secondId}/actions`]: {
+      body: answer(
+        snapshot({
+          id: secondId,
+          caller: bob,
+          recipient: self,
+          revision: 2,
+          phase: 'closed',
+          attemptResult: 'declined'
+        })
+      )
+    }
+  });
+  render(IncomingCallStack, { global: { plugins: [pinia], stubs: { 'transition-group': false } } });
+  realtimeIncoming(socket, incoming());
+  realtimeIncoming(socket, incoming({ callId: secondId, fromUser: bob, ringingExpiresAt: now + 46_000 }));
+  await flush();
+
+  const adaCard = instanceOf(screen.getByRole('region', { name: 'Ада звонит вам' }), HTMLElement, 'first card');
+  const bobCard = instanceOf(screen.getByRole('region', { name: 'Боб звонит вам' }), HTMLElement, 'second card');
+  // Give Vue's transition detector the timing a browser supplies from CSS.
+  for (const card of [adaCard, bobCard]) {
+    card.style.transitionProperty = 'opacity, transform';
+    card.style.transitionDuration = '0.18s';
+  }
+  vi.spyOn(bobCard, 'getBoundingClientRect').mockImplementation(
+    () => new DOMRect(0, adaCard.hasAttribute('inert') ? 0 : 80, 320, 66)
+  );
+  const declineAda = within(adaCard).getByRole('button', { name: 'Отклонить' });
+  declineAda.focus();
+  await fireEvent.click(declineAda);
+  await flush();
+
+  expect(adaCard.isConnected).toBe(true);
+  expect(adaCard.classList.contains('incoming-call-leave-active')).toBe(true);
+  expect(adaCard.hasAttribute('inert')).toBe(true);
+  expect(bobCard.contains(document.activeElement)).toBe(true);
+  expect(bobCard.classList.contains('incoming-call-move')).toBe(true);
+  expect(screen.getByRole('region', { name: 'Боб звонит вам' })).toBe(bobCard);
+  await vi.advanceTimersByTimeAsync(250);
+  expect(adaCard.isConnected).toBe(false);
+
+  await fireEvent.click(within(bobCard).getByRole('button', { name: 'Отклонить' }));
+  await flush();
+  expect(bobCard.isConnected).toBe(true);
+  expect(bobCard.classList.contains('incoming-call-leave-active')).toBe(true);
+  expect(screen.queryByRole('region', { name: 'Входящий звонок' })).toBeNull();
+  await vi.advanceTimersByTimeAsync(250);
+  expect(bobCard.isConnected).toBe(false);
 });
 
 function mountDm(lobby = useLobbyStore(pinia)) {

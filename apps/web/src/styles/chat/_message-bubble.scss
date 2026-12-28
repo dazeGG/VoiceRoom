@@ -12,6 +12,8 @@
 //   .chat-msg-content, .chat-msg-edit, .chat-msg-text a, .chat-msg-text + .chat-msg-text,
 //   .chat-msg:has(.chat-msg-text:hover)     -> stay with the room chat panel (room layout)
 
+@use 'pkg:@voiceroom/ui-kit/styles/mixins' as *;
+
 .message-bubble {
   position: relative;
   // Deliberately not an isolated stacking context: the hover toolbar has to be
@@ -52,7 +54,18 @@
     opacity: 1;
     transform: translateY(0);
     pointer-events: auto;
+
+    // The toolbar is built on the first hover, so it needs a state to appear from.
+    @starting-style {
+      opacity: 0;
+      transform: translateY(2px);
+    }
   }
+}
+
+// Holds the toolbar's place in the Tab order until the toolbar is built.
+.message-bubble__actions-entry {
+  @include visually-hidden;
 }
 
 .message-bubble--first::before {

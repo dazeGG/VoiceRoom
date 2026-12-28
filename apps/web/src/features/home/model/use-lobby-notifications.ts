@@ -29,12 +29,17 @@ export function useLobbyNotifications() {
    */
   const start = (): (() => void) => {
     void inbox.load();
+    // The count already announced: events that shared one refresh ring once.
+    let announced = 0;
     return getAppRealtime().subscribe((event) => {
       if (event.type !== 'notification.room.message') return;
       const before = inbox.unreadCount;
+      announced = Math.min(announced, before);
       const messageId = event.payload?.message?.id;
-      void inbox.load().then(() => {
-        if (inbox.unreadCount > before && !useNotificationPreferencesStore().notificationPreferences.doNotDisturb) {
+      void inbox.refresh().then(() => {
+        const heard = Math.max(before, announced);
+        announced = Math.max(announced, inbox.unreadCount);
+        if (inbox.unreadCount > heard && !useNotificationPreferencesStore().notificationPreferences.doNotDisturb) {
           playRoomChatMessageCue(messageId);
         }
       });

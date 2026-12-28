@@ -4,6 +4,7 @@ import type { Router } from 'vue-router';
 import { addRoomByCode, fetchOwnedRooms, type AuthUser } from '@/api/auth';
 import { useSessionStore } from '@/features/auth/session.store';
 import { useCallFeedbackStore } from '@/features/call-feedback/call-feedback.store';
+import { useRBetaStore } from '@/features/r-beta/r-beta.store';
 import { guestBrowserId } from '@/entities/room/guest-id';
 import { getDesktopBoundaryPolicy } from '@/platform/desktop-boundary';
 import { appWindowState, isAppVisible, onAppVisibilityChange } from '@/platform/app-visibility';
@@ -129,7 +130,11 @@ export function createWebCallPorts(pinia: Pinia, router?: Router): CallPorts {
       recordPoll: (poll) => useCallFeedbackStore(pinia).recordPoll(poll),
       drop: () => useCallFeedbackStore(pinia).dropCallFeedback(),
       finished: (call) => useCallFeedbackStore(pinia).noteCallFinished(call),
-      offer: () => useCallFeedbackStore(pinia).offerCallFeedback()
+      offer: () => {
+        const feedback = useCallFeedbackStore(pinia);
+        feedback.offerCallFeedback();
+        useRBetaStore(pinia).callLeft(feedback.call !== null);
+      }
     },
     platform: {
       policy: getDesktopBoundaryPolicy,

@@ -7,15 +7,71 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { buffer } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
-import { brotliDecompressSync } from 'node:zlib';
-import { build, createServer } from 'vite';
+import { brotliDecompressSync, gzipSync } from 'node:zlib';
+import { JSDOM } from 'jsdom';
+import { build, createServer, type Plugin } from 'vite';
 import { voiceAssetUrls } from '@voiceroom/call/voice-assets';
+import { GRAPHITE_BACKGROUND, themeVariables, type ThemeSeed } from '@voiceroom/ui-kit/theme-colors';
 import { WHATS_NEW_SLIDES } from '@/features/home/model/whats-new';
+import { SAFE_MODE_KEY, THEMES_STORAGE_KEY, THEME_STORAGE_KEY } from '@/shared/theme/startup-splash';
 
-import { metaPolicy, versionFile, voiceAssetDirectory, voiceAssetVersion } from '../scripts/deploy-contract.ts';
+import {
+  bundleStartupSplash,
+  cspMetaPlugin,
+  metaPolicy,
+  startupSplashHref,
+  startupSplashHtml,
+  transformEarlyStylesheet,
+  versionFile,
+  voiceAssetDirectory,
+  voiceAssetVersion
+} from '../scripts/deploy-contract.ts';
 import { buildHeaderPolicy, readMetaPolicy } from '../scripts/emit-caddy-csp.ts';
 
 const webRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+interface SplashPaint {
+  background: string;
+  surface: string;
+  themeColor: string;
+  vrBg: string;
+  vrSurface: string;
+}
+
+/** Runs the classic splash script against its own document, the way the browser would. */
+function runSplash(code: string, prepare: (dom: JSDOM) => void, url = 'https://voiceroom.test/app'): SplashPaint {
+  const dom = new JSDOM(
+    '<!doctype html><html><head><meta name="theme-color" content="#131416"></head><body></body></html>',
+    { url, runScripts: 'outside-only' }
+  );
+  prepare(dom);
+  dom.window.eval(code);
+  const root = dom.window.document.documentElement;
+  const meta = dom.window.document.querySelector('meta[name="theme-color"]');
+  return {
+    background: root.style.getPropertyValue('--splash-bg'),
+    surface: root.style.getPropertyValue('--splash-surface'),
+    themeColor: meta?.getAttribute('content') ?? '',
+    vrBg: root.style.getPropertyValue('--vr-bg'),
+    vrSurface: root.style.getPropertyValue('--vr-surface-3')
+  };
+}
+
+function saveSplashTheme(dom: JSDOM, id: string, name: string, seed: ThemeSeed, css = ''): void {
+  dom.window.localStorage.setItem(THEME_STORAGE_KEY, id);
+  dom.window.localStorage.setItem(THEMES_STORAGE_KEY, JSON.stringify([{ id, name, css, seed }]));
+}
+
+function assertSplash(paint: SplashPaint, seed: ThemeSeed): void {
+  const variables = themeVariables(seed);
+  const background = variables['--vr-bg'];
+  const surface = variables['--vr-surface-3'];
+  assert.equal(paint.background, background);
+  assert.equal(paint.surface, surface);
+  assert.equal(paint.themeColor, background);
+  assert.equal(paint.vrBg, '');
+  assert.equal(paint.vrSurface, '');
+}
 const widgetRoot = join(webRoot, '..', 'widget');
 const mediaPaths = [
   '/audio-gate.worklet.js',
@@ -41,6 +97,166 @@ test('the meta policy quotes keywords, not schemes, and leaves out what a meta t
 
 test('version.json has the shape SvelteKit writes, so open tabs of either build can read it', () => {
   assert.deepEqual(JSON.parse(versionFile('1793024058890')), { version: '1793024058890' });
+});
+
+const STYLE_PAGE = `<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="content-security-policy" content="style-src 'self'">
+  </head>
+  <body></body>
+</html>`;
+
+function styleBundle(originalFileNames: string[]) {
+  return {
+    'main.css': {
+      type: 'asset',
+      fileName: '_app/immutable/main-abc.css',
+      originalFileName: originalFileNames[0] ?? null,
+      originalFileNames
+    },
+    'route.css': {
+      type: 'asset',
+      fileName: '_app/immutable/route-def.css',
+      originalFileName: 'src/features/home/home.scss',
+      originalFileNames: ['src/features/home/home.scss']
+    }
+  };
+}
+
+test('the build announces the main stylesheet without blocking first paint', () => {
+  const plugins: readonly Plugin<unknown>[] = cspMetaPlugin({});
+  assert.equal(plugins[0]?.name, 'voiceroom-csp-meta');
+  const early = plugins[1];
+  assert.equal(early?.name, 'voiceroom-early-stylesheet');
+  assert.equal(early?.apply, 'build');
+  const hook = early?.transformIndexHtml;
+  assert.ok(hook && typeof hook !== 'function' && hook.order === 'post');
+  const splashPlugin = plugins[2];
+  assert.equal(splashPlugin?.name, 'voiceroom-startup-splash');
+  const splashHook = splashPlugin?.transformIndexHtml;
+  assert.ok(splashHook && typeof splashHook !== 'function' && splashHook.order === 'post');
+  const html = transformEarlyStylesheet(STYLE_PAGE, '/', styleBundle(['src/styles/main.scss']));
+  const tag = '<link rel="preload" as="style" crossorigin href="/_app/immutable/main-abc.css">';
+  assert.equal(html.includes(tag), true);
+  assert.equal(html.split(tag).length, 2);
+  assert.ok(html.indexOf('content-security-policy') < html.indexOf(tag));
+  assert.equal(html.includes('content="style-src \'self\'"'), true);
+  assert.equal(html.includes('rel="stylesheet"'), false);
+  assert.equal(html.includes('route-def.css'), false);
+  assert.equal(transformEarlyStylesheet(html, '/', styleBundle(['src/styles/main.scss'])), html);
+
+  const queried = transformEarlyStylesheet(STYLE_PAGE, '/', styleBundle(['E:/app/src/styles/main.scss?direct']));
+  assert.equal(queried.includes('href="/_app/immutable/main-abc.css"'), true);
+  const windows = transformEarlyStylesheet(STYLE_PAGE, '/', styleBundle(['src\\styles\\main.scss']));
+  assert.equal(windows.includes('href="/_app/immutable/main-abc.css"'), true);
+  const nested = transformEarlyStylesheet(STYLE_PAGE, '/voice/', styleBundle(['src/styles/main.scss']));
+  assert.equal(nested.includes('href="/voice/_app/immutable/main-abc.css"'), true);
+  assert.equal(transformEarlyStylesheet(STYLE_PAGE, './', styleBundle(['src/styles/main.scss'])), STYLE_PAGE);
+  assert.equal(transformEarlyStylesheet(STYLE_PAGE, '/', undefined), STYLE_PAGE);
+  assert.equal(transformEarlyStylesheet(STYLE_PAGE, '/', styleBundle(['src/features/other.scss'])), STYLE_PAGE);
+});
+
+test('the splash script address follows the page base and is inserted once, before the body', () => {
+  const file = '_app/immutable/startup-splash-abcdefgh.js';
+  assert.equal(startupSplashHref('/', file), `/${file}`);
+  assert.equal(startupSplashHref('/voice/', file), `/voice/${file}`);
+  assert.equal(startupSplashHref('/voice', file), `/voice/${file}`);
+  assert.equal(startupSplashHref('./', file), `./${file}`);
+  assert.equal(startupSplashHref('', file), `./${file}`);
+
+  const page = `<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="content-security-policy" content="script-src 'self' 'wasm-unsafe-eval'">
+  </head>
+  <body></body>
+</html>`;
+  const href = '/_app/immutable/startup-splash-$&.js';
+  const html = startupSplashHtml(page, href);
+  const tag = `<script src="${href}"></script>`;
+  assert.equal(html.includes(tag), true);
+  assert.equal(html.split(tag).length, 2);
+  const script = html.indexOf(tag);
+  assert.ok(html.indexOf('content-security-policy') < script);
+  assert.ok(script < html.indexOf('</head>'));
+  assert.ok(script < html.indexOf('<body'));
+  assert.equal(startupSplashHtml(html, href), html);
+  assert.equal(/<script\b[^>]*\b(?:async|defer|type)=/.test(html), false);
+});
+
+test('the built startup splash script paints the saved theme and nothing else', async () => {
+  const splash = await bundleStartupSplash(webRoot);
+  const gzip = gzipSync(Buffer.from(splash.code)).length;
+  assert.ok(gzip < 3072, `startup splash script gzips to ${gzip} bytes`);
+  assert.match(splash.fileName, /^_app\/immutable\/startup-splash-[A-Za-z0-9_-]+\.js$/);
+
+  const custom: ThemeSeed = {
+    accent: '#ff9e6d',
+    background: '#1d1222',
+    radius: 14,
+    overrides: { bg: '#221018', surface3: '#3a2438' }
+  };
+  assertSplash(
+    runSplash(splash.code, (dom) => saveSplashTheme(dom, 'custom-startup', 'Sunset', custom)),
+    custom
+  );
+
+  const corrupt = runSplash(splash.code, (dom) => {
+    dom.window.localStorage.setItem(THEMES_STORAGE_KEY, '{');
+    dom.window.localStorage.setItem(THEME_STORAGE_KEY, 'custom-startup');
+  });
+  assert.equal(corrupt.background, '');
+  assert.equal(corrupt.surface, '');
+  assert.equal(corrupt.themeColor, '#131416');
+  assert.equal(corrupt.vrBg, '');
+
+  const old = runSplash(splash.code, (dom) => {
+    dom.window.localStorage.setItem(THEMES_STORAGE_KEY, JSON.stringify({ themes: [] }));
+    dom.window.localStorage.setItem(THEME_STORAGE_KEY, 'nope');
+  });
+  assert.equal(old.background, '');
+
+  const safe = runSplash(
+    splash.code,
+    (dom) => saveSplashTheme(dom, 'custom-startup', 'Sunset', custom),
+    'https://voiceroom.test/app?safe=1'
+  );
+  assert.equal(safe.background, '');
+  assert.equal(safe.themeColor, '#131416');
+
+  const flagged = runSplash(splash.code, (dom) => {
+    dom.window.sessionStorage.setItem(SAFE_MODE_KEY, '1');
+    saveSplashTheme(dom, 'custom-startup', 'Sunset', custom);
+  });
+  assert.equal(flagged.background, '');
+
+  const denied = runSplash(splash.code, (dom) => {
+    saveSplashTheme(dom, 'custom-startup', 'Sunset', custom);
+    dom.window.Storage.prototype.getItem = () => {
+      throw new dom.window.DOMException('denied', 'SecurityError');
+    };
+  });
+  assert.equal(denied.background, '');
+  assert.equal(denied.vrBg, '');
+
+  const preset = runSplash(splash.code, (dom) => {
+    dom.window.localStorage.setItem(THEME_STORAGE_KEY, 'graphite-volt');
+  });
+  assert.equal(preset.background, '');
+
+  const ice: ThemeSeed = { accent: '#66d5f7', background: GRAPHITE_BACKGROUND, radius: 10, overrides: {} };
+  const untouched = runSplash(splash.code, (dom) => saveSplashTheme(dom, 'graphite-ice', 'Ночь', ice, 'body {}'));
+  assert.equal(untouched.background, '');
+  assert.equal(untouched.themeColor, '#131416');
+
+  const modified: ThemeSeed = { ...ice, background: '#1d1222' };
+  assertSplash(
+    runSplash(splash.code, (dom) => saveSplashTheme(dom, 'graphite-ice', 'Graphite Ice', modified)),
+    modified
+  );
 });
 
 test('generated RNNoise worklet is reproducible and changes the cache-busting voice asset version', () => {
@@ -81,12 +297,41 @@ function verifyDeployArtifacts(outDir: string) {
   const preload = html.search(/<link\s+rel="modulepreload"/);
   if (preload !== -1) assert.ok(meta < preload, 'the CSP meta must come before the modulepreload links');
   assert.match(html, /<script type="module" crossorigin src="\/_app\/immutable\/[^"]+\.js"><\/script>/);
+  const splashMatch = html.match(/<script src="(\/_app\/immutable\/startup-splash-[A-Za-z0-9_-]+\.js)"><\/script>/);
+  assert.ok(splashMatch, 'a classic startup splash script');
+  const splashHref = splashMatch?.[1];
+  assert.ok(splashHref);
+  const splashAt = html.indexOf(`<script src="${splashHref}"></script>`);
+  assert.ok(meta < splashAt, 'the CSP meta must come before the splash script');
+  assert.ok(splashAt < html.indexOf('</head>'), 'the splash script stays in the head');
+  assert.ok(splashAt < html.indexOf('<body'), 'the splash script comes before the body');
+  const builtSeed: ThemeSeed = {
+    accent: '#ff9e6d',
+    background: '#1d1222',
+    radius: 14,
+    overrides: { bg: '#221018', surface3: '#3a2438' }
+  };
+  assertSplash(
+    runSplash(readFileSync(join(outDir, '_app', 'immutable', basename(splashHref)), 'utf8'), (dom) =>
+      saveSplashTheme(dom, 'custom-startup', 'Sunset', builtSeed)
+    ),
+    builtSeed
+  );
+  assert.match(html, /var\(--splash-bg, oklch\(15\.5% 0\.005 260\)\)/);
+  assert.match(html, /var\(--splash-surface, oklch\(24% 0\.006 260\)\)/);
+  assert.ok(
+    readMetaPolicy(html)
+      .split(';')
+      .map((part) => part.trim())
+      .includes("script-src 'self' 'wasm-unsafe-eval'")
+  );
 
   const version: unknown = JSON.parse(readFileSync(join(outDir, '_app', 'version.json'), 'utf8'));
   assert.ok(typeof version === 'object' && version !== null && 'version' in version);
   assert.match(String(version.version), /^\d+$/);
 
   const immutable = readdirSync(join(outDir, '_app', 'immutable'));
+  assert.ok(immutable.includes(basename(splashHref)), splashHref);
   assert.ok(immutable.some((file) => file.endsWith('.js')));
   // The update check compares the file against the id compiled into the bundle.
   const bundle = immutable
@@ -94,6 +339,17 @@ function verifyDeployArtifacts(outDir: string) {
     .map((file) => readFileSync(join(outDir, '_app', 'immutable', file), 'utf8'))
     .join('\n');
   assert.ok(bundle.includes(String(version.version)), 'the bundle carries the build id of version.json');
+  const stylePreloads = [
+    ...html.matchAll(/<link rel="preload" as="style" crossorigin href="(\/_app\/immutable\/[^"]+\.css)">/g)
+  ];
+  assert.equal(stylePreloads.length, 1, 'the main stylesheet is announced once and is not a render-blocking link');
+  const styleHref = stylePreloads[0]?.[1];
+  assert.ok(styleHref);
+  assert.ok(meta < html.indexOf('rel="preload" as="style"'), 'the CSP meta must come before the stylesheet preload');
+  assert.ok(immutable.includes(basename(styleHref)), styleHref);
+  // The entry requests this exact file, so the preload and the stylesheet are one fetch.
+  assert.ok(bundle.includes(basename(styleHref)), styleHref);
+  assert.equal(html.includes(`rel="stylesheet" crossorigin href="${styleHref}"`), false);
 
   // Fonts are named by content, so the year-long cache of that directory holds for them.
   assert.ok(
@@ -198,7 +454,7 @@ test.skipIf(deployContractMode === 'checked')(
   () => verifyProductionBuild(widgetRoot, verifyWidgetArtifacts)
 );
 
-test('the dev server serves audio and story video at browser module and fetch URLs', { timeout: 60_000 }, async () => {
+test('the dev server serves audio and story video at browser module and fetch URLs', { timeout: 120_000 }, async () => {
   const server = await createServer({
     root: webRoot,
     logLevel: 'silent',
@@ -233,6 +489,25 @@ test('the dev server serves audio and story video at browser module and fetch UR
       const bytes = await buffer(response);
       assert.equal(bytes.toString('ascii', 4, 8), 'ftyp', video);
     }
+    const page = await server.transformIndexHtml('/', readFileSync(join(webRoot, 'index.html'), 'utf8'));
+    const devSplash = page.match(/<script src="(\/_app\/immutable\/startup-splash-[A-Za-z0-9_-]+\.js)"><\/script>/);
+    assert.ok(devSplash, 'dev serves the classic splash script from the head');
+    const devHref = devSplash?.[1];
+    assert.ok(devHref);
+    const devAt = page.indexOf(`<script src="${devHref}"></script>`);
+    assert.ok(page.indexOf('content-security-policy') < devAt);
+    assert.ok(devAt < page.indexOf('</head>'));
+    assert.ok(devAt < page.indexOf('<body'));
+    const splashResponse = await getAsset(devHref);
+    const splashBytes = await buffer(splashResponse);
+    assert.equal(splashResponse.statusCode, 200);
+    assert.equal(splashResponse.headers['content-type'], 'text/javascript; charset=utf-8');
+    assert.equal(splashResponse.headers['cache-control'], 'no-cache');
+    const devSeed: ThemeSeed = { accent: '#ff9e6d', background: '#1d1222', radius: 14, overrides: {} };
+    assertSplash(
+      runSplash(splashBytes.toString('utf8'), (dom) => saveSplashTheme(dom, 'custom-startup', 'Sunset', devSeed)),
+      devSeed
+    );
   } finally {
     await new Promise<void>((resolve, reject) => http.close((error) => (error ? reject(error) : resolve())));
     await server.close();

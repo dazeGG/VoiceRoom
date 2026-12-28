@@ -5,6 +5,8 @@ import { registerViaUi, uniqueLogin } from './helpers';
 async function chooseLanguage(page: Page, scope: Locator, name: string): Promise<void> {
   await scope.getByRole('combobox').click();
   await page.getByRole('option', { name, exact: true }).click();
+  // The closed list stays mounted while it leaves, so the next open must not see two options.
+  await expect(page.getByRole('listbox')).toHaveCount(0);
 }
 
 test.describe('French first launch and saved browser choice', () => {

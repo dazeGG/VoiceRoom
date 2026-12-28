@@ -23,6 +23,8 @@ const meta = {
           '- Pin the footer to the right, with the secondary button to the left of the primary.',
           '- By default, Escape and a backdrop click dismiss the modal and return focus to the trigger.',
           '- For a large window such as settings, use xl (940) or xxl (1080) with `trim="flush"` and a NavList on the left: the header gets even padding over a divider and the body drops its padding. On a phone, make the window fill the screen.',
+          '- `trim="spotlight"` with `tone="beta"` is the VoiceRoom R announcement: the title is only read, the cross floats and the body draws its own heading.',
+          '- `outsideClose: false` keeps a press beside the card from closing it. `closeHoldMs` with `closeDisabled` draws a ring running out around the cross.',
           '- Use `layout="media"` for an attachment viewer that must sit above other dialogs.',
           '- Use `layout="panel"` to place a modal at the bottom. Set `:modal="false"` to keep the panel inline in the page flow.'
         ].join('\n')
@@ -116,4 +118,16 @@ export const MediaOverDialog: Story = {
       </Dialog>
     `
   })
+};
+
+export const Announcement: Story = {
+  args: {
+    title: 'VoiceRoom R',
+    trim: 'spotlight',
+    tone: 'beta',
+    outsideClose: false,
+    closeDisabled: true,
+    closeHoldMs: 3000,
+    closeLabel: 'Закрыть, станет доступно через несколько секунд'
+  }
 };

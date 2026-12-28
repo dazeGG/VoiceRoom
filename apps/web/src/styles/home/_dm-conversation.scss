@@ -142,7 +142,8 @@
     padding: var(--space-8) var(--space-12);
   }
 
-  .dm-conversation__day {
+  .dm-conversation__day,
+  .outgoing-messages__run {
     gap: var(--space-8);
   }
 

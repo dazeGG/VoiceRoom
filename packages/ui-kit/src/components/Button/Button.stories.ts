@@ -19,6 +19,7 @@ const meta = {
           '- Use `outline` for a second path next to primary.',
           '- Use `dashed` for an optional preview, paired with `pill` for an avatar action.',
           '- Use `plain` for a tertiary action with no background.',
+          '- Use `beta` only for the main action of an invitation to VoiceRoom R, on its own surface.',
           '- Use `soft` for a positive action that is not the main one («Добавить в друзья» (Add as friend)).',
           '- Use `highlight` for a secondary action with accent text and icon, a tinted fill and an animated border.',
           '- Use `gradient` for a prominent action with a supporting note, such as the developer feedback shortcut.',
@@ -47,6 +48,7 @@ const meta = {
         'dashed',
         'plain',
         'soft',
+        'beta',
         'highlight',
         'gradient',
         'danger',
@@ -149,3 +151,4 @@ export const Value: Story = {
     template: '<Button v-bind="args" aria-label="Скорость 1,5×">1,5×</Button>'
   })
 };
+export const Beta: Story = { args: { variant: 'beta', size: 'xl', default: 'Скачать VoiceRoom R' } };

@@ -103,6 +103,21 @@ test('a screen share fits the budget at the quality asked for', async () => {
   });
 });
 
+test('the documented production budget starts a source 60 FPS stream in a normal room', async () => {
+  // Nine people in voice of 480 leave 539 of 550 Mbit/s; eight viewers at 20 take 160.
+  const { runtime } = budgetRuntime({ MEDIA_BUDGET_MBPS: 550, MEDIA_BUDGET_VOICE_PEERS: 480 });
+  const [first] = await seats(runtime, 'room-a', 9);
+
+  assert.equal(profileOf(ask(runtime, first, 'screen', 'source-60')), 'source-60');
+});
+
+test('a source 60 FPS stream is charged 20 Mbit/s a viewer and falls back to 720p', async () => {
+  const { runtime } = budgetRuntime({ MEDIA_BUDGET_MBPS: 159 });
+  const [first] = await seats(runtime, 'room-a', 9);
+
+  assert.equal(profileOf(ask(runtime, first, 'screen', 'source-60')), 'balanced-60');
+});
+
 test('a busy server offers the best 720p profile that still fits', async () => {
   const { runtime } = budgetRuntime({ MEDIA_BUDGET_MBPS: 120 });
   const [first, second] = await seats(runtime, 'room-a', 9);

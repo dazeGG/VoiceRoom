@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import OverlayExitContent from '../OverlayExitContent';
+import { finishPresenceLeave, motionTime, useExitSnapshot, useVisualExit } from '../overlay-motion';
 import { PopoverAnchor, PopoverContent, PopoverPortal, PopoverRoot } from 'reka-ui';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
 import { parsePlacement } from './popover-placement';
@@ -147,7 +149,16 @@ const contentState = computed<PopoverContentState>(() => ({
   close
 }));
 
-const closedAndKept = computed(() => props.keepContentMounted && !open.value);
+const leaving = useVisualExit(
+  () => open.value,
+  () => (props.keepContentMounted ? motionTime(panel.value, 'animation') : 0)
+);
+const closedAndKept = computed(() => props.keepContentMounted && !open.value && !leaving.value);
+// The panel keeps its look while it leaves, even if closing changed the caller's props.
+const appearance = useExitSnapshot(
+  () => open.value,
+  () => ({ ...props })
+);
 </script>
 
 <template>
@@ -186,26 +197,32 @@ const closedAndKept = computed(() => props.keepContentMounted && !open.value);
               ref="panel"
               :class="[
                 'ui-popover popover__panel',
-                panelClass,
+                appearance.panelClass,
                 {
                   'popover__panel--closed': closedAndKept,
-                  'popover__panel--floating': floating,
-                  'popover__panel--flush': inset === 'flush',
-                  'popover__panel--wide': width === 'wide'
+                  'popover__panel--leaving': !open,
+                  'popover__panel--floating': appearance.floating,
+                  'popover__panel--flush': appearance.inset === 'flush',
+                  'popover__panel--wide': appearance.width === 'wide'
                 }
               ]"
               data-vr-part="popover"
               :data-overlay-id="panelId"
               :role="role"
-              :aria-label="ariaLabel || title || undefined"
+              :aria-label="appearance.ariaLabel || appearance.title || undefined"
               :aria-labelledby="undefined"
-              :aria-hidden="closedAndKept ? true : undefined"
+              :aria-hidden="!open ? true : undefined"
+              :inert="!open"
               :hidden="closedAndKept"
               tabindex="-1"
+              @leave="finishPresenceLeave"
               @keydown="onPanelKeydown"
             >
-              <h2 v-if="title" class="ui-popover__title">{{ title }}</h2>
-              <slot name="content" v-bind="contentState" />
+              <!-- A kept panel that is closed and hidden stays live; only the exit is frozen. -->
+              <OverlayExitContent :open="open || closedAndKept">
+                <h2 v-if="title" class="ui-popover__title">{{ title }}</h2>
+                <slot name="content" v-bind="contentState" />
+              </OverlayExitContent>
             </div>
           </PopoverContent>
         </PopoverPortal>

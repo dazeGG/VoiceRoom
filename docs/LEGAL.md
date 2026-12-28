@@ -204,3 +204,17 @@ Operators handle requests by installation UUID using the procedure in
 [METRICS.md](METRICS.md#reporting-retention-and-erasure). Installation
 erasure removes all installation detail and milestones. A hash of the UUID
 and the erasure time prevent queued facts from restoring those records.
+
+## VoiceRoom R statistics privacy
+
+The policy's section «Статистика VoiceRoom R» states what R sends once a day
+when its checkbox is on. A report carries a random id that R replaces every
+calendar month, the hardware and Windows version, load, stream quality and
+failure counts. It carries no account, session, name or address, and the API
+reads and stores none; see [Product metrics history](METRICS.md). Reports are
+kept 90 days (`R_STATISTICS_KEEP_DAYS`), then only daily totals without ids, in
+which rare hardware is not named. There is no per-person erasure: nothing ties a
+report to a person. The data is separate from call quality data, which belongs
+to a stay in voice. The default state of the checkbox and the switch itself
+live in the VoiceRoom R client, outside this repository.
+
