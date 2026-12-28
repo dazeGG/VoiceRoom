@@ -36,7 +36,6 @@ import { createRoomChatService } from '../domains/messaging/room-chat.service.ts
 import { createNotificationSettingsService } from '../domains/notifications/notification-settings.service.ts';
 import { createDeviceTokenService } from '../domains/notifications/device-token.service.ts';
 import { createDesktopReleaseService } from '../domains/ops/desktop-release.service.ts';
-import { createRReleaseService } from '../domains/ops/r-release.service.ts';
 import { createRInvitationRepository } from '../domains/r-beta/r-invitation.repository.ts';
 import { createRInvitationService } from '../domains/r-beta/r-invitation.service.ts';
 import { createRStatisticsRepository } from '../domains/r-beta/r-statistics.repository.ts';
@@ -182,6 +181,7 @@ export function createDomainServices(deps: DomainServiceDeps) {
     maxAgeSeconds: config.SESSION_TTL_MS / 1000
   });
   const accountService = createAccountService({
+    rAccess: config.R_ACCESS,
     users: services.getUserStore,
     deletions: services.getAccountDeletionRepository,
     loginFailures: limits.loginFailures,
@@ -395,6 +395,8 @@ export function createDomainServices(deps: DomainServiceDeps) {
   });
 
   const support = createSupportService({
+    rAccess: config.R_ACCESS,
+    endSessionConnections: (input) => hub.accountLifecycle.endSessionConnections(input),
     pool: conversationPool,
     staff,
     sendAsOfficial: directMessages.sendAsOfficial,
@@ -513,21 +515,10 @@ export function createDomainServices(deps: DomainServiceDeps) {
     }
   });
 
-  const rRelease = createRReleaseService({
-    url: config.R_RELEASE_URL,
-    cacheMs: config.DESKTOP_RELEASE_CACHE_MS,
-    timeoutMs: config.DESKTOP_RELEASE_TIMEOUT_MS,
-    logger: {
-      get warn() {
-        const logger = deps.logger();
-        return logger.warn.bind(logger);
-      }
-    }
-  });
   const rInvitation = createRInvitationService({
-    settings: config.R_BETA,
-    release: rRelease,
-    usage: () => {
+    access: config.R_ACCESS,
+    invites: config.R_BETA_INVITES,
+    eligibility: () => {
       const pool = services.getPool();
       return pool && createRInvitationRepository(kyselyOn(pool));
     }

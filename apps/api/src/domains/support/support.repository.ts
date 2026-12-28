@@ -24,7 +24,7 @@ async function logAction(
   input: {
     staffId: string;
     userId: string;
-    action: 'support_reply' | 'support_note' | 'support_resolve';
+    action: 'support_reply' | 'support_note' | 'support_resolve' | 'r_tester_accept' | 'r_tester_remove';
     subjectId?: string;
   }
 ): Promise<void> {
@@ -37,6 +37,27 @@ async function logAction(
       details: JSON.stringify(input.subjectId ? { subjectId: input.subjectId } : {})
     })
     .execute();
+}
+
+export async function acceptRTester(db: Database, staffId: string, userId: string): Promise<boolean> {
+  const inserted = await db
+    .insertInto('r_testers')
+    .values({ user_id: userId, accepted_by: staffId })
+    .onConflict((conflict) => conflict.column('user_id').doNothing())
+    .returning('user_id')
+    .executeTakeFirst();
+  if (!inserted) return false;
+  await logAction(db, { staffId, userId, action: 'r_tester_accept' });
+  return true;
+}
+
+export async function removeRTester(db: Database, staffId: string, userId: string): Promise<void> {
+  const removed = await db
+    .deleteFrom('r_testers')
+    .where('user_id', '=', userId)
+    .returning('user_id')
+    .executeTakeFirst();
+  if (removed) await logAction(db, { staffId, userId, action: 'r_tester_remove' });
 }
 
 /** The person wrote: their thread is open again (AC-A6) and has something new for staff. */

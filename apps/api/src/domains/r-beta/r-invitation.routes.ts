@@ -15,6 +15,6 @@ export function registerRInvitationRoutes(
   // Without a session the caller is a guest.
   app.get('/api/r-beta', { schema: { response: { 200: RBetaInvitation, '5xx': Failure } } }, async (request) => {
     const user = (await ctx.resolveSession(request.raw))?.user;
-    return deps.invitation(user ? { id: user.id, login: user.login } : null);
+    return deps.invitation(user?.id ?? null);
   });
 }

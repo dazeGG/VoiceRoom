@@ -1,10 +1,11 @@
 // Sessions: issuing a session token, resolving it on each request (and
 // touching it at most hourly), listing and revoking an account's sessions.
 
+import { requireRTester, type RAccess } from '../r-beta/r-access.policy.ts';
 import { isOfficialAccount } from '@voiceroom/shared/official-account';
 import { DESKTOP_ACTIVATION_SESSION_MS } from '@voiceroom/shared/contracts/desktop-telemetry';
 import { dropEndedSessionPushes } from '../notifications/push-subscription.repository.ts';
-import { lockUser } from './user.repository.ts';
+import { lockUser, recordRUse } from './user.repository.ts';
 import { SessionIssuanceError, type CredentialProof } from './session-proof.ts';
 import { sql } from 'kysely';
 import type pg from 'pg';
@@ -13,7 +14,7 @@ import { kyselyOn, type DatabaseTransaction } from '../../platform/db/kysely.ts'
 import { epochMillis, toDate } from '../../platform/epoch-millis.ts';
 import { LOG_EVENTS } from '../../lib/log-events.ts';
 import { createLogger } from '../../lib/logger.ts';
-import { describeUserAgent, isDesktopAppUserAgent } from '@voiceroom/shared/account-security';
+import { clientKind, describeUserAgent, isDesktopAppUserAgent } from '@voiceroom/shared/account-security';
 import {
   DEFAULT_SESSION_TTL_MS,
   SESSION_TOUCH_INTERVAL_MS,
@@ -28,12 +29,32 @@ import {
   storedUser
 } from './user-records.ts';
 
+/** The caller holds the account lock, shared with session issuance. */
+export async function revokeRSessions(trx: DatabaseTransaction, userId: string): Promise<string[]> {
+  const sessions = await trx
+    .selectFrom('sessions')
+    .select(['id', 'user_agent'])
+    .where('user_id', '=', userId)
+    .execute();
+  const tokenHashes = sessions
+    .filter((session) => clientKind(session.user_agent) === 'desktop_rust')
+    .map((session) => session.id);
+  if (tokenHashes.length) {
+    await recordRUse(trx, userId);
+    await trx.deleteFrom('sessions').where('id', 'in', tokenHashes).execute();
+    await dropEndedSessionPushes(trx, userId);
+  }
+  return tokenHashes;
+}
+
 export function createSessionRepository({
   pool,
+  rAccess = 'open',
   sessionTtlMs = DEFAULT_SESSION_TTL_MS,
   logger = createLogger({ name: 'api' })
 }: {
   pool: pg.Pool;
+  rAccess?: RAccess;
   sessionTtlMs?: number | undefined;
   logger?: UserStoreLogger | undefined;
 }) {
@@ -66,6 +87,7 @@ export function createSessionRepository({
         throw new SessionIssuanceError({ status: 'blocked', blockedUntil: block.until, blockReason: block.reason });
       if (user.deletionRequestedAt !== null)
         throw new SessionIssuanceError({ status: 'deletion_pending', deletionRequestedAt: user.deletionRequestedAt });
+      await requireRTester(trx, userId, rAccess, userAgent);
       now ??= at;
       const expiresAt = now + sessionTtlMs;
       const tokenHash = hashSessionToken(token);
@@ -82,6 +104,7 @@ export function createSessionRepository({
         })
         .returning('public_id')
         .executeTakeFirstOrThrow();
+      if (clientKind(userAgent) === 'desktop_rust') await recordRUse(trx, userId);
       if (isDesktopAppUserAgent(userAgent)) {
         await trx
           .updateTable('users')
