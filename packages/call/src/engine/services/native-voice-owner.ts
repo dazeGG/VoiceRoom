@@ -240,12 +240,6 @@ export function syncNativeOwner(): void {
   syncNativePrivateCall();
 }
 
-export function applyNativeInputSettings(input: { microphoneDeviceId?: string; gateThresholdDb?: number }): void {
-  if (!hasNativeOwner()) return;
-  if (input.microphoneDeviceId !== undefined) state.microphoneDeviceId = input.microphoneDeviceId;
-  if (input.gateThresholdDb !== undefined) state.gateThresholdDb = input.gateThresholdDb;
-}
-
 export function getBrowserVideoRoom(): Room | null {
   return owner?.videoRoom ?? state.livekitRoom;
 }
