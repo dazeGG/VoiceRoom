@@ -74,8 +74,12 @@
     margin-bottom: var(--space-16);
   }
 
+  // Two classes: the paragraph reset above must not take its margin.
+  .r-promo__title {
+    margin-top: var(--space-12);
+  }
+
   &__title {
-    margin-top: var(--space-16);
     color: var(--vr-beta);
     font-size: 2.75rem;
     font-weight: 600;
@@ -83,7 +87,6 @@
     line-height: 1.1;
   }
 
-  // Two classes: the paragraph reset above must not take its margin.
   .r-promo__tagline {
     margin-top: var(--space-12);
     color: var(--vr-text);
