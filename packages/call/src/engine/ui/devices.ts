@@ -540,6 +540,17 @@ export async function switchMicrophone(options: SwitchMicrophoneOptions = {}): P
   return performMicrophoneSwitch(options);
 }
 
+/**
+ * The user picked a microphone outside the dock (the sound settings). Same path as
+ * the dock, in a call or out of one. Answers the device that is saved afterwards:
+ * a failed switch goes back to the previous one.
+ */
+export async function selectMicrophone(deviceId: string): Promise<string> {
+  useRoomDeviceUiStore().microphoneId = deviceId;
+  await switchMicrophone();
+  return state.microphoneDeviceId;
+}
+
 async function performMicrophoneSwitch(options: SwitchMicrophoneOptions): Promise<boolean> {
   if (state.joined && !state.localStream) {
     const attaching = attachMicrophone();

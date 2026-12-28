@@ -542,6 +542,8 @@ export function setLocalMicrophoneCapture(capture: MicrophoneCapture): void {
   state.localStream = capture.stream;
   state.localRawStream = capture.rawStream;
   state.micProcessor = capture.processor;
+  // The threshold may have moved while this capture was being built.
+  syncPushToTalkGate();
   useRoomDeviceUiStore().microphoneVolume = state.microphoneVolume;
   capture.barrier = false;
   setMicrophoneCaptureEnabled(capture, !state.muted && !state.outputMuted);
