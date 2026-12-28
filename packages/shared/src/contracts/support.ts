@@ -121,6 +121,7 @@ export type SupportNote = Static<typeof SupportNote>;
  * mark it read with POST …/read once they open it.
  */
 export const SupportThread = Ok({
+  rTester: Nullable(Type.Boolean()),
   person: SupportPerson,
   /** Answering is closed unless the person's account is active. */
   personState: SupportPersonState,
@@ -165,3 +166,7 @@ export type SupportNoted = Static<typeof SupportNoted>;
  */
 export const SupportResolved = Ok({ status: SupportStatus, resolvedAt: Nullable(Type.Number()) });
 export type SupportResolved = Static<typeof SupportResolved>;
+
+export const SupportRTesterBody = Type.Object({ accepted: Type.Boolean() });
+export const SupportRTesterUpdated = Ok({ rTester: Type.Boolean(), message: Nullable(SupportMessage) });
+export type SupportRTesterUpdated = Static<typeof SupportRTesterUpdated>;

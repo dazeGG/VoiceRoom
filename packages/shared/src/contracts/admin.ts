@@ -376,7 +376,9 @@ export const AdminActionKind = Type.Union([
   Type.Literal('staff_role'),
   Type.Literal('support_reply'),
   Type.Literal('support_note'),
-  Type.Literal('support_resolve')
+  Type.Literal('support_resolve'),
+  Type.Literal('r_tester_accept'),
+  Type.Literal('r_tester_remove')
 ]);
 export type AdminActionKind = Static<typeof AdminActionKind>;
 

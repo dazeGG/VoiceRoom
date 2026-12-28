@@ -1,3 +1,4 @@
+import { requireRTester, type RAccess } from '../r-beta/r-access.policy.ts';
 import crypto from 'node:crypto';
 import { sql } from 'kysely';
 import type pg from 'pg';
@@ -206,7 +207,15 @@ function restoredProfile(user: UserRow, now: number) {
 // stores: a request hides the account and keeps its profile aside for a restore
 // during the grace period; the finish hands its rooms over, removes its personal
 // data and anonymizes the row others' messages still point at.
-function createAccountDeletionRepository({ pool, now: clock = Date.now }: { pool: pg.Pool; now?: () => number }) {
+function createAccountDeletionRepository({
+  pool,
+  now: clock = Date.now,
+  rAccess = 'open'
+}: {
+  pool: pg.Pool;
+  now?: () => number;
+  rAccess?: RAccess;
+}) {
   const db = kyselyOn(pool);
 
   async function previewDeletion({
@@ -311,10 +320,12 @@ function createAccountDeletionRepository({ pool, now: clock = Date.now }: { pool
   async function restoreAccount({
     login,
     password,
+    userAgent,
     now = clock()
   }: {
     login: string;
     password: unknown;
+    userAgent?: string | undefined;
     now?: number;
   }): Promise<AccountRestore> {
     return db.transaction().execute(async (trx): Promise<AccountRestore> => {
@@ -327,6 +338,7 @@ function createAccountDeletionRepository({ pool, now: clock = Date.now }: { pool
       if (user.blocked_at && (blockedUntil === null || blockedUntil > now))
         return { status: 'blocked', userId: null, blockedUntil, blockReason: user.block_reason || '' };
 
+      await requireRTester(trx, user.id, rAccess, userAgent);
       await trx.updateTable('users').set(restoredProfile(user, now)).where('id', '=', user.id).execute();
       return { status: 'restored', userId: user.id, passwordHash: user.password_hash };
     });

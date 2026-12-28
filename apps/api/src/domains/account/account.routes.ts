@@ -149,6 +149,7 @@ export function registerAccountRoutes(root: FastifyInstance, ctx: ApiContext, de
       const { body } = request;
       const password = text(body.password);
       const result = await account.register({
+        userAgent: request.headers['user-agent'],
         login: normalizeLogin(body.login),
         displayName: cleanDisplayName(body.displayName),
         password,
@@ -232,6 +233,7 @@ export function registerAccountRoutes(root: FastifyInstance, ctx: ApiContext, de
       // Keyed on the login too, so spreading guesses across addresses does not help.
       if (login && !withinLimit(reply, `recover-login:${login}`)) return reply;
       const result = await account.recover({
+        userAgent: request.headers['user-agent'],
         login,
         code: request.body.code,
         newPassword: text(request.body.newPassword),
@@ -255,7 +257,12 @@ export function registerAccountRoutes(root: FastifyInstance, ctx: ApiContext, de
       if (!account.deletionAvailable()) return reply.code(503).send(DELETION_UNAVAILABLE);
       if (!withinLimit(reply, `restore:${ctx.clientIp(request.raw)}`)) return reply;
       const result = await account.restore(
-        { login: normalizeLogin(request.body.login), password: text(request.body.password), device: device(request) },
+        {
+          login: normalizeLogin(request.body.login),
+          password: text(request.body.password),
+          userAgent: request.headers['user-agent'],
+          device: device(request)
+        },
         request.log
       );
       if (result.status === 'expired')

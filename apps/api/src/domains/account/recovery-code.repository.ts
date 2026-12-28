@@ -1,6 +1,7 @@
 // Recovery codes: one-time codes that reset a forgotten password. Any password
 // change, a recovery included, cancels the whole set (replacePassword).
 
+import { requireRTester, type RAccess } from '../r-beta/r-access.policy.ts';
 import { sql } from 'kysely';
 import type pg from 'pg';
 import { kyselyOn } from '../../platform/db/kysely.ts';
@@ -10,7 +11,7 @@ import { RECOVERY_CODE_COUNT, normalizeRecoveryCode } from '@voiceroom/shared/ac
 import { createRecoveryCode, hashRecoveryCode, mapUser } from './user-records.ts';
 import { lockUser, replacePassword } from './user.repository.ts';
 
-export function createRecoveryCodeRepository({ pool }: { pool: pg.Pool }) {
+export function createRecoveryCodeRepository({ pool, rAccess = 'open' }: { pool: pg.Pool; rAccess?: RAccess }) {
   const db = kyselyOn(pool);
 
   // Generating a set proves the password again, like a password change, so a
@@ -63,11 +64,13 @@ export function createRecoveryCodeRepository({ pool }: { pool: pg.Pool }) {
     login,
     code,
     newPassword,
+    userAgent,
     now = Date.now()
   }: {
     login: string;
     code: unknown;
     newPassword: string;
+    userAgent?: string | undefined;
     now?: number;
   }) {
     const normalizedCode = normalizeRecoveryCode(code);
@@ -88,6 +91,7 @@ export function createRecoveryCodeRepository({ pool }: { pool: pg.Pool }) {
         .execute();
       if (spent.length !== 1) return { status: 'invalid' as const, user: null, remaining: 0 };
 
+      await requireRTester(trx, user.id, rAccess, userAgent);
       await replacePassword(trx, { userId: user.id, newPassword, now });
       const recoveredUser = mapUser(await lockUser(trx, 'id', user.id));
       if (!recoveredUser) throw new Error('Recovered account disappeared');

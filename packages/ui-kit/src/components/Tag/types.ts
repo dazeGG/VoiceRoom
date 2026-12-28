@@ -1,6 +1,7 @@
 export interface TagProps {
   size?: 'sm' | 'md';
-  variant?: 'default' | 'reaction';
+  /** `beta`: a static label of VoiceRoom R. */
+  variant?: 'default' | 'reaction' | 'beta';
   emoji?: string;
   count?: number;
   label?: string;

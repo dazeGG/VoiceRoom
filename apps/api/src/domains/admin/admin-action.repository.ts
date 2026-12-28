@@ -18,7 +18,9 @@ const ACTIONS = new Set<string>([
   'staff_role',
   'support_reply',
   'support_note',
-  'support_resolve'
+  'support_resolve',
+  'r_tester_accept',
+  'r_tester_remove'
 ] satisfies AdminActionKind[]);
 const isAction = (value: string): value is AdminActionKind => ACTIONS.has(value);
 

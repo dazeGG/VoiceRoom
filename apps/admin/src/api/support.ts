@@ -6,6 +6,7 @@ import {
   SupportRead,
   SupportReplied,
   SupportResolved,
+  SupportRTesterUpdated,
   SupportThread,
   SupportThreadList,
   SupportUnread,
@@ -42,3 +43,11 @@ export const noteSupport = async (userId: string, text: string) =>
 
 export const resolveSupport = (userId: string) =>
   api.post(`${thread(userId)}/resolve`, SupportResolved, {}, 'Не удалось отметить решённым');
+
+export const setSupportRTester = (userId: string, accepted: boolean) =>
+  api.post(
+    `${thread(userId)}/r-tester`,
+    SupportRTesterUpdated,
+    { accepted },
+    accepted ? 'Не удалось принять в тест' : 'Не удалось убрать из теста'
+  );

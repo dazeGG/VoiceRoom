@@ -67,15 +67,6 @@
     min-height: var(--size-44);
   }
 
-  &__icon {
-    display: inline-flex;
-
-    svg {
-      width: var(--icon-16);
-      height: var(--icon-16);
-    }
-  }
-
   &__count {
     color: var(--vr-text-muted);
     font: 500 0.75rem/1 var(--font-mono);

@@ -1,39 +1,37 @@
-// What the invitation remembers: refusals in localStorage, and the invitation a
-// leave left for the next page in sessionStorage. Storage may be off or hold
-// anything; neither may bring back an invitation that was refused on this page.
+// What the invitation remembers: refusals and the accounts that applied in
+// localStorage, and the invitation a leave left for the next page in
+// sessionStorage. Storage may be off or hold anything; neither may bring back an
+// invitation that was refused or answered on this page.
 
 import { Type } from 'typebox';
 import { Value } from 'typebox/value';
-import { NEW_HISTORY, type History, type InvitationKind } from './r-beta';
+import { LINK_TTL_MS, NEW_HISTORY, type History } from './r-beta';
 
 const HISTORY_KEY = 'voice-room:r-beta';
+const APPLIED_KEY = 'voice-room:r-beta:applied';
 const PENDING_KEY = 'voice-room:r-beta:pending';
+const LINK_KEY = 'voice-room:r-beta:link';
 /** People play on after a stream: an invitation waits for them this long, then it is dropped. */
 export const PENDING_TTL_MS = 2 * 60 * 60_000;
 
 const StoredHistory = Type.Object({
   refusals: Type.Integer({ minimum: 0 }),
   silentUntil: Type.Number(),
-  downloaded: Type.Boolean(),
   shown: Type.Boolean()
 });
 
-const Pending = Type.Object({
-  kind: Type.Union([Type.Literal('stream'), Type.Literal('web'), Type.Literal('voice')]),
-  durationMs: Type.Number({ minimum: 0 }),
-  shareMs: Type.Number({ minimum: 0 }),
-  at: Type.Number()
-});
+const Applied = Type.Array(Type.String());
+
+const Pending = Type.Object({ at: Type.Number() });
 
 export interface PendingInvitation {
-  kind: InvitationKind;
-  durationMs: number;
-  shareMs: number;
   at: number;
 }
 
 // Holds the answer for as long as the page is open when it cannot be written down.
 let inMemory: History | null = null;
+const appliedHere = new Set<string>();
+let linkHere: number | null = null;
 
 export function readHistory(): History {
   let raw: string | null;
@@ -59,6 +57,50 @@ export function writeHistory(history: History): void {
   } catch {
     inMemory = history;
   }
+}
+
+function readApplied(): string[] {
+  try {
+    const raw = localStorage.getItem(APPLIED_KEY);
+    const value: unknown = raw ? JSON.parse(raw) : null;
+    return Value.Check(Applied, value) ? value : [];
+  } catch {
+    return [];
+  }
+}
+
+export function hasApplied(userId: string): boolean {
+  return appliedHere.has(userId) || readApplied().includes(userId);
+}
+
+export function rememberApplied(userId: string): void {
+  try {
+    localStorage.setItem(APPLIED_KEY, JSON.stringify([...new Set([...readApplied(), userId])]));
+  } catch {
+    appliedHere.add(userId);
+  }
+}
+
+/** When a link into the test was followed; null once it is handled. */
+export function writeLink(at: number | null): void {
+  linkHere = null;
+  try {
+    if (at === null) localStorage.removeItem(LINK_KEY);
+    else localStorage.setItem(LINK_KEY, String(at));
+  } catch {
+    linkHere = at;
+  }
+}
+
+export function readLink(now: number): boolean {
+  let at = linkHere;
+  try {
+    const raw = localStorage.getItem(LINK_KEY);
+    if (raw !== null) at = Number(raw);
+  } catch {
+    // Without storage the link lasts as long as the page.
+  }
+  return at !== null && now - at <= LINK_TTL_MS;
 }
 
 export function writePending(pending: PendingInvitation | null): void {

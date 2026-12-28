@@ -41,3 +41,11 @@ test('a disabled switch does not toggle', async () => {
   await userEvent.click(screen.getByRole('switch', { name: 'Звук' }));
   expect(onUpdate).not.toHaveBeenCalled();
 });
+
+test('the beta tone keeps the switch behaviour', async () => {
+  const view = render(Switch, { props: { modelValue: true, tone: 'beta', ariaLabel: 'Компьютер' } });
+  const toggle = screen.getByRole('switch', { name: 'Компьютер', checked: true });
+  expect(toggle.classList.contains('ui-switch--beta')).toBe(true);
+  await userEvent.click(toggle);
+  expect(view.emitted('update:modelValue')).toEqual([[false]]);
+});

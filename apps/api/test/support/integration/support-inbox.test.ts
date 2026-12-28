@@ -15,23 +15,26 @@ import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { Pool } from 'pg';
 import { Type } from 'typebox';
-import { SignedIn } from '@voiceroom/shared/contracts/account';
+import { Me, SignedIn } from '@voiceroom/shared/contracts/account';
+import { RBetaInvitation } from '@voiceroom/shared/contracts/r-beta';
 import { AccountDetail } from '@voiceroom/shared/contracts/admin';
 import {
   SupportNoted,
   SupportRead,
   SupportReplied,
   SupportResolved,
+  SupportRTesterUpdated,
   SupportThread,
   SupportThreadList,
   SupportUnread
 } from '@voiceroom/shared/contracts/support';
+import { SESSION_ENDED_CLOSE_CODE } from '@voiceroom/shared/realtime';
 import { OFFICIAL_ACCOUNT_ID } from '@voiceroom/shared/official-account';
 import { hashPassword } from '../../../src/lib/password.ts';
 import { cookieFrom, request, startApiServer } from '../../fakes/server-process.ts';
 import { checked } from '../../helpers/checked.ts';
 import { staffCookie } from '../../staff-session.ts';
-import { openWs, waitForWsType } from '../../ws-harness.ts';
+import { openWs, waitForClose, waitForWsType } from '../../ws-harness.ts';
 
 const ROOT_ID = '00000000-0000-4000-8000-0000000000ad';
 const SECOND_ID = '00000000-0000-4000-8000-0000000000ae';
@@ -508,3 +511,111 @@ async function waitForPushes(file: string) {
   }
   return [];
 }
+
+test('two staff can accept once, and removal ends only R sessions and sockets', async (t) => {
+  const lab = await setup(t, { R_ACCESS: 'testers', R_BETA_INVITES: 'on' });
+  const [root, second, alice] = await Promise.all([
+    lab.staff(ROOT_ID, 'root', 'Root'),
+    lab.staff(SECOND_ID, 'second', 'Second'),
+    lab.account('alice')
+  ]);
+  assert.equal((await lab.write(alice, 'Хочу в тест')).status, 201);
+  const thread = `threads/${alice.id}`;
+  const change = `${thread}/r-tester`;
+  assert.equal(checked(SupportThread, (await lab.support(root, thread)).body).rTester, false);
+  assert.equal((await lab.support(alice.cookie, change, { accepted: true })).status, 403);
+  const responses = await Promise.all([
+    lab.support(root, change, { accepted: true }),
+    lab.support(second, change, { accepted: true })
+  ]);
+  const messages = responses.flatMap(({ status, body }) => {
+    assert.equal(status, 200);
+    const result = checked(SupportRTesterUpdated, body);
+    assert.equal(result.rTester, true);
+    return result.message ? [result.message] : [];
+  });
+  assert.equal(messages.length, 1);
+  assert.match(messages[0]?.body ?? '', /https:\/\/dl\.voiceroom\.ru\/windows\/VoiceRoom-R-setup\.exe/);
+  const shown = checked(SupportThread, (await lab.support(root, thread)).body);
+  assert.equal(shown.rTester, true);
+  assert.equal(shown.messages.filter((message) => !message.fromPerson).length, 1);
+
+  const headers = { 'user-agent': 'VoiceRoomRust/0.10.1' };
+  const login = () =>
+    request(lab.socketPath, {
+      method: 'POST',
+      pathname: '/api/auth/login',
+      headers,
+      body: { login: 'alice', password: 'password123' }
+    });
+  const native = await login();
+  assert.equal(native.status, 200);
+  const nativeCookie = cookieFrom(native.setCookie);
+  const nativeSocket = openWs(lab.socketPath, { cookie: nativeCookie, headers });
+  const browserSocket = openWs(lab.socketPath, { cookie: alice.cookie });
+  t.after(() => {
+    nativeSocket.ws.close();
+    browserSocket.ws.close();
+  });
+  await Promise.all([nativeSocket.ready, browserSocket.ready]);
+
+  const closed = waitForClose(nativeSocket.ws);
+  const removed = await lab.support(root, change, { accepted: false });
+  assert.deepEqual(removed.body, { ok: true, rTester: false, message: null });
+  assert.equal(await closed, SESSION_ENDED_CLOSE_CODE);
+  assert.equal(browserSocket.ws.readyState, browserSocket.ws.OPEN);
+  const invitation = await request(lab.socketPath, { pathname: '/api/r-beta', cookie: alice.cookie }, RBetaInvitation);
+  assert.equal(invitation.body.apply, false);
+  assert.equal((await request(lab.socketPath, { pathname: '/api/auth/me', cookie: alice.cookie })).status, 200);
+  assert.equal(
+    (await request(lab.socketPath, { pathname: '/api/auth/me', cookie: nativeCookie, headers }, Me)).body.user,
+    null
+  );
+  const refused = await login();
+  assert.equal(refused.status, 403);
+  assert.equal(refused.body.code, 'r_test_closed');
+  assert.deepEqual(refused.setCookie, []);
+  assert.deepEqual(
+    (
+      await lab.pool.query<{ action: string }>(
+        "SELECT action FROM admin_actions WHERE action LIKE 'r_tester_%' ORDER BY created_at"
+      )
+    ).rows,
+    [{ action: 'r_tester_accept' }, { action: 'r_tester_remove' }]
+  );
+});
+
+test('failed acceptance rolls back access and can be retried, and unavailable accounts cannot be admitted', async (t) => {
+  const lab = await setup(t, { R_ACCESS: 'testers' });
+  const root = await lab.staff(ROOT_ID, 'root', 'Root');
+  const alice = await lab.account('alice');
+  assert.equal((await lab.write(alice, 'Хочу в тест')).status, 201);
+  const thread = `threads/${alice.id}`;
+  const accept = () => lab.support(root, `${thread}/r-tester`, { accepted: true });
+  const read = async () => checked(SupportThread, (await lab.support(root, thread)).body);
+  await lab.pool.query('ALTER TABLE support_replies ADD CONSTRAINT test_reply_failure CHECK (false)');
+  assert.equal((await accept()).status, 500);
+  assert.equal((await read()).rTester, false);
+  assert.equal((await read()).messages.length, 1);
+  await lab.pool.query('ALTER TABLE support_replies DROP CONSTRAINT test_reply_failure');
+  await lab.pool.query('UPDATE users SET blocked_at = now() WHERE id = $1', [alice.id]);
+  assert.equal((await accept()).status, 403);
+  assert.equal((await read()).rTester, false);
+  await lab.pool.query('UPDATE users SET blocked_at = NULL, deletion_requested_at = now() WHERE id = $1', [alice.id]);
+  assert.equal((await accept()).status, 403);
+  assert.equal((await read()).rTester, false);
+  await lab.pool.query('UPDATE users SET deletion_requested_at = NULL WHERE id = $1', [alice.id]);
+  assert.equal((await accept()).status, 200);
+  assert.equal((await read()).rTester, true);
+  assert.equal((await read()).messages.length, 2);
+});
+
+test('self-hosting hides tester status and disables the staff action', async (t) => {
+  const lab = await setup(t);
+  const root = await lab.staff(ROOT_ID, 'root', 'Root');
+  const alice = await lab.account('alice');
+  assert.equal((await lab.write(alice, 'Помогите')).status, 201);
+  const thread = `threads/${alice.id}`;
+  assert.equal(checked(SupportThread, (await lab.support(root, thread)).body).rTester, null);
+  assert.equal((await lab.support(root, `${thread}/r-tester`, { accepted: true })).status, 403);
+});

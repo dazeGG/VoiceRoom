@@ -1015,6 +1015,12 @@ export interface RStatisticsReports {
   report: Json;
 }
 
+export interface RTesters {
+  accepted_at: Generated<Timestamp>;
+  accepted_by: string | null;
+  user_id: string;
+}
+
 export interface Sessions {
   created_at: Generated<Timestamp>;
   desktop_activation_claimed: Generated<boolean>;
@@ -1360,6 +1366,7 @@ export interface DB {
   push_subscriptions: PushSubscriptions;
   r_statistics_days: RStatisticsDays;
   r_statistics_reports: RStatisticsReports;
+  r_testers: RTesters;
   reserved_logins: ReservedLogins;
   retention_weeks: RetentionWeeks;
   ring_delivery_outbox: RingDeliveryOutbox;

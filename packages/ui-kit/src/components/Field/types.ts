@@ -3,7 +3,8 @@ export interface FieldProps {
   label: string;
   visuallyHiddenLabel?: boolean;
   visuallyHiddenHint?: boolean;
-  optional?: boolean | undefined;
+  /** Says beside the label that the field may be skipped; a string gives other words for it. */
+  optional?: boolean | string | undefined;
   hint?: string | undefined;
   error?: string | undefined;
 }
