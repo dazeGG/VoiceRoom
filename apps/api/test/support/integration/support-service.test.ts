@@ -73,6 +73,8 @@ async function setup(t: TestContext, { media = true }: { media?: boolean } = {})
     return { status: 'sent', message };
   };
   const support = createSupportService({
+    rAccess: 'open',
+    async endSessionConnections() {},
     pool: () => pool,
     staff: { can: async (userId, permission) => userId === STAFF && permission === 'support.reply' },
     sendAsOfficial,

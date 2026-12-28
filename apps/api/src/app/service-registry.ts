@@ -94,6 +94,7 @@ type Room = LiveRoom;
 export type ServiceRegistryConfig = {
   ROOM_IDLE_TTL_MS: number;
   SESSION_TTL_MS: number;
+  R_ACCESS?: 'open' | 'testers';
   GEOIP_DB_PATH: string;
   SITE_ANALYTICS?: ApiConfig['SITE_ANALYTICS'];
   LIVEKIT_GATE_SECRET: string;
@@ -264,7 +265,9 @@ export function createServiceRegistry(config: ServiceRegistryConfig, deps: Servi
       bans: () => activeBans.require()
     })
   );
-  const userStore = cached(() => createUserStore({ pool: requirePool(), sessionTtlMs: SESSION_TTL_MS }));
+  const userStore = cached(() =>
+    createUserStore({ pool: requirePool(), sessionTtlMs: SESSION_TTL_MS, rAccess: config.R_ACCESS })
+  );
   const friendStore = cached(() => createFriendStore({ pool: requirePool() }));
   const contactLimits = { daily: config.DM_NEW_CHAT_DAILY_LIMIT, unanswered: config.DM_UNANSWERED_LIMIT };
   const contact = createContactService(() => kyselyOn(requirePool()), contactLimits);
@@ -343,7 +346,9 @@ export function createServiceRegistry(config: ServiceRegistryConfig, deps: Servi
     })
   );
 
-  const accountDeletions = pooled((pool) => createAccountDeletionRepository({ pool }));
+  const accountDeletions = pooled((pool) =>
+    createAccountDeletionRepository({ pool, rAccess: config.R_ACCESS ?? 'open' })
+  );
   const nativeVoice = pooled((pool) => createNativeVoiceRepository(kyselyOn(pool)));
   const privateCallOwner = pooled((pool) => createPrivateCallOwnerRepository(kyselyOn(pool)));
   const privateCallMedia = pooled((pool) => createPrivateCallMediaRepository(kyselyOn(pool)));

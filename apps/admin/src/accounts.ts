@@ -88,6 +88,10 @@ export function describeAction(entry: AdminActionEntry): string {
       return describeBadge(entry.badge);
     case 'staff_role':
       return entry.role ? `Выдана роль: ${STAFF_ROLE_LABELS[entry.role]}` : 'Роль снята';
+    case 'r_tester_accept':
+      return 'Принятие в тест R';
+    case 'r_tester_remove':
+      return 'Удаление из теста R';
     case 'support_reply':
       return 'Ответ в поддержке от имени VoiceRoom';
     case 'support_note':

@@ -2,7 +2,7 @@ import { fireEvent, screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { nextTick } from 'vue';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import type { RBetaInvitation } from '@voiceroom/shared/contracts/r-beta';
+import type { RBetaInvitation } from '../../src/api/r-beta.ts';
 import { state } from '@voiceroom/call/engine/core/room-runtime.store';
 import { useCallActivityStore } from '@/shared/call-activity.store';
 import { useToastsStore } from '@/features/home/model/toasts.store';

@@ -52,6 +52,8 @@ const LOG_TONES: Record<AdminActionEntry['action'], Tone> = {
   badge: 'accent',
   staff_role: 'info',
   support_reply: 'accent',
+  r_tester_accept: 'success',
+  r_tester_remove: 'danger',
   support_note: 'info',
   support_resolve: 'success'
 };

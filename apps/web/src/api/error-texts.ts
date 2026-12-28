@@ -581,6 +581,7 @@ export const ERROR_TEXTS: Record<ErrorCode, string> = {
   get support_thread_not_found() {
     return t('Обращение не найдено');
   },
+  r_test_closed: 'Закрытый тест VoiceRoom R',
   get support_conversation_deleted() {
     return t('Человек удалил переписку');
   },

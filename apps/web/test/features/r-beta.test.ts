@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import type { RBetaInvitation } from '@voiceroom/shared/contracts/r-beta';
+import type { RBetaInvitation } from '../../src/api/r-beta.ts';
 import {
   compare,
   downloadUrl,

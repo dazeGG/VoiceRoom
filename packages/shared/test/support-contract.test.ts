@@ -4,7 +4,14 @@ import { Value } from 'typebox/value';
 import { AdminActionKind } from '../src/contracts/admin.ts';
 import { isErrorCode } from '../src/contracts/errors.ts';
 import { ROLE_PERMISSIONS, roleAllows } from '../src/contracts/staff.ts';
-import { SupportRead, SupportTextBody, SupportThread, SupportThreadsQuery } from '../src/contracts/support.ts';
+import {
+  SupportRead,
+  SupportRTesterBody,
+  SupportRTesterUpdated,
+  SupportTextBody,
+  SupportThread,
+  SupportThreadsQuery
+} from '../src/contracts/support.ts';
 import { OFFICIAL_ACCOUNT_ID, isOfficialAccount } from '../src/official-account.ts';
 
 test('only a superadmin answers in the support inbox', () => {
@@ -30,10 +37,11 @@ test('support bodies, queries, error codes and log entries', () => {
     'official_account',
     'support_thread_not_found',
     'support_conversation_deleted',
-    'support_thread_changed'
+    'support_thread_changed',
+    'r_test_closed'
   ])
     assert.equal(isErrorCode(code), true, code);
-  for (const action of ['support_reply', 'support_note', 'support_resolve'])
+  for (const action of ['support_reply', 'support_note', 'support_resolve', 'r_tester_accept', 'r_tester_remove'])
     assert.equal(Value.Check(AdminActionKind, action), true, action);
   const thread = {
     ok: true,
@@ -55,10 +63,14 @@ test('support bodies, queries, error codes and log entries', () => {
     status: 'open',
     resolvedAt: null,
     conversationDeleted: false,
+    rTester: null,
     messages: [{ id: 'm', fromPerson: false, body: 'Ответ', createdAt: 1, attachments: [], staffName: 'Root' }],
     notes: []
   };
   assert.equal(Value.Check(SupportThread, thread), true);
   assert.equal(Value.Check(SupportThread, { ...thread, personState: 'banned' }), false);
+  assert.equal(Value.Check(SupportRTesterBody, { accepted: false }), true);
+  assert.equal(Value.Check(SupportRTesterBody, { accepted: 'false' }), false);
+  assert.equal(Value.Check(SupportRTesterUpdated, { ok: true, rTester: true, message: null }), true);
   assert.equal(Value.Check(SupportRead, { ok: true, openUnread: 2 }), true);
 });

@@ -10,6 +10,8 @@ import {
   SupportRead,
   SupportReplied,
   SupportResolved,
+  SupportRTesterBody,
+  SupportRTesterUpdated,
   SupportTextBody,
   SupportThread,
   SupportThreadList,
@@ -126,6 +128,32 @@ export function registerSupportRoutes(root: FastifyInstance, _ctx: ApiContext, d
             });
         case 'sent':
           return { ok: true as const, message: result.message };
+      }
+    }
+  );
+
+  app.post(
+    '/api/admin/support/threads/:userId/r-tester',
+    { schema: { params: SupportUserParams, body: SupportRTesterBody, response: answers(SupportRTesterUpdated) } },
+    async (request, reply) => {
+      const staffId = await deps.staffUserId(request, reply);
+      if (!staffId) return reply;
+      const result = await support.setRTester(staffId, request.params.userId, request.body.accepted);
+      switch (result.status) {
+        case 'forbidden':
+          return reply.code(403).send(SUPPORT_REQUIRED);
+        case 'not_found':
+          return reply.code(404).send(THREAD_NOT_FOUND);
+        case 'rate_limited':
+          return reply
+            .code(429)
+            .header('Retry-After', String(result.retryAfterSeconds))
+            .send(failure('Too many answers, try again later', { code: 'message_rate_limited' }));
+        case 'empty':
+        case 'official_missing':
+          return reply.code(503).send(OFFICIAL_MISSING);
+        case 'updated':
+          return { ok: true as const, rTester: result.rTester, message: result.message };
       }
     }
   );

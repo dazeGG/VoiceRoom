@@ -1,7 +1,7 @@
 // Who is invited to VoiceRoom R, when, and what may be said to them. Everything
 // here is a pure decision; the store feeds it and the windows draw it.
 
-import type { RBetaInvitation } from '@voiceroom/shared/contracts/r-beta';
+import type { RBetaInvitation } from '../../api/r-beta.ts';
 import { DOWNLOADS_ORIGIN } from '@/platform/desktop-builds';
 
 const MINUTE_MS = 60_000;
