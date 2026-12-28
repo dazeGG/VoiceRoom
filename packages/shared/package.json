@@ -38,6 +38,7 @@
     "./client-version": "./src/client-version.ts",
     "./contracts/widget": "./src/contracts/widget.ts",
     "./contracts/http": "./src/contracts/http.ts",
+    "./contracts/r-beta": "./src/contracts/r-beta.ts",
     "./contracts/users": "./src/contracts/users.ts",
     "./contracts/social": "./src/contracts/social.ts",
     "./contracts/privacy": "./src/contracts/privacy.ts",

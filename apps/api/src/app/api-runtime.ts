@@ -320,6 +320,7 @@ export function createApiRuntime({
         callFeedback: services.getCallFeedbackRepository,
         staffSessions: services.getStaffRepository,
         roomBans: () => services.getActiveBanService()?.repository ?? null,
+        rStatistics: domain.rStatistics,
         retention: { intervalMs: config.RETENTION_PURGE_INTERVAL_MS, keepDeletedMs: config.RETENTION_KEEP_DELETED_MS }
       })
     });

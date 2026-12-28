@@ -6,6 +6,7 @@ import type { Logger } from 'pino';
 import type { DesktopRelease as DesktopReleaseAnswer } from '@voiceroom/shared/contracts/ops';
 import { isRecord, textOf } from '@voiceroom/shared/guards';
 import { LOG_EVENTS } from '../../lib/log-events.ts';
+import { createReleaseCache } from './release-cache.service.ts';
 
 export type DesktopRelease = Omit<DesktopReleaseAnswer, 'ok'>;
 
@@ -48,9 +49,6 @@ export function normalizeRelease(json: unknown, listUrl: string): DesktopRelease
 
 export function createDesktopReleaseService(options: DesktopReleaseServiceOptions) {
   const fetchImpl = options.fetch ?? fetch;
-  const now = options.now ?? Date.now;
-  let cache: { at: number; release: DesktopRelease | null } = { at: 0, release: null };
-  let inFlight: Promise<DesktopRelease> | null = null;
 
   async function fetchLatest(): Promise<DesktopRelease> {
     const response = await fetchImpl(options.url, {
@@ -62,27 +60,21 @@ export function createDesktopReleaseService(options: DesktopReleaseServiceOption
     return normalizeRelease(json, options.url);
   }
 
+  const cached = createReleaseCache({
+    load: fetchLatest,
+    cacheMs: options.cacheMs,
+    ...(options.now && { now: options.now })
+  });
+
   async function latest(): Promise<DesktopReleaseResult> {
-    const at = now();
-    if (cache.release && at - cache.at < options.cacheMs) {
-      return { status: 'ok', release: cache.release, cacheControl: 'public, max-age=300' };
-    }
-    try {
-      inFlight ??= fetchLatest().finally(() => {
-        inFlight = null;
-      });
-      const release = await inFlight;
-      cache = { at, release };
-      return { status: 'ok', release, cacheControl: 'public, max-age=300' };
-    } catch (error) {
-      // Serve stale metadata if we have any; the binaries are still valid.
-      if (cache.release) return { status: 'ok', release: cache.release, cacheControl: 'public, max-age=60' };
-      options.logger.warn(
-        { evt: LOG_EVENTS.DESKTOP_RELEASE_FETCH_FAILED, err: error },
-        'failed to fetch the list of desktop builds'
-      );
-      return { status: 'unavailable' };
-    }
+    const result = await cached();
+    if (result.status === 'ok')
+      return { status: 'ok', release: result.value, cacheControl: `public, max-age=${result.stale ? 60 : 300}` };
+    options.logger.warn(
+      { evt: LOG_EVENTS.DESKTOP_RELEASE_FETCH_FAILED, err: result.error },
+      'failed to fetch the list of desktop builds'
+    );
+    return { status: 'unavailable' };
   }
 
   return { latest };

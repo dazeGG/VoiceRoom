@@ -176,3 +176,15 @@ test('the published policy explains Desktop statistics, the activation link and 
   expect(text).toContain('Сервер отклоняет записи, если с указанного в них времени прошло больше 7 дней.');
   expect(text).toContain('При удалении аккаунта мы удаляем его связь с установкой');
 });
+
+test('the published policy explains the anonymous statistics of VoiceRoom R', async () => {
+  const { container } = await renderWithApp(PrivacyPolicy);
+  expect(screen.getByRole('heading', { name: 'Статистика VoiceRoom R' })).toBeTruthy();
+  const text = container.textContent ?? '';
+  expect(text).toContain('точную модель процессора и видеокарты');
+  expect(text).toContain('нет вашего аккаунта, имени и IP-адреса');
+  expect(text).toContain('меняет каждый месяц');
+  expect(text).toMatch(/Отчёты хранятся 90\s+дней, затем остаются только общие итоги/);
+  expect(text).toContain('Отключить отправку можно в настройках VoiceRoom R');
+  expect(text).toContain('не связаны с данными о качестве звонков');
+});

@@ -23,6 +23,17 @@
     transition: width 200ms ease;
   }
 
+  &--meter &__fill {
+    transition: none;
+  }
+  &--beta &__fill {
+    background: var(--vr-beta);
+  }
+
+  &--strong &__fill {
+    background: var(--vr-text);
+  }
+
   &--neutral &__fill {
     background: var(--vr-text-3, var(--vr-text-muted));
   }

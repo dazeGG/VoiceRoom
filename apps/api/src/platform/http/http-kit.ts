@@ -16,6 +16,8 @@ declare module 'fastify' {
      * catalogued one (a domain's own, like `reaction_error`).
      */
     errorFallback?: ErrorCode;
+    /** The request log keeps neither the account nor the address of this route's callers. */
+    anonymous?: boolean;
   }
 }
 

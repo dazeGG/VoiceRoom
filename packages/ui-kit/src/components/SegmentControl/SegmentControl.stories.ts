@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
 import { ref } from 'vue';
+import StoryIcon from '../../../.storybook/StoryIcon.vue';
 import SegmentControl from './SegmentControl.vue';
 import type { SegmentControlProps } from './types';
 
@@ -70,3 +71,12 @@ export const Tabs: Story = {
 
 export const Equal: Story = { args: { ...meta.args, layout: 'equal' } };
 export const Responsive: Story = { args: { ...meta.args, layout: 'responsive' } };
+export const WithIcons: Story = {
+  args: { ...meta.args },
+  render: (args: SegmentControlProps<string>) => ({
+    components: { SegmentControl, StoryIcon },
+    setup: () => ({ args, value: ref(args.value) }),
+    template:
+      '<SegmentControl v-bind="args" :value="value" @change="value = $event"><template #icon><StoryIcon /></template></SegmentControl>'
+  })
+};

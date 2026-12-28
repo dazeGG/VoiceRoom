@@ -19,6 +19,7 @@ import { createAdminWidgetsService } from '../domains/admin/admin-widgets.servic
 import { createReportGate } from '../domains/admin/metrics-report-gate.service.ts';
 import { createMetricsReportService } from '../domains/admin/metrics-report.service.ts';
 import { createMetricsDesktopService } from '../domains/admin/metrics-desktop.service.ts';
+import { createMetricsRService } from '../domains/admin/metrics-r.service.ts';
 import { createSiteAcquisitionService } from '../domains/admin/site-acquisition.service.ts';
 import { createRoomCreationReport } from '../domains/admin/metrics-room-creation.service.ts';
 import { recordCollectionTransition } from '../domains/admin/site-acquisition.repository.ts';
@@ -35,6 +36,10 @@ import { createRoomChatService } from '../domains/messaging/room-chat.service.ts
 import { createNotificationSettingsService } from '../domains/notifications/notification-settings.service.ts';
 import { createDeviceTokenService } from '../domains/notifications/device-token.service.ts';
 import { createDesktopReleaseService } from '../domains/ops/desktop-release.service.ts';
+import { createRReleaseService } from '../domains/ops/r-release.service.ts';
+import { createRInvitationRepository } from '../domains/r-beta/r-invitation.repository.ts';
+import { createRInvitationService } from '../domains/r-beta/r-invitation.service.ts';
+import { createRStatisticsRepository } from '../domains/r-beta/r-statistics.repository.ts';
 import { createCallFeedbackService } from '../domains/feedback/call-feedback.service.ts';
 import { createReportService } from '../domains/reports/report.service.ts';
 import { createStaffService } from '../domains/staff/staff.service.ts';
@@ -508,6 +513,37 @@ export function createDomainServices(deps: DomainServiceDeps) {
     }
   });
 
+  const rRelease = createRReleaseService({
+    url: config.R_RELEASE_URL,
+    cacheMs: config.DESKTOP_RELEASE_CACHE_MS,
+    timeoutMs: config.DESKTOP_RELEASE_TIMEOUT_MS,
+    logger: {
+      get warn() {
+        const logger = deps.logger();
+        return logger.warn.bind(logger);
+      }
+    }
+  });
+  const rInvitation = createRInvitationService({
+    settings: config.R_BETA,
+    release: rRelease,
+    usage: () => {
+      const pool = services.getPool();
+      return pool && createRInvitationRepository(kyselyOn(pool));
+    }
+  });
+  const rStatistics = () => {
+    const pool = services.getPool();
+    return pool && createRStatisticsRepository(kyselyOn(pool));
+  };
+  const rMetrics = createMetricsRService({
+    staff,
+    database: () => {
+      const pool = services.getPool();
+      return pool && kyselyOn(pool);
+    }
+  });
+
   return {
     rooms: roomsService,
     peerEviction,
@@ -547,7 +583,10 @@ export function createDomainServices(deps: DomainServiceDeps) {
     adminWidgets,
     staff,
     support,
-    desktopRelease: desktopReleaseService
+    desktopRelease: desktopReleaseService,
+    rInvitation,
+    rStatistics,
+    rMetrics
   };
 }
 

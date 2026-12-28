@@ -56,6 +56,8 @@ declare global {
     /** Cumulative CPU time (desktop 1.4.9+), with memory and startup marks on desktop 1.9.0+. */
     voiceRoomDesktopLoad?: {
       read: () => Promise<unknown>;
+      /** Desktop 1.15.0+: `{ cpu, memoryGb }` of this computer, or null. */
+      hardware?: () => Promise<unknown>;
     };
     voiceRoomDesktopLinks?: {
       onOpen: (handler: (payload: unknown) => void) => () => void;

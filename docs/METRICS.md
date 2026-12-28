@@ -681,3 +681,40 @@ The command deletes identifiable facts, milestones and any pairing in one
 transaction and reports the number of deleted installations. It keeps a
 SHA-256 hash of the random UUID and the erasure time to suppress retransmitted
 facts for that installation. Anonymous frozen totals remain available.
+
+## VoiceRoom R statistics
+
+VoiceRoom R sends one report about one finished local day to
+`POST /api/metrics/r`, at most once per id and day in the normal case. The
+contract is `RStatisticsReport` in
+`packages/shared/src/contracts/r-beta.ts`. These statistics are never joined
+with accounts, stays in voice or call quality data.
+
+- The route needs no session and reads no cookie or `Authorization`. It stores
+  no account or address. Its request log line has no `userId` and no `ipHash`,
+  and the body is never logged.
+- The address keys an in-memory limiter (60 requests an hour) as the keyed hash
+  of `lib/ip-key.ts`. The limiter is not persisted.
+- The body is limited to 16 KB; unknown fields are refused. `day` may be at most
+  14 days old and one day ahead of the server's UTC date.
+- `(id, day)` is unique: a later report replaces the earlier one.
+  `r_statistics_reports` keeps the report and the date it arrived, no time.
+
+The API maintenance task `r_statistics_fold` deletes reports
+`R_STATISTICS_KEEP_DAYS` (90) days after their `day` and adds them, in the same
+statement, to `r_statistics_days`: per day, app version, processor and video
+cards, the number of reports, the sums of launches, unclean ends, freezes,
+encoder fallbacks and minutes, and the medians over reports of the median CPU,
+the 95th percentile and the memory. A processor and video card combination with
+fewer than 3 reports (so fewer than 3 ids) in a day and app version is stored as
+`other` without video cards. The totals carry no ids and are kept.
+
+`GET /api/admin/metrics/r?from=&to=` needs `stats.view` and answers
+`RStatisticsSummary`: distinct ids, versions, the top processors and video
+cards, voice and stream medians, encoders with their median frame rate, the
+hardware share of stream minutes, and the sums of unclean ends, freezes and
+fallbacks. It reads only the reports still kept one by one (at most 90 days,
+30 by default). An id changes every calendar month, so distinct ids over a
+longer range are not distinct computers. Read `r_statistics_days` with SQL for
+older days.
+
