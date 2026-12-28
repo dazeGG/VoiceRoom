@@ -8,9 +8,13 @@ import { Nullable } from './http.ts';
 const strict = { additionalProperties: false };
 const Version = Type.String({ maxLength: 32, pattern: '^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$' });
 
-/** GET /api/r-beta: whether to invite this person, and what may be promised to them. */
+/**
+ * GET /api/r-beta: whether to show this person the invitation to the closed test.
+ * `invite`, `gain` and `download` are frozen for tabs still running web 1.15.
+ */
 export const RBetaInvitation = Type.Object({
   ok: Type.Literal(true),
+  apply: Type.Boolean(),
   invite: Type.Boolean(),
   /** How many times less R takes, as the testers' median. Null while there is no honest number: promise nothing. */
   gain: Type.Object({
