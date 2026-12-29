@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { isRecord } from '@voiceroom/shared/guards';
 import type { VoiceDiagnosticsPoll } from '@voiceroom/shared/contracts/voice-measurements';
+import { createSpeechWatch, SPEECH_WATCH_INTERVAL_MS, type SpeechState } from '@voiceroom/shared/speech-watch';
 import { noteVoiceReport, type VoicePeer } from '../../../apps/api/src/realtime/voice-track.ts';
 
 export const POLL_MS = 3000;
@@ -30,6 +31,7 @@ interface Stat {
   ssrc: number | undefined;
   timestamp: number | undefined;
   packetsReceived: number | undefined;
+  lastPacketReceivedTimestamp: number | undefined;
   packetsLost: number | undefined;
   packetsSent: number | undefined;
   totalSamplesReceived: number | undefined;
@@ -114,6 +116,34 @@ export interface PollState {
 
 const report = (entries: Record<string, unknown>[]) => client.readRtcStats(entries);
 const find = (stats: Map<string, Stat>, type: string) => [...stats.values()].find((stat) => stat.type === type);
+
+export interface WatchTick {
+  atMs: number;
+  state: SpeechState | null;
+}
+
+/** The one-second watch over the same samples, as the client runs it. */
+export function replayWatch(samples: readonly Sample[], phaseMs: number): WatchTick[] {
+  const judge = createSpeechWatch();
+  const ticks: WatchTick[] = [];
+  const start = (samples[0]?.atMs ?? 0) + phaseMs;
+  const end = lastPacketMs(samples);
+  let index = 0;
+  for (let atMs = start; atMs <= end; atMs += SPEECH_WATCH_INTERVAL_MS) {
+    while ((samples[index + 1]?.atMs ?? Infinity) <= atMs) index++;
+    const now = find(report(samples[index]?.listener ?? []), 'inbound-rtp');
+    ticks.push({ atMs, state: (now && judge(now)?.state) ?? null });
+  }
+  return ticks;
+}
+
+/** The recording ends by closing the speaker, which no policy should read as an outage. */
+function lastPacketMs(samples: readonly Sample[]): number {
+  const packets = (sample: Sample | undefined) =>
+    find(report(sample?.listener ?? []), 'inbound-rtp')?.packetsReceived ?? 0;
+  const total = packets(samples.at(-1));
+  return samples.find((sample) => packets(sample) >= total)?.atMs ?? 0;
+}
 
 /** Base of the server clock; on a minute boundary. */
 const EPOCH = 1_800_000_000_000;

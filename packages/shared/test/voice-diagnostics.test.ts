@@ -48,3 +48,24 @@ test('diagnostics reject out-of-bounds intervals, mismatched source engines and 
     code: 'invalid_payload'
   });
 });
+
+test('the speech watch rides in the diagnostics of a browser poll only, and its seconds add up', () => {
+  const stream = {
+    peerId: 'peer-0002',
+    ticks: 3,
+    unstable: 1,
+    bad: 1,
+    vanished: 0,
+    peakShortMs: 310,
+    peakLongMs: 330
+  };
+  const { nativeHeard: _native, ...browser } = { ...legacy, receiveEngine: 'browser' as const };
+  const diagnostics = { version: 1 as const, elapsedMs: 3000, continuity: 'continuous' as const, speech: [stream] };
+  assert.ok(report({ ...browser, diagnostics }).ok);
+  assert.ok(!('diagnostics' in voicePollForSocket({ ...browser, diagnostics }, false)));
+  for (const payload of [
+    { ...legacy, diagnostics },
+    { ...browser, diagnostics: { ...diagnostics, speech: [{ ...stream, ticks: 1 }] } }
+  ])
+    assert.deepEqual(report(payload), { ok: false, code: 'invalid_payload' });
+});

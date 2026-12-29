@@ -1,3 +1,4 @@
+import type { NetworkLevel } from './contracts/rooms.ts';
 import type { HeardCounts, VoiceVerdict } from './voice-quality.ts';
 
 // Experimental listener-only policy. Receipt times bound observations, never
@@ -10,6 +11,23 @@ type Episode = {
   observations: number;
   continued: boolean;
 };
+/** The one-second speech watch (speech-watch.ts) over a minute, from clients that run it. */
+export type SpeechWatchMinute = {
+  version: 1;
+  /** Judged seconds, summed over the speakers; those not named below were good. */
+  ticks: number;
+  unstable: number;
+  bad: number;
+  vanished: number;
+  peakShortMs: number;
+  peakLongMs: number;
+  /** Polls the watch would have shown this peer as hearing badly, and as heard badly. */
+  hearsBadly: number;
+  heardBadly: number;
+  /** Polls by the level the pill showed, then by the one the watch would have. */
+  compared: Record<NetworkLevel, Record<NetworkLevel, number>>;
+};
+
 export type ShadowMinute = {
   version: 1;
   observed: number;
@@ -24,6 +42,7 @@ export type ShadowMinute = {
   peakConcealedMs: number;
   episodes: Episode[];
   truncated: boolean;
+  watch?: SpeechWatchMinute | undefined;
 };
 export type ShadowReading = {
   at: number;

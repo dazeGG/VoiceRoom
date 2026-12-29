@@ -180,11 +180,39 @@ export function mouthToEarMs(sender: VoiceReport | undefined, listener: VoiceRep
   return sender.rttMs / 2 + listener.rttMs / 2 + (listener.jitterBufferMs ?? 0) + VOICE_CODEC_DELAY_MS;
 }
 
-interface JudgedStream {
+export interface JudgedStream {
   listenerId: string;
   senderId: string;
   level: NetworkLevel;
   lossPct: number;
+}
+
+/**
+ * Whose side each stream that sounds bad is on: a speaker most listeners hear
+ * badly, a listener who hears most speakers badly, or both.
+ */
+export function blameStreams(
+  judged: readonly JudgedStream[],
+  uplinkLossPct: (peerId: string) => number
+): { stream: JudgedStream; sender: boolean; listener: boolean }[] {
+  // Most of a side's judged streams sounding bad; null when one stream cannot tell.
+  const mostlyBad = (streams: JudgedStream[]): boolean | null =>
+    streams.length < 2 ? null : streams.filter((stream) => stream.level !== 'good').length * 2 > streams.length;
+
+  return judged
+    .filter((stream) => stream.level !== 'good')
+    .map((stream) => {
+      const senderSide = mostlyBad(judged.filter((other) => other.senderId === stream.senderId));
+      const listenerSide = mostlyBad(judged.filter((other) => other.listenerId === stream.listenerId));
+      if (senderSide === null && listenerSide === null) {
+        // Two people: the speaker's own line explains the gaps when it lost at least half of what the listener did.
+        const sender = stream.lossPct > 0 && uplinkLossPct(stream.senderId) * 2 >= stream.lossPct;
+        return { stream, sender, listener: !sender };
+      }
+      const sender = senderSide === true;
+      // A pair that sounds bad while both sides sound fine elsewhere is what this listener hears.
+      return { stream, sender, listener: listenerSide === true || !sender };
+    });
 }
 
 /**
@@ -215,29 +243,11 @@ export function judgeVoice(reports: readonly VoiceReport[]): Map<string, VoiceVe
     }
   }
 
-  // Most of a side's judged streams sounding bad; null when one stream cannot tell.
-  const mostlyBad = (streams: JudgedStream[]): boolean | null =>
-    streams.length < 2 ? null : streams.filter((stream) => stream.level !== 'good').length * 2 > streams.length;
-
-  for (const stream of judged) {
-    blame(stream.listenerId, 'good', 'hears_badly');
-    blame(stream.senderId, 'good', 'heard_badly');
-    if (stream.level === 'good') continue;
-    const senderSide = mostlyBad(judged.filter((other) => other.senderId === stream.senderId));
-    const listenerSide = mostlyBad(judged.filter((other) => other.listenerId === stream.listenerId));
-    let sender: boolean;
-    let listener: boolean;
-    if (senderSide === null && listenerSide === null) {
-      // Two people: the speaker's own line explains the gaps when it lost at least half of what the listener did.
-      const uplink = byPeer.get(stream.senderId)?.uplinkLossPct ?? 0;
-      sender = stream.lossPct > 0 && uplink * 2 >= stream.lossPct;
-      listener = !sender;
-    } else {
-      sender = senderSide === true;
-      listener = listenerSide === true;
-      // A pair that sounds bad while both sides sound fine elsewhere is what this listener hears.
-      if (!sender && !listener) listener = true;
-    }
+  for (const { listenerId, senderId } of judged) {
+    blame(listenerId, 'good', 'hears_badly');
+    blame(senderId, 'good', 'heard_badly');
+  }
+  for (const { stream, sender, listener } of blameStreams(judged, (peerId) => byPeer.get(peerId)?.uplinkLossPct ?? 0)) {
     if (sender) blame(stream.senderId, stream.level, 'heard_badly');
     if (listener) blame(stream.listenerId, stream.level, 'hears_badly');
   }

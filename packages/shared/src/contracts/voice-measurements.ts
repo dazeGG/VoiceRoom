@@ -37,6 +37,22 @@ export const VoiceDiagnosticAudio = Type.Object({
 });
 export type VoiceDiagnosticAudio = Static<typeof VoiceDiagnosticAudio>;
 
+const WatchTicks = Type.Integer({ minimum: 0, maximum: 600 });
+const WatchMs = Type.Integer({ minimum: 0, maximum: 10_000 });
+/** One speaker over one poll as the listener's one-second watch judged it (speech-watch.ts). */
+export const SpeechWatchStream = Type.Object({
+  peerId: Type.String({ minLength: 8, maxLength: 80 }),
+  /** Judged seconds; those not named below were good. */
+  ticks: WatchTicks,
+  unstable: WatchTicks,
+  bad: WatchTicks,
+  vanished: WatchTicks,
+  /** The most made-up speech any two and any five seconds held. */
+  peakShortMs: WatchMs,
+  peakLongMs: WatchMs
+});
+export type SpeechWatchStream = Static<typeof SpeechWatchStream>;
+
 const Elapsed = Type.Number({ exclusiveMinimum: 0, maximum: MAX_VOICE_DIAGNOSTIC_INTERVAL_MS });
 export const VoiceDiagnosticsPoll = Type.Object({
   version: Type.Literal(1),
@@ -45,7 +61,9 @@ export const VoiceDiagnosticsPoll = Type.Object({
   continuity: Type.Enum(['continuous', 'baseline', 'gap', 'engine-switch']),
   microphone: Type.Optional(VoiceDiagnosticAudio),
   screen: Type.Optional(VoiceDiagnosticAudio),
-  native: Type.Optional(VoiceDiagnosticAudio)
+  native: Type.Optional(VoiceDiagnosticAudio),
+  /** Browser receive only. An API that does not know it ignores it. */
+  speech: Type.Optional(Type.Array(SpeechWatchStream, { maxItems: 64 }))
 });
 export type VoiceDiagnosticsPoll = Static<typeof VoiceDiagnosticsPoll>;
 
@@ -70,8 +88,10 @@ export function validVoiceDiagnosticValues(values: VoiceDiagnosticValues): boole
 }
 
 export function validVoiceDiagnosticsPoll(poll: VoiceDiagnosticsPoll, engine: 'browser' | 'native'): boolean {
-  const { elapsedMs, continuity, microphone, screen, native } = poll;
+  const { elapsedMs, continuity, microphone, screen, native, speech } = poll;
   return (
+    !(engine === 'native' && speech) &&
+    (speech ?? []).every(({ ticks, unstable, bad, vanished }) => unstable + bad + vanished <= ticks) &&
     (continuity === 'continuous') === (elapsedMs !== null) &&
     !(engine === 'native' ? microphone : native) &&
     [microphone, screen, native].every(

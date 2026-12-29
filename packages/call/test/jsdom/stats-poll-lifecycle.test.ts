@@ -245,17 +245,20 @@ test('signed RTP loss corrections and bad recovery counters preserve received pa
         concealmentEvents: timestamp / 3_000
       }
     ]);
-  const read = vi
-    .fn()
-    .mockResolvedValueOnce(sample(0, 100, -4, 10_000, 1_000))
-    .mockResolvedValueOnce(sample(3_000, 140, -2, 10_100, 1_060))
-    .mockResolvedValueOnce(sample(6_000, 180, 100, 10_200, 1_160))
-    .mockResolvedValueOnce(sample(9_000, 220, 99, 10_300, 1_200))
-    .mockResolvedValueOnce(sample(6_000, 180, 100, 10_200, 1_160))
-    .mockResolvedValueOnce(sample(12_000, 260, 100, 100_000, 1_200))
-    .mockResolvedValueOnce(sample(15_000, 300, 100, 100_100))
-    .mockResolvedValueOnce(sample(18_000, 340, 100, 100_200, 1_300))
-    .mockResolvedValue(sample(21_000, 380, 100, 100_300, 1_340));
+  // By the clock, not by the read: the one-second speech watch reads the same receiver.
+  const readings = [
+    sample(0, 100, -4, 10_000, 1_000),
+    sample(3_000, 140, -2, 10_100, 1_060),
+    sample(6_000, 180, 100, 10_200, 1_160),
+    sample(9_000, 220, 99, 10_300, 1_200),
+    sample(6_000, 180, 100, 10_200, 1_160),
+    sample(12_000, 260, 100, 100_000, 1_200),
+    sample(15_000, 300, 100, 100_100),
+    sample(18_000, 340, 100, 100_200, 1_300),
+    sample(21_000, 380, 100, 100_300, 1_340)
+  ];
+  const startedAt = Date.now();
+  const read = async () => readings[Math.min(readings.length - 1, Math.floor((Date.now() - startedAt) / 3_000))];
   const mic = { source: 'microphone', track: { getRTCStatsReport: read } };
   Object.assign(state, {
     peers: new Map([
