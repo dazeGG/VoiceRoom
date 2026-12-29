@@ -212,3 +212,20 @@ test('a joiner’s hat drops once: the mark is set for a moment and then lets go
   vi.advanceTimersByTime(1);
   expect(peer.hatDrop).toBe(false);
 });
+
+test('a peer carries its new year instant, updates it, and keeps it through unrelated updates', () => {
+  const peer = createParticipant({ id: 'peer-a', name: 'A', newYearAt: 1_798_750_800_000 });
+  expect(peer.newYearAt).toBe(1_798_750_800_000);
+  updateParticipant({ id: 'peer-a', name: 'B' });
+  expect(peer.newYearAt).toBe(1_798_750_800_000);
+  updateParticipant({ id: 'peer-a', newYearAt: 1_798_761_600_000 });
+  expect(peer.newYearAt).toBe(1_798_761_600_000);
+  expect(createParticipant({ id: 'peer-b', name: 'C' }).newYearAt).toBeNull();
+});
+
+test('the local participant takes its new year instant from the server copy of itself', () => {
+  const self = createParticipant({ id: 'me', name: 'Я', isLocal: true });
+  expect(self.newYearAt).toBeNull();
+  updateParticipant({ id: 'me', isLocal: true, newYearAt: 1_798_750_800_000 });
+  expect(state.self?.newYearAt).toBe(1_798_750_800_000);
+});

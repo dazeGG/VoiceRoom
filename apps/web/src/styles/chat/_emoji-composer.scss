@@ -20,11 +20,19 @@
 
 // The placeholder is drawn over the empty field rather than put into it, so
 // it is never part of the text and the caret starts at the very beginning.
-.emoji-composer--empty::before {
+// It stays in place, hidden, once there is text: when it goes away, Safari
+// moves the caret back to the start and the next letter lands before the first.
+.emoji-composer::before {
   position: absolute;
   content: attr(placeholder);
   color: var(--composer-placeholder, var(--vr-text-muted));
   pointer-events: none;
+}
+
+.emoji-composer:not(.emoji-composer--empty)::before {
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
 }
 
 .emoji-composer__emoji {

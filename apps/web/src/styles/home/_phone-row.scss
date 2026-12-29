@@ -1,0 +1,126 @@
+// The phone's list rows: chats (PhoneChatRow), people, rooms and found messages share one shape.
+
+.phone-row,
+.phone-chat-row__body {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  width: 100%;
+  min-width: 0;
+  min-height: calc(var(--size-44) + var(--space-24));
+  padding: var(--space-8) var(--space-16);
+  text-align: start;
+}
+
+.phone-chat-row {
+  background: var(--vr-bg);
+}
+
+.phone-row__text,
+.phone-chat-row__text {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.phone-row__title,
+.phone-chat-row__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-width: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.phone-row__name,
+.phone-chat-row__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.phone-row__muted,
+.phone-chat-row__muted {
+  display: inline-flex;
+  flex: none;
+  color: var(--vr-text-muted);
+}
+
+.phone-row__caption,
+.phone-chat-row__caption {
+  overflow: hidden;
+  color: var(--vr-text-2);
+  font-size: 0.875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.phone-chat-row__live {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  color: var(--vr-accent);
+}
+
+.phone-chat-row__draft {
+  color: var(--vr-danger);
+  font-weight: 500;
+}
+
+.phone-chat-row__voice {
+  display: inline;
+  width: var(--icon-12);
+  height: var(--icon-12);
+  margin-inline-end: var(--space-4);
+  vertical-align: -0.125em;
+}
+
+.phone-row__voice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  color: var(--vr-accent);
+}
+
+.phone-row__meta,
+.phone-chat-row__meta {
+  display: grid;
+  flex: none;
+  justify-items: end;
+  gap: var(--space-6);
+}
+
+.phone-row__time,
+.phone-chat-row__time {
+  color: var(--vr-text-muted);
+  font: 500 0.6875rem / 1 var(--font-mono);
+}
+
+.phone-chat-row__badges {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: var(--size-20);
+}
+
+.phone-chat-row__missed {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--vr-danger);
+}
+
+.phone-person {
+  display: flex;
+  align-items: center;
+  padding-right: var(--space-8);
+}
+
+.phone-person__main {
+  flex: 1;
+  min-width: 0;
+}

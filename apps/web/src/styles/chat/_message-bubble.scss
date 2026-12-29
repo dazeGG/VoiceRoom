@@ -12,6 +12,8 @@
 //   .chat-msg-content, .chat-msg-edit, .chat-msg-text a, .chat-msg-text + .chat-msg-text,
 //   .chat-msg:has(.chat-msg-text:hover)     -> stay with the room chat panel (room layout)
 
+@use 'pkg:@voiceroom/ui-kit/styles/mixins' as *;
+
 .message-bubble {
   position: relative;
   // Deliberately not an isolated stacking context: the hover toolbar has to be
@@ -52,7 +54,18 @@
     opacity: 1;
     transform: translateY(0);
     pointer-events: auto;
+
+    // The toolbar is built on the first hover, so it needs a state to appear from.
+    @starting-style {
+      opacity: 0;
+      transform: translateY(2px);
+    }
   }
+}
+
+// Holds the toolbar's place in the Tab order until the toolbar is built.
+.message-bubble__actions-entry {
+  @include visually-hidden;
 }
 
 .message-bubble--first::before {
@@ -109,4 +122,38 @@
   width: calc(var(--space-64) * 5);
   max-width: 100%;
   justify-self: start;
+}
+
+// How far an own message got: after its last word, or beside a message without
+// text. It keeps its place while hidden, so nothing moves when it appears.
+.message-bubble__state {
+  display: inline-block;
+  flex: none;
+  margin-inline-start: var(--space-6);
+  color: var(--vr-text-muted);
+  vertical-align: -2px;
+
+  svg {
+    display: block;
+    width: 14px;
+    height: 14px;
+  }
+}
+
+.message-bubble__state--beside {
+  align-self: flex-end;
+}
+
+// Where nothing can hover, it stays visible.
+@media (hover: hover) {
+  .message-bubble__state:not(.message-bubble__state--shown) {
+    opacity: 0;
+    transition: opacity 120ms ease;
+  }
+
+  .message-bubble:hover .message-bubble__state,
+  .message-bubble:focus-within .message-bubble__state,
+  .message-bubble--context .message-bubble__state {
+    opacity: 1;
+  }
 }

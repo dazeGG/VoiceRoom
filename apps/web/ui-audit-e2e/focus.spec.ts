@@ -73,6 +73,7 @@ const thread = {
   status: 'open',
   resolvedAt: null,
   conversationDeleted: false,
+  rTester: null,
   messages: [{ id: 'reply', fromPerson: false, body: reply, createdAt: at, attachments: [], staffName: 'Staff' }],
   notes: []
 } satisfies SupportThread;

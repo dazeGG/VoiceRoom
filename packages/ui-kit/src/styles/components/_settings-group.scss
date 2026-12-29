@@ -91,3 +91,97 @@
     flex: 0 0 100%;
   }
 }
+
+// Phone screens: the rows on one rounded surface.
+.ui-settings-group--card {
+  .ui-settings-group__head {
+    margin-block-end: var(--space-6);
+    padding-inline: var(--space-16);
+  }
+
+  .ui-settings-group__title {
+    color: var(--vr-text-2);
+    font: 500 0.8125rem / 1.3 var(--font-ui);
+  }
+
+  .ui-settings-group__body {
+    overflow: hidden;
+    border-radius: var(--radius-16);
+    background: var(--vr-surface-2);
+
+    // A group whose rows are all conditional leaves no empty surface behind.
+    &:empty {
+      display: none;
+    }
+  }
+
+  > .ui-settings-group__description {
+    margin-block-start: var(--space-6);
+    padding-inline: var(--space-16);
+    line-height: 1.4;
+  }
+
+  .ui-setting {
+    gap: var(--space-8) var(--space-12);
+    padding: var(--space-8) var(--space-16);
+  }
+
+  .ui-setting__title {
+    font-size: 1rem;
+  }
+}
+
+.ui-setting--interactive {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+
+  .ui-setting__text {
+    flex-basis: 0;
+  }
+
+  &:hover:enabled {
+    background: var(--vr-hover);
+  }
+
+  &:focus-visible {
+    outline: var(--space-2) solid var(--vr-accent);
+    outline-offset: calc(-1 * var(--space-2));
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+}
+
+.ui-setting__value {
+  overflow: hidden;
+  max-width: 46%;
+  color: var(--vr-text-2);
+  font-size: 0.875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui-setting__chevron {
+  flex: none;
+  color: var(--vr-text-2);
+}
+
+.ui-setting--centered {
+  text-align: center;
+
+  .ui-setting__title {
+    font-weight: 600;
+  }
+}
+
+.ui-setting--danger .ui-setting__title,
+.ui-setting--danger .ui-setting__leading {
+  color: var(--vr-danger);
+}

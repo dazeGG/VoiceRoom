@@ -23,7 +23,7 @@ import DmCallEvent from '@/features/home/components/lobby/dm/DmCallEvent.vue';
 import DmView from '@/features/home/components/lobby/DmView.vue';
 import Sidebar from '@/features/home/components/lobby/Sidebar.vue';
 import VoiceCallWidget from '@/features/home/components/lobby/VoiceCallWidget.vue';
-import { provideLobby } from '@/features/home/model/lobby-context';
+import { LOBBY_KEY, provideLobby } from '@/features/home/model/lobby-context';
 import { usePortraitCallLayout } from '@/features/room/mobile-call-layout';
 import { PORTRAIT_PHONE_QUERY } from '@/features/room/mobile-call-ui.store';
 import { clockTime } from '@/shared/utils/date-format';
@@ -32,6 +32,7 @@ import { useAppearanceStore } from '@/shared/appearance/appearance.store';
 import { FakeWebSocket, installFakeWebSocket } from '../fixtures/fake-websocket';
 import { stubFetch, type Reply } from '../fixtures/fetch';
 import { authUser } from '../fixtures/users';
+import { instanceOf } from '../helpers/assert';
 import { stubOverlayDom } from '../helpers/overlay-dom';
 import { stubSplitterLayout } from '../helpers/splitter-layout';
 
@@ -293,6 +294,62 @@ test('the stack is keyboard reachable inside a modal, keeps its other card after
   expect(muteRinger.mock.lastCall?.[0].aborted).toBe(true);
 });
 
+test('declining a call removes it from focus and lets its card fade, including the final card', async () => {
+  const { socket } = await start({
+    [`POST /api/call-rings/${firstId}/actions`]: {
+      body: answer(snapshot({ caller: ada, recipient: self, revision: 2, phase: 'closed', attemptResult: 'declined' }))
+    },
+    [`POST /api/call-rings/${secondId}/actions`]: {
+      body: answer(
+        snapshot({
+          id: secondId,
+          caller: bob,
+          recipient: self,
+          revision: 2,
+          phase: 'closed',
+          attemptResult: 'declined'
+        })
+      )
+    }
+  });
+  render(IncomingCallStack, { global: { plugins: [pinia], stubs: { 'transition-group': false } } });
+  realtimeIncoming(socket, incoming());
+  realtimeIncoming(socket, incoming({ callId: secondId, fromUser: bob, ringingExpiresAt: now + 46_000 }));
+  await flush();
+
+  const adaCard = instanceOf(screen.getByRole('region', { name: 'Ада звонит вам' }), HTMLElement, 'first card');
+  const bobCard = instanceOf(screen.getByRole('region', { name: 'Боб звонит вам' }), HTMLElement, 'second card');
+  // Give Vue's transition detector the timing a browser supplies from CSS.
+  for (const card of [adaCard, bobCard]) {
+    card.style.transitionProperty = 'opacity, transform';
+    card.style.transitionDuration = '0.18s';
+  }
+  vi.spyOn(bobCard, 'getBoundingClientRect').mockImplementation(
+    () => new DOMRect(0, adaCard.hasAttribute('inert') ? 0 : 80, 320, 66)
+  );
+  const declineAda = within(adaCard).getByRole('button', { name: 'Отклонить' });
+  declineAda.focus();
+  await fireEvent.click(declineAda);
+  await flush();
+
+  expect(adaCard.isConnected).toBe(true);
+  expect(adaCard.classList.contains('incoming-call-leave-active')).toBe(true);
+  expect(adaCard.hasAttribute('inert')).toBe(true);
+  expect(bobCard.contains(document.activeElement)).toBe(true);
+  expect(bobCard.classList.contains('incoming-call-move')).toBe(true);
+  expect(screen.getByRole('region', { name: 'Боб звонит вам' })).toBe(bobCard);
+  await vi.advanceTimersByTimeAsync(250);
+  expect(adaCard.isConnected).toBe(false);
+
+  await fireEvent.click(within(bobCard).getByRole('button', { name: 'Отклонить' }));
+  await flush();
+  expect(bobCard.isConnected).toBe(true);
+  expect(bobCard.classList.contains('incoming-call-leave-active')).toBe(true);
+  expect(screen.queryByRole('region', { name: 'Входящий звонок' })).toBeNull();
+  await vi.advanceTimersByTimeAsync(250);
+  expect(bobCard.isConnected).toBe(false);
+});
+
 function mountDm(lobby = useLobbyStore(pinia)) {
   stubSplitterLayout();
   return render(
@@ -314,7 +371,7 @@ function selectPeer(lobby: ReturnType<typeof useLobbyStore>, peer = ada): void {
 const dm = () => screen.getByRole('region', { name: 'Личные сообщения' });
 const stage = () => within(dm()).getByRole('region', { name: 'Звонок: Ада' });
 const splitter = () => screen.getByRole('separator', { name: 'Высота звонка' });
-const composer = () => within(dm()).getByRole('textbox', { name: /Написать сообщение|^$/ });
+const composer = () => within(dm()).getByRole('textbox', { name: /Написать сообщение|^Сообщение$|^$/ });
 
 test('the DM stage counts down, re-rings and closes on decline while the conversation stays open', async () => {
   const initial = snapshot();
@@ -981,4 +1038,30 @@ test('a portrait call shows the compact header, opens chat over the call, and re
   await nextTick();
   expect(composer()).toBeTruthy();
   expect(countdown?.contains(within(stage()).getByRole('button', { name: 'Позвонить снова' }))).toBe(true);
+});
+
+test('a phone keeps its realtime socket when the calls service fails, so chats stay live', async () => {
+  stubFetch({ '/api/call-rings': { status: 503, body: { ok: false, error: 'down', code: 'unavailable' } } });
+  const retainMobileRealtime = vi.fn(() => () => {});
+  stop = calls.startSession(self.id, { prepareVoice, openCall, retainMobileRealtime });
+  await flush();
+  expect(retainMobileRealtime).toHaveBeenCalledOnce();
+});
+
+test('a phone chat during a call keeps a bar that leads back to it', async () => {
+  const call = snapshot({ phase: 'connected', attemptResult: 'accepted', firstConnectedAt: now });
+  await start({ 'POST /api/call-rings': { body: answer(call) } });
+  await calls.dial(ada.id);
+  const lobby = useLobbyStore(pinia);
+  selectPeer(lobby);
+  stubSplitterLayout();
+  render(DmView, {
+    props: { self, portrait: true, mobileChat: true },
+    global: { plugins: [pinia], provide: { [LOBBY_KEY]: lobby } }
+  });
+  await nextTick();
+
+  await fireEvent.click(screen.getByRole('button', { name: 'Вернуться к звонку' }));
+  expect(screen.queryByRole('button', { name: 'Вернуться к звонку' })).toBeNull();
+  expect(stage()).toBeTruthy();
 });

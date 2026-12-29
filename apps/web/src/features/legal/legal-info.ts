@@ -8,6 +8,7 @@ import { t } from '@/shared/i18n';
 import { ACCOUNT_DELETION_GRACE_MS } from '@voiceroom/shared/account-security';
 import { VOICE_HISTORY_KEEP_DAYS } from '@voiceroom/shared/contracts/admin';
 import { CALL_FEEDBACK_CONTEXT_KEEP_DAYS } from '@voiceroom/shared/contracts/feedback';
+import { R_STATISTICS_KEEP_DAYS } from '@voiceroom/shared/contracts/r-beta';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -19,7 +20,7 @@ export const LEGAL = Object.freeze({
   email: 'support@voiceroom.ru',
   effectiveDate: t('1 ноября 2026 г.'),
   /** The personal data policy changed on its own since. */
-  privacyEffectiveDate: t('8 декабря 2026 г.'),
+  privacyEffectiveDate: t('27 декабря 2026 г.'),
   minimumAge: 14,
   sessionDays: 30,
   loginHistoryDays: 90,
@@ -27,6 +28,7 @@ export const LEGAL = Object.freeze({
   deletedRoomMessagesDays: 30,
   voiceHistoryDays: VOICE_HISTORY_KEEP_DAYS,
   callFeedbackContextDays: CALL_FEEDBACK_CONTEXT_KEEP_DAYS,
+  rStatisticsDays: R_STATISTICS_KEEP_DAYS,
   /** Production journal: 14-day retention plus hourly file rotation and expiry. */
   logDays: 15,
   backupDays: 30,

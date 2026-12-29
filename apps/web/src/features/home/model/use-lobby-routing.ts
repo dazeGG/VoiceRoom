@@ -6,6 +6,7 @@ import { ref } from 'vue';
 import { useRouter, type Router } from 'vue-router';
 import { useVoiceSessionStore } from '@voiceroom/call/engine';
 import { isRecord } from '@voiceroom/shared/guards';
+import type { NotificationTarget } from '@voiceroom/shared/notification-target';
 import { useRoomUiStore } from '@/features/room/room-ui.store';
 import { useFriendCallStore } from '@/features/friend-call/friend-call.store';
 import { bindDesktopLinks, type DesktopLink } from '@/platform/desktop-links';
@@ -19,6 +20,7 @@ import {
   shouldOfferOpenInApp
 } from '@/platform/open-in-app';
 import { APP_HOME, dmPath, DM_CALL_CHAT_HASH } from '@/shared/app-home';
+import { resolveNotificationTarget } from '@/shared/notifications/resolve-notification-target';
 import { usePageStore } from '@/stores/page.store';
 import { extractRoomId } from '@/shared/utils/room';
 import { shallowPush, shallowReplace } from '@/shared/utils/shallow-routing';
@@ -49,8 +51,14 @@ function restoreLobbyDocumentState(): void {
 /**
  * `lobby` and `rooms` are what the routing needs of the lobby store and the room list; `router` is
  * the app's router (the address changes go through it as shallow entries, shallow-routing.ts).
+ * On a `phone` the screens' history entries belong to use-phone-history.ts.
  */
-export function useLobbyRouting(lobby: RoutingLobby, rooms: RoutingRooms, router: Router = useRouter()) {
+export function useLobbyRouting(
+  lobby: RoutingLobby,
+  rooms: RoutingRooms,
+  router: Router = useRouter(),
+  phone: () => boolean = () => false
+) {
   const navigation = useRoomNavigationStore();
   const voiceSession = useVoiceSessionStore();
   const calls = useFriendCallStore();
@@ -98,29 +106,56 @@ export function useLobbyRouting(lobby: RoutingLobby, rooms: RoutingRooms, router
     const initialDmId = initialParams.get('dm');
     let clearingInitialDm = false;
     if (!initialRoomId && initialDmId) {
-      if (!calls.voice) {
+      if (!calls.voice && phone() && router.options.history.state.back === APP_HOME) {
+        // Reloaded in a conversation: its entry already stands above the list's.
+        void lobby.openDm(initialDmId);
+      } else if (!calls.voice && phone()) {
+        // The list's entry first: the conversation then gets one of its own above it.
+        clearingInitialDm = true;
+        void shallowReplace(router, APP_HOME).finally(() => {
+          clearingInitialDm = false;
+          void lobby.openDm(initialDmId);
+        });
+      } else if (!calls.voice) {
         clearingInitialDm = true;
         void shallowReplace(router, APP_HOME).finally(() => {
           clearingInitialDm = false;
         });
+        void lobby.openDm(initialDmId);
+      } else {
+        void lobby.openDm(initialDmId);
       }
-      void lobby.openDm(initialDmId);
     }
     // A mention link — from the bell or from a push — lands here rather than on
     // /r/:roomId, so it previews the room and never joins voice.
     const linkedRoomId = initialParams.get('room');
     const linkedMessageId = initialParams.get('message');
     if (!initialRoomId && linkedRoomId && linkedMessageId) {
-      replaceState(APP_HOME);
-      openRoomMessage(linkedRoomId, linkedMessageId);
+      if (phone() && router.options.history.state.back !== APP_HOME) {
+        void shallowReplace(router, APP_HOME).then(() => openRoomMessage(linkedRoomId, linkedMessageId));
+      } else {
+        if (!phone()) replaceState(APP_HOME);
+        openRoomMessage(linkedRoomId, linkedMessageId);
+      }
     }
 
     const stopDmHandoff = router.afterEach((to, from, failure) => {
       if (
         !failure &&
+        phone() &&
+        typeof to.query.room === 'string' &&
+        typeof to.query.message === 'string' &&
+        (to.query.room !== from.query.room || to.query.message !== from.query.message) &&
+        (previewAnchor.value?.roomId !== to.query.room || previewAnchor.value.messageId !== to.query.message)
+      ) {
+        openRoomMessage(to.query.room, to.query.message);
+      }
+      if (
+        !failure &&
         typeof to.query.dm === 'string' &&
-        to.query.dm !== from.query.dm &&
-        (lobby.view !== 'dm' || lobby.selectedFriendId !== to.query.dm)
+        ((to.query.dm !== from.query.dm && (lobby.view !== 'dm' || lobby.selectedFriendId !== to.query.dm)) ||
+          // Back from a room to the conversation it was entered from.
+          (phone() && lobby.mode !== 'friends'))
       ) {
         void lobby.openDm(to.query.dm);
       } else if (
@@ -183,15 +218,18 @@ export function useLobbyRouting(lobby: RoutingLobby, rooms: RoutingRooms, router
   };
 
   const previewRoom = (roomId: string): void => {
+    previewAnchor.value = null;
     navigation.selectRoomPreview(roomId);
     lobby.mode = 'rooms';
     replaceUrlWithActiveVoiceRoom();
   };
 
   const closeViewedRoom = (): void => {
+    const returningFromMention = phone() && Boolean(router.currentRoute.value.query.message);
+    previewAnchor.value = null;
     const transition = navigation.routeToHome();
     if (transition.closeEmbeddedRoom) closeEmbeddedRoom({ replaceUrl: false });
-    replaceUrlWithActiveVoiceRoom();
+    if (!returningFromMention) replaceUrlWithActiveVoiceRoom();
   };
 
   const goHome = (): void => {
@@ -234,6 +272,7 @@ export function useLobbyRouting(lobby: RoutingLobby, rooms: RoutingRooms, router
   const openRoomMessage = (roomId: string, messageId: string): void => {
     lobby.mode = 'rooms';
     if (navigation.getActiveVoiceRoomId() === roomId) {
+      if (phone()) previewAnchor.value = { roomId, messageId };
       // Already in that room: its own chat is the one to show.
       navigation.openActiveVoiceRoom();
       useRoomUiStore().openChat();
@@ -285,28 +324,85 @@ export function useLobbyRouting(lobby: RoutingLobby, rooms: RoutingRooms, router
   };
 
   const onPopState = (): void => {
+    // The account stack can sit over a live room or a DM without changing its selection.
+    if (router.currentRoute.value.query.phone || new URLSearchParams(window.location.search).has('phone')) return;
     const roomId = extractRoomId(window.location.pathname);
     // The back button out of the lobby (to /login, /privacy, ...): that page
     // takes over, and rewriting its entry would swallow the move.
     if (!roomId && window.location.pathname !== APP_HOME) return;
     const params = new URLSearchParams(window.location.search);
-    if (!roomId && params.has('dm')) return;
+    if (!roomId && (params.has('dm') || (phone() && params.has('room') && params.has('message')))) return;
     if (roomId) {
       navigation.setViewedRoomFromRoute(roomId);
       lobby.mode = 'rooms';
       replaceUrlWithActiveVoiceRoom();
       return;
     }
+    previewAnchor.value = null;
     const transition = navigation.routeToHome();
     if (transition.closeEmbeddedRoom) closeEmbeddedRoom({ replaceUrl: false });
     replaceUrlWithActiveVoiceRoom();
   };
 
   function browseFromLinkedDm(peerId?: string): void {
+    if (phone()) return;
     const dm = router.currentRoute.value.query.dm;
     if (typeof dm !== 'string' || dm === peerId) return;
     const target = peerId ? dmPath(peerId) : APP_HOME;
     pushState(target);
+  }
+
+  /**
+   * The room is already this call or this embedded client. Bring it forward.
+   * Entering again would rejoin, and a new address would remount the lobby.
+   */
+  function showRoom(roomId: string): void {
+    if (navigation.getActiveVoiceRoomId() === roomId) {
+      navigation.openActiveVoiceRoom();
+      lobby.mode = 'rooms';
+      return;
+    }
+    if (navigation.mountedRoomId() === roomId) lobby.mode = 'rooms';
+  }
+
+  /**
+   * A room invitation. The invite button enters through requestEnterRoom, which
+   * asks before leaving another call. No call takes the same path, so the room
+   * ends up joined the way a visit to /r/<id> does.
+   */
+  function openRoomInvitation(roomId: string): void {
+    if (voiceSession.roomId === roomId || navigation.mountedRoomId() === roomId) {
+      showRoom(roomId);
+      return;
+    }
+    requestEnterRoom(roomId);
+  }
+
+  /**
+   * A notification the window already accepted. A chat opens beside the call.
+   * A room invitation uses the invite button's enter path, which asks before
+   * leaving a call; the room already on screen is only shown.
+   */
+  async function openNotificationTarget(target: NotificationTarget): Promise<void> {
+    try {
+      const resolved = await resolveNotificationTarget(target);
+      if (resolved.kind === 'dm') {
+        void lobby.openDm(resolved.peerId);
+        return;
+      }
+      if (resolved.kind === 'room-message') {
+        openRoomMessage(resolved.roomId, resolved.messageId);
+        return;
+      }
+      if (resolved.kind === 'room') {
+        openRoomInvitation(resolved.roomId);
+        return;
+      }
+      if (calls.voice || navigation.getActiveVoiceRoomId()) return;
+      goHome();
+    } catch {
+      // Accepted already. A guard that throws must not make the worker try again.
+    }
   }
 
   function setMobileCallChat(open: boolean): void {
@@ -336,6 +432,7 @@ export function useLobbyRouting(lobby: RoutingLobby, rooms: RoutingRooms, router
     openConnectedVoiceRoom,
     leaveConnectedVoiceRoom,
     openRoomMessage,
+    openNotificationTarget,
     browseFromLinkedDm,
     setMobileCallChat
   };

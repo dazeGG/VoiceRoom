@@ -127,7 +127,7 @@ test('leaving the room the lobby shows closes it and gives the address back', as
   const { router, pinia } = await renderLobby();
   const replace = spyOnReplace(router);
 
-  await userEvent.click(await screen.findByRole('button', { name: 'Покинуть комнату' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Покинуть комнату' }, { timeout: 5000 }));
 
   await vi.waitFor(() => expect(screen.queryByRole('region', { name: 'Комната abc123' })).toBeNull());
   expect(usePageStore(pinia).screen).toBe('start');

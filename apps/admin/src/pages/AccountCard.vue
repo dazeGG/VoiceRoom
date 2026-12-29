@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import { AppWindow, ArrowLeft, BadgeCheck, Ban, Globe, Lock, LogOut, Smartphone, Trash2 } from '@lucide/vue';
 import type { AdminActionEntry, BlockDuration } from '@voiceroom/shared/contracts/admin';
-import { SettingRow } from '@voiceroom/ui-kit/components';
+import { SettingRow, OverlayPresence } from '@voiceroom/ui-kit/components';
 import { blockTerm, describeAction } from '../accounts.ts';
 import {
   blockAccount,
@@ -52,6 +52,8 @@ const LOG_TONES: Record<AdminActionEntry['action'], Tone> = {
   badge: 'accent',
   staff_role: 'info',
   support_reply: 'accent',
+  r_tester_accept: 'success',
+  r_tester_remove: 'danger',
   support_note: 'info',
   support_resolve: 'success'
 };
@@ -308,20 +310,26 @@ function deviceIcon(client: string) {
       </div>
     </div>
 
-    <AccountBlockDialog v-if="dialog === 'block'" :name="name" :on-confirm="confirmBlock" @close="closeDialog" />
-    <AccountDeleteDialog
-      v-if="dialog === 'delete'"
-      :login="account.login"
-      :on-confirm="confirmDelete"
-      @close="closeDialog"
-    />
-    <AccountSignOutDialog
-      v-if="dialog === 'sign-out'"
-      :name="name"
-      :busy="busy"
-      :error="actionError"
-      @close="closeDialog"
-      @confirm="runInline(() => signOutAccount(actionUserId), 'Не удалось завершить сеансы')"
-    />
+    <OverlayPresence :show="dialog === 'block'">
+      <AccountBlockDialog v-if="dialog === 'block'" :name="name" :on-confirm="confirmBlock" @close="closeDialog" />
+    </OverlayPresence>
+    <OverlayPresence :show="dialog === 'delete'">
+      <AccountDeleteDialog
+        v-if="dialog === 'delete'"
+        :login="account.login"
+        :on-confirm="confirmDelete"
+        @close="closeDialog"
+      />
+    </OverlayPresence>
+    <OverlayPresence :show="dialog === 'sign-out'">
+      <AccountSignOutDialog
+        v-if="dialog === 'sign-out'"
+        :name="name"
+        :busy="busy"
+        :error="actionError"
+        @close="closeDialog"
+        @confirm="runInline(() => signOutAccount(actionUserId), 'Не удалось завершить сеансы')"
+      />
+    </OverlayPresence>
   </template>
 </template>

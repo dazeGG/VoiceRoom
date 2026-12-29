@@ -174,3 +174,12 @@ test('the existing desktop wake hook forwards capture diagnostics only during a 
   wake({ reason: 'unlock-screen' });
   await vi.waitFor(() => expect(captureTelemetry.noteWakeUnlock).toHaveBeenCalledWith('unlock-screen'));
 });
+
+test('a failed first route offers a reload even without a matched RouterView', async () => {
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  const router = createAppRouter(createMemoryHistory());
+  render(App, { props: { initialRouteFailed: true }, global: { plugins: [pinia, router] } });
+  expect(screen.getByRole('heading', { name: 'Не удалось загрузить VoiceRoom' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Обновить' })).toBeTruthy();
+});

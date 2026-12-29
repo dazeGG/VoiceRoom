@@ -1,0 +1,490 @@
+@use 'pkg:@voiceroom/ui-kit/styles/mixins' as *;
+
+// The closed test of VoiceRoom R: the invitation, the application form and the
+// home card. Layout of our own content; surfaces, controls and bars are the kit's.
+
+.r-sr {
+  @include visually-hidden;
+}
+
+.r-fine {
+  margin: 0;
+  color: var(--vr-text-muted);
+  font-size: 0.6875rem;
+  line-height: 1.4;
+}
+
+// An icon on a tinted square.
+.r-chip {
+  display: grid;
+  width: var(--size-44);
+  height: var(--size-44);
+  flex: none;
+  place-items: center;
+  border-radius: var(--radius-12);
+  background: var(--vr-beta-soft);
+  color: var(--vr-beta);
+  transition: background 0.2s ease;
+
+  svg {
+    width: var(--icon-20);
+    height: var(--icon-20);
+    overflow: visible;
+  }
+
+  &--small {
+    width: var(--size-32);
+    height: var(--size-32);
+    border-radius: var(--radius-10);
+
+    svg {
+      width: var(--icon-16);
+      height: var(--icon-16);
+    }
+  }
+}
+
+.r-mascot {
+  display: grid;
+  width: calc(var(--size-48) * 2);
+  height: calc(var(--size-48) * 2);
+  flex: none;
+  place-items: center;
+  border-radius: var(--radius-24);
+  background: var(--vr-video-bg);
+  box-shadow: var(--vr-shadow-toast);
+}
+
+.r-promo {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+
+  // It takes the focus when the window opens, so that no button is pressed by chance.
+  &:focus {
+    outline: none;
+  }
+
+  p {
+    margin: 0;
+  }
+
+  .r-mascot {
+    margin-bottom: var(--space-16);
+  }
+
+  // Two classes: the paragraph reset above must not take its margin.
+  .r-promo__title {
+    margin-top: var(--space-12);
+  }
+
+  &__title {
+    color: var(--vr-beta);
+    font-size: 2.75rem;
+    font-weight: 600;
+    letter-spacing: -0.045em;
+    line-height: 1.1;
+  }
+
+  .r-promo__tagline {
+    margin-top: var(--space-12);
+    color: var(--vr-text);
+    font-size: 1.1875rem;
+    line-height: 1.35;
+    text-wrap: balance;
+
+    span {
+      display: block;
+    }
+  }
+
+  &__numbers,
+  &__features {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin: var(--space-32) 0 0;
+    padding: 0;
+    list-style: none;
+
+    sup {
+      margin-left: var(--space-2);
+      font-size: 0.6em;
+      letter-spacing: 0;
+      line-height: 0;
+      opacity: 0.75;
+      vertical-align: 0.45em;
+    }
+  }
+
+  &__numbers {
+    gap: var(--space-24);
+    text-align: left;
+  }
+
+  &__features {
+    gap: var(--space-20);
+
+    li {
+      display: grid;
+      align-content: start;
+      justify-items: center;
+      gap: var(--space-2);
+    }
+
+    li:hover .r-chip {
+      background: var(--vr-beta-soft-hover);
+    }
+
+    .r-chip {
+      margin-bottom: var(--space-8);
+    }
+
+    strong {
+      font-size: 0.875rem;
+      font-weight: 600;
+    }
+
+    li > span:last-child {
+      color: var(--vr-beta-text);
+      font-size: 0.8125rem;
+      line-height: 1.35;
+      text-wrap: balance;
+      white-space: pre-line;
+    }
+  }
+
+  &__actions {
+    display: flex;
+    width: 100%;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-6);
+    margin-top: var(--space-32);
+  }
+
+  &__main {
+    width: min(100%, calc(var(--size-40) * 7));
+  }
+
+  &__later {
+    transition: opacity 0.3s ease;
+
+    &--held {
+      opacity: 0;
+    }
+  }
+
+  .r-fine {
+    margin-top: var(--space-12);
+    line-height: 1.5;
+
+    span {
+      display: block;
+      text-wrap: balance;
+    }
+  }
+}
+
+.r-number {
+  min-width: 0;
+
+  &__gain {
+    display: block;
+    color: var(--vr-beta);
+    font-size: 1.625rem;
+    font-weight: 600;
+    letter-spacing: -0.035em;
+    line-height: 1.1;
+    white-space: nowrap;
+  }
+
+  &__label {
+    display: block;
+    margin: var(--space-4) 0 var(--space-12);
+    color: var(--vr-beta-text);
+    font-size: 0.8125rem;
+  }
+
+  &__row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: var(--space-4);
+    padding: var(--space-4) 0;
+    color: var(--vr-text-2);
+    font-size: 0.75rem;
+
+    b {
+      color: var(--vr-text);
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    &--r b {
+      color: var(--vr-beta);
+    }
+  }
+
+  &__bar {
+    grid-column: 1 / -1;
+  }
+}
+
+.r-form {
+  display: grid;
+  gap: var(--space-24);
+
+  // It takes the focus when the form opens, so that no choice is made by chance.
+  &:focus {
+    outline: none;
+  }
+
+  h3,
+  p {
+    margin: 0;
+  }
+
+  h3 {
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  &__field {
+    display: grid;
+    gap: var(--space-12);
+  }
+
+  &__chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-8);
+  }
+
+  &__error {
+    color: var(--vr-danger);
+    font-size: 0.8125rem;
+  }
+
+  &__switch {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-12);
+  }
+
+  &__computer {
+    display: grid;
+    grid-template-columns: var(--size-32) minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-12);
+    padding: var(--space-12);
+    border-radius: var(--radius-12);
+    background: var(--vr-surface-2);
+    font-size: 0.8125rem;
+    overflow-wrap: anywhere;
+    transition: opacity 0.2s ease;
+
+    &--off {
+      opacity: 0.35;
+
+      p {
+        text-decoration: line-through;
+      }
+    }
+  }
+
+  &__foot {
+    display: grid;
+    justify-items: start;
+    gap: var(--space-8);
+  }
+}
+
+.r-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-20) var(--space-24);
+  padding: var(--space-32);
+
+  h2,
+  p {
+    margin: 0;
+  }
+
+  h2 {
+    margin-top: var(--space-12);
+    padding-right: var(--space-20);
+    font-size: 1.375rem;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    line-height: 1.25;
+    text-wrap: balance;
+  }
+
+  p {
+    max-width: calc(var(--size-48) * 10);
+    margin-top: var(--space-6);
+    color: var(--vr-beta-text);
+    font-size: 0.875rem;
+  }
+
+  .r-mascot {
+    grid-row: span 2;
+    align-self: start;
+  }
+
+  &__close {
+    position: absolute;
+    top: var(--space-8);
+    right: var(--space-8);
+  }
+
+  &__text {
+    min-width: 0;
+  }
+
+  &__main {
+    justify-self: start;
+  }
+}
+
+// Each picture acts out its own word once, under a pointer.
+@media (prefers-reduced-motion: no-preference) {
+  .r-promo .r-mascot,
+  .r-card .r-mascot {
+    animation: r-pop 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.08s backwards;
+  }
+
+  .r-promo__title {
+    animation: r-up 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.18s backwards;
+  }
+
+  .r-promo .r-promo__tagline {
+    animation: r-up 0.45s cubic-bezier(0.22, 1, 0.36, 1) 0.26s backwards;
+  }
+
+  .r-promo__numbers li,
+  .r-promo__features li {
+    animation: r-up 0.4s cubic-bezier(0.22, 1, 0.36, 1) 0.35s backwards;
+  }
+
+  .r-promo__numbers li:nth-child(2),
+  .r-promo__features li:nth-child(2) {
+    animation-delay: 0.44s;
+  }
+
+  .r-promo__numbers li:nth-child(3),
+  .r-promo__features li:nth-child(3) {
+    animation-delay: 0.53s;
+  }
+
+  .r-promo__features li:hover {
+    .lucide-clapperboard path:not(:nth-child(3)) {
+      animation: r-clap 0.5s ease-in-out;
+    }
+
+    .lucide-layers {
+      animation: r-nod 0.5s ease-in-out;
+    }
+  }
+}
+
+.r-chip .lucide-clapperboard path {
+  transform-box: view-box;
+  transform-origin: 3px 11px;
+}
+
+@keyframes r-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.6) rotate(-8deg);
+  }
+
+  60% {
+    opacity: 1;
+    transform: scale(1.06) rotate(2deg);
+  }
+}
+
+@keyframes r-up {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-8));
+  }
+}
+
+@keyframes r-clap {
+  40% {
+    transform: rotate(-16deg);
+  }
+
+  70% {
+    transform: rotate(3deg);
+  }
+}
+
+@keyframes r-nod {
+  40% {
+    transform: translateY(-3px) scale(1.06);
+  }
+}
+
+@include below($bp-phone) {
+  .r-promo {
+    .r-promo__numbers {
+      grid-template-columns: 1fr;
+      gap: var(--space-16);
+    }
+
+    .r-promo__features {
+      grid-template-columns: 1fr;
+      gap: var(--space-16);
+      margin-top: var(--space-24);
+      text-align: left;
+
+      li {
+        grid-template-columns: var(--size-44) minmax(0, 1fr);
+        column-gap: var(--space-12);
+        justify-items: start;
+      }
+
+      .r-chip {
+        grid-row: span 2;
+        margin: 0;
+      }
+    }
+
+    .r-promo__actions {
+      margin-top: var(--space-24);
+    }
+  }
+
+  .r-promo__title {
+    font-size: 2.25rem;
+  }
+
+  .r-card {
+    gap: var(--space-16);
+    padding: var(--space-16);
+
+    .r-mascot {
+      width: var(--size-56);
+      height: var(--size-56);
+      grid-row: auto;
+      border-radius: var(--radius-12);
+
+      svg {
+        width: var(--size-40);
+        height: var(--size-40);
+      }
+    }
+
+    &__main {
+      grid-column: 1 / -1;
+      justify-self: stretch;
+    }
+  }
+}

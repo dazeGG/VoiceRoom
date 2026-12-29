@@ -1,0 +1,50 @@
+// PhoneSubScreen: a screen of the phone's stack, inside .phone-screen.
+
+.phone-sub__header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: var(--size-56);
+  padding-inline: calc(var(--space-4) + env(safe-area-inset-left)) calc(var(--space-4) + env(safe-area-inset-right));
+  border-bottom: 1px solid var(--vr-line);
+}
+
+.phone-sub__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.phone-sub__body {
+  flex: 1;
+  min-height: 0;
+  padding-block: var(--space-12) calc(var(--space-20) + env(safe-area-inset-bottom));
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.phone-sub__content,
+.phone-sub__actions {
+  display: grid;
+  gap: var(--space-12);
+}
+
+.phone-sub__body > .phone-sub__content {
+  padding-inline: var(--space-12);
+}
+
+.phone-sub__screen {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  touch-action: pan-y;
+}

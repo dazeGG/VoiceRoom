@@ -63,6 +63,8 @@ test('each clip slide shows a single labeled, muted, inline and looping video wi
   stubRelease(null);
   await renderWithApp(WhatsNewDialog, { props: { slides } });
   await screen.findByRole('dialog');
+  // Others (the VoiceRoom R invitation) must see that this window covers the page.
+  expect(screen.getByRole('dialog').getAttribute('aria-modal')).toBe('true');
   for (const [i, slide] of slides.entries()) {
     if (i > 0) await userEvent.keyboard('{ArrowRight}');
     if (!slide.video) continue;
@@ -247,3 +249,34 @@ test('pausing for a real dialog does not mark seen and appearance receives final
   await vi.waitFor(() => expect(settings.contains(document.activeElement)).toBe(true));
   expect(calls.filter((call) => call.url === '/api/auth/whats-new/seen')).toHaveLength(1);
 });
+
+test.each([false, true])(
+  'slides and the overlay close without transition events (reduced motion: %s)',
+  async (reduced) => {
+    stubRelease(null);
+    if (reduced) stubMatchMedia(['(prefers-reduced-motion: reduce)']);
+    await renderWithApp(WhatsNewDialog, { props: { slides }, global: { stubs: { transition: false } } });
+    const firstDialog = await screen.findByRole('dialog');
+    const first = firstDialog.querySelector<HTMLElement>('.stories__slide');
+    if (!first) throw new Error('Expected the first slide');
+    first.style.transitionDuration = '0.12s';
+    first.style.transitionDelay = '0s';
+    first.style.transitionProperty = 'opacity';
+    await fireEvent.click(screen.getByRole('button', { name: 'Далее' }));
+    expect(first.isConnected).toBe(!reduced);
+    if (!reduced) expect(first.hasAttribute('inert')).toBe(true);
+    await screen.findByText('Title B');
+    expect(first.isConnected).toBe(false);
+
+    const dialog = screen.getByRole('dialog');
+    const overlay = dialog.closest<HTMLElement>('.stories__overlay');
+    if (!overlay) throw new Error('Expected the story overlay');
+    overlay.style.transitionDuration = '0.12s';
+    overlay.style.transitionDelay = '0s';
+    overlay.style.transitionProperty = 'opacity';
+    await fireEvent.click(screen.getByRole('button', { name: 'Пропустить' }));
+    expect(overlay.isConnected).toBe(!reduced);
+    if (!reduced) expect(overlay.hasAttribute('inert')).toBe(true);
+    await vi.waitFor(() => expect(overlay.isConnected).toBe(false));
+  }
+);

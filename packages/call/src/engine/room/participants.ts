@@ -71,6 +71,7 @@ function createParticipantModel(peerInfo: PeerInfo, isLocal: boolean): Participa
     meter: null,
     meterData: null,
     muted: Boolean(peerInfo.muted),
+    newYearAt: peerInfo.newYearAt ?? null,
     speaking: false,
     voiceDetected: false,
     speakingHoldUntil: 0,
@@ -214,6 +215,7 @@ export function updateParticipant(peerInfo: PeerInfo): void {
     participant.avatarColorKey = peerInfo.avatarColorKey || participant.avatarColorKey;
   if (Object.hasOwn(peerInfo, 'avatarUrl')) participant.avatarUrl = peerInfo.avatarUrl || '';
   if (Object.hasOwn(peerInfo, 'hat')) participant.hat = peerInfo.hat ?? null;
+  if (Object.hasOwn(peerInfo, 'newYearAt')) participant.newYearAt = peerInfo.newYearAt ?? null;
   if (Object.hasOwn(peerInfo, 'name')) participant.name = peerInfo.name || participant.name;
   if (Object.hasOwn(peerInfo, 'deafened')) participant.deafened = Boolean(peerInfo.deafened);
   if (Object.hasOwn(peerInfo, 'muted')) participant.muted = Boolean(peerInfo.muted);

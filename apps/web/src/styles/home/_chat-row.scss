@@ -44,3 +44,11 @@
   gap: var(--space-4);
   color: var(--vr-success);
 }
+
+.chat-row__voice {
+  display: inline;
+  width: var(--icon-12);
+  height: var(--icon-12);
+  margin-inline-end: var(--space-4);
+  vertical-align: -0.125em;
+}

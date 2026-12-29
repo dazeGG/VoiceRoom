@@ -121,6 +121,12 @@ export class ReactionStore {
     return this.summaries[messageId] || [];
   }
 
+  // Only this message's entry: a new record would re-render the reactions of
+  // every message, and copying it for each message of a page is quadratic.
+  private setMessage(messageId: string, items: ReactionView[]): void {
+    this.#summaries.value[messageId] = items;
+  }
+
   isDeleted(messageId: string): boolean {
     return this.deletedMessages[messageId] === true;
   }
@@ -137,10 +143,9 @@ export class ReactionStore {
 
   replace(messageId: string, summaries: ReactionSummary[]): void {
     if (this.isDeleted(messageId)) return;
-    this.summaries = {
-      ...this.summaries,
-      [messageId]: replaceReactionSnapshot(this.forMessage(messageId), summaries)
-    };
+    const shown = this.forMessage(messageId);
+    if (!shown.length && !summaries.length) return;
+    this.setMessage(messageId, replaceReactionSnapshot(shown, summaries));
   }
 
   applyServer(messageId: string, summary: ReactionSummary): void {
@@ -157,7 +162,7 @@ export class ReactionStore {
     } else {
       items.push(next);
     }
-    this.summaries = { ...this.summaries, [messageId]: items };
+    this.setMessage(messageId, items);
   }
 
   /**
@@ -235,7 +240,7 @@ export class ReactionStore {
     };
     if (index >= 0) items[index] = optimistic;
     else items.push(optimistic);
-    this.summaries = { ...this.summaries, [messageId]: items };
+    this.setMessage(messageId, items);
 
     try {
       const authoritative = await setReactionDesired(conversation, messageId, emoji, desired);
@@ -245,7 +250,7 @@ export class ReactionStore {
       const latestIndex = latest.findIndex((item) => item.emoji === emoji);
       const settled = latest[latestIndex];
       if (settled) latest[latestIndex] = { ...settled, pending: false };
-      this.summaries = { ...this.summaries, [messageId]: latest };
+      this.setMessage(messageId, latest);
       this.applyServer(messageId, authoritative);
       return true;
     } catch (error) {
@@ -266,7 +271,7 @@ export class ReactionStore {
       } else if (latestIndex >= 0) {
         latest.splice(latestIndex, 1);
       }
-      this.summaries = { ...this.summaries, [messageId]: latest };
+      this.setMessage(messageId, latest);
       return false;
     }
   }

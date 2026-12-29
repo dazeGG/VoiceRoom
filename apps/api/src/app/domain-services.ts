@@ -19,6 +19,7 @@ import { createAdminWidgetsService } from '../domains/admin/admin-widgets.servic
 import { createReportGate } from '../domains/admin/metrics-report-gate.service.ts';
 import { createMetricsReportService } from '../domains/admin/metrics-report.service.ts';
 import { createMetricsDesktopService } from '../domains/admin/metrics-desktop.service.ts';
+import { createMetricsRService } from '../domains/admin/metrics-r.service.ts';
 import { createSiteAcquisitionService } from '../domains/admin/site-acquisition.service.ts';
 import { createRoomCreationReport } from '../domains/admin/metrics-room-creation.service.ts';
 import { recordCollectionTransition } from '../domains/admin/site-acquisition.repository.ts';
@@ -35,6 +36,9 @@ import { createRoomChatService } from '../domains/messaging/room-chat.service.ts
 import { createNotificationSettingsService } from '../domains/notifications/notification-settings.service.ts';
 import { createDeviceTokenService } from '../domains/notifications/device-token.service.ts';
 import { createDesktopReleaseService } from '../domains/ops/desktop-release.service.ts';
+import { createRInvitationRepository } from '../domains/r-beta/r-invitation.repository.ts';
+import { createRInvitationService } from '../domains/r-beta/r-invitation.service.ts';
+import { createRStatisticsRepository } from '../domains/r-beta/r-statistics.repository.ts';
 import { createCallFeedbackService } from '../domains/feedback/call-feedback.service.ts';
 import { createReportService } from '../domains/reports/report.service.ts';
 import { createStaffService } from '../domains/staff/staff.service.ts';
@@ -54,7 +58,7 @@ import { createFriendsService } from '../domains/social/friends.service.ts';
 import { authorizeMessage, authorizeMessageEdit } from '../domains/social/contact.service.ts';
 import { recordPairMessage } from '../domains/social/dm-pair-state.repository.ts';
 import { createPrivacyService } from '../domains/social/privacy.service.ts';
-import { forceHatSeason } from '../domains/hats/hats.policy.ts';
+import { forceHatSeason, forceMidnightWindow } from '../domains/hats/hats.policy.ts';
 import { createHatsService } from '../domains/hats/hats.service.ts';
 import { kyselyOn } from '../platform/db/kysely.ts';
 import { transaction } from '../platform/db/pool.ts';
@@ -177,6 +181,7 @@ export function createDomainServices(deps: DomainServiceDeps) {
     maxAgeSeconds: config.SESSION_TTL_MS / 1000
   });
   const accountService = createAccountService({
+    rAccess: config.R_ACCESS,
     users: services.getUserStore,
     deletions: services.getAccountDeletionRepository,
     loginFailures: limits.loginFailures,
@@ -229,6 +234,7 @@ export function createDomainServices(deps: DomainServiceDeps) {
       return result;
     },
     contactStatus: services.contact.status,
+    contactStatuses: services.contact.statuses,
     callRefusal: services.callRefusal,
     invalidateTyping: hub.invalidateTyping,
     ringInvitation: rings.create,
@@ -289,6 +295,7 @@ export function createDomainServices(deps: DomainServiceDeps) {
     (userId, event) => hub.broadcastToUser(userId, event)
   );
   forceHatSeason(config.NEW_YEAR_FORCE);
+  forceMidnightWindow(config.NEW_YEAR_FORCE_MIDNIGHT);
   const hats = createHatsService({
     db: () => {
       const pool = services.getPool();
@@ -309,6 +316,18 @@ export function createDomainServices(deps: DomainServiceDeps) {
         if (seated) people = Math.max(people, room.peers.size);
       }
       return people;
+    },
+    voiceTimeZones: (userId) => {
+      const zones: string[] = [];
+      for (const room of hub.presenceRooms.values()) {
+        for (const { accountUserId, hatTimeZone, metricsPresenceLostAt } of room.peers.values()) {
+          // A seat that lost its socket is only held for a reconnect: nobody is in voice there.
+          if (accountUserId === userId && hatTimeZone !== undefined && metricsPresenceLostAt === undefined) {
+            zones.push(hatTimeZone);
+          }
+        }
+      }
+      return zones;
     },
     reportFailure: (error) => deps.logger().error({ err: error }, 'failed to evaluate New Year hats')
   });
@@ -376,6 +395,8 @@ export function createDomainServices(deps: DomainServiceDeps) {
   });
 
   const support = createSupportService({
+    rAccess: config.R_ACCESS,
+    endSessionConnections: (input) => hub.accountLifecycle.endSessionConnections(input),
     pool: conversationPool,
     staff,
     sendAsOfficial: directMessages.sendAsOfficial,
@@ -494,6 +515,26 @@ export function createDomainServices(deps: DomainServiceDeps) {
     }
   });
 
+  const rInvitation = createRInvitationService({
+    access: config.R_ACCESS,
+    invites: config.R_BETA_INVITES,
+    eligibility: () => {
+      const pool = services.getPool();
+      return pool && createRInvitationRepository(kyselyOn(pool));
+    }
+  });
+  const rStatistics = () => {
+    const pool = services.getPool();
+    return pool && createRStatisticsRepository(kyselyOn(pool));
+  };
+  const rMetrics = createMetricsRService({
+    staff,
+    database: () => {
+      const pool = services.getPool();
+      return pool && kyselyOn(pool);
+    }
+  });
+
   return {
     rooms: roomsService,
     peerEviction,
@@ -533,7 +574,10 @@ export function createDomainServices(deps: DomainServiceDeps) {
     adminWidgets,
     staff,
     support,
-    desktopRelease: desktopReleaseService
+    desktopRelease: desktopReleaseService,
+    rInvitation,
+    rStatistics,
+    rMetrics
   };
 }
 

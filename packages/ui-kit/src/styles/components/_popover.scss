@@ -1,3 +1,5 @@
+@use 'panel-motion' as *;
+
 // Popover: floating panel chrome. Popover owns open/close + placement;
 // consumers fill the slots.
 //
@@ -19,6 +21,8 @@
 }
 
 .popover__panel {
+  @include panel-motion;
+
   z-index: var(--vr-layer-popover);
   --popover-available-height: var(--reka-popover-content-available-height);
   box-sizing: border-box;
@@ -37,24 +41,6 @@
   margin: 0;
   color: var(--vr-text);
   font: 600 0.875rem/1.3 var(--font-ui);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .popover__panel:not(.popover__panel--closed) {
-    animation: popover-panel-enter 120ms ease-out;
-  }
-}
-
-@keyframes popover-panel-enter {
-  from {
-    opacity: 0;
-    transform: translateY(var(--space-4));
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
 }
 
 .popover__panel--floating {

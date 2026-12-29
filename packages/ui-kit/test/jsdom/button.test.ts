@@ -118,3 +118,20 @@ test('a tile takes the height of its cell and keeps its label and action', async
   await userEvent.click(tile);
   expect(onClick).toHaveBeenCalledOnce();
 });
+
+test('the gradient action announces its caption and activates through the keyboard', async () => {
+  document.head.append(buttonStyle);
+  const onClick = vi.fn();
+  render(Button, {
+    props: { variant: 'gradient', hint: 'Question, idea, or bug' },
+    attrs: { onClick },
+    slots: { default: 'Message the developer', trailing: '<svg aria-hidden="true" />' }
+  });
+  const button = screen.getByRole('button', { name: 'Message the developer Question, idea, or bug' });
+  expect(getComputedStyle(button).color).toBe('var(--vr-accent-ink)');
+  const user = userEvent.setup();
+  await user.tab();
+  expect(document.activeElement).toBe(button);
+  await user.keyboard('{Enter}');
+  expect(onClick).toHaveBeenCalledOnce();
+});

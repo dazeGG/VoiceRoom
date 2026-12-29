@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FileAttachment, IconButton, Progress, Pressable } from '@voiceroom/ui-kit/components';
+import { FileAttachment, IconButton, Progress, Pressable, OverlayPresence } from '@voiceroom/ui-kit/components';
 import { t } from '@/shared/i18n';
 import { Image as ImageIcon, RotateCcw, X } from '@lucide/vue';
 import { computed, ref } from 'vue';
@@ -134,5 +134,7 @@ function view(draft: Draft): void {
   </section>
   <p v-if="store.lastError" class="attachment-composer__error" role="alert">{{ store.lastError }}</p>
 
-  <AttachmentLightbox v-if="viewing >= 0 && items.length" :items="items" :index="viewing" @close="viewing = -1" />
+  <OverlayPresence :show="viewing >= 0 && items.length > 0">
+    <AttachmentLightbox v-if="viewing >= 0 && items.length" :items="items" :index="viewing" @close="viewing = -1" />
+  </OverlayPresence>
 </template>

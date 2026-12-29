@@ -19,11 +19,14 @@ const meta = {
           '- Use `outline` for a second path next to primary.',
           '- Use `dashed` for an optional preview, paired with `pill` for an avatar action.',
           '- Use `plain` for a tertiary action with no background.',
+          '- Use `beta` only for the main action of an invitation to VoiceRoom R, on its own surface.',
           '- Use `soft` for a positive action that is not the main one («Добавить в друзья» (Add as friend)).',
           '- Use `highlight` for a secondary action with accent text and icon, a tinted fill and an animated border.',
+          '- Use `gradient` for a prominent action with a supporting note, such as the developer feedback shortcut.',
           '- Use `danger` to confirm something irreversible, in an AlertDialog.',
           '- Use `danger-ghost` for that same destructive action in lists.',
           '- Use `sm` in headers, cards and toasts.',
+          '- Use `xxs` only for a short monospace value inside a card, such as the playback speed «1,5×».',
           '- Use `md` as the default.',
           '- Use `lg` in dialogs, next to `lg` fields.',
           '- Use `xl` only for a call to action on the landing page and the start screen.',
@@ -38,7 +41,19 @@ const meta = {
   argTypes: {
     variant: {
       control: 'select',
-      options: ['primary', 'ghost', 'outline', 'dashed', 'plain', 'soft', 'highlight', 'danger', 'danger-ghost']
+      options: [
+        'primary',
+        'ghost',
+        'outline',
+        'dashed',
+        'plain',
+        'soft',
+        'beta',
+        'highlight',
+        'gradient',
+        'danger',
+        'danger-ghost'
+      ]
     },
     size: { control: 'inline-radio', options: ['sm', 'md', 'lg', 'xl'] }
   },
@@ -84,6 +99,15 @@ export const Highlight: Story = {
       '<Button v-bind="args"><template #icon><StoryIcon name="message-square" /></template>Написать разработчику</Button>'
   })
 };
+export const Gradient: Story = {
+  args: { variant: 'gradient', size: 'lg', hint: 'Question, idea, or bug' },
+  render: (args) => ({
+    components: { Button, StoryIcon },
+    setup: () => ({ args }),
+    template:
+      '<Button v-bind="args"><template #icon><StoryIcon name="message-square" /></template>Message the developer</Button>'
+  })
+};
 export const Danger: Story = { args: { variant: 'danger' } };
 export const DangerGhost: Story = { args: { variant: 'danger-ghost' } };
 export const Small: Story = { args: { size: 'sm' } };
@@ -119,3 +143,12 @@ export const Link: Story = { args: { variant: 'plain', href: '#rooms' } };
 export const WithHint: Story = { args: { variant: 'ghost', layout: 'start', fill: true, hint: 'Вы покинете «123»' } };
 export const Scrim: Story = { args: { scrim: true, pill: true } };
 export const Wrapping: Story = { args: { wrap: true, layout: 'spaced', fill: true } };
+export const Value: Story = {
+  args: { variant: 'ghost', size: 'xxs' },
+  render: (args) => ({
+    components: { Button },
+    setup: () => ({ args }),
+    template: '<Button v-bind="args" aria-label="Скорость 1,5×">1,5×</Button>'
+  })
+};
+export const Beta: Story = { args: { variant: 'beta', size: 'xl', default: 'Скачать VoiceRoom R' } };

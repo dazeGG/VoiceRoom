@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
 import { ref } from 'vue';
 
+import WaveformBars from '../WaveformBars/WaveformBars.vue';
 import Slider from './Slider.vue';
 import type { SliderProps } from './types';
 
@@ -16,6 +17,7 @@ const meta = {
           '',
           '- Use a hit zone of 32, a track of 8 and a thumb of 16.',
           '- Put the label and the monospace value above the slider.',
+          '- `variant: bare` draws no track or thumb; put a waveform into `background` to make it seek.',
           '- Draw the microphone level in the `background` slot in `--vr-success` when `showFill: false`.',
           '- Move 5% with the arrow keys, 10% with Shift+arrows, and jump to the ends with Home and End.'
         ].join('\n')
@@ -60,7 +62,20 @@ export const LiveLevel: Story = {
     </div>`
   })
 };
+export const Bare: Story = {
+  args: { variant: 'bare', showFill: false, ariaLabel: 'Позиция в записи' },
+  render: (args: SliderProps & { modelValue?: number }) => ({
+    components: { Slider, WaveformBars },
+    setup: () => ({ args, value: ref(args.modelValue ?? 0), peaks: [20, 45, 80, 60, 35, 90, 55, 30, 70, 40] }),
+    template: `<div style="min-width: calc(var(--space-64) * 4)">
+      <Slider v-bind="args" v-model="value">
+        <template #background><WaveformBars :peaks="peaks" :progress="value / 100" /></template>
+      </Slider>
+    </div>`
+  })
+};
 export const SnapToDefault: Story = {
   args: { defaultValue: 50, modelValue: 50, snap: true, snapThreshold: 8 }
 };
+export const Touch: Story = { args: { size: 'lg' } };
 export const Stepped: Story = { args: { step: 10 } };

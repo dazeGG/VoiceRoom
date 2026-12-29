@@ -42,7 +42,7 @@ export interface MessageDeliveryRelayDeps {
   broadcastDmNotification(
     recipientId: string,
     sender: StoredUser,
-    message: { id: string; body: string; createdAt: number | null }
+    message: { id: string; body: string; createdAt: number | null; attachments?: DirectMessage['attachments'] }
   ): Promise<unknown>;
   logger(): Pick<Logger, 'error' | 'info'>;
 }

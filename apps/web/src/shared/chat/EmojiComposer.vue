@@ -291,16 +291,30 @@ function undoFormat(redo: boolean): boolean {
   return true;
 }
 
+function blur(): void {
+  if (!root.value) return;
+  const inside = selectionInside();
+  if (inside) lastSelection = inside;
+  root.value.blur();
+  // A selection left behind would bring a phone keyboard back.
+  document.getSelection()?.removeAllRanges();
+}
+
 /** Puts text where the caret was, replacing a selection, like typing it. */
-function insertText(text: string): boolean {
+function insertText(text: string, { focus: takeFocus = true }: { focus?: boolean } = {}): boolean {
   if (!root.value || disabled) return false;
   const current = serialize(root.value);
-  const inserted = insertIntoDraft(current, text, getSelection(), maxlength);
+  const place = takeFocus || document.activeElement === root.value ? getSelection() : lastSelection;
+  const inserted = insertIntoDraft(current, text, place ?? { start: current.length, end: current.length }, maxlength);
   if (!inserted) return false;
   render(inserted.text);
   value.value = inserted.text;
-  root.value.focus();
-  setSelection(inserted.caret, inserted.caret, inserted.text.length);
+  if (takeFocus) {
+    root.value.focus();
+    setSelection(inserted.caret, inserted.caret, inserted.text.length);
+  } else {
+    lastSelection = { start: inserted.caret, end: inserted.caret };
+  }
   emit('input');
   return true;
 }
@@ -444,7 +458,8 @@ watch(
 );
 
 function rememberSelection(): void {
-  const inside = selectionInside();
+  // A selection left in an unfocused field is not where the person writes.
+  const inside = document.activeElement === root.value && selectionInside();
   if (inside) lastSelection = inside;
   updateFormatting();
 }
@@ -466,7 +481,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('scroll', updateFormatting, true);
 });
 
-defineExpose({ focus, getSelection, setSelection, insertText });
+defineExpose({ focus, blur, getSelection, setSelection, insertText });
 defineOptions({ inheritAttrs: false });
 </script>
 

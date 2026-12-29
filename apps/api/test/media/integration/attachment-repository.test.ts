@@ -44,7 +44,8 @@ const ROW = Object.freeze({
   ready_at: new Date('2026-07-22T00:00:20Z'),
   failed_at: null,
   bound_at: new Date('2026-07-22T00:00:30Z'),
-  deleted_at: null
+  deleted_at: null,
+  listened_at: null
 });
 
 const UPLOAD = { mimeType: 'image/png', bytes: 20, width: 800, height: 600, originalStorageKey: ' original ' };

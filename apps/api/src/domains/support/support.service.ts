@@ -8,6 +8,11 @@
 // sees VoiceRoom.
 
 import type pg from 'pg';
+import { revokeRSessions } from '../account/session.repository.ts';
+import { lockUser } from '../account/user.repository.ts';
+import { activeBlock, storedUser } from '../account/user-records.ts';
+import { isRTester } from '../r-beta/r-access.repository.ts';
+import type { RAccess } from '../r-beta/r-access.policy.ts';
 import { OFFICIAL_ACCOUNT_ID, OFFICIAL_ACCOUNT_NAME } from '@voiceroom/shared/official-account';
 import type {
   SupportAttachment,
@@ -27,6 +32,8 @@ import type { DbClient } from '../messaging/message-send.ts';
 import type { DirectMessage, DirectMessagesService } from '../messaging/direct-messages.service.ts';
 import type { StaffCheck } from '../staff/staff-check.ts';
 import {
+  acceptRTester,
+  removeRTester,
   addNote,
   countThreads,
   listNotes,
@@ -47,6 +54,8 @@ type Status<T extends string> = T extends string ? { status: T } : never;
 type Forbidden = { status: 'forbidden' };
 
 export interface SupportDeps {
+  rAccess: RAccess;
+  endSessionConnections(input: { userId: string; tokenHashes: string[] }): Promise<void>;
   pool(): pg.Pool;
   staff: StaffCheck;
   sendAsOfficial: DirectMessagesService['sendAsOfficial'];
@@ -63,6 +72,15 @@ export interface SupportDeps {
 }
 
 const officialId = OFFICIAL_ACCOUNT_ID;
+
+const R_ACCEPTANCE = `Привет! Вы в команде тестеров, спасибо, что согласились помочь.
+
+Скачать VoiceRoom R: https://dl.voiceroom.ru/windows/VoiceRoom-R-setup.exe
+Программа ставится рядом с обычным VoiceRoom, ничего удалять не нужно. Войдите в свой аккаунт и пользуйтесь как обычно.
+
+Если что-то сломается, пишите сюда.`;
+
+class AlreadyRTester extends Error {}
 
 /** Where the admin app opens a support attachment. */
 export function supportAttachmentUrl(
@@ -154,10 +172,11 @@ export function createSupportService(deps: SupportDeps) {
     if (!(await allowed(staffId))) return { status: 'forbidden' as const };
     const thread = await getThread(db(), userId);
     if (!thread) return { status: 'not_found' as const };
-    const [stored, live, official] = await Promise.all([
+    const [stored, live, official, rTester] = await Promise.all([
       listPairMessages(db(), userId),
       deps.hasLiveConversation(userId),
-      officialOf(db())
+      officialOf(db()),
+      deps.rAccess === 'testers' ? isRTester(db(), userId) : null
     ]);
     const authors = await replyAuthors(
       db(),
@@ -173,6 +192,7 @@ export function createSupportService(deps: SupportDeps) {
       status: 'read' as const,
       person: personOf(thread.person),
       personState: thread.personState,
+      rTester,
       official,
       threadStatus: thread.status,
       resolvedAt: thread.resolvedAt,
@@ -196,7 +216,8 @@ export function createSupportService(deps: SupportDeps) {
     staffId: string,
     userId: string,
     text: string,
-    idempotencyKey = ''
+    idempotencyKey = '',
+    beforeRecord?: (db: ReturnType<typeof kyselyOn>) => Promise<void>
   ): Promise<
     | { status: 'sent'; message: SupportMessage }
     | { status: 'rate_limited'; retryAfterSeconds: number }
@@ -211,11 +232,46 @@ export function createSupportService(deps: SupportDeps) {
       recipientId: userId,
       body: text,
       idempotencyKey,
-      afterInsert: (client, inserted) => recordReply(kyselyOn(client), { messageId: inserted.id, staffId, userId })
+      afterInsert: async (client, inserted) => {
+        const tx = kyselyOn(client);
+        await beforeRecord?.(tx);
+        await recordReply(tx, { messageId: inserted.id, staffId, userId });
+      }
     });
     if (result.status !== 'sent') return result;
     const authors = await replyAuthors(db(), [result.message.id]);
     return { status: 'sent', message: supportMessage(result.message, userId, authors.get(result.message.id) ?? null) };
+  }
+
+  async function setRTester(staffId: string, userId: string, accepted: boolean) {
+    if (!(await allowed(staffId)) || deps.rAccess !== 'testers') return { status: 'forbidden' as const };
+    if (!(await threadExists(db(), userId))) return { status: 'not_found' as const };
+
+    if (!accepted) {
+      const tokenHashes = await withTransaction(db(), async (tx) => {
+        await lockUser(tx, 'id', userId);
+        await removeRTester(tx, staffId, userId);
+        return revokeRSessions(tx, userId);
+      });
+      if (tokenHashes.length) await deps.endSessionConnections({ userId, tokenHashes });
+      return { status: 'updated' as const, rTester: false, message: null };
+    }
+
+    if (await isRTester(db(), userId)) return { status: 'updated' as const, rTester: true, message: null };
+    try {
+      // The reply and membership commit together. Concurrent replies roll back when the row already exists.
+      const result = await reply(staffId, userId, R_ACCEPTANCE, '', async (tx) => {
+        const row = await lockUser(tx, 'id', userId);
+        if (!row || row.deleted_at || row.deletion_requested_at)
+          throw new DomainError('account_deleted', 403, 'Account is unavailable');
+        if (activeBlock(storedUser(row))) throw new DomainError('account_blocked', 403, 'Account is blocked');
+        if (!(await acceptRTester(tx, staffId, userId))) throw new AlreadyRTester();
+      });
+      return result.status === 'sent' ? { status: 'updated' as const, rTester: true, message: result.message } : result;
+    } catch (error) {
+      if (!(error instanceof AlreadyRTester)) throw error;
+      return { status: 'updated' as const, rTester: true, message: null };
+    }
   }
 
   async function note(
@@ -250,7 +306,7 @@ export function createSupportService(deps: SupportDeps) {
     };
   }
 
-  return Object.freeze({ list, unread, read, markRead, reply, note, resolve, attachment });
+  return Object.freeze({ list, unread, read, markRead, reply, setRTester, note, resolve, attachment });
 }
 
 export type SupportService = ReturnType<typeof createSupportService>;

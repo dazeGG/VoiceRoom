@@ -176,6 +176,15 @@ test('a late history refusal cannot close the composer after a newer resync allo
   expect(thread.messages.value.map(({ id }) => id)).toEqual(['refusal-race-1', 'latest']);
 });
 
+test('a read receipt outlives the messages that come after it', async () => {
+  const thread = useDmThread(() => true);
+  await thread.open('receipts', null);
+  thread.append(message('mine', 5));
+  thread.markSentRead((item) => item.id === 'mine', 6);
+  thread.append(message('answer', 7));
+  expect(thread.messages.value.find((item) => item.id === 'mine')?.readAt).toBe(6);
+});
+
 test('DM resync preserves concurrent live edits and deletions', async () => {
   const thread = useDmThread(() => true);
   await thread.open('live-resync', null);
@@ -192,3 +201,31 @@ test('DM resync preserves concurrent live edits and deletions', async () => {
     { id: 'new', body: 'new' }
   ]);
 });
+
+test.each([
+  { hasMoreAfter: true, shown: ['found'], arrived: 1 },
+  // The window reached the end before the message came: the newest page is asked for again.
+  { hasMoreAfter: false, shown: ['found', 'late'], arrived: 0 }
+])(
+  'a message that comes while a jump loads leaves no gap (more after: $hasMoreAfter)',
+  async ({ hasMoreAfter, shown, arrived }) => {
+    const response = pendingPage({ mode: 'around', pageInfo: { hasMoreBefore: false, hasMoreAfter } });
+    vi.mocked(fetchThreadPage)
+      .mockImplementationOnce(() => response.promise)
+      .mockImplementationOnce(async () => ({
+        contractVersion: 1,
+        mode: 'latest',
+        messages: [message('found', 1), message('late', 2)],
+        pageInfo: { hasMoreBefore: false, hasMoreAfter: false }
+      }));
+    const peer = authUser({ id: 'jump', login: 'jump' });
+    const thread = useDmThread(() => true);
+    const opening = thread.open(peer.id, peer, 'found');
+    thread.append({ ...message('late', 2), senderId: peer.id });
+    response.answer(message('found', 1));
+    await opening;
+    expect(thread.messages.value.map(({ id }) => id)).toEqual(shown);
+    expect(thread.arrivedAfter.value).toBe(arrived);
+    vi.mocked(fetchThreadPage).mockReset();
+  }
+);

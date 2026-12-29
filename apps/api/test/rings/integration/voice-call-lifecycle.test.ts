@@ -1052,6 +1052,9 @@ class GateSocket extends EventEmitter {
     if (data !== undefined) this.writes.push(data.toString());
     this.writableEnded = true;
   }
+  resume() {
+    return this;
+  }
   destroy() {
     this.destroyed = true;
   }

@@ -30,6 +30,7 @@ test('durable call jobs recheck alert settings and attempt state for web and nat
   const web: { endpoint: string; payload: CallPushPayload; ttl?: number }[] = [];
   const native: Array<{ userId: string; payload: CallPushPayload; context: PushContext }> = [];
   const desktopEndpoint = 'https://fcm.googleapis.com/fcm/send/desktop-token';
+  const iphoneEndpoint = 'https://web.push.apple.com/iphone-token';
   const webPush = createPushService({
     config: { enabled: true, subject: 'mailto:test@example.test', vapidPublicKey: 'test', privateKey: 'test' },
     now: () => now,
@@ -37,11 +38,10 @@ test('durable call jobs recheck alert settings and attempt state for web and nat
       async listByUserId(userId) {
         assert.equal(userId, recipient);
         return [
-          { endpoint: desktopEndpoint, keys: { p256dh: 'test', auth: 'test' }, platformClass: 'desktop' },
+          { endpoint: desktopEndpoint, keys: { p256dh: 'test', auth: 'test' } },
           {
-            endpoint: 'https://fcm.googleapis.com/fcm/send/mobile-token',
-            keys: { p256dh: 'test', auth: 'test' },
-            platformClass: 'mobile'
+            endpoint: iphoneEndpoint,
+            keys: { p256dh: 'test', auth: 'test' }
           }
         ];
       },
@@ -114,10 +114,15 @@ test('durable call jobs recheck alert settings and attempt state for web and nat
   now += 2_000;
   await drain();
   const incoming = web.filter(({ payload }) => payload.type === 'call.incoming');
-  assert.equal(incoming.length, 2);
-  assert.deepEqual(incoming[0]?.payload, incoming[1]?.payload);
-  assert.equal(incoming[1]?.endpoint, desktopEndpoint);
-  assert.equal(incoming[1]?.ttl, 43);
+  // Both browsers ring, twice because the native provider's failure retried the job.
+  assert.deepEqual(incoming.map(({ endpoint }) => endpoint).sort(), [
+    desktopEndpoint,
+    desktopEndpoint,
+    iphoneEndpoint,
+    iphoneEndpoint
+  ]);
+  assert.deepEqual(incoming[0]?.payload, incoming[3]?.payload);
+  assert.equal(incoming[3]?.ttl, 43);
   const sent = native.find(({ payload }) => payload.type === 'call.incoming');
   assert.ok(sent);
   assert.equal(sent.userId, recipient);
@@ -136,6 +141,12 @@ test('durable call jobs recheck alert settings and attempt state for web and nat
   assert.equal(dismissal?.type, 'call.state');
   assert.equal(dismissal?.tag, sent.payload.tag);
   assert.ok(dismissal.revision > sent.payload.revision);
+
+  // A dismissal shows nothing, which would cost an iPhone its subscription.
+  assert.deepEqual(
+    web.filter(({ payload }) => payload.type === 'call.state').map(({ endpoint }) => endpoint),
+    [desktopEndpoint, desktopEndpoint]
+  );
 
   now += 300_000;
   await rings.update(second.id, null, (call) => ({ call: advanceCall(call, now, true, []), result: null }));

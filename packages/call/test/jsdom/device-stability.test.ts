@@ -254,6 +254,52 @@ test('overlapping microphone switches apply only the latest device without stale
   expect(stopped).toEqual([defined(captures[0], 'captures[0]').capture.stream, first.capture.stream]);
 });
 
+test('a microphone picked in the settings moves the running call to it', async () => {
+  const { state, devices, open, joinWith } = await load();
+  const next = fakeCapture('mic-b');
+  open.mockResolvedValueOnce(next.capture);
+  joinWith(fakeCapture('mic-a'));
+
+  await expect(devices.selectMicrophone('mic-b')).resolves.toBe('mic-b');
+
+  expect(state.localStream).toBe(next.capture.stream);
+  expect(localStorage.getItem('voice-room:microphone-device-id')).toBe('mic-b');
+});
+
+test('a failed pick in the settings answers the microphone the call keeps', async () => {
+  const { state, devices, open, joinWith } = await load();
+  const first = fakeCapture('mic-a');
+  state.microphoneDeviceId = 'mic-a';
+  open.mockRejectedValueOnce(new Error('busy'));
+  joinWith(first);
+
+  await expect(devices.selectMicrophone('mic-b')).resolves.toBe('mic-a');
+
+  expect(state.localStream).toBe(first.capture.stream);
+  expect(localStorage.getItem('voice-room:microphone-device-id')).toBe('mic-a');
+});
+
+test('a gate moved while a new capture is being built applies to that capture', async () => {
+  const { state, devices, open, joinWith } = await load();
+  const first = fakeCapture('mic-a');
+  const next = fakeCapture('mic-b');
+  const setNext = vi.fn();
+  Object.assign(first.capture, { processor: [{ type: 'gate', setThreshold: vi.fn() }] });
+  Object.assign(next.capture, { processor: [{ type: 'gate', setThreshold: setNext }] });
+  let finishOpen = () => {};
+  open.mockImplementationOnce(() => new Promise((resolve) => (finishOpen = () => resolve(next.capture))));
+  state.gateThresholdDb = -20;
+  joinWith(first);
+
+  const picked = devices.selectMicrophone('mic-b');
+  devices.updateGateThresholdFromSlider(-60);
+  finishOpen();
+  await picked;
+
+  expect(state.localStream).toBe(next.capture.stream);
+  expect(setNext).toHaveBeenLastCalledWith(expect.closeTo(0.001, 6));
+});
+
 test('gate enable survives a microphone switch waiting for SDK replacement', async () => {
   const { state, devices, roomDeviceUi, open, joinWith } = await load();
   const first = fakeCapture('mic-a');

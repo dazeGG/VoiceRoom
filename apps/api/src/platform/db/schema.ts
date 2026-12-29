@@ -244,6 +244,7 @@ export interface MessageAttachments {
   failure_code: string | null;
   height: number | null;
   id: string;
+  listened_at: Timestamp | null;
   metadata: Generated<Json>;
   mime_type: string | null;
   original_bytes: Int8 | null;
@@ -985,6 +986,41 @@ export interface RoomServerMutes {
   room_id: string;
 }
 
+export interface RStatisticsDays {
+  app: string;
+  cpu: string;
+  day: Timestamp;
+  encoder_fallbacks: Int8;
+  freezes: Int8;
+  gpus: string[];
+  launches: Int8;
+  reports: number;
+  stream_cpu_median: number | null;
+  stream_cpu_p95: number | null;
+  stream_memory_mb: number | null;
+  stream_minutes: Int8;
+  stream_reports: number;
+  unclean_ends: Int8;
+  voice_cpu_median: number | null;
+  voice_cpu_p95: number | null;
+  voice_memory_mb: number | null;
+  voice_minutes: Int8;
+  voice_reports: number;
+}
+
+export interface RStatisticsReports {
+  day: Timestamp;
+  id: string;
+  received: Timestamp;
+  report: Json;
+}
+
+export interface RTesters {
+  accepted_at: Generated<Timestamp>;
+  accepted_by: string | null;
+  user_id: string;
+}
+
 export interface Sessions {
   created_at: Generated<Timestamp>;
   desktop_activation_claimed: Generated<boolean>;
@@ -1328,6 +1364,9 @@ export interface DB {
   promo_codes: PromoCodes;
   promo_redemptions: PromoRedemptions;
   push_subscriptions: PushSubscriptions;
+  r_statistics_days: RStatisticsDays;
+  r_statistics_reports: RStatisticsReports;
+  r_testers: RTesters;
   reserved_logins: ReservedLogins;
   retention_weeks: RetentionWeeks;
   ring_delivery_outbox: RingDeliveryOutbox;

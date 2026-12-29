@@ -1,27 +1,15 @@
 <script setup lang="ts">
 import EmojiText from '@/shared/chat/EmojiText.vue';
 import { t } from '@/shared/i18n';
-import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
+import { computed, ref, useId } from 'vue';
 import {
   GATE_ON_DEFAULT_DB,
   NOISE_MODE_SELECT_OPTIONS,
-  playDirectMessageCue,
-  playFriendAcceptedCue,
-  playMicCue,
-  playPeerCue,
-  playRoomChatMessageCue,
-  playStreamCue,
-  restoreOutputDevice,
   setMicrophoneMode,
-  setMicrophoneVolume,
-  setOutputDevice,
   switchNoiseMode,
-  syncAudioBusSettings,
   syncNativeVoiceReceive,
-  useRoomDeviceUiStore,
   type MicrophoneMode
 } from '@voiceroom/call/engine';
-import { withSavedDeviceMissing } from '@/shared/audio/device-list';
 import {
   SegmentControl,
   Slider,
@@ -32,51 +20,45 @@ import {
   Select,
   Button
 } from '@voiceroom/ui-kit/components';
-import {
-  enumerateMicrophones,
-  enumerateSpeakers,
-  gateMeterPosition,
-  gateValueLabel,
-  isGateDisabled,
-  persistGateThreshold,
-  persistMasterVolume,
-  persistMicrophone,
-  persistNotificationVolume,
-  persistSpeaker,
-  readSoundSettings,
-  startMicMeter,
-  GATE_THRESHOLD_MAX_DB,
-  GATE_THRESHOLD_MIN_DB,
-  type DeviceOption,
-  type MicMeter
-} from '../../model/sound-settings';
-import { readRoomSwitchConfirmEnabled, writeRoomSwitchConfirmEnabled } from '../../model/room-switch-confirmation';
+import { readSoundSettings, GATE_THRESHOLD_MAX_DB, GATE_THRESHOLD_MIN_DB } from '../../model/sound-settings';
+import { useSoundSettings } from '../../model/use-sound-settings';
+import { useMicrophoneSettings } from '../../model/use-microphone-settings';
 import { readDesktopNativeVoicePreference, writeDesktopNativeVoicePreference } from '@/platform/desktop-native-voice';
 import type { ToastOptions } from '../../model/toasts.store';
 import HotkeyRow from './HotkeyRow.vue';
 
 const props = defineProps<{ desktopApp: boolean; guest?: boolean; nativeVoiceDefaultEnabled?: boolean | undefined }>();
-
 const emit = defineEmits<{ toast: [message: string, options?: ToastOptions] }>();
 
-const PREVIEW_CUE_GAP_MS = 620;
-
-const saved = readSoundSettings();
-const savedGateOn = !isGateDisabled(saved.gateThresholdDb);
-
-const microphones = ref<DeviceOption[]>([]);
-const speakers = ref<DeviceOption[]>([]);
-const micId = ref(saved.microphoneDeviceId);
-const speakerId = ref(saved.outputDeviceId);
-const devices = useRoomDeviceUiStore();
-const gateOn = ref(savedGateOn);
-const gateDb = ref(savedGateOn ? saved.gateThresholdDb : GATE_ON_DEFAULT_DB);
-const micLevelDb = ref(GATE_THRESHOLD_MIN_DB);
-const micVolume = ref(saved.microphoneVolume);
-const microphoneMode = ref<MicrophoneMode>(saved.microphoneMode);
-const masterVolume = ref(saved.masterVolume);
-const notificationVolume = ref(saved.notificationVolume);
-const confirmRoomSwitch = ref(readRoomSwitchConfirmEnabled());
+const {
+  masterVolume,
+  notificationVolume,
+  confirmRoomSwitch,
+  previewingSounds,
+  onMasterVolumeChange,
+  onNotificationVolumeChange,
+  toggleRoomSwitchConfirm,
+  previewNotificationSound
+} = useSoundSettings();
+const {
+  micId,
+  speakerId,
+  devices,
+  gateOn,
+  gateDb,
+  micVolume,
+  gateOpen,
+  levelScale,
+  gateLabel,
+  microphoneOptions,
+  speakerOptions,
+  onMicChange,
+  onSpeakerChange,
+  toggleGate,
+  onGateChange,
+  onMicrophoneVolumeChange
+} = useMicrophoneSettings((...args) => emit('toast', ...args));
+const microphoneMode = ref<MicrophoneMode>(readSoundSettings().microphoneMode);
 const nativeVoicePreference = ref(readDesktopNativeVoicePreference());
 const nativeVoiceDescriptionId = useId();
 const nativeVoiceEnabled = computed(
@@ -91,31 +73,7 @@ function toggleNativeVoice(enabled: boolean): void {
   writeDesktopNativeVoicePreference(preference);
   if (!enabled) syncNativeVoiceReceive();
 }
-const previewingSounds = ref(false);
-let confirmedSpeakerId = saved.outputDeviceId;
-let speakerChangeGeneration = 0;
-let activeMicMeter: MicMeter | null = null;
-let latestMicVolume = saved.microphoneVolume;
-let soundPreviewTimers: number[] = [];
 
-const gateOpen = computed(() => !gateOn.value || micLevelDb.value >= gateDb.value);
-// Only surface the live level while the gate is on — off means "don't capture
-// or show the mic level" (the meter watcher below stops capturing too).
-const levelScale = computed(() => (gateOn.value ? gateMeterPosition(micLevelDb.value).toFixed(3) : '0'));
-const gateLabel = computed(() => (gateOn.value ? gateValueLabel(gateDb.value) : t('Выкл')));
-const microphoneOptions = computed(() => [
-  { value: '', label: t('Системный') },
-  ...microphones.value.map((mic) => ({ value: mic.deviceId, label: mic.label }))
-]);
-const speakerOptions = computed(() =>
-  withSavedDeviceMissing(
-    [
-      { value: '', label: t('Системный') },
-      ...speakers.value.map((speaker) => ({ value: speaker.deviceId, label: speaker.label }))
-    ],
-    speakerId.value
-  )
-);
 const MICROPHONE_MODE_OPTIONS: SegmentOption<MicrophoneMode>[] = [
   {
     value: 'open',
@@ -126,118 +84,6 @@ const MICROPHONE_MODE_OPTIONS: SegmentOption<MicrophoneMode>[] = [
   { value: 'push-to-talk', label: 'Push-to-talk' }
 ];
 
-onMounted(() => {
-  void enumerateMicrophones().then((list) => (microphones.value = list));
-  void enumerateSpeakers().then((list) => (speakers.value = list));
-});
-
-// Live mic meter while the gate is on, so the mic is captured solely to show
-// the level for tuning the threshold. It is released the moment the gate goes
-// off or the tab closes.
-watch(
-  [gateOn, micId],
-  ([on, id], _before, onCleanup) => {
-    if (!on) return;
-    latestMicVolume = micVolume.value;
-    const intent = new AbortController();
-    let meter: MicMeter | null = null;
-
-    void startMicMeter(
-      id,
-      latestMicVolume,
-      (db) => {
-        if (!intent.signal.aborted) micLevelDb.value = db;
-      },
-      intent.signal
-    ).then((started) => {
-      if (intent.signal.aborted) {
-        started?.stop();
-        return;
-      }
-      meter = started;
-      activeMicMeter = started;
-      if (started) {
-        started.setVolume(latestMicVolume);
-        // Permission granted: device labels are now readable, so refresh the lists.
-        void enumerateMicrophones().then((list) => {
-          if (!intent.signal.aborted) microphones.value = list;
-        });
-        void enumerateSpeakers().then((list) => {
-          if (!intent.signal.aborted) speakers.value = list;
-        });
-      }
-    });
-
-    onCleanup(() => {
-      intent.abort();
-      if (activeMicMeter === meter) activeMicMeter = null;
-      meter?.stop();
-      micLevelDb.value = GATE_THRESHOLD_MIN_DB;
-    });
-  },
-  { immediate: true }
-);
-
-function stopSoundPreview(): void {
-  for (const timer of soundPreviewTimers) window.clearTimeout(timer);
-  soundPreviewTimers = [];
-  previewingSounds.value = false;
-}
-
-onBeforeUnmount(stopSoundPreview);
-
-function onMicChange(value: string): void {
-  micId.value = value;
-  persistMicrophone(micId.value);
-}
-
-async function onSpeakerChange(value: string): Promise<void> {
-  const generation = ++speakerChangeGeneration;
-  speakerId.value = value;
-  persistSpeaker(speakerId.value);
-  const synced = await setOutputDevice(speakerId.value);
-  if (generation !== speakerChangeGeneration) return;
-  if (synced) {
-    confirmedSpeakerId = speakerId.value;
-    return;
-  }
-
-  speakerId.value = confirmedSpeakerId;
-  persistSpeaker(confirmedSpeakerId);
-  await restoreOutputDevice(confirmedSpeakerId);
-  emit('toast', t('Не удалось переключить динамик'));
-}
-
-function persistGate(): void {
-  persistGateThreshold(gateOn.value ? gateDb.value : GATE_THRESHOLD_MIN_DB);
-}
-
-function toggleGate(): void {
-  gateOn.value = !gateOn.value;
-  persistGate();
-}
-
-function onGateChange(value: number): void {
-  gateDb.value = Math.round(value);
-  if (gateOn.value) persistGate();
-}
-
-function onNotificationVolumeChange(value: number): void {
-  notificationVolume.value = persistNotificationVolume(value);
-  syncAudioBusSettings();
-}
-
-function onMasterVolumeChange(value: number): void {
-  masterVolume.value = persistMasterVolume(value);
-  syncAudioBusSettings();
-}
-
-function onMicrophoneVolumeChange(value: number): void {
-  micVolume.value = setMicrophoneVolume(value);
-  latestMicVolume = micVolume.value;
-  activeMicMeter?.setVolume(latestMicVolume);
-}
-
 function changeMicrophoneMode(mode: MicrophoneMode): void {
   microphoneMode.value = setMicrophoneMode(mode);
 }
@@ -245,29 +91,6 @@ function changeMicrophoneMode(mode: MicrophoneMode): void {
 function onPushToTalkOff(): void {
   microphoneMode.value = 'open';
   emit('toast', t('Push-to-talk выключен: клавиша не назначена'));
-}
-
-function toggleRoomSwitchConfirm(): void {
-  confirmRoomSwitch.value = !confirmRoomSwitch.value;
-  writeRoomSwitchConfirmEnabled(confirmRoomSwitch.value);
-}
-
-function previewNotificationSound(): void {
-  if (previewingSounds.value) return;
-  stopSoundPreview();
-  previewingSounds.value = true;
-  const cues = [
-    () => playPeerCue('join'),
-    () => playMicCue(true),
-    () => playStreamCue('start'),
-    () => playRoomChatMessageCue(),
-    () => playDirectMessageCue(),
-    () => playFriendAcceptedCue()
-  ];
-  cues.forEach((play, index) => {
-    soundPreviewTimers.push(window.setTimeout(play, index * PREVIEW_CUE_GAP_MS));
-  });
-  soundPreviewTimers.push(window.setTimeout(stopSoundPreview, cues.length * PREVIEW_CUE_GAP_MS));
 }
 </script>
 

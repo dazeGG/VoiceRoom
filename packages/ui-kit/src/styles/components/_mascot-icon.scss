@@ -11,6 +11,11 @@
   fill: var(--vr-brand);
 }
 
+.ui-mascot-icon--beta .ui-mascot-icon__head,
+.ui-mascot-icon--beta .ui-mascot-icon__eye {
+  fill: var(--vr-beta);
+}
+
 .ui-mascot-icon--festive {
   // The hat rises above the 100 x 100 drawing; it must not shift the layout.
   overflow: visible;
@@ -27,6 +32,37 @@
 .ui-mascot-icon--blink .ui-mascot-icon__eyes {
   transform-origin: 50px 55px;
   animation: mascot-blink 4.2s ease-in-out infinite;
+}
+
+// A greeting: three blinks and it rests; a pointer asks for one more.
+.ui-mascot-icon--greet .ui-mascot-icon__eyes {
+  transform-origin: 50px 55px;
+  animation: mascot-greet 2.6s ease-in-out 0.5s 3;
+}
+
+.ui-mascot-icon--greet:hover .ui-mascot-icon__eyes {
+  animation: mascot-greet-again 0.7s ease-in-out;
+}
+
+@keyframes mascot-greet {
+  0%,
+  86%,
+  100% {
+    transform: scaleY(1);
+  }
+  92% {
+    transform: scaleY(0.08);
+  }
+}
+
+@keyframes mascot-greet-again {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  50% {
+    transform: scaleY(0.08);
+  }
 }
 
 .ui-mascot-icon--look .ui-mascot-icon__eyes {

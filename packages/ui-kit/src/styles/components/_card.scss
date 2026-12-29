@@ -1,3 +1,5 @@
+@use '../mixins' as *;
+
 .ui-card {
   min-width: 0;
   padding: var(--space-16);
@@ -19,4 +21,12 @@
 .ui-card--flush {
   overflow: hidden;
   padding: 0;
+}
+
+.ui-card--beta {
+  @include pointer-glow;
+
+  border-color: var(--vr-beta-line);
+  border-radius: var(--radius-20);
+  background: linear-gradient(120deg, var(--vr-beta-surface-top), var(--vr-beta-surface) 70%);
 }

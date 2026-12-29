@@ -44,6 +44,8 @@ import { useNotificationPreferencesStore } from '@/shared/notifications/preferen
 import { startSystemPresenceIdleTracking } from '@/shared/presence-idle';
 import { useDmThread } from './use-dm-thread';
 import { Outbox } from '@/shared/chat/outbox';
+import { discardVoiceNote } from '@/shared/chat/voice-note-store';
+import { useVoiceStore } from '@/shared/chat/voice.store';
 import { useFriendPresence } from './use-friend-presence';
 import { useConversations } from './use-conversations';
 import { BrowserNotificationRouting } from './browser-notification-routing';
@@ -68,6 +70,8 @@ export interface OutgoingDirectMessage {
 export const useLobbyStore = defineStore('lobby', () => {
   const automaticPresenceIdleAvailable = ref(false);
   const loaded = ref(false);
+  /** The friends request has settled, successfully or not. Distinct from `loaded`. */
+  const friendsSettled = ref(false);
   const friends = ref<Friend[]>([]);
   const incomingRequestCount = ref(0);
   const requests = ref<{ incoming: IncomingRequest[]; outgoing: OutgoingRequest[] }>({ incoming: [], outgoing: [] });
@@ -135,6 +139,9 @@ export const useLobbyStore = defineStore('lobby', () => {
   // unread count and last message, and a cleanup that the realtime event
   // already did must not run again over a conversation reopened meanwhile.
   let deletionEpoch = 0;
+  // Bumped when the account is cleared. An answer fetched for the previous one
+  // must not mark this account's friends as settled or put that list back.
+  let accountEpoch = 0;
   const conversationDeletedAt = new Map<string, number>();
 
   function deletedSince(userId: string, epoch: number): boolean {
@@ -180,22 +187,28 @@ export const useLobbyStore = defineStore('lobby', () => {
   // --- Loading ------------------------------------------------------------
 
   async function refreshFriends(): Promise<void> {
+    const account = accountEpoch;
     const epoch = deletionEpoch;
-    const { friends: fetched, incomingRequestCount: incomingCount } = await fetchFriends();
-    // A friend created after the last `ready` snapshot is not represented in the
-    // presence cache yet. Seed that one relationship from the fresh HTTP result;
-    // subsequent presence events remain authoritative.
-    presence.seed(fetched.map((friend) => ({ userId: friend.user.id, online: friend.online })));
-    friends.value = fetched.map((friend) => {
-      const merged = { ...friend, online: presence.onlineOr(friend.user.id, friend.online) };
-      if (!deletedSince(friend.user.id, epoch)) return merged;
-      // The server built this snapshot before a deletion applied here; what the
-      // deletion and the live events since left locally is newer.
-      const current = findFriend(friend.user.id);
-      return { ...merged, unreadCount: current?.unreadCount ?? 0, lastMessage: current?.lastMessage ?? null };
-    });
-    incomingRequestCount.value = incomingCount;
-    loaded.value = true;
+    try {
+      const { friends: fetched, incomingRequestCount: incomingCount } = await fetchFriends();
+      if (account !== accountEpoch) return;
+      // A friend created after the last `ready` snapshot is not represented in the
+      // presence cache yet. Seed that one relationship from the fresh HTTP result;
+      // subsequent presence events remain authoritative.
+      presence.seed(fetched.map((friend) => ({ userId: friend.user.id, online: friend.online })));
+      friends.value = fetched.map((friend) => {
+        const merged = { ...friend, online: presence.onlineOr(friend.user.id, friend.online) };
+        if (!deletedSince(friend.user.id, epoch)) return merged;
+        // The server built this snapshot before a deletion applied here; what the
+        // deletion and the live events since left locally is newer.
+        const current = findFriend(friend.user.id);
+        return { ...merged, unreadCount: current?.unreadCount ?? 0, lastMessage: current?.lastMessage ?? null };
+      });
+      incomingRequestCount.value = incomingCount;
+      loaded.value = true;
+    } finally {
+      if (account === accountEpoch) friendsSettled.value = true;
+    }
   }
 
   async function refreshRequests(): Promise<void> {
@@ -205,7 +218,9 @@ export const useLobbyStore = defineStore('lobby', () => {
 
   // Back to the state of a lobby nobody has opened: nothing of the last account stays.
   function reset(): void {
+    accountEpoch += 1;
     loaded.value = false;
+    friendsSettled.value = false;
     friends.value = [];
     incomingRequestCount.value = 0;
     requests.value = { incoming: [], outgoing: [] };
@@ -242,9 +257,11 @@ export const useLobbyStore = defineStore('lobby', () => {
     }
     stopRealtime = getAppRealtime().subscribe(handleRealtimeEvent);
     conversations.start();
-    void Promise.all([refreshFriends(), refreshRequests()]).catch(() => {
-      loaded.value = true;
-    });
+    // A failed requests fetch must not mark the friends list loaded, and a
+    // failed friends fetch must not look like a successful empty list.
+    // `friendsSettled` is what the chats wait on; it is set either way.
+    void refreshFriends().catch(() => {});
+    void refreshRequests().catch(() => {});
     browserNotifications.start(currentUserId);
     automaticPresenceIdleAvailable.value = false;
     const stopPresenceIdleTracking = startSystemPresenceIdleTracking({
@@ -291,7 +308,12 @@ export const useLobbyStore = defineStore('lobby', () => {
     void refreshRequests().catch(() => {});
   }
 
-  async function openDm(userId: string): Promise<void> {
+  const openDm = (userId: string): Promise<void> => openThread(userId);
+
+  /** Opens the thread with the history around one of its messages. */
+  const openDmAt = (peerId: string, messageId: string): Promise<void> => openThread(peerId, messageId);
+
+  async function openThread(userId: string, messageId?: string): Promise<void> {
     setManualUnread(userId, false);
     onBrowse(userId);
     mode.value = 'friends';
@@ -301,7 +323,7 @@ export const useLobbyStore = defineStore('lobby', () => {
     const friend = findFriend(userId);
     if (friend) friend.unreadCount = 0;
     const peer = conversations.entries.value.find((entry) => entry.peer.id === userId)?.peer;
-    await thread.open(userId, friend?.user ?? peer ?? null);
+    await thread.open(userId, friend?.user ?? peer ?? null, messageId);
   }
 
   async function markConversationRead(userId: string): Promise<void> {
@@ -356,8 +378,12 @@ export const useLobbyStore = defineStore('lobby', () => {
           onSent: (message) => {
             if (outboxes.get(peerId) !== created) return;
             if (selectedFriendId.value === peerId) {
-              thread.append(message);
-              void thread.noteRealtimeRendered(peerId, message);
+              // A reply sent from an old part of the thread returns it to the newest messages.
+              if (thread.hasMoreAfter) void thread.showLatest();
+              else {
+                thread.append(message);
+                void thread.noteRealtimeRendered(peerId, message);
+              }
             }
             bumpLastMessage(peerId, message);
             void conversations.refresh();
@@ -508,6 +534,7 @@ export const useLobbyStore = defineStore('lobby', () => {
     const outbox = outboxes.get(userId);
     if (outbox) outbox.items = [];
     outboxes.delete(userId);
+    discardVoiceNote(selfId, userId);
     dmTyping.clear(userId);
     useFriendCallStore().clearPeerMisses(userId);
     dropConversation(userId);
@@ -628,12 +655,22 @@ export const useLobbyStore = defineStore('lobby', () => {
         if (message.senderId !== selfId) dmTyping.clear(message.senderId);
         bumpLastMessage(peerId, message);
         const isOpenThread = view.value === 'dm' && selectedFriendId.value === peerId;
+        if (message.body && !message.invite) {
+          conversations.noteMessage(peerId, {
+            preview: message.body,
+            at: message.createdAt,
+            fromMe: message.senderId === selfId,
+            unread: message.senderId !== selfId && (!isOpenThread || thread.hasMoreAfter)
+          });
+        }
         if (isOpenThread) {
           thread.append(message);
           if (message.senderId !== selfId) {
             void thread.noteRealtimeRendered(peerId, message);
           }
-        } else if (message.senderId !== selfId) {
+        }
+        // A thread opened at an old message does not show the new one.
+        if ((!isOpenThread || thread.hasMoreAfter) && message.senderId !== selfId) {
           // Invites already announced themselves with the ring cue.
           if (
             !message.invite &&
@@ -652,6 +689,10 @@ export const useLobbyStore = defineStore('lobby', () => {
           const now = Date.now();
           thread.markSentRead((message) => message.senderId === selfId, now);
         }
+        break;
+      }
+      case 'dm.voice.listened': {
+        useVoiceStore().noteListened(event.payload.attachmentId);
         break;
       }
       case 'dm.message.deleted': {
@@ -696,6 +737,7 @@ export const useLobbyStore = defineStore('lobby', () => {
   return {
     automaticPresenceIdleAvailable,
     loaded,
+    friendsSettled,
     friends,
     incomingRequestCount,
     requests,
@@ -710,6 +752,7 @@ export const useLobbyStore = defineStore('lobby', () => {
     setManualUnread,
     conversationsLoaded: conversations.loaded,
     conversationsFailed: conversations.failed,
+    refreshConversations: conversations.refresh,
     markConversationRead,
     isFriendOnline,
     dmTyping,
@@ -722,6 +765,7 @@ export const useLobbyStore = defineStore('lobby', () => {
     showHome,
     showPeople,
     openDm,
+    openDmAt,
     loadOlderThread,
     toggleProfile,
     closeProfile,

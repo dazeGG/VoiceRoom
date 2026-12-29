@@ -1,0 +1,16 @@
+{
+  "id": "/app",
+  "name": "VoiceRoom",
+  "short_name": "VoiceRoom",
+  "lang": "ru",
+  "start_url": "/app",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#131416",
+  "theme_color": "#131416",
+  "icons": [
+    { "src": "/voiceroom-icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/voiceroom-icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/voiceroom-icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

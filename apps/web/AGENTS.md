@@ -33,6 +33,7 @@ State on `<html>` and `<body>` is a class:
 | Screen (one at a time) | `body.screen--room`, `--checking`, `--start`, `--entry-error`, `--not-found`, `--moderation` |
 | Screen view open | `body.screen-view--open` |
 | Room chat open | `body.chat--open` |
+| On-screen keyboard over the page (phones) | `html.keyboard--open` |
 | Lobby embedded in the desktop shell | `body.lobby--embedded` |
 | Participant strip collapsed | `body.strip--collapsed` |
 | Stage summary hidden | `body.stage-summary--hidden` |

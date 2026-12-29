@@ -21,6 +21,7 @@ const meta = {
           '- Omitted, an earned hat loops and a free hat stays still. `putOn` drops and bounces once. `loop` is «Компания» confetti and sway, «Рожки с гирляндой» glowing bulbs without sway, «Новогодняя ночь» stars and sway. `still` holds any of them.',
           '- A loop runs at 24 frames per second on one shared timer (`decor-motion`) and rests while the window cannot be seen, so many hats stay cheap on a fast display.',
           '- `ghost` is the red hat faded and grey, never animated: the invitation on a guest’s own tile to try a hat on.',
+          '- `ghost-midnight` is the same for «Новогодняя ночь», without its stars: on 31 December and in the night of 1 January.',
           '- Reduced motion and `setDecorMotion(false)` turn every motion off.'
         ].join('\n')
       }
@@ -46,6 +47,7 @@ export const Default: Story = {};
 export const PutOn: Story = { args: { motion: 'putOn' } };
 export const Loop: Story = { args: { hat: 'party', motion: 'loop' } };
 export const Ghost: Story = { args: { hat: 'ghost' } };
+export const GhostMidnight: Story = { args: { hat: 'ghost-midnight' } };
 
 export const EveryHatAtEverySize: Story = {
   render: (args) => ({

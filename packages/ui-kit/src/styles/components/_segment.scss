@@ -63,6 +63,10 @@
     font-size: 0.75rem;
   }
 
+  &--lg .ui-segment__item {
+    min-height: var(--size-44);
+  }
+
   &__count {
     color: var(--vr-text-muted);
     font: 500 0.75rem/1 var(--font-mono);

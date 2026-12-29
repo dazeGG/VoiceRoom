@@ -1,0 +1,11 @@
+// PhoneSearch: people, chats and messages.
+
+.phone-search__field {
+  flex: 1;
+  min-width: 0;
+}
+
+.phone-search__match {
+  background: none;
+  color: var(--vr-accent);
+}

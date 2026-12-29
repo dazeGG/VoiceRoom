@@ -92,6 +92,7 @@ function threadOf(id: string, name: string, overrides: Partial<SupportThread> = 
     status: 'open',
     resolvedAt: null,
     conversationDeleted: false,
+    rTester: null,
     messages: [
       message('m1'),
       message('m2', {
@@ -537,4 +538,50 @@ test('support renders a chat file as a download rather than an image', async () 
   expect(download.getAttribute('href')).toBe(url);
   expect(download.getAttribute('download')).toBe(name);
   expect(within(region).queryByAltText('Изображение из переписки')).toBeNull();
+});
+
+test('tester controls follow the server status, append the reply, and confirm removal', async () => {
+  const changePath = '/api/admin/support/threads/u-kira/r-tester';
+  const calls = routes({
+    'GET /api/admin/support/threads/u-kira': { body: threadOf('u-kira', 'Кира', { rTester: false }) },
+    [`POST ${changePath}`]: (_url, body) => {
+      const accepted = JSON.stringify(body) === JSON.stringify({ accepted: true });
+      return {
+        body: {
+          ok: true,
+          rTester: accepted,
+          message: accepted
+            ? message('r-accepted', { fromPerson: false, body: 'Скачать VoiceRoom R', staffName: 'Root' })
+            : null
+        }
+      };
+    }
+  });
+  renderAsStaff(SupportPage, { props: { onUnread: vi.fn(), onOpenAccount: vi.fn() } }, 'superadmin');
+  const chat = await openKira();
+  await userEvent.click(within(chat).getByRole('button', { name: 'Принять в тест' }));
+  expect(await within(chat).findByText('Скачать VoiceRoom R')).toBeTruthy();
+  expect(within(chat).getByText('В тесте R')).toBeTruthy();
+  const remove = within(chat).getByRole('button', { name: 'Убрать из теста' });
+  await userEvent.click(remove);
+  const dialog = await screen.findByRole('dialog', { name: 'Убрать из теста R?' });
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Отмена' }));
+  expect(calls.filter((call) => call.url.pathname === changePath).map((call) => call.body)).toEqual([
+    { accepted: true }
+  ]);
+  await userEvent.click(remove);
+  await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Убрать из теста' }));
+  expect(await within(chat).findByRole('button', { name: 'Принять в тест' })).toBeTruthy();
+  expect(calls.filter((call) => call.url.pathname === changePath).map((call) => call.body)).toEqual([
+    { accepted: true },
+    { accepted: false }
+  ]);
+});
+
+test('open access has no tester controls', async () => {
+  routes();
+  renderAsStaff(SupportPage, { props: { onUnread: vi.fn(), onOpenAccount: vi.fn() } }, 'superadmin');
+  const chat = await openKira();
+  expect(within(chat).queryByRole('button', { name: 'Принять в тест' })).toBeNull();
+  expect(within(chat).queryByText('В тесте R')).toBeNull();
 });

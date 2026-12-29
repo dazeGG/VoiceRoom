@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/vue';
+import { fireEvent, render, screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { defineComponent, h, nextTick, ref } from 'vue';
@@ -128,4 +128,25 @@ test('Escape closes the focused dialog while an existing toast stays visible', a
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(dismiss).not.toHaveBeenCalled();
   expect(viewport().getByText(message)).toBeTruthy();
+});
+
+test('a dismissed toast stays through its exit and is removed without an animation event', async () => {
+  const { dismiss } = mountToasts([{ id: 'saved', message, duration: 0 }]);
+  await viewport().findByText(message);
+  const toast = viewport().getByRole('listitem');
+  const close = within(toast).getByRole('button', { name: 'Закрыть уведомление' });
+  toast.style.animationName = 'toast-enter';
+  toast.style.animationDuration = '180ms';
+  vi.useFakeTimers();
+  try {
+    await fireEvent.click(close);
+    expect(dismiss).not.toHaveBeenCalled();
+    expect(toast.isConnected).toBe(true);
+    await fireEvent.click(close);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(dismiss).toHaveBeenCalledExactlyOnceWith('saved');
+    expect(toast.isConnected).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
 });

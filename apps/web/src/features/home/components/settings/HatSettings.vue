@@ -11,7 +11,9 @@ import { useMyHatsStore } from '@/entities/hats/my-hats.store';
 import { t } from '@/shared/i18n';
 import { isNewYearSeason } from '@/shared/season/new-year';
 
-const props = defineProps<{ name: string; src: string | null; colorKey: string }>();
+import { hatLabel } from '../../model/hat-label';
+
+const props = defineProps<{ name: string; src: string | null; colorKey: string; phone?: boolean }>();
 
 const myHats = useMyHatsStore();
 const section = useHatSectionStore();
@@ -37,13 +39,13 @@ const options = computed<HatPickerOption[]>(() => {
   const hours = Math.floor((hats?.progress.antlersMinutes ?? 0) / 60);
   const goalHours = ANTLERS_GOAL_MINUTES / 60;
   return [
-    { value: 'none', label: t('Без шапки') },
-    { value: 'santa', label: t('Красная') },
-    { value: 'knit', label: t('Вязаная') },
-    { value: 'party', label: t('Компания'), hint: t('За звонок втроём'), locked: !earned('party'), loops: true },
+    { value: 'none', label: hatLabel(null) },
+    { value: 'santa', label: hatLabel('santa') },
+    { value: 'knit', label: hatLabel('knit') },
+    { value: 'party', label: hatLabel('party'), hint: t('За звонок втроём'), locked: !earned('party'), loops: true },
     {
       value: 'antlers',
-      label: t('Рожки с гирляндой'),
+      label: hatLabel('antlers'),
       hint: t('10 часов в голосе · {p0} из 10', { p0: Math.min(hours, goalHours) }),
       locked: !earned('antlers'),
       progress: earned('antlers')
@@ -53,7 +55,7 @@ const options = computed<HatPickerOption[]>(() => {
     },
     {
       value: 'midnight',
-      label: t('Новогодняя ночь'),
+      label: hatLabel('midnight'),
       hint: t('Зайти в голос 1 января до 8:00'),
       locked: !earned('midnight'),
       loops: true
@@ -77,7 +79,7 @@ function setHeart(hat: HatId | null): void {
   <SettingsGroup
     v-if="visible"
     ref="root"
-    :heading="t('Новогодняя шапка')"
+    :heading="phone ? undefined : t('Новогодняя шапка')"
     :description="t('Её видят все: в звонках, чатах и списках друзей.')"
   >
     <HatPicker

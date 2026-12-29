@@ -18,6 +18,7 @@ import { t } from '@/shared/i18n';
 import { newId } from '@/shared/new-id';
 import { readStorage, writeStorage } from '@/shared/storage';
 import { useToastsStore } from '@/features/home/model/toasts.store';
+import { useRBetaStore } from '@/features/r-beta/r-beta.store';
 
 type Action = CallActionBody['action'];
 type Admission = NonNullable<CallAnswer['voiceAdmission']>;
@@ -246,7 +247,11 @@ export const useFriendCallStore = defineStore('friend-call', () => {
         enabled.value = false;
       }
     } finally {
-      if (epoch === session && request === resync) missedLoaded.value = true;
+      if (epoch === session && request === resync) {
+        missedLoaded.value = true;
+        // A phone's chats live on this socket too, whatever the calls answered.
+        if (navigation?.retainMobileRealtime) connectAccountEvents();
+      }
     }
   }
 
@@ -427,7 +432,10 @@ export const useFriendCallStore = defineStore('friend-call', () => {
   }
 
   function leave(): Promise<void> {
-    return run('leave', voice.value?.callId ?? '', depart);
+    return run('leave', voice.value?.callId ?? '', async () => {
+      await depart();
+      useRBetaStore().callLeft(false);
+    });
   }
 
   function open(): void {

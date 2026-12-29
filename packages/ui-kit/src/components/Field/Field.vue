@@ -25,7 +25,9 @@ provide(fieldControlKey, control);
   <div class="ui-field">
     <Label class="ui-field__label" :class="{ 'ui-field__label--hidden': visuallyHiddenLabel }" :for="controlId">
       {{ label + (optional ? ' ' : '')
-      }}<span v-if="optional" class="ui-field__optional">{{ t('· необязательно') }}</span>
+      }}<span v-if="optional" class="ui-field__optional">{{
+        typeof optional === 'string' && optional ? optional : t('· необязательно')
+      }}</span>
     </Label>
     <slot :control="control" />
     <p v-if="error" :id="errorId" class="ui-field__error">

@@ -17,6 +17,7 @@ type Inbox = ReturnType<typeof createNotificationInbox>;
 
 const props = defineProps<{
   inbox: Inbox;
+  phone?: boolean;
   /** Name of the room a notification came from. */
   roomLabel?: (roomId: string) => string;
   /** A callback prop: the panel has a close button only when someone listens. */
@@ -64,15 +65,24 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKeydown));
 </script>
 
 <template>
-  <section class="notification-inbox" aria-labelledby="notification-inbox-title">
-    <header class="notification-inbox__head">
-      <h2 id="notification-inbox-title" class="notification-inbox__title">
+  <section
+    class="notification-inbox"
+    :class="{ 'notification-inbox--phone': phone }"
+    :aria-labelledby="phone ? undefined : 'notification-inbox-title'"
+  >
+    <header v-if="!phone || inbox.unreadCount" class="notification-inbox__head">
+      <h2 v-if="!phone" id="notification-inbox-title" class="notification-inbox__title">
         {{ t('Уведомления') }}
         <span v-if="inbox.unreadCount" class="notification-inbox__count">{{ inbox.unreadCount }}</span>
       </h2>
       <div class="notification-inbox__tools">
         <Tooltip :text="t('Отметить все прочитанными')"
-          ><Button v-if="inbox.unreadCount" variant="plain" size="sm" @click="void inbox.markAllRead()">
+          ><Button
+            v-if="inbox.unreadCount"
+            variant="plain"
+            :size="phone ? 'lg' : 'sm'"
+            @click="void inbox.markAllRead()"
+          >
             <template #icon><Check v-bind="iconSm" aria-hidden="true" /></template>
             <span>{{ t('Прочитать все') }}</span>
           </Button></Tooltip
@@ -93,9 +103,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKeydown));
           ><CircleAlert :size="20" aria-hidden="true"
         /></span>
         <p role="alert">{{ inbox.error }}</p>
-        <Button variant="ghost" size="sm" class="notification-inbox__retry" @click="void inbox.load()">{{
-          t('Повторить')
-        }}</Button>
+        <Button
+          variant="ghost"
+          :size="phone ? 'lg' : 'sm'"
+          class="notification-inbox__retry"
+          @click="void inbox.load()"
+          >{{ t('Повторить') }}</Button
+        >
       </div>
       <div v-else-if="inbox.loading && inbox.items.length === 0" class="notification-inbox__skeleton">
         <div
@@ -140,7 +154,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKeydown));
         <Button
           v-if="inbox.hasMore"
           variant="ghost"
-          size="sm"
+          :size="phone ? 'lg' : 'sm'"
           class="notification-inbox__more"
           :disabled="inbox.loading"
           @click="void inbox.load(true)"

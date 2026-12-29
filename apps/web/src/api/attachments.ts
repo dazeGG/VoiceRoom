@@ -4,7 +4,8 @@ import {
   CreateAttachmentBody,
   type AttachmentContext,
   type AttachmentDraft,
-  type AttachmentKind
+  type AttachmentKind,
+  type VoiceNote
 } from '@voiceroom/shared/contracts/media';
 import { api, ApiError, checkedAnswer, failureMessage, isJsonObject } from './client';
 
@@ -21,6 +22,7 @@ export async function createAttachmentSlot(
     kind?: AttachmentKind;
     name?: string;
     mimeType?: string;
+    voice?: VoiceNote;
   },
   signal?: AbortSignal
 ): Promise<AttachmentDraft> {

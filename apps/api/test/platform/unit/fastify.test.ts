@@ -224,8 +224,10 @@ test('push subscription routes require auth and validate subscription payloads',
     store: createFakeStore(),
     users: {
       async getSessionUser(token) {
-        if (token === 'push-session') return { user: { id: 'user-1' } };
-        if (token === 'push-rate-session') return { user: { id: 'user-rate-limit' } };
+        if (token === 'push-session')
+          return { user: { id: 'user-1' }, session: { publicId: 'pub-1', tokenHash: 'hash-1' } };
+        if (token === 'push-rate-session')
+          return { user: { id: 'user-rate-limit' }, session: { publicId: 'pub-2', tokenHash: 'hash-2' } };
         return null;
       }
     },
@@ -271,6 +273,7 @@ test('push subscription routes require auth and validate subscription payloads',
   });
   assert.equal(created.statusCode, 201);
   assert.equal(writes[0]?.userId, 'user-1');
+  assert.equal(writes[0]?.sessionId, 'pub-1', 'the subscription belongs to the session that registered it');
   assert.equal(writes[0]?.metadata?.userAgent, 'test-browser');
 
   const removed = await app.inject({

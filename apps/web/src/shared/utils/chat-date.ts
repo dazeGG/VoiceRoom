@@ -7,6 +7,11 @@ function startOfDay(ms: number): number {
   return date.getTime();
 }
 
+/** One local calendar day, whichever message of it is asked: a list key that survives older messages. */
+export function dayKey(ms: number): string {
+  return String(startOfDay(ms));
+}
+
 export function isSameDay(a: number, b: number): boolean {
   return startOfDay(a) === startOfDay(b);
 }

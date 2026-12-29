@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { Callout } from '@voiceroom/ui-kit/components';
-// The app entry shows the lobby or landing on desktop. Phones with a signed-in
-// call session use the same lobby with its compact chat navigation.
+// The app entry shows the lobby or landing on desktop. A signed-in phone
+// uses the same lobby with its compact chat navigation.
 import { t } from '@/shared/i18n';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { applyDesktopBoundaryToDocument } from '@/platform/desktop-boundary';
 import { useSessionStore } from '@/features/auth/session.store';
-import { useFriendCallStore } from '@/features/friend-call/friend-call.store';
 import HomePage from './HomePage.vue';
 import MobileStartScreen from './components/MobileStartScreen.vue';
 import { takeStartRoomRequest } from './model/start-room-request';
@@ -15,17 +14,13 @@ import { useToastsStore } from './model/toasts.store';
 
 const toasts = useToastsStore();
 const session = useSessionStore();
-const calls = useFriendCallStore();
 // The public site's «Создать комнату» came here to make the room at once.
 const startRoom = takeStartRoomRequest(useRoute(), useRouter());
 
 const boundaryReady = ref(false);
 const desktopAllowed = ref(false);
 const roomClientAllowed = ref(false);
-const mobileLobby = computed(() => Boolean(session.user && (calls.enabled || calls.voice)));
-const checkingMobileSession = computed(
-  () => !session.loaded || (session.user && !calls.missedLoaded && !calls.enabled)
-);
+const mobileLobby = computed(() => !startRoom && (!session.loaded || Boolean(session.user)));
 
 const previousTitle = document.title;
 
@@ -35,7 +30,6 @@ onMounted(() => {
   desktopAllowed.value = policy.desktopAllowed;
   roomClientAllowed.value = policy.roomClientAllowed;
   boundaryReady.value = true;
-  if (!policy.desktopAllowed && policy.roomClientAllowed && !startRoom) void session.loadSession().catch(() => {});
 });
 
 onBeforeUnmount(() => {
@@ -44,10 +38,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div
-    v-if="!boundaryReady || (roomClientAllowed && !desktopAllowed && !startRoom && checkingMobileSession)"
-    class="app-shell"
-  >
+  <div v-if="!boundaryReady" class="app-shell">
     <main class="auth-loader" :aria-label="t('Проверка устройства')" aria-busy="true">
       <div class="auth-loader__card">
         <p class="auth-loader__kicker">{{ t('Проверяем устройство') }}</p>
@@ -55,7 +46,7 @@ onBeforeUnmount(() => {
       </div>
     </main>
   </div>
-  <HomePage v-else-if="desktopAllowed || mobileLobby" :start-room="startRoom" />
+  <HomePage v-else-if="desktopAllowed || (roomClientAllowed && mobileLobby)" :start-room="startRoom" />
   <template v-else-if="roomClientAllowed">
     <MobileStartScreen :start-room="startRoom" @toast="toasts.pushToast" />
   </template>

@@ -56,7 +56,8 @@ const {
   sectionsLabel = t('Разделы реакций'),
   gridLabel = t('Доступные реакции'),
   optionLabel = (emoji: string) => t('Реакция {p0}', { p0: emoji }),
-  toneStripLabel = t('Цвет кожи для этой реакции')
+  toneStripLabel = t('Цвет кожи для этой реакции'),
+  keepFocus
 } = defineProps<{
   frequentEmoji: readonly string[];
   searchLabel?: string;
@@ -64,6 +65,8 @@ const {
   gridLabel?: string;
   optionLabel?: (emoji: string) => string;
   toneStripLabel?: string;
+  /** Off where focusing the search would raise a phone keyboard. */
+  keepFocus?: boolean;
 }>();
 
 const emit = defineEmits<{ pick: [emoji: string] }>();
@@ -172,7 +175,7 @@ const toneStripOptions = computed(() => (toneStripFor.value ? skinToneChoices(to
 
 onMounted(() => {
   void nextTick().then(() => {
-    searchInput.value?.input?.focus();
+    if (!keepFocus) searchInput.value?.input?.focus();
     if (scroller.value) viewportHeight.value = scroller.value.clientHeight || viewportHeight.value;
   });
 });

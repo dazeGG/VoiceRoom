@@ -8,6 +8,7 @@ import type { StoredUser, UserStoreLogger } from './user-records.ts';
 import { boundConversionSql, captureRegistration, recordWeakLink } from '../admin/metrics-conversion.repository.ts';
 import { tryMetricsCapture } from '../admin/metrics-capture.policy.ts';
 import { createLogger } from '../../lib/logger.ts';
+import type { Json } from '../../platform/db/schema.ts';
 import { kyselyOn, type Database } from '../../platform/db/kysely.ts';
 import { codeOf } from '../../platform/error-code.ts';
 import { hashPassword, verifyPassword } from '../../lib/password.ts';
@@ -20,8 +21,20 @@ import {
 import { toDate } from '../../platform/epoch-millis.ts';
 import { UNIQUE_VIOLATION, mapUser, randomAvatarColorKey, storedUser } from './user-records.ts';
 
+export const usedR = sql<boolean>`metadata ? 'rClientUsed'`;
+
+export async function recordRUse(db: Database, userId: string): Promise<void> {
+  await db
+    .updateTable('users')
+    .set({ metadata: sql<Json>`metadata || '{"rClientUsed":true}'::jsonb` })
+    .where('id', '=', userId)
+    .where((eb) => eb.not(usedR))
+    .execute();
+}
+
 // Every way of replacing a password ends the same: the old credential stops
-// working everywhere, so all sessions and push subscriptions go with it.
+// working everywhere, so all sessions, push subscriptions and recovery codes go
+// with it. Whoever knew the old password could have issued those codes.
 export async function replacePassword(
   trx: Database,
   { userId, newPassword, now }: { userId: string; newPassword: string; now: number }
@@ -34,6 +47,15 @@ export async function replacePassword(
     .execute();
   await trx.deleteFrom('sessions').where('user_id', '=', userId).execute();
   await trx.deleteFrom('push_subscriptions').where('user_id', '=', userId).execute();
+  const codes = await trx.deleteFrom('account_recovery_codes').where('user_id', '=', userId).executeTakeFirst();
+  if (codes.numDeletedRows > 0n) {
+    // The account is without codes again: an earlier «later» must not hide the lobby reminder about it.
+    await trx
+      .updateTable('users')
+      .set({ metadata: sql`metadata - 'recoveryCodesReminderSnoozedUntil'` })
+      .where('id', '=', userId)
+      .execute();
+  }
 }
 
 export function lockUser(trx: Database, column: 'id' | 'login', value: string) {

@@ -13,6 +13,8 @@ Rejected alternatives: short TTL alone (bounded replay), app-side checks only (d
 - Browsers connect to `LIVEKIT_GATE_PUBLIC_URL`, never to LiveKit directly. LiveKit `7880` is internal-only in production compose.
 - `/api/livekit-token` returns a LiveKit JWT plus a separate signed `vr_gate_credential` in the returned WSS URL. It answers `409 not_in_room` to a peer the room roster does not know, so every media participant is visible and moderatable.
 - The gate strips `vr_gate_credential` before proxying the upgrade to LiveKit.
+- The signal path is checked after URL normalisation, because the normalised path is what LiveKit receives.
+- The gate joins the two sockets only after LiveKit answers `101` for a WebSocket. Any other answer is passed on with `Connection: close` and both sides close, so a connection never carries a second request past the check. Client bytes that arrive before the `101` are held (16 KiB at most). LiveKit has 15 seconds to answer.
 - `livekit_gate_credentials` and `livekit_gate_principal_epochs` in PostgreSQL are the only admission authority. No positive admission cache is allowed.
 - Uncertainty in the API, gate, PostgreSQL, migrations or config denies new joins and reconnects: security wins over availability.
 - The gate also reads the JWT LiveKit will authenticate with (the `Authorization` header, else the single `access_token` query value) and refuses the upgrade unless `sub` is the credential's peer, `video.room` is the credential's room under `LIVEKIT_ROOM_PREFIX`, and `nbf` is not older than the credential. It does not verify the JWT signature; LiveKit does. Tokens LiveKit refreshes for a connected participant carry a later `nbf` and keep passing.

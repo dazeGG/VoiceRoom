@@ -12,6 +12,7 @@ import { isSamePerson, type SeatHolder } from '../domains/rooms/voice-seat.polic
 import { isDesktopClient } from '@voiceroom/shared/account-security';
 import type { PublicPeer } from '@voiceroom/shared/contracts/rooms';
 import { DEFAULT_HAT_TIME_ZONE } from '@voiceroom/shared/contracts/hats';
+import { newYearInstant } from '../domains/hats/hats.policy.ts';
 import type { ErrorCode } from '@voiceroom/shared/contracts/errors';
 import type { ClientCommands, PeerLeaveReason, RoomSnapshot } from '@voiceroom/shared/contracts/realtime';
 import type { ServerEnvelope } from '@voiceroom/shared/realtime';
@@ -572,8 +573,13 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
       const displayJoinedAt = previous
         ? previous.displayJoinedAt
         : resumeClock(presence, peerId, sessionUser?.id || '', sessionToken);
+      // Like the hat's zone, the first one of the seat is kept, and only for the same person.
+      const newYearAt =
+        (previous?.accountUserId === (sessionUser?.id || '') ? previous.newYearAt : undefined) ??
+        newYearInstant(payload.timeZone);
       const peer = {
         ...(displayJoinedAt && { displayJoinedAt }),
+        ...(newYearAt !== undefined && { newYearAt }),
         closed: false,
         replaced: false,
         deafened: previous?.deafened ?? false,
@@ -669,7 +675,7 @@ export function createVoiceJoin(deps: VoiceJoinDeps, conversion?: VoiceConversio
           peerId
         );
         summaries?.schedule(roomId);
-      } else if (guestAvatarChanged || accountProfileChanged) {
+      } else if (guestAvatarChanged || accountProfileChanged || previous?.newYearAt !== peer.newYearAt) {
         summaries?.invalidateRecipients(roomId);
         publishRoomEvent(roomId, buildServerEnvelope('room.peer.updated', { roomId, peer: publicPeer(peer, roomId) }));
         summaries?.schedule(roomId);

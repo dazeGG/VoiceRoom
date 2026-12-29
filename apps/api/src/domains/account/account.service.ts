@@ -3,6 +3,7 @@
 // deletion. Returns what happened; the routes own cookies, rate limits and
 // how each outcome is spelled over HTTP.
 
+import { requiresRAccess, rTestClosed, type RAccess } from '../r-beta/r-access.policy.ts';
 import type { LoginAlert } from '@voiceroom/shared/contracts/account';
 import type { AccountMessage } from '../../realtime/account-events.ts';
 import type { PushPayload } from '../notifications/notification-dispatch.ts';
@@ -70,6 +71,7 @@ export type AccountDeletionRepository = Pick<
 export type LoginKind = 'register' | 'login' | 'recovery';
 
 export interface AccountDeps {
+  rAccess?: RAccess;
   users(): AccountUserStore;
   deletions(): AccountDeletionRepository | null;
   loginFailures: {
@@ -185,6 +187,7 @@ export function createAccountService(deps: AccountDeps) {
     displayName: string;
     password: string;
     passwordConfirm: string;
+    userAgent?: string | undefined;
     guestId?: string;
     device: () => Promise<Device>;
   }): Promise<
@@ -198,6 +201,7 @@ export function createAccountService(deps: AccountDeps) {
         | 'invalid_credentials'
       >
   > {
+    if (requiresRAccess(deps.rAccess ?? 'open', input.userAgent)) throw rTestClosed();
     if (!input.login) return { status: 'invalid_login' };
     // Only the official account carries the service's name, and it is never a new one.
     if (isReservedName(input.login) || isReservedName(input.displayName)) return { status: 'reserved_name' };
@@ -410,12 +414,16 @@ export function createAccountService(deps: AccountDeps) {
     login: string;
     code: unknown;
     newPassword: string;
+    userAgent?: string | undefined;
     device: () => Promise<Device>;
   }): Promise<(OpenedSession & { remaining: number }) | Blocked | Status<'invalid_new_password' | 'invalid_code'>> {
     if (!isValidPassword(input.newPassword)) return { status: 'invalid_new_password' };
-    const result = await deps
-      .users()
-      .recoverWithCode({ login: input.login, code: input.code, newPassword: input.newPassword });
+    const result = await deps.users().recoverWithCode({
+      login: input.login,
+      code: input.code,
+      newPassword: input.newPassword,
+      userAgent: input.userAgent
+    });
     if (result.status !== 'recovered') return { status: 'invalid_code' };
     const { user } = result;
     await deps.endSessionConnections({ userId: user.id });
@@ -463,14 +471,14 @@ export function createAccountService(deps: AccountDeps) {
   }
 
   async function restore(
-    input: { login: string; password: string; device: () => Promise<Device> },
+    input: { login: string; password: string; userAgent?: string | undefined; device: () => Promise<Device> },
     log?: Pick<Logger, 'error'>
   ): Promise<OpenedSession | Blocked | Status<'expired' | 'invalid_credentials'>> {
     // The routes answer 503 before calling this when deletion is unavailable.
     const repository = deps.deletions();
     const result: AccountRestore =
       repository && input.login && input.password
-        ? await repository.restoreAccount({ login: input.login, password: input.password })
+        ? await repository.restoreAccount({ login: input.login, password: input.password, userAgent: input.userAgent })
         : { status: 'invalid', userId: null };
     if (result.status === 'expired') return { status: 'expired' };
     if (result.status === 'blocked')

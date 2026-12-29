@@ -9,6 +9,8 @@ export interface RoomShell {
   roomLeft(roomId: string): void;
   /** The room's entry in the account's room list changed: saved, renamed, removed. */
   roomsChanged(roomId: string): void;
+  /** Leaves the room's screen, keeping the call; set only where the host has no other way there. */
+  readonly back?: (() => void) | undefined;
 }
 
 export const STANDALONE_ROOM_SHELL: RoomShell = {

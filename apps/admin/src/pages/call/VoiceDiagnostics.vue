@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, shallowRef } from 'vue';
-import { Button } from '@voiceroom/ui-kit/components';
+import { Button, OverlayPresence } from '@voiceroom/ui-kit/components';
 import { VoiceDiagnosticsPreview, VoiceDiagnosticsReport } from '@voiceroom/shared/contracts/voice-diagnostics';
 import { api, ApiError } from '../../api/client.ts';
 import { useCan } from '../../staff.store.ts';
@@ -80,22 +80,24 @@ async function prepare(download: boolean) {
 <template>
   <template v-if="rooms && stats">
     <Button size="sm" variant="ghost" @click="prepare(false)">Подготовить отчёт</Button>
-    <Dialog v-if="open" open title="Отчёт о связи" @close="close">
-      <p v-if="busy">Готовим отчёт…</p>
-      <p v-if="error">{{ error }}</p>
-      <template v-if="preview">
-        <p>В отчёт войдут {{ preview.coverage.available.map((key) => sections[key]).join(', ') }}.</p>
-        <p v-if="preview.coverage.truncated.length">Часть данных не поместилась в отчёт.</p>
-        <p v-if="!preview.coverage.inbound">Нет замеров входящего звука.</p>
-        <p>
-          Без имён, адресов, комментариев и аудио. Файл останется у вас. Делитесь им только с теми, у кого есть доступ к
-          диагностике.
-        </p>
-      </template>
-      <template #footer>
-        <Button variant="ghost" @click="close">Закрыть</Button>
-        <Button v-if="preview" :disabled="busy" @click="prepare(true)">Скачать JSON</Button>
-      </template>
-    </Dialog>
+    <OverlayPresence :show="open">
+      <Dialog v-if="open" open title="Отчёт о связи" @close="close">
+        <p v-if="busy">Готовим отчёт…</p>
+        <p v-if="error">{{ error }}</p>
+        <template v-if="preview">
+          <p>В отчёт войдут {{ preview.coverage.available.map((key) => sections[key]).join(', ') }}.</p>
+          <p v-if="preview.coverage.truncated.length">Часть данных не поместилась в отчёт.</p>
+          <p v-if="!preview.coverage.inbound">Нет замеров входящего звука.</p>
+          <p>
+            Без имён, адресов, комментариев и аудио. Файл останется у вас. Делитесь им только с теми, у кого есть доступ
+            к диагностике.
+          </p>
+        </template>
+        <template #footer>
+          <Button variant="ghost" @click="close">Закрыть</Button>
+          <Button v-if="preview" :disabled="busy" @click="prepare(true)">Скачать JSON</Button>
+        </template>
+      </Dialog>
+    </OverlayPresence>
   </template>
 </template>

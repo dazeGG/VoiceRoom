@@ -1,0 +1,46 @@
+.ui-swipe-actions {
+  position: relative;
+  overflow: hidden;
+  touch-action: pan-y;
+
+  @media (pointer: coarse) {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+}
+
+.ui-swipe-actions__actions {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: flex;
+}
+
+.ui-swipe-actions__action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  // 76px; the drag distance in SwipeActions.vue counts on it.
+  width: calc(var(--size-44) + var(--space-32));
+  background: var(--vr-surface-3);
+  color: var(--vr-text);
+  font: 500 0.75rem/1.25 var(--font-ui);
+  text-align: center;
+
+  svg {
+    width: var(--icon-20);
+    height: var(--icon-20);
+  }
+
+  &--danger {
+    background: var(--vr-danger);
+    color: var(--vr-on-danger);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ui-swipe-actions:not(.ui-swipe-actions--dragging) > * {
+    transition: transform 180ms var(--ease-out);
+  }
+}

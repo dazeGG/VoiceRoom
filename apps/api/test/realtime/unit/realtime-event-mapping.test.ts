@@ -99,3 +99,9 @@ test('moderation terminal events map onto the account sockets', () => {
     assert.deepEqual(payloadOf(account, type), { roomId: 'room-1', peerId: 'peer-1' });
   }
 });
+
+test('account realtime maps a listened voice message', () => {
+  const ids = { peerId: 'user-2', messageId: 'msg-1', attachmentId: 'file-1' };
+  const event = toWsAccountEvent({ type: 'dm.voice.listened', ...ids });
+  assert.deepEqual(payloadOf(event, 'dm.voice.listened'), ids);
+});

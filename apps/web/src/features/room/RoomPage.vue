@@ -8,6 +8,7 @@ import { useCallPageStore } from '@voiceroom/call/engine/core/call-page.store';
 import { useGuestTryOnStore } from '@/entities/hats/guest-try-on.store';
 import { useGuestHatClaim } from '@/entities/hats/use-guest-hat-claim';
 import { useMobileCallUiStore } from './mobile-call-ui.store';
+import { useMidnightStore } from './new-year/midnight.store';
 import { useRoomShell } from './shell';
 import { getMissingRoomLabel } from './adapters/web-peer-session';
 import LeaveScreen from './components/LeaveScreen.vue';
@@ -30,8 +31,10 @@ const props = withDefaults(
     autoJoin?: boolean;
     explicitAutoJoin?: boolean;
     settingsOpen?: boolean;
+    /** Takes the place of the call engine: the dev New Year sandbox shows this page over a faked call. */
+    mountClient?: ((root: HTMLElement) => () => void) | undefined;
   }>(),
-  { embeddedRoomId: '', roomId: '', autoJoin: false }
+  { embeddedRoomId: '', roomId: '', autoJoin: false, mountClient: undefined }
 );
 const slots = defineSlots<{ callSettings?: (props: { open: boolean; close: () => void }) => unknown }>();
 
@@ -44,6 +47,7 @@ const callPage = useCallPageStore();
 const mobileCall = useMobileCallUiStore();
 const guestTryOn = useGuestTryOnStore();
 useGuestHatClaim();
+const midnight = useMidnightStore();
 // In a call only a still garland hangs under the top bar: nothing moves next to the voice.
 const showGarland = computed(
   () => appearance.festiveDecor && callPage.screen === 'room' && !mobileCall.isMobileCallActive()
@@ -64,9 +68,11 @@ function closeSettings(): void {
 let cleanup: (() => void) | undefined;
 let uninstallGuestTryOn: (() => void) | undefined;
 let mountedClient = false;
+let uninstallMidnight: (() => void) | undefined;
 
 onMounted(() => {
   uninstallGuestTryOn = guestTryOn.install();
+  uninstallMidnight = midnight.install(() => !roomRoot.value?.closest('[hidden]'));
   const policy = applyDesktopBoundaryToDocument();
   if (!policy.roomClientAllowed) return;
 
@@ -74,6 +80,11 @@ onMounted(() => {
   // Before the client loads: on a phone it opens the realtime socket only
   // while this page is marked active.
   setRoomRouteActive(true);
+
+  if (props.mountClient && roomRoot.value) {
+    cleanup = props.mountClient(roomRoot.value);
+    return;
+  }
 
   void import('@voiceroom/call/engine/main').then(({ mountRoomClient }) => {
     if (!mountedClient || !roomRoot.value) return;
@@ -91,6 +102,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   uninstallGuestTryOn?.();
+  uninstallMidnight?.();
   if (!mountedClient) return;
   mountedClient = false;
   cleanup?.();
@@ -103,8 +115,9 @@ onBeforeUnmount(() => {
     <div class="room-page__header" :class="{ 'room-page__header--festive': showGarland }">
       <RoomTopbar :language-in-settings="embedded" />
       <Garland v-if="showGarland" :seed="embedded ? 11 : 7" />
+      <!-- Inside the header so the row it takes comes out of the stage. -->
+      <MidnightBanner v-if="!mobileCall.isMobileCallActive()" />
     </div>
-    <MidnightBanner />
     <StartRoomScreen />
     <RoomStage :on-open-settings="settingsAction" :settings-open="showSettings" />
     <MobileCallStage :on-open-settings="settingsAction" :settings-open="showSettings" />

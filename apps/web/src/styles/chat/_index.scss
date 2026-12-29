@@ -19,7 +19,13 @@
 @forward 'mention-menu';
 @forward 'message-editor';
 @forward 'reply-target';
+@forward 'voice-message';
+@forward 'voice-recorder';
 @forward 'attachment-composer';
 @forward 'attachment-drop-overlay';
 @forward 'attachment-lightbox';
 @forward 'report-dialog';
+@forward 'phone-composer';
+@forward 'visual-viewport';
+@forward 'phone-message';
+@forward 'photo-viewer';

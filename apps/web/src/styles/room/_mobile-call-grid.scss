@@ -72,9 +72,11 @@
   right: 18px;
   bottom: 44px;
   z-index: 3;
-  transition:
-    opacity 250ms ease,
-    transform 300ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  @media (prefers-reduced-motion: no-preference) {
+    transition:
+      opacity 180ms var(--ease-out),
+      transform 180ms var(--ease-out);
+  }
 }
 
 .mobile-call--chrome-hidden .mobile-call-grid__flip {
@@ -94,7 +96,9 @@
   border-radius: var(--radius-10);
   background: var(--vr-scrim);
   transform: translateX(-50%);
-  transition: opacity 250ms ease;
+  @media (prefers-reduced-motion: no-preference) {
+    transition: opacity 180ms var(--ease-out);
+  }
 }
 
 .mobile-call--chrome-hidden .mobile-call-grid__dots {

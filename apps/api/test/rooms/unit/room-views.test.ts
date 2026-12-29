@@ -44,3 +44,13 @@ test('a guest without an account is shown with an empty account id and a stable 
   assert.ok(first.avatarColorKey);
   assert.equal(first.avatarColorKey, again.avatarColorKey);
 });
+
+test('the new year instant is shown only while the hat season lasts, and left out when unknown', (t) => {
+  const newYearAt = Date.parse('2026-12-31T18:30:00Z');
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-20T12:00:00Z') });
+  const peer: PresencePeer = { id: 'guest', newYearAt };
+  assert.equal(publicPeer(peer, 'room').newYearAt, newYearAt);
+  assert.equal('newYearAt' in publicPeer({ id: 'guest' }, 'room'), false);
+  t.mock.timers.setTime(Date.parse('2027-02-01T12:00:00Z'));
+  assert.equal('newYearAt' in publicPeer(peer, 'room'), false);
+});

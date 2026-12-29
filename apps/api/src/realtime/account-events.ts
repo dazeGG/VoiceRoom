@@ -20,6 +20,7 @@ export type AccountMessage =
   | Tagged<'notification-settings-updated', ServerEvents['notification.settings.updated']>
   | Tagged<'dm-message' | 'dm.message.edited', ServerEvents['dm.message']>
   | Tagged<'dm-read', ServerEvents['dm.read']>
+  | Tagged<'dm.voice.listened', ServerEvents['dm.voice.listened']>
   | Tagged<'dm.message.deleted', ServerEvents['dm.message.deleted']>
   | Tagged<'dm.conversation.deleted', ServerEvents['dm.conversation.deleted']>
   | Tagged<'notification.dm.message', ServerEvents['notification.dm.message']>
@@ -97,6 +98,10 @@ function toWsAccountEvent(message: AccountMessage): ServerEnvelope {
       });
     case 'dm-read':
       return buildServerEnvelope('dm.read', { userId: message.userId });
+    case 'dm.voice.listened': {
+      const { peerId, messageId, attachmentId } = message;
+      return buildServerEnvelope('dm.voice.listened', { peerId, messageId, attachmentId });
+    }
     case 'dm.message.deleted':
       return buildServerEnvelope('dm.message.deleted', {
         messageId: message.messageId,

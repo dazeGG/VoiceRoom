@@ -14,6 +14,7 @@ import { useVoiceSessionStore } from '@voiceroom/call/engine/core/voice-session.
 import { copyText } from '@/shared/utils/clipboard';
 import EmojiText from '@/shared/chat/EmojiText.vue';
 import type { CallSnapshot } from '@voiceroom/shared/contracts/rings';
+import { useRoomShell } from '@/features/room/shell';
 import RoomCallTimer from './RoomCallTimer.vue';
 import RoomMediaRegionControl from './RoomMediaRegionControl.vue';
 
@@ -21,6 +22,7 @@ const props = defineProps<{
   duo?: boolean;
   friendCall?: { peer: CallSnapshot['caller']; subtitle: string; timed: boolean };
 }>();
+const roomShell = useRoomShell();
 const emit = defineEmits<{ back: []; messages: []; 'media-settings-open-change': [open: boolean] }>();
 
 const mobileCall = useMobileCallUiStore();
@@ -91,6 +93,9 @@ function handleInviteClick(): void {
     </IconButton>
   </header>
   <header v-else :class="['mobile-call-topbar', { 'mobile-call-topbar--duo': duo }]" data-vr-part="topbar">
+    <IconButton v-if="roomShell.back" :label="t('Назад')" :size="44" @click="roomShell.back?.()">
+      <ChevronLeft aria-hidden="true" />
+    </IconButton>
     <component
       :is="guest ? 'div' : Pressable"
       class="mobile-call-topbar__room"

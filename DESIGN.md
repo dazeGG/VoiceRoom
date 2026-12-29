@@ -70,6 +70,7 @@ Tokens are in `packages/ui-kit/src/styles/_tokens.scss`; no component carries a 
 - Text: `--vr-text` primary, `--vr-text-2` secondary, `--vr-text-muted` hints and captions. `--vr-text-3` does not reach 4.5:1, so it is only for decorative marks and control borders.
 - `--vr-accent` appears once per screen, where it means something: the primary button, an enabled switch, focus. Text on an accent fill is `--vr-accent-ink`, never white. The soft variant is `--vr-accent-soft` with a `--vr-accent-line` border.
 - The speaking outline is `--vr-speaking`, a token of its own that follows the accent by default. Use it for everything that means «is speaking», so a theme or user CSS can change it alone.
+- VoiceRoom R (the native client) has its own ice colour, `--vr-beta*`, the same in every theme. It is only for the closed test of it: the dialog with `tone="beta"`, the card, button and tag variants `beta`, the toggle and switch tone `beta`, the bars and the mascot.
 - Presence: `--vr-online`, `--vr-away`, `--vr-dnd`, `--vr-offline`. Feedback: `--vr-success`, `--vr-danger`, `--vr-warning`, `--vr-info`. Colour always comes with an icon and text.
 - `--vr-danger` marks destructive actions and a muted microphone or sound (`--vr-danger-off` in the dock). As small text on `--vr-surface-2`/`--vr-surface-3` it gives 3.8–4.2:1, and white text on its fill 4.3:1. This is a known exception; do not add new such pairs.
 - Avatars: 16 keys, each a `--avatar-<key>-bg` / `--avatar-<key>-ink` pair at the same lightness (74% / 25% OKLCH). A participant tile uses the avatar fill at 70% over `--vr-bg`.
@@ -128,7 +129,9 @@ The height decides the rest:
 
 - Shadows: `--vr-shadow-popover` (popovers, menus, select), `--vr-shadow-modal` (dialogs), `--vr-shadow-dock` (the dock), `--vr-shadow-toast` (toasts, the slider thumb). Everything else is separated by `--vr-line` / `--vr-line-strong` borders and a change of layer.
 - A modal lies on `--vr-backdrop` with a 4px blur; the dock on `--vr-dock-bg` with a 14px blur.
-- Motion is short: hovers 140–150ms `ease`, panels appear in 120ms (4px shift and opacity), toasts in 180ms with `--ease-out`. The speaking outline switches on instantly. `prefers-reduced-motion` turns animations off; the spinner and skeleton only slow down so waiting stays visible. An endless decorative animation makes the browser draw every display refresh: hand it to `paceDecorMotion` (`@voiceroom/ui-kit/decor-motion`), which also obeys the user's «Новогодние анимации» switch.
+- Use `--duration-hover` (150ms) for hover feedback, `--duration-panel` (120ms) for panels and disclosures, `--duration-toast` (180ms) for toasts, and `--duration-sheet` (200ms) for bottom sheets. Panels shift 4px and fade in and out with `--ease-out`. Fade backdrops with opacity and keep the blur radius constant. A sheet follows the pointer during a drag. The speaking outline switches instantly.
+- A window removed by its parent is wrapped in `OverlayPresence show`, not `v-if`, so it leaves like any other overlay; keep `v-if` only where removal must be immediate.
+- With `prefers-reduced-motion`, overlays close immediately and these animations are disabled. The spinner and skeleton slow down so waiting stays visible. Run endless decorative animation through `paceDecorMotion` (`@voiceroom/ui-kit/decor-motion`), which also obeys the user's «Новогодние анимации» switch.
 - Hover: transparent rows use `--vr-hover`, fills use their own `*-hover`. Disabled is 0.55 opacity with `cursor: not-allowed`.
 - Keyboard focus has two kinds across the product: buttons, rows, tabs, switches and checkboxes get a 2px `--vr-accent` outline offset by 2px (−2px inside panels); fields, selects and comboboxes get a `--vr-accent-line` border and a 3px `--vr-accent-soft` ring. No other focus colours.
 - State in markup is `aria-*` (`aria-pressed`, `aria-expanded`, `aria-selected`, `aria-checked`, `aria-current`, `aria-busy`, `aria-invalid`); visual variants are BEM modifiers. No `data-*` selectors (`scripts/check-web-styles.mts`).
@@ -153,7 +156,9 @@ The height decides the rest:
 
 - Every control is keyboard-operable with visible focus (see "Depth, motion and states"). Labels and descriptions stay attached to their controls (`aria-describedby` for hints and errors).
 - Text meets 4.5:1 on its surface (3:1 for 24px+ text, control borders, focus rings and icons); the known `--vr-danger` exception is documented under Colour.
-- Desktop first, with responsive wrapping for action rows. A rail may wrap but keeps its internal height. The two-column sound device rail collapses to one column on narrow settings surfaces. On phones a dialog is full screen.
+- Desktop first, with responsive wrapping for action rows. A rail may wrap but keeps its internal height. The two-column sound device rail collapses to one column on narrow settings surfaces. On phones a dialog is full screen; a short choice or an action list is a bottom sheet (`Dialog layout="sheet"`, `ContextMenu presentation="sheet"`), never a centred card or a popover at the finger.
+- Phone navigation between top-level sections is the bottom tab bar (`BottomNav`).
+- A gesture (long press, double tap, swipe, drag to close) is a shortcut: the same action is always available from a button or a menu.
 
 ## Components
 

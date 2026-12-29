@@ -135,6 +135,27 @@
     .ui-callout__text {
       font-size: 0.875rem;
     }
+    .ui-callout__actions {
+      flex: none;
+      margin: 0;
+    }
+
+    @include below($bp-phone) {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      align-items: start;
+      row-gap: var(--space-12);
+
+      .ui-callout__actions {
+        grid-column: 2;
+        grid-row: 2;
+      }
+
+      > .ui-icon-button {
+        grid-column: 3;
+        grid-row: 1;
+      }
+    }
   }
 
   &__dot {

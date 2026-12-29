@@ -1,6 +1,10 @@
 // The sound plays on the system device while the saved speaker is gone, so the
 // settings say so, and choosing the system entry makes the move final.
 
+import PhoneSoundSettings from '@/features/home/components/phone/settings/PhoneSoundSettings.vue';
+import PhoneMicrophoneSettings from '@/features/home/components/phone/settings/PhoneMicrophoneSettings.vue';
+import { readRoomSwitchConfirmEnabled } from '@/features/home/model/room-switch-confirmation';
+import { readSoundSettings } from '@/features/home/model/sound-settings';
 import { screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -163,6 +167,47 @@ test('native audio persists explicit choices and turns off the active connection
   expect(nativeVoiceSwitch().getAttribute('aria-checked')).toBe('true');
 });
 
+test('the gate in the settings reaches the running call at once', async () => {
+  await installWebCallPortsForTest();
+  stubDevices([]);
+  const setThreshold = vi.fn();
+  const before = { ...state };
+  Object.assign(state, { joined: true, localStream: {}, micProcessor: [{ type: 'gate', setThreshold }] });
+  try {
+    state.gateThresholdDb = -100;
+    await renderWithApp(SoundSettings, { props: { desktopApp: false } });
+    await userEvent.click(screen.getByRole('switch', { name: 'Шумовой гейт' }));
+    expect(state.gateThresholdDb).toBe(-40);
+    expect(setThreshold).toHaveBeenLastCalledWith(expect.closeTo(0.01, 6));
+
+    screen.getByRole('slider', { name: 'Порог гейта в децибелах' }).focus();
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(state.gateThresholdDb).toBe(-41);
+    expect(readSoundSettings().gateThresholdDb).toBe(-41);
+
+    await userEvent.click(screen.getByRole('switch', { name: 'Шумовой гейт' }));
+    expect(setThreshold).toHaveBeenLastCalledWith(0);
+  } finally {
+    Object.assign(state, before);
+  }
+});
+
+test('a microphone picked in the settings is the one the next call opens', async () => {
+  await installWebCallPortsForTest();
+  stubDevices([{ ...speaker('usb-mic'), kind: 'audioinput' }]);
+  await renderWithApp(SoundSettings, { props: { desktopApp: false } });
+  const microphone = screen.getByRole('combobox', { name: 'Микрофон' });
+  await userEvent.click(microphone);
+  await userEvent.click(await screen.findByRole('option', { name: 'usb-mic' }));
+  expect(state.microphoneDeviceId).toBe('usb-mic');
+  expect(readSoundSettings().microphoneDeviceId).toBe('usb-mic');
+
+  await userEvent.click(microphone);
+  await userEvent.click(await screen.findByRole('option', { name: 'Системный' }));
+  expect(state.microphoneDeviceId).toBe('');
+  expect(readSoundSettings().microphoneDeviceId).toBe('');
+});
+
 async function renderWithMeter(getUserMedia: () => unknown) {
   await installWebCallPortsForTest();
   localStorage.setItem('voice-room:gate-threshold-db', '-50');
@@ -217,4 +262,45 @@ test('a permission grant after closing settings stops the acquired track before 
   await flushPromises();
   expect(stop).toHaveBeenCalledOnce();
   expect(context).not.toHaveBeenCalled();
+});
+
+test('phone sound saves volume and room confirmation and opens advanced settings', async () => {
+  await installWebCallPortsForTest();
+  const onOpen = vi.fn();
+  await renderWithApp(PhoneSoundSettings, { props: { onOpen } });
+  const volume = screen.getByRole('slider', { name: 'Голоса и трансляции' });
+  volume.focus();
+  await userEvent.keyboard('{End}');
+  expect(readSoundSettings().masterVolume).toBe(200);
+  const interfaceVolume = screen.getByRole('slider', { name: 'Звуки интерфейса' });
+  interfaceVolume.focus();
+  await userEvent.keyboard('{Home}');
+  expect(readSoundSettings().notificationVolume).toBe(0);
+  const preview = screen.getByRole('button', { name: 'Проверить звуки' });
+  await userEvent.click(preview);
+  expect(preview).toHaveProperty('disabled', true);
+  await userEvent.click(screen.getByRole('switch', { name: 'Спрашивать перед переходом' }));
+  expect(readRoomSwitchConfirmEnabled()).toBe(false);
+  await userEvent.click(screen.getByRole('button', { name: 'Дополнительно' }));
+  expect(onOpen).toHaveBeenCalledWith('microphone');
+});
+
+test('phone advanced settings show the gate threshold only while on and offer available device choices', async () => {
+  await installWebCallPortsForTest();
+  stubDevices([speaker('speakers')]);
+  await renderWithApp(PhoneMicrophoneSettings);
+  const device = await screen.findByRole('combobox', { name: 'Динамик' });
+  expect(screen.queryByRole('combobox', { name: 'Микрофон' })).toBeNull();
+  await userEvent.click(device);
+  await userEvent.click(await screen.findByRole('option', { name: 'speakers' }));
+  await waitFor(() => expect(setOutputDevice).toHaveBeenCalledWith('speakers'));
+  const gate = screen.getByRole('switch', { name: 'Шумовой гейт' });
+  expect(screen.queryByRole('slider', { name: 'Порог гейта в децибелах' })).toBeNull();
+  await userEvent.click(gate);
+  const threshold = screen.getByRole('slider', { name: 'Порог гейта в децибелах' });
+  threshold.focus();
+  await userEvent.keyboard('{ArrowRight}');
+  expect(threshold.getAttribute('aria-valuenow')).toBe(String(readSoundSettings().gateThresholdDb));
+  await userEvent.click(gate);
+  expect(screen.queryByRole('slider', { name: 'Порог гейта в децибелах' })).toBeNull();
 });

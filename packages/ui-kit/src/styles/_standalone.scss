@@ -60,6 +60,7 @@
 @use 'pkg:@voiceroom/ui-kit/styles/components/mascot-icon';
 @use 'pkg:@voiceroom/ui-kit/styles/components/garland';
 @use 'pkg:@voiceroom/ui-kit/styles/components/snowfall';
+@use 'pkg:@voiceroom/ui-kit/styles/components/fireworks';
 @use 'pkg:@voiceroom/ui-kit/styles/components/light-tree';
 @use 'pkg:@voiceroom/ui-kit/styles/components/brand-icon';
 @use 'pkg:@voiceroom/ui-kit/styles/components/tag';
@@ -67,6 +68,10 @@
 @use 'pkg:@voiceroom/ui-kit/styles/components/incoming-call-card';
 @use 'pkg:@voiceroom/ui-kit/styles/components/call-event-row';
 @use 'pkg:@voiceroom/ui-kit/styles/components/empty';
+@use 'pkg:@voiceroom/ui-kit/styles/components/bottom-nav';
+@use 'pkg:@voiceroom/ui-kit/styles/components/swipe-actions';
+@use 'pkg:@voiceroom/ui-kit/styles/components/swipe-reply';
+@use 'pkg:@voiceroom/ui-kit/styles/components/waveform';
 
 * {
   box-sizing: border-box;

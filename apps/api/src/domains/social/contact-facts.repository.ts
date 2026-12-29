@@ -5,7 +5,7 @@ import type { DB } from '../../platform/db/schema.ts';
 import { OFFICIAL_ACCOUNT_ID } from '@voiceroom/shared/official-account';
 import { cleanBadge } from '../account/user-records.ts';
 import { newChats } from './dm-pair-state.repository.ts';
-import { mapPublicUser, orderedPair } from './social-records.ts';
+import { mapPublicUser } from './social-records.ts';
 
 type AccountId = OperandValueExpressionOrList<DB, 'user_blocks', 'blocker_id'>;
 
@@ -26,10 +26,18 @@ export function contactAudience(value: string | null | undefined, fallback: Cont
 }
 
 export async function loadContactFacts(db: Database, senderId: string, recipientId: string) {
-  const [low, high] = orderedPair(senderId, recipientId);
-  const row = await db
+  const [facts] = await loadContactFactsFor(db, senderId, [recipientId]);
+  return facts ?? null;
+}
+
+/** The facts for each recipient that exists, in one query and in no particular order. */
+export async function loadContactFactsFor(db: Database, senderId: string, recipientIds: string[]) {
+  if (recipientIds.length === 0) return [];
+  const low = sql<string>`least(sender.id, recipient.id)`;
+  const high = sql<string>`greatest(sender.id, recipient.id)`;
+  const rows = await db
     .selectFrom('users as sender')
-    .innerJoin('users as recipient', (join) => join.on('recipient.id', '=', recipientId))
+    .innerJoin('users as recipient', (join) => join.on('recipient.id', 'in', recipientIds))
     .leftJoin('dm_pair_state as pair', (join) => join.on('pair.user_low', '=', low).on('pair.user_high', '=', high))
     .where('sender.id', '=', senderId)
     .select([
@@ -56,7 +64,7 @@ export async function loadContactFacts(db: Database, senderId: string, recipient
     .select((eb) => [
       eb
         .and([
-          eb('sender.id', '!=', recipientId),
+          eb('sender.id', '!=', eb.ref('recipient.id')),
           eb('sender.deleted_at', 'is', null),
           eb('sender.deletion_requested_at', 'is', null),
           eb.or([eb('sender.blocked_at', 'is', null), eb('sender.blocked_until', '<=', sql<Date>`clock_timestamp()`)]),
@@ -86,7 +94,7 @@ export async function loadContactFacts(db: Database, senderId: string, recipient
           eb
             .selectFrom('contact_allow_list')
             .select('allowed_id')
-            .where('owner_id', '=', recipientId)
+            .whereRef('owner_id', '=', 'recipient.id')
             .where('allowed_id', '=', senderId)
             .where('kind', '=', 'messages')
         )
@@ -96,31 +104,32 @@ export async function loadContactFacts(db: Database, senderId: string, recipient
           eb
             .selectFrom('contact_allow_list')
             .select('allowed_id')
-            .where('owner_id', '=', recipientId)
+            .whereRef('owner_id', '=', 'recipient.id')
             .where('allowed_id', '=', senderId)
             .where('kind', '=', 'calls')
         )
         .as('selectedForCalls'),
       newChats(db, senderId).as('newChatsToday')
     ])
-    .executeTakeFirst();
-  if (!row) return null;
-  const { last_sender_id, unanswered_count, ...facts } = row;
-  return {
-    ...facts,
-    senderId,
-    active: Boolean(facts.active),
-    friends: Boolean(facts.friends),
-    blocked: Boolean(facts.blocked),
-    hasMessages: Boolean(facts.hasMessages),
-    selectedForMessages: Boolean(facts.selectedForMessages),
-    selectedForCalls: Boolean(facts.selectedForCalls),
-    peer: { ...mapPublicUser(row), badge: cleanBadge(row.recipientBadge) },
-    senderOfficial: senderId === OFFICIAL_ACCOUNT_ID,
-    recipientOfficial: recipientId === OFFICIAL_ACCOUNT_ID,
-    pair: last_sender_id === null || unanswered_count === null ? null : { last_sender_id, unanswered_count },
-    messagesFrom: contactAudience(facts.messagesFrom, 'everyone'),
-    callsFrom: contactAudience(facts.callsFrom, 'friends'),
-    newChatsToday: facts.newChatsToday ?? 0
-  };
+    .execute();
+  return rows.map((row) => {
+    const { last_sender_id, unanswered_count, ...facts } = row;
+    return {
+      ...facts,
+      senderId,
+      active: Boolean(facts.active),
+      friends: Boolean(facts.friends),
+      blocked: Boolean(facts.blocked),
+      hasMessages: Boolean(facts.hasMessages),
+      selectedForMessages: Boolean(facts.selectedForMessages),
+      selectedForCalls: Boolean(facts.selectedForCalls),
+      peer: { ...mapPublicUser(row), badge: cleanBadge(row.recipientBadge) },
+      senderOfficial: senderId === OFFICIAL_ACCOUNT_ID,
+      recipientOfficial: row.id === OFFICIAL_ACCOUNT_ID,
+      pair: last_sender_id === null || unanswered_count === null ? null : { last_sender_id, unanswered_count },
+      messagesFrom: contactAudience(facts.messagesFrom, 'everyone'),
+      callsFrom: contactAudience(facts.callsFrom, 'friends'),
+      newChatsToday: facts.newChatsToday ?? 0
+    };
+  });
 }

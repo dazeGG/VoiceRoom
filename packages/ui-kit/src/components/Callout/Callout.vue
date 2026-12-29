@@ -8,6 +8,8 @@ import type { CalloutProps } from './types';
 
 const props = withDefaults(defineProps<CalloutProps>(), { tone: 'info', titleAs: 'p' });
 const emit = defineEmits<{ dismiss: [] }>();
+// A countdown and a banner keep their actions beside the words, not under them.
+const actionsBeside = computed(() => props.deadline !== undefined || props.layout === 'banner');
 
 const icons = { info: Info, warning: TriangleAlert, danger: CircleAlert, accent: Sparkles };
 const deadline = computed(() => (props.layout === 'countdown' ? props.deadline : undefined));
@@ -59,9 +61,9 @@ watch([deadline, seconds], ([target, current], [previousTarget, previous]) => {
       </component>
       <p v-if="text" class="ui-callout__text">{{ text }}</p>
       <slot />
-      <div v-if="$slots.actions && deadline === undefined" class="ui-callout__actions"><slot name="actions" /></div>
+      <div v-if="$slots.actions && !actionsBeside" class="ui-callout__actions"><slot name="actions" /></div>
     </div>
-    <div v-if="$slots.actions && deadline !== undefined" class="ui-callout__actions"><slot name="actions" /></div>
+    <div v-if="$slots.actions && actionsBeside" class="ui-callout__actions"><slot name="actions" /></div>
     <span v-if="deadline !== undefined" class="ui-callout__announcement" role="status" aria-atomic="true">{{
       announcement
     }}</span>

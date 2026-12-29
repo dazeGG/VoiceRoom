@@ -1,0 +1,40 @@
+// PushPromptDialog (features/home/components/PushPromptDialog.vue): a phone's
+// way to notifications, the home screen steps or the permission.
+
+.push-prompt__text {
+  margin: 0;
+  color: var(--vr-text-2);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+.push-prompt__steps {
+  display: grid;
+  gap: var(--space-8);
+  margin: var(--space-16) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.push-prompt__step {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-12);
+  border-radius: var(--radius-12);
+  background: var(--vr-surface-2);
+  color: var(--vr-text);
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+
+.push-prompt__icon {
+  color: var(--vr-accent);
+}
+
+.push-prompt__actions {
+  display: grid;
+  gap: var(--space-8);
+  width: 100%;
+}

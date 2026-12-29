@@ -74,7 +74,10 @@ export function createCallRealtime(deps: {
     maxGuestConnectionsPerIp: deps.maxGuestConnections ?? config.MAX_GUEST_STREAMS_PER_IP,
     keepaliveMs: config.KEEPALIVE_MS,
     onConnectionClose: (connection) => roomRuntime?.cleanupConnection(connection),
-    logger: { error: (fields, message) => deps.logger().error(fields, message) }
+    logger: {
+      error: (fields, message) => deps.logger().error(fields, message),
+      warn: (fields, message) => deps.logger().warn(fields, message)
+    }
   });
   const presence = createRoomPresence({
     ...deps.presenceEffects,

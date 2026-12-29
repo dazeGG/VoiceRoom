@@ -8,7 +8,10 @@ import {
   forceHatSeason,
   isHatSeason,
   resolveHatTimeZone,
-  seasonStart
+  seasonStart,
+  newYearInstant,
+  forceMidnightWindow,
+  nextMidnightCheck
 } from '../../../src/domains/hats/hats.policy.ts';
 
 // Moscow is UTC+3 all year.
@@ -79,4 +82,32 @@ test('a forced season (development) shows hats and counts antlers from the last 
   }
   assert.equal(isHatSeason(before), false);
   assert.equal(exposedHat('santa', before), null);
+});
+
+test('the new year instant is local midnight in any real zone, whatever its offset', () => {
+  const cases: [string, string][] = [
+    ['UTC', '2027-01-01T00:00:00Z'],
+    ['Europe/Moscow', '2026-12-31T21:00:00Z'],
+    ['Asia/Kolkata', '2026-12-31T18:30:00Z'],
+    ['Pacific/Chatham', '2026-12-31T10:15:00Z'],
+    ['Pacific/Kiritimati', '2026-12-31T10:00:00Z'],
+    ['Etc/GMT+12', '2027-01-01T12:00:00Z'],
+    // Summer time on 1 January: the offset differs from the standard one.
+    ['America/Santiago', '2027-01-01T03:00:00Z'],
+    ['europe/berlin', '2026-12-31T23:00:00Z']
+  ];
+  for (const [zone, instant] of cases) assert.equal(newYearInstant(zone), Date.parse(instant), zone);
+});
+
+test('without a real zone there is no new year instant, never a Moscow one', () => {
+  for (const zone of [undefined, null, '', 'Not/AZone', '+03:00', 7]) assert.equal(newYearInstant(zone), undefined);
+});
+
+test('the forced midnight window earns at any moment and checks every minute', (t) => {
+  t.after(() => forceMidnightWindow(false));
+  const june = Date.parse('2026-06-10T15:20:30Z');
+  assert.equal(earnsMidnight(june, 'UTC'), false);
+  forceMidnightWindow(true);
+  assert.equal(earnsMidnight(june, 'UTC'), true);
+  assert.equal(nextMidnightCheck(june), Date.parse('2026-06-10T15:21:00Z'));
 });

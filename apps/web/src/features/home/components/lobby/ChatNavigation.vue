@@ -4,8 +4,8 @@ import { MessageSquare, SquarePen, Users } from '@lucide/vue';
 import { computed } from 'vue';
 import type { ConversationSummary } from '@voiceroom/shared/contracts/messages';
 import { formatNumber, t } from '@/shared/i18n';
-import { useNotificationPreferencesStore } from '@/shared/notifications/preferences.store';
 import { effectivePresenceStatus } from '@/shared/presence';
+import { useChatMuted } from '../../model/chat-summary';
 import { friendMenuTarget, type FriendMenuTarget } from '../../model/friend-menu';
 import { useLobby } from '../../model/lobby-context';
 import type { ActiveVoice } from '../../model/active-voice';
@@ -15,12 +15,8 @@ const { activeVoice = null } = defineProps<{ activeVoice?: ActiveVoice | null }>
 const emit = defineEmits<{ openPeople: []; newChat: [] }>();
 const menu = defineModel<FriendMenuTarget | null>({ required: true });
 const lobby = useLobby();
-const preferences = useNotificationPreferencesStore();
+const muted = useChatMuted();
 const onlineCount = computed(() => lobby.friends.filter((friend) => friend.online).length);
-
-function muted(chat: ConversationSummary): boolean {
-  return preferences.notificationPreferences.loaded ? preferences.isPeerNotificationsMuted(chat.peer.id) : chat.muted;
-}
 
 function openMenu(event: MouseEvent | KeyboardEvent, chat: ConversationSummary): void {
   const entry = friendMenuTarget(

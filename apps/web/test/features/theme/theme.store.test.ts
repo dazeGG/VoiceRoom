@@ -1,11 +1,14 @@
 import { isArray, isRecord } from '@voiceroom/shared/guards';
+import { GRAPHITE_BACKGROUND, themeVariables, type ThemeSeed } from '@voiceroom/ui-kit/theme-colors';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { SAFE_MODE_KEY, SPLASH_BACKGROUND, SPLASH_SURFACE } from '@/shared/theme/startup-splash';
 import {
   DEFAULT_THEME,
   THEMES,
   THEMES_STORAGE_KEY,
   THEME_STORAGE_KEY,
+  paintStartupTheme,
   useThemeStore,
   type ThemeDraft
 } from '@/shared/theme/theme.store';
@@ -47,7 +50,10 @@ afterEach(() => {
   useThemeStore().select(DEFAULT_THEME);
   for (const cleanup of cleanups.splice(0)) cleanup();
   root.classList.remove('theme--graphite-volt');
+  root.style.removeProperty(SPLASH_BACKGROUND);
+  root.style.removeProperty(SPLASH_SURFACE);
   localStorage.clear();
+  sessionStorage.clear();
 });
 
 test('standard themes use their class and the existing browser color', () => {
@@ -363,4 +369,118 @@ test('standard colours are painted by their class in an own theme and in a previ
   store.preview(standardIce, 'body {}');
   expect(root.classList.contains('theme--graphite-ice')).toBe(true);
   expect(document.styleSheets).toHaveLength(before);
+});
+
+const iceSeed: ThemeSeed = { accent: '#66d5f7', background: GRAPHITE_BACKGROUND, radius: 10, overrides: {} };
+
+function saveTheme(id: string, seed: ThemeSeed, patch: { name?: string; css?: string } = {}): void {
+  localStorage.setItem(
+    THEMES_STORAGE_KEY,
+    JSON.stringify([{ id, name: patch.name ?? 'Sunset', css: patch.css ?? '', seed }])
+  );
+  localStorage.setItem(THEME_STORAGE_KEY, id);
+}
+
+function expectSplash(seed: ThemeSeed, meta: HTMLMetaElement): void {
+  const variables = themeVariables(seed);
+  const background = variables['--vr-bg'];
+  const surface = variables['--vr-surface-3'];
+  if (background === undefined || surface === undefined) throw new Error('theme has no splash colours');
+  expect(root.style.getPropertyValue(SPLASH_BACKGROUND)).toBe(background);
+  expect(root.style.getPropertyValue(SPLASH_SURFACE)).toBe(surface);
+  expect(meta.content).toBe(background);
+  expect(root.style.getPropertyValue('--vr-bg')).toBe('');
+  expect(root.style.getPropertyValue('--vr-surface-3')).toBe('');
+}
+
+function expectNoSplash(meta: HTMLMetaElement): void {
+  expect(root.style.getPropertyValue(SPLASH_BACKGROUND)).toBe('');
+  expect(root.style.getPropertyValue(SPLASH_SURFACE)).toBe('');
+  expect(root.style.getPropertyValue('--vr-bg')).toBe('');
+  expect(root.style.getPropertyValue('--vr-surface-3')).toBe('');
+  expect(meta.content).toBe('#131416');
+}
+
+test('the startup palette paints the stored background and browser color before mounting the app', () => {
+  const meta = themeMeta();
+  saveTheme('custom-startup', sunset.seed);
+  paintStartupTheme();
+  expectSplash(sunset.seed, meta);
+});
+
+test('startup colours follow overrides of the saved theme', () => {
+  const meta = themeMeta();
+  const seed: ThemeSeed = { ...sunset.seed, overrides: { bg: '#221018', surface3: '#3a2438' } };
+  saveTheme('custom-startup', seed);
+  paintStartupTheme();
+  expectSplash(seed, meta);
+});
+
+test.each([
+  ['corrupt', '{'],
+  ['an old object', JSON.stringify({ themes: [{ id: 'custom-startup' }] })]
+])('startup paint ignores %s theme storage', (_name, stored) => {
+  const meta = themeMeta();
+  localStorage.setItem(THEMES_STORAGE_KEY, stored);
+  localStorage.setItem(THEME_STORAGE_KEY, 'custom-startup');
+  expect(() => paintStartupTheme()).not.toThrow();
+  expectNoSplash(meta);
+});
+
+test('safe mode leaves the splash on the fallback colours', () => {
+  const meta = themeMeta();
+  const previous = window.location.href;
+  window.history.replaceState(null, '', '/app?safe=1');
+  try {
+    saveTheme('custom-startup', sunset.seed);
+    paintStartupTheme();
+    expectNoSplash(meta);
+    window.history.replaceState(null, '', previous);
+    sessionStorage.setItem(SAFE_MODE_KEY, '1');
+    paintStartupTheme();
+    expectNoSplash(meta);
+  } finally {
+    window.history.replaceState(null, '', previous);
+    sessionStorage.removeItem(SAFE_MODE_KEY);
+  }
+});
+
+test('denied storage leaves the splash alone', () => {
+  const meta = themeMeta();
+  const denied = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+    throw new DOMException('denied', 'SecurityError');
+  });
+  try {
+    expect(() => paintStartupTheme()).not.toThrow();
+    expectNoSplash(meta);
+  } finally {
+    denied.mockRestore();
+  }
+});
+
+test('the default theme and an untouched preset do not paint splash colours', () => {
+  const meta = themeMeta();
+  paintStartupTheme();
+  expectNoSplash(meta);
+  localStorage.setItem(THEME_STORAGE_KEY, 'graphite-volt');
+  paintStartupTheme();
+  expectNoSplash(meta);
+  saveTheme('graphite-ice', iceSeed, { name: 'Ночь', css: 'body {}' });
+  paintStartupTheme();
+  expectNoSplash(meta);
+});
+
+test('a modified built-in preset paints its own splash colours', () => {
+  const meta = themeMeta();
+  const seed: ThemeSeed = { ...iceSeed, background: '#1d1222' };
+  saveTheme('graphite-ice', seed, { name: 'Graphite Ice' });
+  paintStartupTheme();
+  expectSplash(seed, meta);
+});
+
+test('a saved theme that uses a built-in palette does not paint over the class', () => {
+  const meta = themeMeta();
+  saveTheme('custom-startup', iceSeed, { name: 'Copy' });
+  paintStartupTheme();
+  expectNoSplash(meta);
 });

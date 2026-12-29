@@ -71,6 +71,7 @@ export interface FriendsDeps {
   friends(): FriendStore;
   blockAndDelete: FriendStore['blockUser'];
   contactStatus: ReturnType<typeof createContactService>['status'];
+  contactStatuses: ReturnType<typeof createContactService>['statuses'];
   callRefusal(userId: string, peerId: string): Promise<ReturnType<typeof callRefusal>>;
   invalidateTyping(userId: string, peerId?: string): void;
   ringInvitation: RingService['create'];
@@ -138,7 +139,9 @@ export function createFriendsService(deps: FriendsDeps) {
     };
   }
 
+  // The number of queries must not grow with the number of people found.
   async function search(userId: string, query: string) {
+    if (!query.trim()) return [];
     const [results, friendIds, requests] = await Promise.all([
       deps.friends().searchUsers({ query, excludeUserId: userId }),
       deps.friends().getFriendIds(userId),
@@ -149,14 +152,16 @@ export function createFriendsService(deps: FriendsDeps) {
     const incoming = new Set(requests.incoming.map((row) => row.user.id));
     const relationship = (id: string): Relationship =>
       friendSet.has(id) ? 'friend' : outgoing.has(id) ? 'outgoing' : incoming.has(id) ? 'incoming' : 'none';
-    return Promise.all(
-      results.map(async (candidate) => ({
-        user: candidate,
-        online: deps.isOnline(candidate.id),
-        relationship: relationship(candidate.id),
-        messageReason: (await deps.contactStatus(userId, candidate.id))?.messageReason ?? ('blocked' as const)
-      }))
+    const contacts = await deps.contactStatuses(
+      userId,
+      results.map((candidate) => candidate.id)
     );
+    return results.map((candidate) => ({
+      user: candidate,
+      online: deps.isOnline(candidate.id),
+      relationship: relationship(candidate.id),
+      messageReason: contacts.get(candidate.id)?.messageReason ?? ('blocked' as const)
+    }));
   }
 
   async function requests(userId: string) {

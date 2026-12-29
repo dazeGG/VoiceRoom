@@ -49,3 +49,7 @@ export function recoveryCodesFileText(codes: string[], login: string, createdAt 
 export function shouldShowRecoveryCodesReminder(security: AccountSecurity, now = Date.now()): boolean {
   return isRecoveryCodesReminderDue(security.recoveryCodes, security.recoveryCodesReminder, now);
 }
+
+export function securityErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message ? error.message : fallback;
+}

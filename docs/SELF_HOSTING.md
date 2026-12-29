@@ -190,7 +190,7 @@ The GitHub equivalent of GitLab CI/CD variables is here:
 | `LIVEKIT_ROOM_PREFIX` | `voice-room-` | Room id prefix in LiveKit. It must match between the API and the auth-gate: the gate checks the room in the JWT against the room in the pass. |
 | `MAX_ROOM_PEERS` | `12` | Max peers per room. |
 | `MAX_VOICE_PEERS` | `0` | How many people can be in voice on the whole server at once; `0` means no limit. Over the limit a new participant gets `server.full` («Сервер сейчас заполнен» (The server is now full)), while people already in a call, and reconnects, are unaffected. For a value for this host, see "Server capacity". |
-| `MEDIA_BUDGET_MBPS` | `0` | Video budget for the whole server, Mbit/s; `0` means no limit. Each screen share and each camera costs its bitrate multiplied by the number of other people in the room (1080p60 is 10 Mbit/s per viewer, 720p30 is 5, a camera is 0.45). Before starting, the client asks the server (`room.media.request`): when the budget is taken, a share is offered a lower quality (720p at the same frame rate, then fewer frames), and if that still does not fit, the share or the camera is refused. Streams already running are left alone. The check happens at the moment of start, so a new stream is charged for a room of at least 9 people: the room can grow after it starts. Beyond this, `LIVEKIT_LIMIT_BYTES_PER_SEC` is the backstop, together with the fact that under overload LiveKit sacrifices video rather than voice. Cameras from clients older than this version are not counted in the budget. |
+| `MEDIA_BUDGET_MBPS` | `0` | Video budget for the whole server, Mbit/s; `0` means no limit. Each screen share and each camera costs its bitrate multiplied by the number of other people in the room (1080p60 is 10 Mbit/s per viewer, 720p30 is 5, a camera is 0.45; a "source" stream is charged 20 at 60 FPS and 12 at 30, what VoiceRoom R sends at up to 2K, although the browser encodes it at no more than 12). Before starting, the client asks the server (`room.media.request`): when the budget is taken, a share is offered a lower quality (720p at the same frame rate, then fewer frames), and if that still does not fit, the share or the camera is refused. Streams already running are left alone. The check happens at the moment of start, so a new stream is charged for a room of at least 9 people: the room can grow after it starts. Beyond this, `LIVEKIT_LIMIT_BYTES_PER_SEC` is the backstop, together with the fact that under overload LiveKit sacrifices video rather than voice. Cameras from clients older than this version are not counted in the budget. |
 | `MEDIA_BUDGET_VOICE_PEERS` | `0` | At how many people in voice on the server the video budget runs out; `0` means voice does not reduce the budget. Voice and video share the LiveKit CPU, and when it is short LiveKit keeps voice, so a server busy with voice breaks streams well before its own limits. The budget shrinks linearly: at half this number of people, half of `MEDIA_BUDGET_MBPS` remains. |
 | `MAX_ROOM_SCREENS` | `0` | How many screen shares can run in one room at the same time; `0` means no limit. |
 | `MAX_ROOMS` | `100` | Limit of live temporary rooms. Persistent rooms are not included: they are limited by `MAX_STATIC_ROOMS_PER_USER`. |
@@ -222,6 +222,8 @@ The GitHub equivalent of GitLab CI/CD variables is here:
 | `DM_RATE_WINDOW_MS` | `10000` | DM rate window. |
 | `FRIEND_REQUEST_RATE_LIMIT` | `20` | Friend request rate limit per user. |
 | `FRIEND_REQUEST_RATE_WINDOW_MS` | `60000` | Friend request rate window. |
+| `FRIEND_SEARCH_RATE_LIMIT` | `60` | People search rate limit per user. |
+| `FRIEND_SEARCH_RATE_WINDOW_MS` | `60000` | People search rate window. |
 | `AVATAR_UPLOAD_RATE_LIMIT` | `10` | Maximum avatar uploads per account per window. |
 | `AVATAR_UPLOAD_RATE_WINDOW_MS` | `60000` | Avatar-upload rate-limit window. |
 | `MAX_REALTIME_STREAMS_PER_USER` | `8` | Max concurrent WebSocket streams per authenticated user. |
@@ -249,9 +251,15 @@ The GitHub equivalent of GitLab CI/CD variables is here:
 | `ANDROID_RELEASE_CERT_SHA256` | empty | SHA-256 fingerprint of the Android app signing key (`AA:BB:…`, 32 bytes, uppercase, separated by colons; hexadecimal digits and colons only, or Caddy will not load the config). From it, Caddy serves `/.well-known/assetlinks.json` for the package `voiceroom.app`, and links `https://<DOMAIN>/r/<id>` open in the app. Empty or an invalid format means 404. On a dev stand, set the debug-key fingerprint: `FA:C6:17:45:DC:09:03:78:6F:B9:ED:E6:2A:96:2B:39:9F:73:48:F0:BB:6F:89:9B:83:32:66:75:91:03:3B:9C`. |
 | `DESKTOP_RELEASE_URL` | `https://dl.voiceroom.ru/downloads.json` | List of the latest desktop builds. Only files of the same server are offered. |
 | `DESKTOP_RELEASE_CACHE_MS` | `600000` | Cache TTL for desktop release metadata. |
+| `R_ACCESS` | `open` | Set to `testers` to require VoiceRoom R testers to be admitted through the support inbox. Unknown values fall back to `open`. |
+| `R_BETA_INVITES` | `off` | Set to `on` to invite signed-in accounts that have never used R to apply while access is restricted to testers. |
 | `GEOIP_DB_PATH` | empty (host) / `/data/geoip/dbip-city-lite.mmdb` (compose) | Local [DB-IP City Lite](https://db-ip.com) database (CC BY 4.0) for the city and country in the device list. Download it with `node scripts/geoip/fetch-dbip-city-lite.mjs geoip/dbip-city-lite.mmdb` into the deploy directory. Update it once a month. `api` picks up the new file on the next lookup, without a restart. Without the file, the device list is shown without a city. |
 
 Integer API environment variables (limits, TTLs, intervals) must be integers: if a variable is set but is not an integer (or is below the allowed minimum), the API does not start, and it does not fall back to the default. An unset or empty variable still takes the default from the tables above.
+
+API 1.17.0 backfills tester access from existing VoiceRoom R sessions and voice stays. To reopen access, set
+`R_ACCESS=open` and restart the API. A database rollback of the `create_r_testers` migration removes tester
+membership, usage markers written by this feature and its acceptance and removal audit entries.
 
 ### Overriding dev values (optional)
 

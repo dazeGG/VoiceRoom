@@ -90,7 +90,7 @@ test('manual polish renders direct messages with the shared flat chat row and ar
     // Anchor on the row id: the composer preview repeats the message text once a
     // reply target is picked, and the text leaves the row entirely in edit mode,
     // so a text lookup would drift away from the row under test.
-    const sentMessage = page.locator('.message-bubble--dm', { hasText: 'flat direct message' }).last();
+    const sentMessage = page.locator('.message-bubble--dm[data-message-id]', { hasText: 'flat direct message' }).last();
     await expect(sentMessage).toBeVisible();
     const message = page.locator(
       `.message-bubble--dm[data-message-id="${await sentMessage.getAttribute('data-message-id')}"]`
@@ -157,7 +157,7 @@ test('the lobby preview runs the same room chat as the rail, with jumpable quote
   await composer.fill('parity message');
   await composer.press('Enter');
 
-  const row = page.locator('.message-bubble', { hasText: 'parity message' }).last();
+  const row = page.locator('.message-bubble[data-message-id]', { hasText: 'parity message' }).last();
   await expect(row).toBeVisible();
 
   // The preview owns the same hover toolbar as the room rail, reactions included.
@@ -183,6 +183,8 @@ test('the lobby preview runs the same room chat as the rail, with jumpable quote
   await expect(menu).toHaveCount(0);
 
   // Answering shows an icon-cancelled row whose quote jumps back to the message.
+  // The toolbar is built and clickable only while the pointer is on the row.
+  await row.hover();
   await row.getByRole('button', { name: 'Ответить' }).click();
   const replyTarget = page.locator('.reply-target');
   await expect(replyTarget).toBeVisible();
@@ -207,7 +209,7 @@ test('the lobby preview runs the same room chat as the rail, with jumpable quote
   }
   const railBody = page.locator('.room-chat-rail .room-chat-panel__body');
   await expect(railBody).toBeVisible({ timeout: 20_000 });
-  await expect(railBody.locator('.message-bubble', { hasText: 'parity message' })).toBeVisible();
+  await expect(railBody.locator('.message-bubble[data-message-id]', { hasText: 'parity message' })).toBeVisible();
   await expect
     .poll(async () =>
       railBody.evaluate((element) => Math.round(element.scrollHeight - element.scrollTop - element.clientHeight))
@@ -317,7 +319,7 @@ test('manual polish keeps the newest mention query, emits login-bound segments, 
     await composer.press('Enter');
   }
   await page.setViewportSize({ width: 1000, height: 420 });
-  const first = page.locator('.message-bubble', { hasText: 'picker row 0' });
+  const first = page.locator('.message-bubble[data-message-id]', { hasText: 'picker row 0' });
   await first.evaluate((element) => element.scrollIntoView({ block: 'start' }));
   await expect.poll(async () => (await first.boundingBox())?.y ?? 1000).toBeLessThan(180);
   await first.hover();

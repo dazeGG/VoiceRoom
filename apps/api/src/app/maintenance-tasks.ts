@@ -3,12 +3,13 @@
 // account deletions, expired link previews, deleted-message retention, the
 // rooms of old stays in voice, the authors of old call feedback and expired
 // admin-app sessions, the guest bans still stored by address, and the daily
-// roll-up of old activity into counts.
+// roll-up of old activity into counts, and VoiceRoom R's old statistics.
 
 import { VOICE_HISTORY_KEEP_DAYS } from '@voiceroom/shared/contracts/admin';
 import type { MaintenanceTask } from '../platform/maintenance.ts';
 import type { MetricsHistoryService } from '../domains/admin/metrics-history.service.ts';
 import { DAY_MS, calendarDate, moscowDay } from '../domains/admin/metrics-calendar.policy.ts';
+import { lastExpiredDay } from '../domains/r-beta/r-statistics.policy.ts';
 import { roomPruneTask } from './room-prune.ts';
 
 export interface ApiMaintenanceDeps {
@@ -26,6 +27,7 @@ export interface ApiMaintenanceDeps {
   } | null;
   staffSessions?: (() => { pruneSessions(now: Date): Promise<unknown> } | null) | undefined;
   roomBans(): { keyStoredAddresses(): Promise<unknown> } | null;
+  rStatistics?: (() => { fold(through: string): Promise<unknown> } | null) | undefined;
   now?: () => number;
   retention: { intervalMs: number; keepDeletedMs: number };
 }
@@ -137,6 +139,14 @@ export function apiMaintenanceTasks(deps: ApiMaintenanceDeps): MaintenanceTask[]
           rollingUpActivity = false;
         }
       }
+    },
+    {
+      // VoiceRoom R's reports are kept R_STATISTICS_KEEP_DAYS, then only as totals without ids.
+      name: 'r_statistics_fold',
+      label: 'r-statistics-fold',
+      failureMessage: 'VoiceRoom R statistics fold timer failed',
+      enabled: () => Boolean(deps.rStatistics?.()),
+      run: async () => deps.rStatistics?.()?.fold(lastExpiredDay(now()))
     },
     {
       name: 'voice_history_forget',

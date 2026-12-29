@@ -64,6 +64,8 @@ export type RequestOptions<BodySchema extends TSchema = TSchema> = {
   bodySchema?: BodySchema | undefined;
   referrerPolicy?: ReferrerPolicy;
   signal?: AbortSignal | undefined;
+  /** Lets the request outlive the page; for what is sent while it closes. */
+  keepalive?: boolean | undefined;
   /** Extra request headers, such as an Idempotency-Key. */
   headers?: Record<string, string> | undefined;
   /** The message when the server gives none. */
@@ -133,7 +135,8 @@ export async function request<Schema extends TSchema>(
     headers,
     signal: signal ?? null,
     credentials: 'same-origin',
-    ...(referrerPolicy && { referrerPolicy })
+    ...(referrerPolicy && { referrerPolicy }),
+    ...(options.keepalive && { keepalive: true })
   };
   if (body instanceof FormData) init.body = body;
   else if (body !== undefined) {

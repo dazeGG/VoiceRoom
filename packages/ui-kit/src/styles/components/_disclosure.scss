@@ -18,6 +18,12 @@
   text-align: start;
   cursor: pointer;
 
+  @media (prefers-reduced-motion: no-preference) {
+    transition:
+      background-color var(--duration-hover) ease,
+      color var(--duration-hover) ease;
+  }
+
   &:hover {
     background: var(--vr-hover);
     color: var(--vr-text);
@@ -33,7 +39,7 @@
   flex: none;
   width: var(--icon-16);
   height: var(--icon-16);
-  transition: transform 120ms ease;
+  transition: transform var(--duration-panel) var(--ease-out);
 
   .ui-disclosure__trigger[aria-expanded='true'] & {
     transform: rotate(90deg);
@@ -60,5 +66,39 @@
 @media (prefers-reduced-motion: reduce) {
   .ui-disclosure__chevron {
     transition: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ui-disclosure__content {
+    &:not(.ui-disclosure__content--collapsed) {
+      animation: ui-disclosure-open var(--duration-panel) var(--ease-out);
+    }
+
+    &--collapsed {
+      animation: ui-disclosure-close var(--duration-panel) var(--ease-out) both;
+    }
+  }
+}
+
+@keyframes ui-disclosure-open {
+  from {
+    overflow: clip;
+    height: 0;
+  }
+  to {
+    overflow: clip;
+    height: var(--reka-collapsible-content-height);
+  }
+}
+
+@keyframes ui-disclosure-close {
+  from {
+    overflow: clip;
+    height: var(--reka-collapsible-content-height);
+  }
+  to {
+    overflow: clip;
+    height: 0;
   }
 }

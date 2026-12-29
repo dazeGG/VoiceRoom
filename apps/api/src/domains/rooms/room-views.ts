@@ -6,7 +6,7 @@ import type { LobbyRoom, PublicPeer, RoomMediaRegion, RoomRelationship } from '@
 import type { ClientKind } from '@voiceroom/shared/contracts/admin';
 import type { HatId } from '@voiceroom/shared/contracts/hats';
 import { avatarUrl } from '../../lib/avatar-url.ts';
-import { exposedHat } from '../hats/hats.policy.ts';
+import { exposedHat, isHatSeason } from '../hats/hats.policy.ts';
 import { avatarColorForPeerId } from './avatar-color.ts';
 import type { GuestAvatar } from './guest-avatar.policy.ts';
 import { failure, type Failure } from '../../platform/http/http-kit.ts';
@@ -46,6 +46,8 @@ export interface PresencePeer {
   mediaClaims?: { screen?: { profileId: string; expiresAt: number }; camera?: { expiresAt: number } } | undefined;
   muted?: boolean;
   name?: string;
+  /** 1 January 2027 00:00 in the client's zone (see newYearInstant); absent when it sent no real one. */
+  newYearAt?: number;
   screen?: boolean;
   screenAudio?: boolean;
   screenProfileId?: string;
@@ -106,6 +108,7 @@ export function publicPeer(peer: PresencePeer, roomId: string): PublicPeer {
   if (peer.joinedAt !== undefined) result.joinedAt = peer.displayJoinedAt ?? peer.joinedAt;
   if (peer.muted !== undefined) result.muted = peer.muted;
   if (peer.name !== undefined) result.name = peer.name;
+  if (peer.newYearAt !== undefined && isHatSeason(Date.now())) result.newYearAt = peer.newYearAt;
   if (peer.screen !== undefined) result.screen = peer.screen;
   if (peer.screenAudio !== undefined) result.screenAudio = peer.screenAudio;
   if (peer.screenProfileId !== undefined) result.screenProfileId = peer.screenProfileId;

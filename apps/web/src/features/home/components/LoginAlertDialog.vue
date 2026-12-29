@@ -22,6 +22,9 @@ import {
 } from '../model/login-alerts';
 import type { ToastOptions } from '../model/toasts.store';
 
+// Waits while the greeting of 1 January is up.
+const props = withDefaults(defineProps<{ paused?: boolean }>(), { paused: false });
+
 const emit = defineEmits<{
   secureAccount: [target: SecureAccountTarget];
   openChange: [open: boolean];
@@ -35,7 +38,7 @@ const secured = ref<{ sessionEnded: boolean; recoveryCodes: RecoveryCodesStatus 
 const answering = ref(false);
 
 const current = computed(() => alerts.value.find((alert) => !postponedIds.value.includes(alert.id)) ?? null);
-const open = computed(() => Boolean(secured.value) || Boolean(current.value));
+const open = computed(() => !props.paused && (Boolean(secured.value) || Boolean(current.value)));
 
 watch(open, (isOpen) => emit('openChange', isOpen), { immediate: true });
 

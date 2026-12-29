@@ -19,7 +19,8 @@ import { cleanMessageText, messageFingerprint, normalizeAttachmentIds } from './
 import { sendUnitOfWork, type DbClient, type SendDelivery } from './message-send.ts';
 import type { DirectReplyTarget } from './reply.repository.ts';
 import type { AttachmentRepository } from '../media/attachment.repository.ts';
-import { isDirectSender } from './direct-message.policy.ts';
+import { isDirectRecipient, isDirectSender } from './direct-message.policy.ts';
+import { attachmentVoice } from '../media/attachment.policy.ts';
 import {
   revokeAttachmentsOnDelete,
   type DeleteUnitOfWork,
@@ -103,9 +104,10 @@ export interface DirectMessagesDeps {
   expireRoomInvitations(senderId: string, roomId: string): Promise<unknown>;
   limiter: RateCheck;
   media(): {
-    attachments: RevocableAttachments & {
-      bindReady(input: Parameters<AttachmentRepository['bindReady']>[0], client: DbClient): Promise<unknown>;
-    };
+    attachments: RevocableAttachments &
+      Pick<AttachmentRepository, 'findById' | 'markListened'> & {
+        bindReady(input: Parameters<AttachmentRepository['bindReady']>[0], client: DbClient): Promise<unknown>;
+      };
     jobs: CleanupJobs;
   } | null;
   replies(): {
@@ -417,6 +419,28 @@ export function createDirectMessagesService(deps: DirectMessagesDeps) {
     return { status: 'read', result: { count: result.count } };
   }
 
+  // The recipient started playing a voice message. Only the first time is
+  // stored and told to both people; anyone else learns nothing about it.
+  async function listenVoice(
+    userId: string,
+    peerId: string,
+    attachmentId: string
+  ): Promise<Status<'listened' | 'not_found'>> {
+    const attachments = deps.media()?.attachments;
+    if (!attachments) return { status: 'not_found' };
+    const attachment = await attachments.findById(attachmentId);
+    const messageId = attachment?.directMessageId;
+    if (!attachment || !messageId || attachment.deletedAt || !attachmentVoice(attachment))
+      return { status: 'not_found' };
+    const message = await deps.messages().direct.getMessage(userId, peerId, messageId);
+    if (!message || !isDirectRecipient(message, userId)) return { status: 'not_found' };
+    if (await attachments.markListened(attachment.id)) {
+      deps.notifyUser(userId, { type: 'dm.voice.listened', peerId, messageId, attachmentId: attachment.id });
+      deps.notifyUser(peerId, { type: 'dm.voice.listened', peerId: userId, messageId, attachmentId: attachment.id });
+    }
+    return { status: 'listened' };
+  }
+
   // A deleted message takes its attachments with it, so their files are
   // cleaned up and stop counting toward the sender's quota.
   function softDelete(messageId: string): Promise<unknown> {
@@ -505,6 +529,7 @@ export function createDirectMessagesService(deps: DirectMessagesDeps) {
     notifyAsOfficial,
     respondInvite,
     markRead,
+    listenVoice,
     remove,
     removeAsOperator,
     edit

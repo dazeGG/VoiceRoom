@@ -164,6 +164,16 @@ export function createDmThreadRepository({ pool }: { pool: pg.Pool }) {
           )
           .as('has_attachment'),
         eb
+          .exists(
+            eb
+              .selectFrom('message_attachments')
+              .select('id')
+              .whereRef('direct_message_id', '=', 'latest.message_id')
+              .where('deleted_at', 'is', null)
+              .where(sql<boolean>`metadata->'voice' IS NOT NULL`)
+          )
+          .as('has_voice'),
+        eb
           .selectFrom('message_attachments')
           .select(sql<string>`metadata->>'originalName'`.as('name'))
           .whereRef('direct_message_id', '=', 'latest.message_id')
@@ -185,7 +195,8 @@ export function createDmThreadRepository({ pool }: { pool: pg.Pool }) {
       lastMessage: {
         preview: row.body,
         kind: row.kind === 'voice-call' ? 'call' : !row.body && row.has_attachment ? 'attachment' : 'text',
-        ...(row.file_name && { fileName: row.file_name }),
+        ...(row.file_name && !row.has_voice && { fileName: row.file_name }),
+        ...(!row.body && row.has_voice && { voice: true as const }),
         at: toMillis(row.message_at),
         fromMe: row.sender_id === userId
       },

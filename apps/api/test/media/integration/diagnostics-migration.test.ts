@@ -93,13 +93,16 @@ test(
         uploaded_at: new Date()
       })
       .execute();
-    const existing = () =>
-      db
-        .selectFrom('message_attachments')
-        .selectAll()
-        .where('id', 'in', [...boundImages, inFlight])
-        .orderBy('id')
-        .execute();
+    // Every column of this migration's time; the rollback also drops later ones, such as listened_at.
+    const existing = async () =>
+      (
+        await db
+          .selectFrom('message_attachments')
+          .selectAll()
+          .where('id', 'in', [...boundImages, inFlight])
+          .orderBy('id')
+          .execute()
+      ).map(({ listened_at: _listenedAt, ...row }) => row);
     const before = await existing();
     const constraints = async () =>
       (

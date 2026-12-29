@@ -1,4 +1,8 @@
+@use 'panel-motion' as *;
+
 .ui-hovercard {
+  @include panel-motion;
+
   z-index: var(--vr-layer-floating);
   box-sizing: border-box;
   width: 288px;

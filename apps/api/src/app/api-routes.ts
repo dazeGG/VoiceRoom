@@ -24,6 +24,7 @@ import { registerAvatarRoutes } from '../domains/media/avatars.routes.ts';
 import { registerMediaRoutes } from '../domains/media/media.routes.ts';
 import { registerMembershipRoutes } from '../domains/membership/membership.routes.ts';
 import { registerDirectMessageRoutes } from '../domains/messaging/direct-messages.routes.ts';
+import { registerDmSearchRoutes } from '../domains/messaging/dm-search.routes.ts';
 import { registerHistoryRoutes } from '../domains/messaging/history.routes.ts';
 import { registerPinRoutes } from '../domains/messaging/pins.routes.ts';
 import { registerReactionRoutes } from '../domains/messaging/reactions.routes.ts';
@@ -38,6 +39,8 @@ import { registerCallFeedbackRoutes } from '../domains/feedback/call-feedback.ro
 import { registerReportRoutes } from '../domains/reports/reports.routes.ts';
 import { registerMetricsConversionRoutes } from '../domains/admin/metrics-conversion.routes.ts';
 import { registerMetricsDesktopRoutes } from '../domains/admin/metrics-desktop.routes.ts';
+import { registerRInvitationRoutes } from '../domains/r-beta/r-invitation.routes.ts';
+import { registerRStatisticsRoutes } from '../domains/r-beta/r-statistics.routes.ts';
 import { registerMetricsReportRoutes } from '../domains/admin/metrics-report.routes.ts';
 import { registerVoiceDiagnosticsRoutes } from '../domains/admin/voice-diagnostics.routes.ts';
 import { registerSiteCollectionRoutes } from '../domains/admin/site-collection.routes.ts';
@@ -110,6 +113,9 @@ export interface ApiRouteDeps {
     staff: Parameters<typeof registerStaffRoutes>[2]['staff'];
     support: Parameters<typeof registerSupportRoutes>[2]['support'];
     desktopRelease: OpsRouteDeps['desktopRelease'];
+    rInvitation: Parameters<typeof registerRInvitationRoutes>[2]['invitation'];
+    rStatistics: Parameters<typeof registerRStatisticsRoutes>[2]['repository'];
+    rMetrics: Parameters<typeof registerMetricsReportRoutes>[2]['r'];
   };
   limits: RateLimits;
   sessionCookies: ReturnType<typeof createSessionCookies>;
@@ -169,6 +175,11 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
     sessionToken: deps.sessionToken,
     origin: deps.config.SITE_ORIGIN
   });
+  registerRInvitationRoutes(app, ctx, { invitation: deps.domain.rInvitation });
+  registerRStatisticsRoutes(app, ctx, {
+    repository: deps.domain.rStatistics,
+    addressKey: deps.services.ipKeyOf
+  });
   registerRoomRoutes(app, ctx, {
     async recordCreator(roomId, person, at) {
       const db = metricsDatabase();
@@ -204,7 +215,11 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
   });
   registerPeerModerationRoutes(app, ctx, { rooms: deps.domain.rooms, moderation: deps.domain.peerModeration });
   registerRoomChatRoutes(app, ctx, deps.domain.roomChat);
-  registerFriendsRoutes(app, ctx, { friends: deps.domain.friends, requestLimiter: deps.limits.friendRequests });
+  registerFriendsRoutes(app, ctx, {
+    friends: deps.domain.friends,
+    requestLimiter: deps.limits.friendRequests,
+    searchLimiter: deps.limits.friendSearch
+  });
   registerPrivacyRoutes(app, ctx, deps.domain.privacy);
   registerHatsRoutes(app, ctx, deps.domain.hats);
   registerRingRoutes(app, ctx, deps.domain.rings);
@@ -262,6 +277,11 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
     canReadRoom: (roomId, userId) => deps.services.getRoomStore().canUserReadRoomChat(roomId, userId)
   });
 
+  registerDmSearchRoutes(app, ctx, {
+    searches: deps.services.getHistoryServices().dmSearch,
+    limiter: deps.limits.dmSearch
+  });
+
   registerReactionRoutes(app, ctx, { reactions: database.reactions.service });
   registerPinRoutes(app, ctx, {
     pins: database.pins.service,
@@ -306,6 +326,7 @@ export function registerApiRoutes(app: FastifyInstance, ctx: ApiContext, deps: A
   registerMetricsReportRoutes(app, ctx, {
     metrics: deps.domain.metricsReport,
     desktop: deps.domain.desktopMetrics,
+    r: deps.domain.rMetrics,
     acquisition: deps.domain.siteAcquisition,
     roomCreation: deps.domain.roomCreation,
     people: deps.domain.people,

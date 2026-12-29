@@ -27,7 +27,7 @@ const { hatHint, hatAction } = useHatHint();
 const avatar = computed(() => getAvatarPresentation(participant));
 const tryOn = useGuestTryOnStore();
 // A guest in the season sees the ghost hat on their own tile, and the hat they are trying on while the popover is open.
-const guestTile = computed(() => participant.isLocal && tryOn.available);
+const guestTile = computed(() => participant.isLocal && tryOn.onTile);
 
 function showScreenError(error: unknown): void {
   log.error('screen view action failed', errorContext(error));

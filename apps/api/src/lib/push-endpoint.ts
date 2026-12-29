@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 
-const EXACT_PUSH_HOSTS = new Set(['fcm.googleapis.com', 'updates.push.services.mozilla.com', 'web.push.apple.com']);
+const APPLE_PUSH_HOST = 'web.push.apple.com';
+const EXACT_PUSH_HOSTS = new Set(['fcm.googleapis.com', 'updates.push.services.mozilla.com', APPLE_PUSH_HOST]);
 
 function isAllowedPushHost(hostname: string): boolean {
   return (
@@ -31,6 +32,11 @@ function cleanPushEndpoint(value: unknown): string | null {
   }
 }
 
+/** For an endpoint cleanPushEndpoint accepted. */
+function isApplePushEndpoint(endpoint: string): boolean {
+  return new URL(endpoint).hostname === APPLE_PUSH_HOST;
+}
+
 function describePushEndpoint(value: unknown): { pushHost: string; pushEndpointHash: string } {
   const endpoint = typeof value === 'string' ? value : '';
   let pushHost = 'invalid';
@@ -46,4 +52,4 @@ function describePushEndpoint(value: unknown): { pushHost: string; pushEndpointH
   };
 }
 
-export { cleanPushEndpoint, describePushEndpoint };
+export { cleanPushEndpoint, describePushEndpoint, isApplePushEndpoint };

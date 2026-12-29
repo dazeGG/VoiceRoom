@@ -3,6 +3,7 @@ import { Clock12, PartyPopper, Snowflake } from '@lucide/vue';
 import { Avatar, Button, Dialog, Garland, Snowfall } from '@voiceroom/ui-kit/components';
 import type { AuthUser } from '@/api/auth';
 import { t } from '@/shared/i18n';
+import { seasonNow } from '@/shared/season/clock';
 import { msUntilNewYear } from '@/shared/season/midnight';
 import { displayNameOf } from '@/shared/utils/display-name';
 
@@ -19,7 +20,7 @@ const scene = [
 ] as const;
 
 // The dialog may first open after the holiday night, when the greeting is already over.
-const midnightAhead = msUntilNewYear(new Date()) > 0;
+const midnightAhead = msUntilNewYear(seasonNow()) > 0;
 </script>
 
 <template>

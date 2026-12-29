@@ -32,6 +32,11 @@ export const PublicPeer = Type.Object({
   joinedAt: Type.Optional(Type.Number()),
   muted: Type.Optional(Type.Boolean()),
   name: Type.Optional(Type.String()),
+  /**
+   * Epoch ms of 1 January 2027 00:00 in this person's time zone, sent only in the New Year season;
+   * absent when unknown. Equal values mean they saw midnight together.
+   */
+  newYearAt: Type.Optional(Type.Integer()),
   screen: Type.Optional(Type.Boolean()),
   /** Muted by the room owner; the participant cannot lift it. */
   serverMuted: Type.Boolean(),

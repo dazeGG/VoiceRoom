@@ -14,7 +14,8 @@ const tabStop = computed(() => {
   return selected < 0 ? options.findIndex((option) => !option.disabled) : selected;
 });
 
-defineSlots<{ suffix?: (props: { option: SegmentControlProps<T>['options'][number] }) => unknown }>();
+type SlotProps = { option: SegmentControlProps<T>['options'][number] };
+defineSlots<{ suffix?: (props: SlotProps) => unknown }>();
 
 // Choosing the selected segment again deselects it in Reka; the segment stays and reports itself, as before.
 function choose(next: unknown): void {

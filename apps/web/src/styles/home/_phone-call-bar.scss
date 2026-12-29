@@ -1,0 +1,19 @@
+// PhoneCallBar: the way back to the call this device is in, above the lists.
+
+.phone-call-bar {
+  flex: none;
+  margin: var(--space-4) var(--space-12) 0;
+}
+
+.phone-call-bar__label {
+  flex: 1;
+  text-align: start;
+}
+
+.phone-call-bar__meta {
+  max-width: 40%;
+  overflow: hidden;
+  font: 500 0.75rem / 1 var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

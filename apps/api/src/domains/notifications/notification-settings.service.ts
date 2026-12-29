@@ -33,13 +33,14 @@ export interface NotificationSettingsDeps {
   pushes(): {
     register(input: {
       userId: string;
+      sessionId: string;
       subscription: PushSubscription;
       metadata: { userAgent: string };
       localeState?: PushLocaleIntent;
     }): Promise<
       | { status: 'subscribed'; registration: PushRegistrationState }
       | { status: 'locale_conflict'; registration: PushRegistrationState | null }
-      | { status: 'conflict' }
+      | { status: 'conflict' | 'invalid_session' }
     >;
     remove(input: { userId: string; endpoint: string }): Promise<unknown>;
   };
@@ -112,13 +113,13 @@ export function createNotificationSettingsService(deps: NotificationSettingsDeps
     pushConfig: () => deps.pushConfig(),
 
     async subscribe(
-      userId: string,
+      { userId, sessionId }: { userId: string; sessionId: string },
       rawSubscription: unknown,
       userAgent: string,
       localeState?: PushLocaleIntent
     ): Promise<
       | RateLimited
-      | { status: 'disabled' | 'invalid' | 'conflict' }
+      | { status: 'disabled' | 'invalid' | 'conflict' | 'invalid_session' }
       | { status: 'subscribed'; registration: PushRegistrationState }
       | { status: 'locale_conflict'; registration: PushRegistrationState | null }
     > {
@@ -129,6 +130,7 @@ export function createNotificationSettingsService(deps: NotificationSettingsDeps
       if (limited) return limited;
       return deps.pushes().register({
         userId,
+        sessionId,
         subscription,
         metadata: { userAgent: userAgent.slice(0, 512) },
         ...(localeState ? { localeState } : {})

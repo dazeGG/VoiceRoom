@@ -650,3 +650,35 @@ test('room members carry the hat and the heart hat of the account', { skip }, as
   assert.equal(member?.hat, 'santa');
   assert.equal(member?.heartHat, 'knit');
 });
+
+test(
+  'a guest who registers during the night gets the midnight hat only while in voice where it is earned',
+  { skip },
+  async (t) => {
+    const { register, claim, seat, until, hatsOf } = await start(t, DEC_20);
+    const inside = await register('inside');
+    const elsewhere = await register('elsewhere');
+    const outside = await register('outside');
+    // 03:00 in Moscow on 1 January, 16:00 on 31 December in Los Angeles.
+    const night = Date.parse('2027-01-01T00:00:00Z');
+
+    // Seated before midnight, so that the join itself grants nothing.
+    mock.timers.setTime(Date.parse('2026-12-31T12:00:00Z'));
+    await seat(inside, { timeZone: 'Europe/Moscow' });
+    await seat(elsewhere, { timeZone: 'America/Los_Angeles' });
+    await until(async () => (await hatsOf(elsewhere)).season, 'the season');
+    mock.timers.setTime(night);
+
+    for (const [account, worn] of [
+      [inside, 'midnight'],
+      [elsewhere, 'santa'],
+      [outside, 'santa']
+    ] as const) {
+      const response = await claim(account, 'midnight');
+      assert.equal(response.statusCode, 200, response.body);
+      const { hats } = checked(MyHatsResponse, response.json<unknown>());
+      assert.equal(hats.worn, worn);
+      assert.equal(hats.earned.includes('midnight'), worn === 'midnight');
+    }
+  }
+);

@@ -52,7 +52,10 @@ test('unsupported preferences use Russian and translations follow selection', as
   await locale.init();
   expect(locale.current).toBe('ru');
   expect(t('Назад')).toBe('Назад');
-  await locale.select('en');
+  const selecting = locale.select('en');
+  expect(locale.current).toBe('ru');
+  expect(t('Назад')).toBe('Назад');
+  await selecting;
   expect(t('Назад')).toBe('Back');
   await locale.select('fr');
   expect(t('Назад')).toBe('Retour');
@@ -64,7 +67,7 @@ test('same-profile storage updates apply the saved client language', async () =>
   await locale.init();
   localStorage.setItem(LOCALE_STORAGE_KEY, 'fr');
   window.dispatchEvent(new StorageEvent('storage', { key: LOCALE_STORAGE_KEY, newValue: 'fr' }));
-  expect(locale.current).toBe('fr');
+  await vi.waitFor(() => expect(locale.current).toBe('fr'));
   locale.stop();
 });
 
@@ -112,10 +115,10 @@ test('language control is usable without an account and labels react to its sele
   await renderWithApp(LanguageControl);
   await userEvent.click(screen.getByRole('combobox', { name: 'Язык' }));
   await userEvent.click(await screen.findByRole('option', { name: 'English' }));
-  expect(screen.getByRole('combobox', { name: 'Language' })).toBeTruthy();
+  expect(await screen.findByRole('combobox', { name: 'Language' })).toBeTruthy();
   await userEvent.click(screen.getByRole('combobox', { name: 'Language' }));
   await userEvent.click(await screen.findByRole('option', { name: 'Français' }));
-  expect(screen.getByRole('combobox', { name: 'Langue' })).toBeTruthy();
+  expect(await screen.findByRole('combobox', { name: 'Langue' })).toBeTruthy();
 });
 
 test('a stale desktop save response cannot overwrite a newer selection', async () => {
@@ -246,4 +249,32 @@ test('page reload and software update have distinct translated button actions', 
   await locale.select('fr');
   expect(t('Обновить страницу')).toBe('Actualiser');
   expect(t('Обновить')).toBe('Mettre à jour');
+});
+
+test('a silent desktop bridge falls back after one second and still accepts a later push', async () => {
+  vi.useFakeTimers();
+  localStorage.setItem(LOCALE_STORAGE_KEY, 'ru');
+  let push: (value: string) => void = () => {};
+  window.voiceRoomLocale = {
+    get: () => new Promise(() => {}),
+    set: async (value) => value,
+    subscribe(listener) {
+      push = listener;
+      return () => {};
+    }
+  };
+  const locale = useLocaleStore();
+  try {
+    const initialized = locale.init();
+    await vi.advanceTimersByTimeAsync(999);
+    expect(locale.ready).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await initialized;
+    expect(locale.ready).toBe(true);
+    push('fr');
+    await vi.waitFor(() => expect(t('Назад')).toBe('Retour'));
+  } finally {
+    locale.stop();
+    vi.useRealTimers();
+  }
 });

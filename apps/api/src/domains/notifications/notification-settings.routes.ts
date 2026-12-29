@@ -16,7 +16,7 @@ import {
   UnsubscribeBody
 } from '@voiceroom/shared/contracts/notifications';
 import { cleanPresenceStatus, normalizeRoomId } from '@voiceroom/shared/validation';
-import type { ApiContext } from '../../app/context.ts';
+import { requireSession, type ApiContext } from '../../app/context.ts';
 import { failure, optionalJsonBody } from '../../platform/http/http-kit.ts';
 import { cleanUuid } from '../messaging/message-input.ts';
 import type { MutationResult, NotificationSettingsService } from './notification-settings.service.ts';
@@ -184,10 +184,9 @@ export function registerNotificationSettingsRoutes(
       }
     },
     async (request, reply) => {
-      const user = await signedIn(request, reply);
-      if (!user) return reply;
+      const { user, session } = await requireSession(ctx, request);
       const result = await settings.subscribe(
-        user.id,
+        { userId: user.id, sessionId: session.publicId },
         request.body.subscription,
         String(request.headers['user-agent'] || ''),
         request.body.localeState
@@ -195,6 +194,8 @@ export function registerNotificationSettingsRoutes(
       switch (result.status) {
         case 'disabled':
           return reply.code(503).send(failure('Push notifications are disabled', { code: 'push_disabled' }));
+        case 'invalid_session':
+          return reply.code(401).send(failure('Требуется вход', { code: 'authentication_required' }));
         case 'invalid':
           return reply.code(400).send(failure('Invalid push subscription', { code: 'invalid_push_subscription' }));
         case 'rate_limited':

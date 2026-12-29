@@ -16,7 +16,8 @@ const meta = {
           '',
           '- Place an optional heading and description above the rows. Leave 32px between groups.',
           '- Rows use 12px vertical padding. A hairline separates adjacent rows.',
-          '- Put a dangerous setting in its own group at the bottom.'
+          '- Put a dangerous setting in its own group at the bottom.',
+          '- `variant: card` is for phone screens: rows on one rounded surface, the description as a note under it.'
         ].join('\n')
       }
     }
@@ -40,4 +41,5 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
+export const Card: Story = { args: { variant: 'card' } };
 export const WithoutHeading: Story = { args: { heading: '', description: '' } };

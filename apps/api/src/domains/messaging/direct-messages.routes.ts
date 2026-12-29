@@ -2,6 +2,7 @@
 
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { Type } from 'typebox';
+import { Done } from '@voiceroom/shared/contracts/http';
 import {
   ConversationList,
   DirectMessageAnswer,
@@ -27,6 +28,7 @@ const answers = <Success>(success: Success) => ({ 200: success, '4xx': MessageFa
 const THREAD_NOT_FOUND = failure('Диалог не найден', { code: 'thread_not_found' });
 const MESSAGE_NOT_FOUND = failure('Сообщение не найдено', { code: 'message_not_found' });
 const EMPTY_MESSAGE = failure('Пустое сообщение', { code: 'empty_message' });
+const VoiceParams = Type.Object({ userId: Type.String(), attachmentId: Type.String() });
 
 function tooMany(reply: FastifyReply, retryAfterSeconds: number) {
   return reply
@@ -176,6 +178,22 @@ export function registerDirectMessageRoutes(
       if (!peerId) return reply.code(404).send(THREAD_NOT_FOUND);
       const result = await dms.markRead(user.id, peerId, request.body.cursor);
       return { ok: true as const, ...result.result };
+    }
+  );
+
+  app.post(
+    '/api/dm/:userId/voice/:attachmentId/listened',
+    { schema: { params: VoiceParams, response: answers(Done) } },
+    async (request, reply) => {
+      const user = await signedIn(request, reply);
+      if (!user) return reply;
+      const peerId = cleanUuid(request.params.userId);
+      const attachmentId = cleanUuid(request.params.attachmentId);
+      // One answer for every refusal, so it says nothing about what exists.
+      if (!peerId || !attachmentId) return reply.code(404).send(MESSAGE_NOT_FOUND);
+      const result = await dms.listenVoice(user.id, peerId, attachmentId);
+      if (result.status === 'not_found') return reply.code(404).send(MESSAGE_NOT_FOUND);
+      return { ok: true as const };
     }
   );
 

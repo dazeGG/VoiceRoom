@@ -42,6 +42,7 @@ function harness(store: Partial<FriendStore> = {}) {
   const calls = {
     events: new Array<unknown[]>(),
     pushes: new Array<unknown[]>(),
+    contacts: new Array<string[]>(),
     dms: new Array<{ body: string; metadata: Record<string, unknown> }>()
   };
   const friends: FriendStore = {
@@ -104,6 +105,17 @@ function harness(store: Partial<FriendStore> = {}) {
   };
   const service = createFriendsService({
     friends: () => friends,
+    contactStatuses: async (_userId, peerIds) => {
+      calls.contacts.push(peerIds);
+      return new Map(
+        peerIds
+          .filter((id) => id !== 'gone')
+          .map((id) => [
+            id,
+            { peer: publicUser(id), canCall: true, canMessage: true, isFriend: id === 'f1', messageReason: 'allowed' }
+          ])
+      );
+    },
     blockAndDelete: fake<Parameters<typeof createFriendsService>[0]['blockAndDelete']>(),
     contactStatus: async (_userId, peerId) =>
       peerId === 'gone'
@@ -149,6 +161,21 @@ test('lists, search relationships and requests', async () => {
   );
   assert.equal((await service.requests('user-1')).incoming.length, 1);
   assert.deepEqual(await service.blocked('user-1'), { blocked: ['b1'], users: [publicUser('b1')] });
+});
+
+test('a search asks about everyone it found at once, and a blank one asks nothing', async () => {
+  const { calls, service } = harness({
+    async searchUsers() {
+      return ['f1', 'gone'].map((id) => publicUser(id));
+    }
+  });
+  assert.deepEqual(
+    (await service.search('user-1', 'q')).map((row) => row.messageReason),
+    ['allowed', 'blocked']
+  );
+  assert.deepEqual(calls.contacts, [['f1', 'gone']]);
+  assert.deepEqual(await service.search('user-1', '  '), []);
+  assert.equal(calls.contacts.length, 1);
 });
 
 test('sending a request notifies the addressee; a crossing request accepts', async () => {
@@ -348,7 +375,8 @@ function routeApp(
       friends: service,
       requestLimiter: {
         check: () => (limited ? { allowed: false, retryAfterSeconds: 6 } : { allowed: true, retryAfterSeconds: 0 })
-      }
+      },
+      searchLimiter: { check: () => ({ allowed: true, retryAfterSeconds: 0 }) }
     }
   );
   t.after(() => app.close());

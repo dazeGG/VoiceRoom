@@ -20,7 +20,7 @@ import {
 } from '@voiceroom/shared/contracts/social';
 import { normalizeLogin, normalizeRoomId } from '@voiceroom/shared/validation';
 import type { ApiContext } from '../../app/context.ts';
-import { failure, optionalJsonBody } from '../../platform/http/http-kit.ts';
+import { failure, optionalJsonBody, sendRateLimited } from '../../platform/http/http-kit.ts';
 import { cleanUuid } from '../messaging/message-input.ts';
 import type { FriendsService } from './friends.service.ts';
 import type { SocialUser } from './social-views.ts';
@@ -34,12 +34,13 @@ const CANNOT_BLOCK = failure('Нельзя заблокировать этого
 export interface FriendsRoutesDeps {
   friends: FriendsService;
   requestLimiter: RateCheck;
+  searchLimiter: RateCheck;
 }
 
 export function registerFriendsRoutes(
   root: FastifyInstance,
   ctx: ApiContext,
-  { friends, requestLimiter }: FriendsRoutesDeps
+  { friends, requestLimiter, searchLimiter }: FriendsRoutesDeps
 ): void {
   const app = root.withTypeProvider<TypeBoxTypeProvider>();
 
@@ -64,6 +65,14 @@ export function registerFriendsRoutes(
     async (request, reply) => {
       const user = await signedIn(request, reply);
       if (!user) return reply;
+      const rate = searchLimiter.check(user.id);
+      if (!rate.allowed) {
+        return sendRateLimited(reply, {
+          code: 'rate_limited',
+          message: 'Слишком много запросов, попробуйте позже',
+          retryAfterSeconds: rate.retryAfterSeconds
+        });
+      }
       return { ok: true as const, results: await friends.search(user.id, request.query.q || '') };
     }
   );

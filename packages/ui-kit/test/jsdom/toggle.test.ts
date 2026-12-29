@@ -55,3 +55,11 @@ test('a disabled toggle keeps its state and emits no change', async () => {
   expect(toggle.getAttribute('aria-pressed')).toBe('true');
   expect(view.emitted('update:pressed')).toBeUndefined();
 });
+
+test('the beta tone presses like any other toggle', async () => {
+  render(Toggle, { props: { tone: 'beta', size: 'lg' }, slots: { default: 'Стримлю игры' } });
+  const toggle = screen.getByRole('button', { name: 'Стримлю игры', pressed: false });
+  await userEvent.click(toggle);
+  expect(toggle.getAttribute('aria-pressed')).toBe('true');
+  expect(toggle.classList.contains('ui-toggle--tone-beta')).toBe(true);
+});

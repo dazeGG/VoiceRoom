@@ -7,6 +7,7 @@ import { RoomCreated } from '@voiceroom/shared/contracts/rooms';
 import { FriendList, FriendRequests } from '@voiceroom/shared/contracts/social';
 import { WHATS_NEW_RELEASE } from '../src/shared/whats-new-release';
 import { defined, parse } from '../test/helpers/assert';
+import { QUIET_SEASON } from './quiet-season';
 
 /** The element's box; fails when the locator's element is not rendered. */
 export async function boxOf(locator: Locator) {
@@ -117,12 +118,17 @@ function authDialog(page: Page, name: 'Вход' | 'Создать аккаун�
   return page.getByRole('dialog', { name });
 }
 
+async function quietSeason(page: Page): Promise<void> {
+  await page.evaluate((entries) => {
+    for (const [name, value] of Object.entries(entries)) localStorage.setItem(name, value);
+  }, QUIET_SEASON);
+}
+
 // Register a fresh account through the UI. On success the app redirects to
 // the lobby ("/app"), where the create-room button is visible.
 export async function registerViaUi(page: Page, login: string): Promise<void> {
   await page.goto('/register');
-  await page.evaluate(() => localStorage.setItem('voiceroom.eventSeen.new-year-2027', '1'));
-  await page.evaluate(() => localStorage.setItem('voiceroom.animationsNoticeHidden', 'true'));
+  await quietSeason(page);
   const dialog = authDialog(page, 'Создать аккаунт');
   await expect(dialog).toBeVisible({ timeout: 30_000 });
   await dialog.getByLabel('Логин').fill(login);
@@ -140,8 +146,7 @@ export async function registerViaUi(page: Page, login: string): Promise<void> {
 // existing account.
 export async function loginViaUi(page: Page, login: string): Promise<void> {
   await page.goto('/login');
-  await page.evaluate(() => localStorage.setItem('voiceroom.eventSeen.new-year-2027', '1'));
-  await page.evaluate(() => localStorage.setItem('voiceroom.animationsNoticeHidden', 'true'));
+  await quietSeason(page);
   const dialog = authDialog(page, 'Вход');
   await expect(dialog).toBeVisible({ timeout: 30_000 });
   await dialog.getByLabel('Логин').fill(login);

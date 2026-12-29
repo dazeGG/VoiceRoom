@@ -1,5 +1,6 @@
 import { NEW_YEAR_2027_END, NEW_YEAR_2027_START } from '@voiceroom/shared/new-year-2027';
 import { readStorage, removeStorage, writeStorage } from '@/shared/storage';
+import { seasonNow } from './clock';
 
 /** Dev-only switch kept in localStorage: `?newyear=1` sets it, `?newyear=0` clears it. */
 export const NEW_YEAR_FORCE_STORAGE_KEY = 'voiceroom.newYearForce';
@@ -29,6 +30,6 @@ export function isNewYearForced(): boolean {
 }
 
 /** Whether anything festive may show right now. */
-export function isNewYearSeason(now: Date = new Date()): boolean {
+export function isNewYearSeason(now: Date = seasonNow()): boolean {
   return isNewYearWindow(now) || isNewYearForced();
 }

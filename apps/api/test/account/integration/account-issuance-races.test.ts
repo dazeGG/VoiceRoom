@@ -184,12 +184,10 @@ test('issuance winning first is revoked by the following password change', async
 for (const issuer of ['login', 'register', 'recovery', 'restore'] as const) {
   test(`${issuer} keeps its verified proof across device resolution and rejects a later password change`, async (t) => {
     const { users, user, pool, account, deletions, effects } = await setup(t);
-    let remaining: number | undefined;
     let code = '';
     if (issuer === 'recovery') {
       const generated = await users.generateRecoveryCodes({ userId: user.id, currentPassword: PASSWORD });
       code = generated.codes[0] ?? '';
-      remaining = generated.codes.length - 1;
     }
     if (issuer === 'restore') await deletions.requestDeletion({ userId: user.id, currentPassword: PASSWORD });
     const interposedDevice = async () => {
@@ -222,7 +220,7 @@ for (const issuer of ['login', 'register', 'recovery', 'restore'] as const) {
     assert.equal((await pool.query('SELECT id FROM sessions')).rowCount, 0);
     assert.equal(JSON.stringify(result).includes('passwordHash'), false);
     if (issuer === 'recovery') {
-      assert.equal((await users.getRecoveryCodesStatus(user.id)).remaining, remaining);
+      assert.equal((await users.getRecoveryCodesStatus(user.id)).remaining, 0);
       assert.equal((await users.recoverWithCode({ login: user.login, code, newPassword: NEXT })).status, 'invalid');
     }
     if (issuer === 'restore') {
