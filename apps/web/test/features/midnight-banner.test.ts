@@ -6,6 +6,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { defineComponent, h, nextTick, onBeforeUnmount, onMounted } from 'vue';
 import { setRoomEmbedded } from '@voiceroom/call/engine/core/embed';
+import { useScreenUiStore } from '@voiceroom/call/engine/core/screen-ui.store';
 import { state as roomClientState } from '@voiceroom/call/engine/core/room-runtime.store';
 import type { Participant } from '@voiceroom/call/engine/core/types';
 import { createInitialRoomState } from '@voiceroom/call/engine/model/room-state';
@@ -16,11 +17,13 @@ import { useGuestTryOnStore } from '@/entities/hats/guest-try-on.store';
 import { useMyHatsStore } from '@/entities/hats/my-hats.store';
 import MidnightBanner from '@/features/room/components/MidnightBanner.vue';
 import MidnightScene from '@/features/room/new-year/MidnightScene.vue';
+import MidnightSky from '@/features/room/new-year/MidnightSky.vue';
 import NewYearTimer from '@/features/room/new-year/NewYearTimer.vue';
 import {
   GREETING_MS,
   HOLD_LIMIT_MS,
   MET_STORAGE_KEY,
+  SKY_MS,
   VOLUME_STORAGE_KEY,
   useMidnightStore
 } from '@/features/room/new-year/midnight.store';
@@ -61,6 +64,7 @@ beforeEach(() => {
     played.push(this);
     return Promise.resolve();
   });
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   vi.stubGlobal('fetch', () => Promise.reject(new Error('offline')));
   // The slider of the volume measures its thumb.
   vi.stubGlobal(
@@ -122,7 +126,7 @@ function hatsOf(overrides: Partial<MyHats> = {}): MyHats {
 }
 
 const Harness = defineComponent({
-  props: { shown: { type: Boolean, default: true } },
+  props: { shown: { type: Boolean, default: true }, screenStage: HTMLElement },
   setup(props) {
     const midnight = useMidnightStore();
     let uninstall: (() => void) | undefined;
@@ -131,12 +135,19 @@ const Harness = defineComponent({
     return () => [
       h(NewYearTimer, { variant: 'topbar' }),
       h(MidnightBanner),
+      h(MidnightSky, { screenStage: props.screenStage ?? null }),
       midnight.sceneActive ? h(MidnightScene) : null
     ];
   }
 });
 
-async function mount(options: { at: Date; guest?: boolean; hats?: MyHats; shown?: boolean }) {
+async function mount(options: {
+  at: Date;
+  guest?: boolean;
+  hats?: MyHats;
+  shown?: boolean;
+  screenStage?: HTMLElement;
+}) {
   vi.setSystemTime(options.at);
   const pinia = createPinia();
   setActivePinia(pinia);
@@ -145,7 +156,10 @@ async function mount(options: { at: Date; guest?: boolean; hats?: MyHats; shown?
   if (!options.guest) session.user = authUser({ id: 'me' });
   const myHats = useMyHatsStore();
   if (!options.guest) myHats.hats = options.hats ?? hatsOf();
-  const view = render(Harness, { props: { shown: options.shown ?? true }, global: { plugins: [pinia] } });
+  const view = render(Harness, {
+    props: { shown: options.shown ?? true, ...(options.screenStage && { screenStage: options.screenStage }) },
+    global: { plugins: [pinia] }
+  });
   await nextTick();
   return { view, midnight: useMidnightStore(), myHats };
 }
@@ -294,6 +308,109 @@ test('a pointer resting on the card does not keep the tiles covered for good', a
   expect(midnight.phase).toBe('banner');
 });
 
+test('over a camera the numerals and the salute fly for twenty seconds and take no part in the page', async () => {
+  join();
+  add('Макс', { camera: true });
+  const { view, midnight } = await mount({ at: before(11 * second) });
+  const sky = () => view.container.querySelector('.midnight-sky');
+  expect(sky()).toBeNull();
+  await pass(4 * second);
+  expect(scene()).toBeNull();
+  expect(sky()?.textContent).toBe('7');
+  expect(sky()?.querySelector('[aria-hidden="true"]')?.textContent).toBe('7');
+  await pass(7 * second);
+  expect(midnight.phase).toBe('greeting');
+  expect(sky()?.querySelector('.ui-fireworks')).toBeTruthy();
+  // The strip has the words already.
+  expect(sky()?.textContent).toBe('');
+  await pass(SKY_MS - 1);
+  expect(sky()).toBeTruthy();
+  await pass(1);
+  expect(sky()).toBeNull();
+  expect(screen.getByText('С Новым годом')).toBeTruthy();
+});
+
+test('closing the strip takes the sky away, and without video there is only the scene', async () => {
+  join();
+  const max = add('Макс');
+  const { view } = await mount({ at: before(5 * second) });
+  const sky = () => view.container.querySelector('.midnight-sky');
+  expect(scene()).toBeTruthy();
+  expect(sky()).toBeNull();
+  max.camera = true;
+  await nextTick();
+  expect(sky()?.textContent).toBe('5');
+  await pass(6 * second);
+  expect(sky()).toBeTruthy();
+  await fireEvent.click(screen.getByRole('button', { name: 'Закрыть поздравление' }));
+  expect(sky()).toBeNull();
+});
+
+test('a screen opened in full takes the sky in and gets the words of the hidden strip', async () => {
+  join();
+  add('Макс', { screen: true });
+  const stage = document.body.appendChild(document.createElement('div'));
+  const other = document.body.appendChild(document.createElement('div'));
+  let full: Element | null = other;
+  Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => full });
+  onTestFinished(() => {
+    Reflect.deleteProperty(document, 'fullscreenElement');
+    stage.remove();
+    other.remove();
+  });
+  const { view } = await mount({ at: before(5 * second), screenStage: stage });
+  const screenUi = useScreenUiStore();
+  const fullscreenChange = async (target: Element | null) => {
+    full = target;
+    document.dispatchEvent(new Event('fullscreenchange'));
+    await nextTick();
+  };
+
+  expect(other.querySelector('.midnight-sky')).toBeNull();
+  expect(view.container.querySelector('.midnight-sky')?.textContent).toBe('5');
+  screenUi.stageVisible = true;
+  await nextTick();
+  expect(stage.textContent).toBe('5');
+
+  await fullscreenChange(stage);
+  await pass(6 * second);
+  expect(stage.textContent).toBe('С Новым годом');
+  await fullscreenChange(null);
+  expect(stage.textContent).toBe('');
+  expect(stage.querySelector('canvas')).toBeTruthy();
+
+  await fullscreenChange(stage);
+  stage.remove();
+  await fullscreenChange(null);
+  expect(stage.querySelector('.midnight-sky')).toBeNull();
+  expect(view.container.querySelector('.midnight-sky canvas')).toBeTruthy();
+});
+
+test.each(['reduced motion', 'decor off'])(
+  'over video with %s the countdown stays and the salute is skipped',
+  async (setting) => {
+    if (setting === 'reduced motion') stubMatchMedia(['(prefers-reduced-motion: reduce)']);
+    join();
+    add('Макс', { camera: true });
+    const { view } = await mount({ at: before(5 * second) });
+    if (setting === 'decor off') useAppearanceStore().setNewYearDecor(false);
+    expect(view.container.querySelector('.midnight-sky')?.textContent).toBe('5');
+    await pass(6 * second);
+    expect(view.container.querySelector('.midnight-sky')).toBeNull();
+    expect(screen.getByText('С Новым годом')).toBeTruthy();
+  }
+);
+
+test('a short window shows only the strip in a voice call', async () => {
+  stubMatchMedia(['(max-height: 660px)']);
+  join();
+  const { midnight } = await mount({ at: before(5 * second) });
+  expect(midnight.layout).toBe('strip');
+  expect(midnight.skyActive).toBe(false);
+  await pass(6 * second);
+  expect(midnight.skyActive).toBe(false);
+});
+
 test('putting the hat on from the keyboard lets the greeting go, without a focusout from the browser', async () => {
   join();
   const { midnight, myHats } = await mount({ at: before(second), hats: hatsOf({ earned: ['midnight'] }) });
@@ -391,6 +508,7 @@ test('a camera, a shared screen or a phone with the chat open turn the scene int
   useMobileCallUiStore().setMobileCallEnabled(true);
   await nextTick();
   expect(midnight.layout).toBe('strip');
+  expect(midnight.skyActive).toBe(false);
   await pass(5 * second);
   expect(screen.getByText('Макс и вы встретили его вместе.')).toBeTruthy();
   await fireEvent.click(screen.getByRole('button', { name: 'Закрыть поздравление' }));

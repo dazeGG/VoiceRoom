@@ -459,6 +459,46 @@ body.screen-view--open .room-page__midnight {
   }
 }
 
+// Over the video, under the buttons of the call.
+.midnight-sky {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  color: var(--vr-festive-drift);
+  container-type: size;
+  pointer-events: none;
+}
+
+.screen-stage > .midnight-sky {
+  z-index: 1;
+}
+
+.midnight-sky__seconds,
+.midnight-sky__title {
+  position: relative;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1;
+  text-align: center;
+  // Readable over any picture.
+  text-shadow: 0 0 0.25em color-mix(in oklch, var(--vr-bg), transparent 30%);
+}
+
+.midnight-sky__seconds {
+  font-size: clamp(6rem, 42cqmin, 20rem);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.9;
+}
+
+.midnight-sky__title {
+  align-self: start;
+  margin-top: max(var(--space-64), 16cqh);
+  font-size: clamp(2.5rem, 12cqmin, 7rem);
+}
+
 // A phone on its side: the tiles need the height more.
 @media (max-height: 480px) {
   .room-page__midnight:has(> .midnight-strip) {
