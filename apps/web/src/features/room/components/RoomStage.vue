@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { RoomStage } from '@voiceroom/call/views';
-import { computed, watch, watchEffect } from 'vue';
+import { computed, shallowRef, watch, watchEffect } from 'vue';
 import { useSessionStore } from '@/features/auth/session.store';
 import { state as roomClientState } from '@voiceroom/call/engine/core/room-runtime.store';
 import { useCallPageStore } from '@voiceroom/call/engine/core/call-page.store';
@@ -9,6 +9,7 @@ import { syncRemoteCameraDemand } from '@voiceroom/call/engine/services/livekit/
 import { usePortraitCallLayout } from '../mobile-call-layout';
 import { useMobileCallUiStore } from '../mobile-call-ui.store';
 import MidnightScene from '../new-year/MidnightScene.vue';
+import MidnightSky from '../new-year/MidnightSky.vue';
 import { useMidnightStore } from '../new-year/midnight.store';
 import { useParticipantContextUiStore } from '../participant-context-ui.store';
 import { useDockAutoHide } from '../use-dock-auto-hide';
@@ -28,6 +29,7 @@ const mobileCallActive = computed(() => mobileCallUi.isMobileCallActive());
 const portrait = usePortraitCallLayout();
 const screenSource = useScreenSourceUiStore();
 const midnight = useMidnightStore();
+const screenStage = shallowRef<HTMLElement | null>(null);
 const participantMenu = useParticipantContextUiStore();
 // The greeting takes the tiles away with their menu: left open, or opened from the chat meanwhile,
 // it would come back with them and take the focus.
@@ -69,12 +71,13 @@ watchEffect(() => {
 
 <template>
   <RoomStage :hidden="page.screen !== 'room'" :class="{ 'room-layout--dock-autohide': dockAutoHides }">
-    <template #screen><ScreenStage /></template>
+    <template #screen><ScreenStage @stage-change="screenStage = $event" /></template>
     <template v-if="!mobileCallActive" #tiles>
       <MidnightScene v-if="midnight.sceneActive" />
       <StageTiles v-else />
     </template>
     <template #dock>
+      <MidnightSky v-if="!mobileCallActive" :screen-stage="screenStage" />
       <div v-if="!mobileCallActive" class="stage__dock"><RoomDock :on-open-settings="onOpenSettings" /></div>
       <Teleport to="body" :disabled="!mobileCallActive"><RoomCtaSlot /></Teleport>
     </template>

@@ -10,6 +10,7 @@ import { state as roomClientState } from '@voiceroom/call/engine/core/room-runti
 import { isMicrophoneShownMuted } from '@voiceroom/call/engine/core/microphone-mute';
 import { useMobileCallUiStore } from '@/features/room/mobile-call-ui.store';
 import MidnightScene from '@/features/room/new-year/MidnightScene.vue';
+import MidnightSky from '@/features/room/new-year/MidnightSky.vue';
 import NewYearTimer from '@/features/room/new-year/NewYearTimer.vue';
 import { useMidnightStore } from '@/features/room/new-year/midnight.store';
 import { useRoomUiStore } from '@/features/room/room-ui.store';
@@ -140,6 +141,8 @@ onUnmounted(() => {
       <MobileCallFocus v-else-if="scene.kind === 'focus'" :big="scene.big" :self="scene.self" :strip="scene.strip" />
       <MobileCallGrid v-else :pages="scene.pages" :voice-only="scene.voiceOnly" />
     </div>
+
+    <MidnightSky />
 
     <!-- Hidden controls leave the tab order and the screen reader with the picture. -->
     <div class="mobile-call__chrome" :inert="mobileCall.chromeVisible ? undefined : true">

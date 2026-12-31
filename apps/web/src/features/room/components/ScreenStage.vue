@@ -12,6 +12,7 @@ import { handleScreenStageClick } from '@voiceroom/call/engine/ui/screen-view';
 import EmojiText from '@/shared/chat/EmojiText.vue';
 import { useScreenStartupDiagnostics } from '../use-screen-startup-diagnostics';
 
+const emit = defineEmits<{ stageChange: [stage: HTMLElement | null] }>();
 const screenUi = useScreenUiStore();
 const videoEl = shallowRef<HTMLVideoElement | null>(null);
 useScreenStartupDiagnostics(videoEl);
@@ -23,6 +24,7 @@ const fullscreen = computed(() => screenUi.getFullscreenView());
 function registerElements(stage: HTMLElement | null, video: HTMLVideoElement | null): void {
   screenUi.registerScreenVideo(video);
   screenUi.registerScreenStage(stage);
+  emit('stageChange', stage);
   videoEl.value = video;
 }
 </script>

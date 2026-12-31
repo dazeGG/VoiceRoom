@@ -47,6 +47,8 @@ export const COUNTDOWN_MS = 10_000;
 export const GREETING_MS = 10 * 60_000;
 /** A guest who joins in the day came to talk: the card of 1 January does not keep the room covered. */
 const DAY_CARD_MS = 7_000;
+/** Over cameras and a shared screen the salute flies only this long: people want to see each other. */
+export const SKY_MS = 20_000;
 export const HAT_WAIT_MS = 2 * 60_000;
 /** After the pointer or focus leaves a greeting that was due to go, it stays this much longer. */
 const RELEASE_GRACE_MS = 2_000;
@@ -172,17 +174,27 @@ export const useMidnightStore = defineStore('midnight', () => {
   /** The one line of the strip. */
   const shortText = computed(() => togetherText.value || text.value);
 
+  const hasVideo = computed(
+    () =>
+      callPage.screenView ||
+      roomClientState.localScreenStream ||
+      roomClientState.screenStarting ||
+      roomClientState.localCameraStream ||
+      everyone.value.some((participant) => participant.camera || participant.cameraStream || participant.screen)
+  );
   const layout = computed<'scene' | 'strip'>(() => {
-    const video = everyone.value.some(
-      (participant) => participant.camera || participant.cameraStream || participant.screen
-    );
-    const sharing = roomClientState.localScreenStream || roomClientState.screenStarting;
-    const local = roomClientState.localCameraStream;
     const phoneChat = mobileCall.enabled && roomUi.chatOpen;
-    return video || sharing || local || phoneChat || shortScreen.value || callPage.screenView ? 'strip' : 'scene';
+    return hasVideo.value || phoneChat || shortScreen.value ? 'strip' : 'scene';
   });
   const sceneActive = computed(
     () => (phase.value === 'count' || phase.value === 'greeting') && layout.value === 'scene'
+  );
+  /** The numerals and the salute over the video, which the strip leaves where it is. */
+  const skyActive = computed(
+    () =>
+      hasVideo.value &&
+      (phase.value === 'count' ||
+        (phase.value === 'greeting' && reason.value === 'midnight' && now.value < target.value + SKY_MS))
   );
   const guestOffer = computed(() => phase.value === 'banner' && guest.value && !isRoomEmbedded());
 
@@ -397,6 +409,7 @@ export const useMidnightStore = defineStore('midnight', () => {
     }
     if (phase.value === 'idle' && !armed) arriveLate(at);
     if (trackDue.value) wake.push(midnight + NEW_YEAR_TRACK_TAIL * 1000);
+    if (phase.value === 'greeting' && reason.value === 'midnight') wake.push(midnight + SKY_MS);
     if (phase.value === 'greeting') wake.push(held ? greetingLatest : greetingEnds);
     if (phase.value === 'banner') wake.push(bannerEnds);
     const day = newYearMidnight() + NEW_YEAR_NIGHT_MS;
@@ -512,6 +525,7 @@ export const useMidnightStore = defineStore('midnight', () => {
     shortText,
     layout,
     sceneActive,
+    skyActive,
     countdown,
     still,
     volume,
