@@ -8,7 +8,7 @@ description: Руководства по VoiceRoom для пользовател
 - [Создать комнату и позвать собеседника](/start/first-call)
 - [Постоянные комнаты и чат](/rooms/rooms-and-chat)
 - [Друзья и уведомления](/rooms/friends-and-notifications)
-- [Установить VoiceRoom на Windows или macOS](/desktop/install)
+- [Установить VoiceRoom на Windows, macOS или Linux](/desktop/install)
 - [Пароль, устройства и удаление аккаунта](/account/security)
 
 ## Настроить звук и экран
