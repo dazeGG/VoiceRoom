@@ -35,11 +35,11 @@ function onLinux(userAgent = 'Mozilla/5.0 (X11; Linux x86_64)'): void {
 test('a Linux browser uses the browser fallback when the Linux asset is omitted or null', async () => {
   onLinux();
   stubFetch({ '/api/desktop/latest': { body: RELEASE } });
-  const { unmount } = await renderWithApp(DesktopAppCard);
+  const view = await renderWithApp(DesktopAppCard);
   expect(await screen.findByText(LINUX_FALLBACK)).toBeTruthy();
   expect(screen.queryByRole('button', { name: /Linux/ })).toBeNull();
   expect(screen.getByRole('button', { name: /Windows.*v1\.2\.3/ })).toBeTruthy();
-  unmount();
+  view.unmount();
 
   stubFetch({ '/api/desktop/latest': { body: { ...RELEASE, assets: { ...RELEASE.assets, 'linux-x64': null } } } });
   await renderWithApp(DesktopAppCard);
