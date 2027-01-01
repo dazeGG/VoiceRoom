@@ -30,7 +30,12 @@ export type DesktopAsset = Static<typeof DesktopAsset>;
 export const DesktopRelease = Ok({
   version: Type.String(),
   htmlUrl: Type.String(),
-  assets: Type.Object({ 'mac-arm64': DesktopAsset, 'mac-x64': DesktopAsset, 'win-x64': DesktopAsset })
+  assets: Type.Object({
+    'mac-arm64': DesktopAsset,
+    'mac-x64': DesktopAsset,
+    'win-x64': DesktopAsset,
+    'linux-x64': Type.Optional(DesktopAsset)
+  })
 });
 export type DesktopRelease = Static<typeof DesktopRelease>;
 
