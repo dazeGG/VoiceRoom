@@ -3,7 +3,7 @@
 // that same server are ever passed through.
 
 import type { Logger } from 'pino';
-import type { DesktopRelease as DesktopReleaseAnswer } from '@voiceroom/shared/contracts/ops';
+import type { DesktopAsset, DesktopRelease as DesktopReleaseAnswer } from '@voiceroom/shared/contracts/ops';
 import { isRecord, textOf } from '@voiceroom/shared/guards';
 import { LOG_EVENTS } from '../../lib/log-events.ts';
 import { createReleaseCache } from './release-cache.service.ts';
@@ -23,7 +23,7 @@ export interface DesktopReleaseServiceOptions {
   now?: () => number;
 }
 
-function readAsset(value: unknown, listUrl: string): DesktopRelease['assets']['win-x64'] {
+function readAsset(value: unknown, listUrl: string): DesktopAsset {
   if (!isRecord(value) || !textOf(value.url)) return null;
   const list = new URL(listUrl);
   const url = URL.parse(textOf(value.url), list);
@@ -42,7 +42,8 @@ export function normalizeRelease(json: unknown, listUrl: string): DesktopRelease
     assets: {
       'mac-arm64': readAsset(json.assets['mac-arm64'], listUrl),
       'mac-x64': readAsset(json.assets['mac-x64'], listUrl),
-      'win-x64': readAsset(json.assets['win-x64'], listUrl)
+      'win-x64': readAsset(json.assets['win-x64'], listUrl),
+      'linux-x64': readAsset(json.assets['linux-x64'], listUrl)
     }
   };
 }
