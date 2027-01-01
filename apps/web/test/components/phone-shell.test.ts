@@ -11,6 +11,7 @@ import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { directMessageFromView } from '@/api/dm';
 import LobbyPage from '@/features/home/LobbyPage.vue';
 import { useLobbyStore } from '@/features/home/model/lobby.store';
+import { markLobbyGreetingShown } from '@/features/home/model/new-year-greeting';
 import MobileCallTopbar from '@/features/room/components/MobileCallTopbar.vue';
 import { ROOM_SHELL_KEY } from '@/features/room/shell';
 import { useSessionStore } from '@/features/auth/session.store';
@@ -52,6 +53,8 @@ beforeAll(async () => {
 }, 30_000);
 
 beforeEach(() => {
+  // On 1 January the New Year greeting would cover the lobby.
+  markLobbyGreetingShown(user.id);
   installFakeWebSocket();
   stubMatchMedia([PORTRAIT_PHONE_QUERY]);
 });

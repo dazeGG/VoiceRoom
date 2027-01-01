@@ -16,8 +16,15 @@ function room(roomId: string, peers: number, name = roomId): OwnedRoom {
   return { roomId, name, createdAt: 1, avatarUrl: null, isStatic: true, relationship: 'owner', peers };
 }
 
-beforeEach(() => setActivePinia(createPinia()));
-afterEach(() => vi.restoreAllMocks());
+beforeEach(() => {
+  // An ordinary day: on 1 January the New Year greeting goes before every prompt.
+  vi.setSystemTime(new Date(2026, 11, 20, 12));
+  setActivePinia(createPinia());
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 test('the room list loads, names rooms, and counts a leave before the refetch', async () => {
   const onError = vi.fn();
