@@ -74,7 +74,7 @@ export const PAGES = {
     path: '/download',
     title: 'Скачать VoiceRoom для Windows, macOS и Linux',
     description:
-      'Скачайте VoiceRoom для Windows, macOS или Linux. Для Linux x64 сборка доступна в формате AppImage, когда она опубликована.',
+      'Приложение VoiceRoom для Windows, macOS и Linux: хоткеи поверх игр, оверлей, звук стрима без эха, трей и автозапуск. Бесплатно.',
     nav: 'Скачать'
   }
 } as const satisfies Record<string, SitePage>;
