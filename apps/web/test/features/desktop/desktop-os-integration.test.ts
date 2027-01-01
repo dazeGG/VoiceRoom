@@ -316,6 +316,8 @@ test('desktop build download uses the file of the release and falls back to the 
   downloads.startDesktopBuildDownload(null, 'win-x64');
   // An installer from anywhere else is never followed, whatever the API answered.
   downloads.startDesktopBuildDownload(release, 'mac-arm64');
+  downloads.startDesktopBuildDownload(release, 'linux-x64');
+  downloads.startDesktopBuildDownload(null, 'linux-x64');
   assert.deepEqual(clicked.slice(1), [
     'https://dl.voiceroom.ru/mac/VoiceRoom-x64.dmg',
     'https://dl.voiceroom.ru/windows/VoiceRoom-setup.exe',

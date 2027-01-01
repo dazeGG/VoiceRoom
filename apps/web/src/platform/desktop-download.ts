@@ -18,16 +18,15 @@ function isOurs(value: string): boolean {
   }
 }
 
-/**
- * Downloads one desktop build: the file of the latest release, or the address
- * of the latest build when the API could not return the release or its file.
- */
-export function startDesktopBuildDownload(release: DesktopRelease | null, buildId: DesktopBuildId): void {
+export function desktopBuildUrl(release: DesktopRelease | null, buildId: DesktopBuildId): string | undefined {
   const asset = release?.assets[buildId];
   // An installer the user will run: follow only our download server, whatever
   // the API answered.
-  const latest = DESKTOP_BUILDS.find((build) => build.id === buildId)?.latestUrl;
-  const url = asset && isOurs(asset.url) ? asset.url : latest;
+  return asset && isOurs(asset.url) ? asset.url : DESKTOP_BUILDS.find((build) => build.id === buildId)?.latestUrl;
+}
+
+export function startDesktopBuildDownload(release: DesktopRelease | null, buildId: DesktopBuildId): void {
+  const url = desktopBuildUrl(release, buildId);
   if (url) triggerDesktopDownload(url);
 }
 
@@ -42,6 +41,7 @@ export function createDesktopDownload(): () => Promise<void> {
     .then((latest) => (release = latest))
     .catch(() => null);
   return async () => {
-    startDesktopBuildDownload(release ?? (await pending), detectDesktopBuildId());
+    const buildId = detectDesktopBuildId();
+    if (buildId) startDesktopBuildDownload(release ?? (await pending), buildId);
   };
 }
