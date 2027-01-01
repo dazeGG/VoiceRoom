@@ -21,7 +21,14 @@ beforeEach(() => {
       <input type="radio" name="desktop-build" value="win-x64" checked>
       <input type="radio" name="desktop-build" value="mac-arm64">
       <input type="radio" name="desktop-build" value="mac-x64">
+      <input type="radio" name="desktop-build" value="linux-x64">
       <div data-build="mac-arm64"><span data-build-auto hidden>Recommended</span></div>
+      <div data-build="linux-x64">
+        <a data-build-link hidden>Linux</a>
+        <p data-build-browser>Use VoiceRoom in the browser</p>
+        <span data-build-meta>.AppImage</span>
+        <span data-build-auto hidden>Recommended</span>
+      </div>
     </div>
     <button data-copy="${COMMAND}" aria-describedby="copy-command-status" hidden>Скопировать</button>
     <p id="copy-command-status" role="status"></p>`;
@@ -90,6 +97,37 @@ test('copy success is announced and the button label resets', async () => {
 
   await vi.advanceTimersByTimeAsync(2000);
   expect(copyButton().textContent).toBe('Скопировать');
+});
+
+test.each([false, true])('the site gates the Linux download on the release asset (%s)', async (published) => {
+  const url = 'https://dl.voiceroom.ru/linux/VoiceRoom-1.2.3-linux-x64.AppImage';
+  const response = Promise.withResolvers<Response>();
+  vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (X11; Linux x86_64)' });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => response.promise)
+  );
+  await import('../../../../site/src/scripts/download.ts');
+  await vi.waitFor(() => expect(selectedBuild()).toBe('linux-x64'));
+  const link = defined(document.querySelector<HTMLAnchorElement>('[data-build-link]'), 'Linux download');
+  const fallback = defined(document.querySelector<HTMLElement>('[data-build-browser]'), 'Linux browser fallback');
+  expect(link.hasAttribute('href')).toBe(false);
+  expect(fallback.hidden).toBe(false);
+
+  const assets = { 'win-x64': null, 'mac-arm64': null, 'mac-x64': null };
+  const answer = {
+    ok: true,
+    version: '1.2.3',
+    assets: published ? { ...assets, 'linux-x64': { url, size: 1 } } : assets
+  };
+  const json = vi.fn(async () => answer);
+  const reply = new Response(null);
+  vi.spyOn(reply, 'json').mockImplementation(json);
+  response.resolve(reply);
+  await vi.waitFor(() => expect(json).toHaveBeenCalledOnce());
+  expect(link.getAttribute('href')).toBe(published ? url : null);
+  expect(link.hidden).toBe(!published);
+  expect(fallback.hidden).toBe(published);
 });
 
 test('clipboard denial gives visible guidance and can be retried successfully', async () => {

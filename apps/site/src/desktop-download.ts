@@ -1,7 +1,7 @@
 // The download page's picker: the desktop builds, which one suits the visitor's
 // computer, and what the latest release says about each. The page works without
-// a script (every button downloads the latest build); scripts/download.ts
-// sharpens it with this module.
+// a script: established builds use stable addresses, and Linux offers the
+// browser until scripts/download.ts can confirm its installer is available.
 
 import type { DesktopRelease } from '@voiceroom/shared/contracts/ops';
 import { isRecord } from '@voiceroom/shared/guards';
@@ -21,7 +21,7 @@ export interface DesktopBuild {
   /** What the build needs, shown before the release is known. */
   req: string;
   /** The latest build at an address that never changes, used before the release is known. */
-  latestUrl: string;
+  latestUrl?: string;
 }
 
 /** In tab order; the first is chosen when nothing is known about the computer. */
@@ -52,6 +52,14 @@ export const DESKTOP_BUILDS: readonly DesktopBuild[] = [
     ext: '.dmg',
     req: 'Mac на Intel',
     latestUrl: `${DOWNLOADS_ORIGIN}/mac/VoiceRoom-x64.dmg`
+  },
+  {
+    id: 'linux-x64',
+    os: 'Linux',
+    cpu: '64-bit',
+    cta: 'Скачать для Linux',
+    ext: '.AppImage',
+    req: '64-bit'
   }
 ];
 
@@ -69,10 +77,11 @@ export interface BuildGuess {
 /**
  * The build for this computer from the browser's user agent and, where the
  * browser tells it (`navigator.userAgentData` architecture), the processor.
- * Null on a phone, on Linux and on anything else without a build.
+ * Null on a phone, Chromebook or anything else without a build.
  */
 export function guessBuild(userAgent: string, architecture = ''): BuildGuess | null {
-  if (/Android|iPhone|iPad|iPod|Mobile/i.test(userAgent)) return null;
+  if (/Android|CrOS|iPhone|iPad|iPod|Mobile/i.test(userAgent)) return null;
+  if (/Linux/i.test(userAgent)) return { id: 'linux-x64', sure: true };
   if (/Windows|Win64|Win32/i.test(userAgent)) return { id: 'win-x64', sure: true };
   if (/Mac OS X|Macintosh/i.test(userAgent)) {
     if (architecture === 'arm') return { id: 'mac-arm64', sure: true };
@@ -91,8 +100,9 @@ export interface BuildLink {
 function linkFor(id: DesktopBuildId, asset: unknown, version: string): BuildLink | null {
   const build = DESKTOP_BUILDS.find((candidate) => candidate.id === id);
   if (!build) return null;
-  if (asset === null) return { href: build.latestUrl, meta: staticMeta(build) };
+  if (asset === null && build.latestUrl) return { href: build.latestUrl, meta: staticMeta(build) };
   if (!isRecord(asset) || typeof asset.url !== 'string' || !/^https:\/\//.test(asset.url)) return null;
+  if (id === 'linux-x64' && URL.parse(asset.url)?.origin !== DOWNLOADS_ORIGIN) return null;
   if (typeof asset.size !== 'number') return null;
   const megabytes = Math.max(1, Math.round(asset.size / (1024 * 1024)));
   const own = typeof asset.version === 'string' ? asset.version : version;
@@ -100,11 +110,11 @@ function linkFor(id: DesktopBuildId, asset: unknown, version: string): BuildLink
 }
 
 /**
- * Each build's direct download from an `/api/desktop/latest` answer. A build
- * the release has no file for keeps the address it was built with; an answer of another
- * shape gives null, and the page stays as built.
+ * Direct downloads from an `/api/desktop/latest` answer. Established builds
+ * keep their stable address when the file is absent. Linux is optional so
+ * older APIs can still supply the established builds.
  */
-export function releaseLinks(answer: unknown): Record<DesktopBuildId, BuildLink> | null {
+export function releaseLinks(answer: unknown): Partial<Record<DesktopBuildId, BuildLink>> | null {
   if (!isRecord(answer) || answer.ok !== true || typeof answer.version !== 'string') return null;
   const { assets, version } = answer;
   if (!isRecord(assets)) return null;
@@ -112,5 +122,6 @@ export function releaseLinks(answer: unknown): Record<DesktopBuildId, BuildLink>
   const appleSilicon = linkFor('mac-arm64', assets['mac-arm64'], version);
   const intel = linkFor('mac-x64', assets['mac-x64'], version);
   if (!windows || !appleSilicon || !intel) return null;
-  return { 'win-x64': windows, 'mac-arm64': appleSilicon, 'mac-x64': intel };
+  const linux = linkFor('linux-x64', assets['linux-x64'], version);
+  return { 'win-x64': windows, 'mac-arm64': appleSilicon, 'mac-x64': intel, ...(linux && { 'linux-x64': linux }) };
 }

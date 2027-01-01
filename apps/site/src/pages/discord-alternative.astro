@@ -46,7 +46,7 @@ const jsonLd = jsonLdScript(faqJsonLd(faq));
     lead="VoiceRoom не пытается повторить Discord целиком. Он нужен для другого: позвать друзей в голосовую комнату одной ссылкой и через минуту уже говорить, показывать экран и играть вместе."
     primary={{ href: START_ROOM_HREF, label: 'Создать комнату' }}
     secondary={{ href: '#differences', label: 'Чем отличается' }}
-    note="Бесплатно · друзьям не нужен аккаунт · в браузере и в приложении для Windows и macOS"
+    note="Бесплатно · друзьям не нужен аккаунт · в браузере и в приложении для Windows, macOS и Linux"
   >
     <ul class="invite-path" slot="visual" aria-label="Как позвать человека: в VoiceRoom и в Discord">
       <li class="invite-path__row invite-path__row--ours">
@@ -141,7 +141,7 @@ const jsonLd = jsonLdScript(faqJsonLd(faq));
         },
         {
           label: 'Что установить',
-          cells: ['Ничего: работает в браузере. Приложение для Windows и macOS — по желанию', 'Есть браузерная версия и приложения']
+          cells: ['Ничего: работает в браузере. Приложение для Windows, macOS и Linux — по желанию', 'Есть браузерная версия и приложения']
         },
         {
           label: 'Боты и интеграции',
@@ -187,7 +187,7 @@ const jsonLd = jsonLdScript(faqJsonLd(faq));
         },
         {
           title: 'Поставьте приложение',
-          text: 'Если играете: хоткеи поверх игры, оверлей и звук стрима без эха есть в приложении для Windows и macOS.'
+          text: 'Если играете: в приложении есть хоткеи, оверлей и звук стрима без эха. В Linux оверлей поддерживается на X11, а для звука компьютера нужен PipeWire.'
         }
       ]}
     />

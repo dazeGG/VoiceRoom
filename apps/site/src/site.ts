@@ -22,6 +22,7 @@ export const RELEASES_URL = `${DESKTOP_SOURCE_URL}/releases/latest`;
 export const SELF_HOSTING_URL = 'https://github.com/dazeGG/VoiceRoom/blob/main/docs/SELF_HOSTING.md';
 /** The command an unsigned macOS build needs once (apps/web/src/platform/desktop-builds.ts). */
 export const QUARANTINE_CMD = 'sudo xattr -rd com.apple.quarantine /Applications/VoiceRoom.app';
+export const APPIMAGE_CMD = 'chmod +x ./VoiceRoom*.AppImage';
 
 export interface SitePage {
   path: string;
@@ -71,9 +72,9 @@ export const PAGES = {
   },
   download: {
     path: '/download',
-    title: 'Скачать VoiceRoom для Windows и macOS',
+    title: 'Скачать VoiceRoom для Windows, macOS и Linux',
     description:
-      'Приложение VoiceRoom для Windows и macOS: хоткеи поверх игр, оверлей, звук стрима без эха, трей и автозапуск. Бесплатно.',
+      'Скачайте VoiceRoom для Windows, macOS или Linux. Для Linux x64 сборка доступна в формате AppImage, когда она опубликована.',
     nav: 'Скачать'
   }
 } as const satisfies Record<string, SitePage>;

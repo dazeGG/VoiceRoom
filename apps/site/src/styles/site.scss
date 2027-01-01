@@ -1241,7 +1241,7 @@ img {
 
 .download__tabs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--space-4);
   padding: var(--space-4);
   border: 1px solid var(--vr-line);
@@ -1292,7 +1292,7 @@ img {
   gap: var(--space-16);
 }
 
-@each $build in win-x64, mac-arm64, mac-x64 {
+@each $build in win-x64, mac-arm64, mac-x64, linux-x64 {
   .download:has(#build-#{$build}:checked) [data-build='#{$build}'] {
     display: flex;
   }
@@ -1300,6 +1300,10 @@ img {
 
 .download__button {
   width: 100%;
+
+  &[hidden] {
+    display: none;
+  }
 }
 
 .download__meta {
@@ -1311,6 +1315,10 @@ img {
   color: var(--site-text-3);
   font-family: var(--font-mono);
   font-size: 0.78125rem;
+
+  &[hidden] {
+    display: none;
+  }
 }
 
 .download__auto {

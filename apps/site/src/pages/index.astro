@@ -18,7 +18,7 @@ const faq: FaqItem[] = [
   {
     question: 'Что такое VoiceRoom?',
     answer:
-      'Сервис голосовых комнат по ссылке. В комнате можно говорить, показывать экран со звуком, включать камеру и переписываться в чате — в браузере или в приложении для Windows и macOS.'
+      'Сервис голосовых комнат по ссылке. В комнате можно говорить, показывать экран со звуком, включать камеру и переписываться в чате — в браузере или в приложении для Windows, macOS и Linux.'
   },
   {
     question: 'Нужна ли регистрация?',
@@ -59,7 +59,7 @@ const jsonLd = jsonLdScript(
     url: canonicalUrl(page.path),
     description: page.description,
     applicationCategory: 'CommunicationApplication',
-    operatingSystem: 'Web, Windows, macOS',
+    operatingSystem: 'Web, Windows, macOS, Linux x64',
     inLanguage: 'ru',
     isAccessibleForFree: true,
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'RUB' },
