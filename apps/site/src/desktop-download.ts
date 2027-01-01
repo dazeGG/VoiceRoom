@@ -102,7 +102,7 @@ function linkFor(id: DesktopBuildId, asset: unknown, version: string): BuildLink
   if (!build) return null;
   if (asset === null && build.latestUrl) return { href: build.latestUrl, meta: staticMeta(build) };
   if (!isRecord(asset) || typeof asset.url !== 'string' || !/^https:\/\//.test(asset.url)) return null;
-  if (id === 'linux-x64' && URL.parse(asset.url)?.origin !== DOWNLOADS_ORIGIN) return null;
+  if (id === 'linux-x64' && !asset.url.startsWith(`${DOWNLOADS_ORIGIN}/`)) return null;
   if (typeof asset.size !== 'number') return null;
   const megabytes = Math.max(1, Math.round(asset.size / (1024 * 1024)));
   const own = typeof asset.version === 'string' ? asset.version : version;
