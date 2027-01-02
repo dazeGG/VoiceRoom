@@ -1631,6 +1631,7 @@ export const french: Record<MessageKey, string> = {
     "Le microphone n'a pas répondu à temps : vous êtes dans un salon sans microphone",
   'Микрофон ещё занят прошлой операцией: вы в комнате без микрофона':
     "Le micro est toujours occupé par l'opération précédente : vous êtes dans un salon sans micro",
+  'Разрешите доступ к микрофону: он включится сам': "Autorisez l'accès au micro : il s'activera tout seul",
   '{p0}: вы в комнате без микрофона': '{p0} : vous êtes dans un salon sans micro',
   'LiveKit недоступен: голосовой сервер не отвечает, попробуйте подключиться позже':
     'LiveKit indisponible : le serveur vocal ne répond pas, essayez de vous connecter plus tard',

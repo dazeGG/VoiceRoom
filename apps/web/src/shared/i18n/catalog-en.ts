@@ -1596,6 +1596,7 @@ export const english = {
     'Microphone did not respond in time: you are in a room without a microphone',
   'Микрофон ещё занят прошлой операцией: вы в комнате без микрофона':
     'The microphone is still occupied by the previous operation: you are in a room without a microphone',
+  'Разрешите доступ к микрофону: он включится сам': 'Allow microphone access: it will turn on by itself',
   '{p0}: вы в комнате без микрофона': '{p0}: you are in a room without a microphone',
   'LiveKit недоступен: голосовой сервер не отвечает, попробуйте подключиться позже':
     'LiveKit unavailable: voice server not responding, try connecting later',
