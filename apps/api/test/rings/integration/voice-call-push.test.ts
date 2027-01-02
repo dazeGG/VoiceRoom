@@ -63,7 +63,7 @@ test('durable call jobs recheck alert settings and attempt state for web and nat
       pool: () => pool,
       clock: () => now,
       preferences: async () => settings,
-      displayName: async () => 'Alice',
+      findUser: async (id) => ({ id, displayName: 'Alice' }),
       webPush: webPush.sendToUser,
       nativePush: async (userId, payload, context) => {
         if (fail) throw new Error('Retry this provider');

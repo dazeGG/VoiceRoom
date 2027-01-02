@@ -16,6 +16,7 @@ import type { PublicUser } from '@voiceroom/shared/contracts/users';
 import { isOfficialAccount } from '@voiceroom/shared/official-account';
 import type { PushPayload } from '../notifications/notification-dispatch.ts';
 import { notificationActor, type SocialUser } from './social-views.ts';
+import { pushSender } from '../notifications/push-sender.policy.ts';
 import type { callRefusal, createContactService } from './contact.service.ts';
 
 type Status<T extends string> = T extends string ? { status: T } : never;
@@ -100,7 +101,8 @@ export function createFriendsService(deps: FriendsDeps) {
       },
       tag: type,
       dedupeKey,
-      url: '/'
+      url: '/',
+      sender: pushSender(actor)
     });
   }
 

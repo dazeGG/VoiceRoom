@@ -5,6 +5,7 @@ import { LOG_EVENTS } from './log-events.ts';
 import { createLogger } from './logger.ts';
 import { readPushConfig, type PushConfig } from '../app/config.ts';
 import { fieldOf } from '../platform/record.ts';
+import { isRecord } from '@voiceroom/shared/guards';
 import { localizeNotificationPayload } from '@voiceroom/shared/notification-text';
 
 type Env = NodeJS.ProcessEnv;
@@ -47,6 +48,17 @@ export interface WebPushClient {
 export type PushContext = { expiresAt?: unknown; ttl?: unknown; strictFailures?: boolean; [key: string]: unknown };
 export type PushPreferences =
   { doNotDisturb?: boolean; mutedPeerIds?: string[]; mutedRoomIds?: string[] } | null | undefined;
+
+/** The most plaintext an encrypted Web Push message holds, in UTF-8 bytes. */
+const WEB_PUSH_MAX_BYTES = 3993;
+
+// The sender only picks the icon, so it must not be what makes a push too large to send.
+function pushBody(payload: unknown): string {
+  const body = JSON.stringify(payload);
+  if (Buffer.byteLength(body) <= WEB_PUSH_MAX_BYTES || !isRecord(payload)) return body;
+  const { sender: _sender, ...rest } = payload;
+  return JSON.stringify(rest);
+}
 
 // A name or code is logged as text; anything that is not a string or a number is left out.
 function errorText(value: unknown, fallback: string): string {
@@ -118,7 +130,7 @@ function createPushService({
   ): Promise<unknown> {
     return client.sendNotification(
       { endpoint, keys: subscription.keys },
-      JSON.stringify(localizeNotificationPayload(payload, subscription.metadata?.locale)),
+      pushBody(localizeNotificationPayload(payload, subscription.metadata?.locale)),
       typeof ttl === 'number' && Number.isFinite(ttl) ? { TTL: Math.max(0, Math.floor(ttl)) } : undefined
     );
   }

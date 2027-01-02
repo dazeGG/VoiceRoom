@@ -185,3 +185,14 @@ test('only native-confirmed mentions capability separates mention/reply notifica
   for (const type of ['ring', 'ring.state'])
     assert.equal(nativePushChannel(type, ['messages', 'mentions', 'calls']), null);
 });
+
+test('the sender of a Web Push never reaches the Android push', () => {
+  const sender = { name: 'Аня', colorKey: 'teal' as const, avatarUrl: '/api/avatars/a.webp' };
+  for (const payload of [
+    { type: 'dm.message', title: 'Аня', body: 'Привет', url: '/?dm=a', dedupeKey: 'dm:1' },
+    { type: 'ring', title: 'Аня зовёт вас', body: 'Кухня', url: '/r/a', dedupeKey: 'ring:1' },
+    { type: 'call.incoming', title: 'Входящий звонок', url: '/?dm=a', dedupeKey: 'call:1', revision: 1 }
+  ]) {
+    assert.deepEqual(buildNativePushData({ ...payload, sender }), buildNativePushData(payload));
+  }
+});

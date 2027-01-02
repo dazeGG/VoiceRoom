@@ -2,6 +2,7 @@ import type pg from 'pg';
 import { callNotificationRoute, callPushTag, type CallPushPayload } from '@voiceroom/shared/notifications';
 import { shouldDeliverPush, type PushContext, type PushPreferences } from '../../lib/push-service.ts';
 import { createCallPushRepository } from './call-push.repository.ts';
+import { pushSender } from '../notifications/push-sender.policy.ts';
 
 type Send = (userId: string, payload: CallPushPayload, context: PushContext) => Promise<unknown>;
 
@@ -9,20 +10,22 @@ export function createCallPushService({
   pool,
   clock = Date.now,
   preferences,
-  displayName,
+  findUser,
   webPush,
-  nativePush
+  nativePush,
+  createRepository = createCallPushRepository
 }: {
   pool: () => pg.Pool | null;
   clock?: (() => number) | undefined;
   preferences: (userId: string) => Promise<NonNullable<PushPreferences> & { privateNotifications?: boolean }>;
-  displayName: (userId: string) => Promise<string>;
+  findUser: (userId: string) => Promise<Parameters<typeof pushSender>[0]>;
   webPush: Send;
   nativePush: Send;
+  createRepository?: typeof createCallPushRepository;
 }) {
   const repository = () => {
     const connection = pool();
-    return connection && createCallPushRepository(connection, clock);
+    return connection && createRepository(connection, clock);
   };
 
   async function drainOnce(): Promise<boolean> {
@@ -36,7 +39,8 @@ export function createCallPushService({
         const kind =
           job.kind === 'call-dismissal' ? 'call.state' : job.kind === 'call-missed' ? 'call.missed' : 'call.incoming';
         const userId = job.recipient_user_id;
-        const actor = kind === 'call.state' ? '' : await displayName(target.peerId);
+        const peer = kind === 'call.state' ? null : await findUser(target.peerId);
+        const actor = peer?.displayName || peer?.login || '';
         const settings = kind === 'call.state' ? null : await preferences(userId);
         if (shouldDeliverPush(settings, { peerUserId: target.peerId })) {
           const current = await store.current(job);
@@ -44,6 +48,8 @@ export function createCallPushService({
             const privatePush = Boolean(settings?.privateNotifications);
             const tag = callPushTag(job.ring_id, kind === 'call.missed' ? 'missed' : current.attempt);
             const expiresAt = job.deadline.getTime();
+            // Private text drops the caller's name, and their icon with it.
+            const sender = privatePush ? undefined : pushSender(peer);
             const payload: CallPushPayload = {
               contractVersion: 1,
               type: kind,
@@ -58,6 +64,7 @@ export function createCallPushService({
                   ? '/'
                   : callNotificationRoute(job.ring_id, privatePush ? undefined : current.peerId),
               ...(current.dismissMissed ? { dismissMissed: true } : {}),
+              ...(sender ? { sender } : {}),
               ...(kind === 'call.state'
                 ? {}
                 : {

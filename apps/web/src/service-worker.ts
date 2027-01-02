@@ -9,6 +9,7 @@ import {
   type CallPushPayload,
   type PushPayload
 } from '@voiceroom/shared/notifications';
+import { notificationIcon } from './shared/notifications/notification-icon';
 import { openNotificationClick } from './shared/notifications/service-worker-navigation';
 
 declare const self: ServiceWorkerGlobalScope;
@@ -38,11 +39,12 @@ async function suppressedByFocus(): Promise<boolean> {
   return windows.some((client) => client.visibilityState === 'visible' && client.focused);
 }
 
-function show(payload: PushPayload) {
+async function show(payload: PushPayload) {
+  const icon = await notificationIcon(payload.sender);
   return self.registration.showNotification(payload.title || 'VoiceRoom', {
     body: payload.body || '',
     data: payload,
-    icon: '/voiceroom-icon-192.png',
+    icon,
     tag: payload.tag || payload.dedupeKey || 'voice-room'
   });
 }

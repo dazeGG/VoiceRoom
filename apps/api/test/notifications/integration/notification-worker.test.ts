@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { isRecord } from '@voiceroom/shared/guards';
 import { Pool } from 'pg';
 import test from 'node:test';
 import { runMigrations } from '../../../src/lib/migrate.ts';
@@ -179,6 +180,63 @@ const NOTHING_SENT = async () => ({ enabled: true, sent: 0, removed: 0 });
 const FAILS = async (): Promise<never> => {
   throw new Error('provider unavailable');
 };
+
+test('a mention is pushed with its author, and without them under private text', async () => {
+  const actor = {
+    actor_user_id: 'ada',
+    actor_login: 'ada',
+    actor_display_name: 'Ада',
+    actor_avatar_key: null,
+    actor_avatar_color_key: 'teal'
+  };
+  const delivered: unknown[] = [];
+  for (const private_notifications of [false, true]) {
+    const control: { stop?: () => void } = {};
+    let claimed = false;
+    const worker = createNotificationDeliveryWorker({
+      outbox: fake<NotificationOutboxRepository>({
+        async acquireLease() {
+          return { acquired: true as const, fencingToken: 1, expiresAt: null };
+        },
+        async renewLease() {
+          return { renewed: true };
+        },
+        async releaseLease() {},
+        async recordHeartbeat() {},
+        async oldestPendingAgeMs() {
+          return 0;
+        },
+        async claimBatch() {
+          if (claimed) return [];
+          claimed = true;
+          return [outboxEvent({ eventId: 'mention' })];
+        },
+        async loadCurrent() {
+          return { ...DELIVERABLE, ...actor, private_notifications };
+        },
+        async markDelivered() {
+          setImmediate(() => control.stop?.());
+        }
+      }),
+      provider: {
+        async deliver(job) {
+          delivered.push(job.payload);
+          return null;
+        }
+      },
+      idleMs: 1,
+      leaseMs: 1000,
+      renewMs: 100,
+      observeOldestPending() {}
+    });
+    control.stop = () => void worker.stop();
+    await worker.start();
+  }
+  const [open, hidden] = delivered;
+  assert.ok(isRecord(open) && isRecord(hidden));
+  assert.deepEqual(open.sender, { name: 'Ада', colorKey: 'teal', avatarUrl: null });
+  assert.equal('sender' in hidden, false);
+});
 
 test('RuStore-only failures retry at most 4 times and never stop the worker', async () => {
   const { rescheduled, disabledReason } = await runBatch(fanoutProvider(NOTHING_SENT, FAILS), 10);
