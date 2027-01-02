@@ -258,7 +258,17 @@ Implementation references: [Docker syslog](https://docs.docker.com/engine/loggin
 
 # Uploads that will never appear for the user.
 … | jq 'select(.evt == "media.job_failed" and .state == "dead")'
+
+# A device that stopped getting Web Push: was its subscription removed, and how old was it?
+… | jq 'select(.evt == "push.subscription_pruned" or .evt == "push.subscription_kept")'
 ```
+
+A 404 or 410 removes a Web Push subscription. One registered less than ten minutes
+ago is kept instead (`reason: "recent"`), and the push is tried up to three more
+times within its lifetime; `attempt` counts the refusals. `reason: "changed"`
+means there was nothing to remove: the browser had registered again, or another
+send had removed the row. These records carry the push host and a hash of the
+endpoint, never the endpoint or its keys.
 
 ## Browser logs
 

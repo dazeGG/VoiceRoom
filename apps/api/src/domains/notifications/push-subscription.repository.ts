@@ -263,8 +263,18 @@ function createPushSubscriptionRepository({
     return result.numDeletedRows > 0n;
   }
 
-  async function removeByEndpoint(endpoint: string): Promise<void> {
-    await db.deleteFrom('push_subscriptions').where('endpoint', '=', endpoint).execute();
+  /**
+   * With `registeredAt`, the `createdAt` a send was based on, the row stays if
+   * the browser has registered since. Answers whether a row went.
+   */
+  async function removeByEndpoint(endpoint: string, registeredAt?: number): Promise<boolean> {
+    let query = db.deleteFrom('push_subscriptions').where('endpoint', '=', endpoint);
+    if (registeredAt !== undefined) {
+      // `createdAt` keeps milliseconds, the column microseconds.
+      query = query.where(sql<Date>`date_trunc('milliseconds', created_at)`, '=', new Date(registeredAt));
+    }
+    const result = await query.executeTakeFirst();
+    return result.numDeletedRows > 0n;
   }
 
   /**

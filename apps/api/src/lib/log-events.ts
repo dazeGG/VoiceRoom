@@ -95,6 +95,8 @@ const LOG_EVENTS = Object.freeze({
   PUSH_SEND_FAILED: 'push.send_failed',
   PUSH_SUBSCRIPTION_LOAD_FAILED: 'push.subscription_load_failed',
   PUSH_SUBSCRIPTION_PRUNE_FAILED: 'push.subscription_prune_failed',
+  PUSH_SUBSCRIPTION_PRUNED: 'push.subscription_pruned',
+  PUSH_SUBSCRIPTION_KEPT: 'push.subscription_kept',
   // Push to the Android app through RuStore.
   PUSH_NATIVE_SEND_FAILED: 'push.native_send_failed',
   PUSH_NATIVE_TOKEN_PRUNED: 'push.native_token_pruned',
