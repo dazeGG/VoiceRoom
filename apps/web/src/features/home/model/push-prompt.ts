@@ -5,7 +5,7 @@
 import { isDesktopBoundaryBlocked } from '@/platform/desktop-boundary';
 import { canInstallApp, installedFromThisTab, installPromptMayFollow } from '@/platform/install-prompt';
 import { installDeclined, installEarned, legacyPromptSnoozed, PROMPT_QUIET_MS } from '@/shared/install-offer';
-import { signedInWithPasswordThisVisit } from '@/shared/password-sign-in';
+import { passwordBannerMayBeOpen } from '@/shared/password-sign-in';
 import { readStorage, writeStorage } from '@/shared/storage';
 import type { usePushNotificationsStore } from './push-notifications.store';
 
@@ -35,7 +35,7 @@ export function duePushPrompt(
     if (install) return installEarned() ? install : null;
     if (installPromptMayFollow()) return null;
   }
-  if (installedFromThisTab() || signedInWithPasswordThisVisit() || pushPromptSnoozed(now)) return null;
+  if (installedFromThisTab() || passwordBannerMayBeOpen() || pushPromptSnoozed(now)) return null;
   const canAsk = push.supported && push.serverEnabled && !push.active;
   return canAsk && Notification.permission === 'default' ? 'permission' : null;
 }
