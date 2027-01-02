@@ -63,6 +63,8 @@ let outputSwitchGeneration = 0;
 const MIC_ACTION_TIMEOUT_MS = 10_000;
 export type MicrophoneActionOutcome = 'applied' | 'failed' | 'stale' | 'timed_out' | 'busy' | 'coalesced';
 let captureSlot: Promise<unknown> | null = null;
+/** The capture request a join left running while the browser's permission question was open. */
+let permissionSlot: Promise<unknown> | null = null;
 let mutationSlot: Promise<unknown> | null = null;
 let pendingPublishRoom: Room | null = null;
 /** A timed-out republish of the committed track, still pending in its room. */
@@ -652,11 +654,7 @@ function timedPhase<T>(work: Promise<T>, remainingMs: number): Promise<{ value: 
 }
 
 /** One unresolved browser acquisition/preparation, even after its logical deadline. */
-async function acquireCandidate(
-  isCurrent: () => boolean,
-  deadline: number,
-  mode?: NoiseMode
-): Promise<MicrophoneCapture | 'timed_out'> {
+function requestCandidate(isCurrent: () => boolean, mode?: NoiseMode) {
   let abandoned = false;
   const work = openLocalMicrophone(
     () => !abandoned && isCurrent(),
@@ -667,30 +665,112 @@ async function acquireCandidate(
     if (abandoned) stopMicrophoneCapture(capture);
   });
   captureSlot = slot;
-  void slot
+  const released = slot
     .catch(() => {})
     .finally(() => {
       if (captureSlot === slot) captureSlot = null;
       drainManualIntent();
     });
-  try {
-    const result = await timedPhase(work, deadline - performance.now());
-    if ('timeout' in result) {
+  return {
+    work,
+    slot,
+    released,
+    abandon: () => {
       abandoned = true;
+    },
+    isAbandoned: () => abandoned
+  };
+}
+
+async function acquireCandidate(
+  isCurrent: () => boolean,
+  deadline: number,
+  mode?: NoiseMode
+): Promise<MicrophoneCapture | 'timed_out'> {
+  const request = requestCandidate(isCurrent, mode);
+  try {
+    const result = await timedPhase(request.work, deadline - performance.now());
+    if ('timeout' in result) {
+      request.abandon();
       return 'timed_out';
     }
     return result.value;
   } catch (error) {
-    abandoned = true;
+    request.abandon();
     throw error;
   }
 }
 
-/** Join may listen without a mic when an old page-wide slot is still unresolved. */
+/** Null where the browser cannot say: no Permissions API, or no microphone in it. */
+async function queryMicrophonePermission(): Promise<{ status: PermissionStatus; asked: boolean } | null> {
+  try {
+    const status = await navigator.permissions.query({ name: 'microphone' });
+    return { status, asked: status.state === 'prompt' };
+  } catch {
+    return null;
+  }
+}
+
+/** What a join wants from a request that outlives its deadline instead of being abandoned. */
+export interface LateJoinMicrophone {
+  /** The same call still takes a microphone, muted or not. */
+  isCurrent: () => boolean;
+  /** The browser knows the person was asked; `unanswered` while its question is still open. */
+  waiting: (unanswered: boolean) => void;
+  /** The capture arrived after all: the caller attaches or disposes it. */
+  granted: (capture: MicrophoneCapture) => void;
+  failed: (error: unknown) => void;
+}
+
+function keepCandidate(
+  request: ReturnType<typeof requestCandidate>,
+  late: LateJoinMicrophone,
+  status: PermissionStatus | undefined,
+  onTimeout: (() => void) | undefined
+): void {
+  let timer = 0;
+  // Granted, yet still silent after another deadline: the device is stuck after all.
+  const armDeadline = () => {
+    if (timer || status?.state !== 'granted') return;
+    timer = window.setTimeout(() => {
+      request.abandon();
+      if (permissionSlot === request.slot) permissionSlot = null;
+      if (late.isCurrent()) onTimeout?.();
+    }, MIC_ACTION_TIMEOUT_MS);
+  };
+  status?.addEventListener('change', armDeadline);
+  armDeadline();
+  void request.released
+    .then(() => request.work)
+    .then(
+      (capture) => {
+        if (!request.isAbandoned()) late.granted(capture);
+      },
+      (error: unknown) => {
+        if (!request.isAbandoned() && late.isCurrent()) late.failed(error);
+      }
+    )
+    .finally(() => {
+      window.clearTimeout(timer);
+      status?.removeEventListener('change', armDeadline);
+    });
+}
+
+/** The join's own request is still held by the browser's permission question. */
+export function isAwaitingMicrophonePermission(): boolean {
+  return permissionSlot !== null && permissionSlot === captureSlot;
+}
+
+/**
+ * Join may listen without a mic when an old page-wide slot is still unresolved.
+ * With `late`, a request the person may still be answering is kept past the
+ * deadline; one that had permission already is abandoned as stuck.
+ */
 export async function acquireMicrophoneForJoin(
   isCurrent: () => boolean,
   onTimeout?: () => void,
-  onBusy?: () => void
+  onBusy?: () => void,
+  late?: LateJoinMicrophone
 ): Promise<MicrophoneCapture | null> {
   if (captureSlot || mutationSlot || currentAction || pendingJoinCapture) {
     log.warn('joining without a microphone: an earlier microphone operation is unresolved');
@@ -699,12 +779,31 @@ export async function acquireMicrophoneForJoin(
   }
   currentAction = true;
   const deadline = performance.now() + MIC_ACTION_TIMEOUT_MS;
+  let wanted = isCurrent;
   try {
-    const candidate = await acquireCandidate(isCurrent, deadline);
-    if (candidate === 'timed_out') {
-      if (isCurrent()) onTimeout?.();
+    // Asked before the request: afterwards the answer no longer says whether the person was prompted.
+    const permission = late ? queryMicrophonePermission() : null;
+    const request = requestCandidate(() => wanted());
+    const result = await timedPhase(request.work, deadline - performance.now());
+    if ('timeout' in result) {
+      const answer = await permission;
+      if (!late?.isCurrent() || (answer && !answer.asked)) {
+        request.abandon();
+        if (isCurrent()) onTimeout?.();
+        return null;
+      }
+      // Muting while the question is open must not cancel the capture, only mute it.
+      wanted = late.isCurrent;
+      keepCandidate(request, late, answer?.status, onTimeout);
+      if (answer) {
+        permissionSlot = request.slot;
+        late.waiting(answer.status.state === 'prompt');
+      } else {
+        onTimeout?.();
+      }
       return null;
     }
+    const candidate = result.value;
     if (!isCurrent() || !isMicrophoneCaptureLive(candidate)) {
       stopMicrophoneCapture(candidate);
       return null;
@@ -908,14 +1007,20 @@ export function attachMicrophone(options: { automatic?: boolean } = {}): Promise
 const ATTACH_TIMED_OUT_MESSAGE = 'Микрофон не ответил вовремя: попробуйте ещё раз';
 
 export async function attachMicrophoneOutcome(
-  options: { automatic?: boolean; onDemand?: boolean } = {}
+  /** `prepared`: a capture the join asked for, which arrived after it. */
+  options: { automatic?: boolean; onDemand?: boolean; prepared?: MicrophoneCapture } = {}
 ): Promise<MicrophoneActionOutcome> {
   if (hasNativeOwner() || state.self?.serverMuted || state.outputMuted) return 'stale';
   if (state.microphoneDeferred && (!options.onDemand || !hasMicrophoneCaptureIntent())) return 'stale';
   if (!state.joined || state.localStream) return 'stale';
   if (currentAction) return 'coalesced';
   if (captureSlot || mutationSlot) {
-    if (!options.automatic) showToast(t('Микрофон ещё занят прошлой операцией: попробуйте через несколько секунд'));
+    if (!options.automatic)
+      showToast(
+        isAwaitingMicrophonePermission()
+          ? t('Разрешите доступ к микрофону: он включится сам')
+          : t('Микрофон ещё занят прошлой операцией: попробуйте через несколько секунд')
+      );
     return 'busy';
   }
   currentAction = true;
@@ -932,7 +1037,7 @@ export async function attachMicrophoneOutcome(
   const deadline = performance.now() + MIC_ACTION_TIMEOUT_MS;
   let capture: MicrophoneCapture | null = null;
   try {
-    const acquired = await acquireCandidate(isCurrent, deadline);
+    const acquired = options.prepared ?? (await acquireCandidate(isCurrent, deadline));
     if (acquired === 'timed_out') {
       if (!options.automatic && version === actionVersion) showToast(t(ATTACH_TIMED_OUT_MESSAGE));
       return 'timed_out';
@@ -940,7 +1045,7 @@ export async function attachMicrophoneOutcome(
     capture = acquired;
     if (!isCurrent()) return 'stale';
     if (!room) return 'stale';
-    if (!options.onDemand) state.muted = true;
+    if (!options.onDemand && !options.prepared) state.muted = true;
     const result = await mutateCandidate(room, null, capture, isCurrent, deadline);
     if (result.outcome !== 'applied' || !result.publication) {
       if (!options.automatic && version === actionVersion) {
@@ -952,6 +1057,8 @@ export async function attachMicrophoneOutcome(
     state.microphoneMissing = false;
     state.microphoneDeferred = false;
     state.localMicPublication = result.publication;
+    // The join's own capture keeps the choice made at the join, or since.
+    if (options.prepared) state.muted ||= state.microphoneMode === 'push-to-talk';
     setLocalMicrophoneCapture(capture);
     acceptCommittedPreferences();
     watchLocalMicrophone();

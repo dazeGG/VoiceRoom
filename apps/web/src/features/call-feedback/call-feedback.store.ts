@@ -116,6 +116,8 @@ function writeHistory(history: AskHistory): void {
 export const useCallFeedbackStore = defineStore('call-feedback', () => {
   /** The call the question is about now; null when nothing is asked. */
   const call = ref<CallFeedbackCall | null>(null);
+  /** The short thanks after an answer is on screen. */
+  const thanked = ref(false);
 
   let finished: { call: CallFeedbackCall; at: number } | null = null;
   const ring = createCallFeedbackContextRing();
@@ -248,6 +250,7 @@ export const useCallFeedbackStore = defineStore('call-feedback', () => {
 
   return {
     call,
+    thanked,
     hasContext,
     recordPoll,
     noteCallFinished,

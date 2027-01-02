@@ -7,6 +7,7 @@ import type { DirectMessage } from '../messaging/direct-messages.service.ts';
 import type { PushPayload, PushContext } from '../notifications/notification-dispatch.ts';
 import type { PushContext as TransportContext } from '../../lib/push-service.ts';
 import { shouldDeliverPush } from '../../lib/push-service.ts';
+import { pushSender } from '../notifications/push-sender.policy.ts';
 import type { RingRepository, RingAction } from './ring.repository.ts';
 
 export interface RingServiceDeps {
@@ -72,7 +73,9 @@ export function createRingService(deps: RingServiceDeps) {
         tag: `ring:${caller.id}:${roomId}`,
         dedupeKey: `ring:${result.ring.id}:1:${userId}`,
         url: `/r/${encodeURIComponent(roomId)}`,
-        expiresAt: result.ring.expiresAt
+        expiresAt: result.ring.expiresAt,
+        sender: pushSender(caller),
+        titleNamesSender: true
       },
       { expiresAt: result.ring.expiresAt, skipNative: true, peerUserId: caller.id, roomId }
     );

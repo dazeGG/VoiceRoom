@@ -1048,6 +1048,26 @@ test('a phone keeps its realtime socket when the calls service fails, so chats s
   expect(retainMobileRealtime).toHaveBeenCalledOnce();
 });
 
+test('on a phone on its side a call stays above the chat instead of covering it', async () => {
+  const call = snapshot({ phase: 'connected', attemptResult: 'accepted', firstConnectedAt: now });
+  await start({ 'POST /api/call-rings': { body: answer(call) } });
+  await calls.dial(ada.id);
+  const lobby = useLobbyStore(pinia);
+  selectPeer(lobby);
+  stubSplitterLayout();
+  render(DmView, {
+    props: { self, portrait: true, sideways: true },
+    global: { plugins: [pinia], provide: { [LOBBY_KEY]: lobby } }
+  });
+  await nextTick();
+
+  expect(stage()).toBeTruthy();
+  expect(composer()).toBeTruthy();
+  expect(splitter()).toBeTruthy();
+  expect(within(stage()).queryByRole('button', { name: 'Открыть личные сообщения' })).toBeNull();
+  expect(within(dm()).getByRole('button', { name: 'Назад' })).toBeTruthy();
+});
+
 test('a phone chat during a call keeps a bar that leads back to it', async () => {
   const call = snapshot({ phase: 'connected', attemptResult: 'accepted', firstConnectedAt: now });
   await start({ 'POST /api/call-rings': { body: answer(call) } });

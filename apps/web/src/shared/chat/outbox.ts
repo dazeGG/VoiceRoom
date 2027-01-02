@@ -2,6 +2,7 @@ import type { Attachment } from '@voiceroom/shared/contracts/messages';
 import type { RoomMessageContentV1 } from '@voiceroom/shared/room-message-content';
 import { t } from '@/shared/i18n';
 import { currentErrorMessage } from '@/shared/i18n/localized-text';
+import { markInstallEarned } from '@/shared/install-offer';
 import { shallowRef } from 'vue';
 import { newId } from '../new-id';
 import type { ReplyTarget } from './reply-store';
@@ -175,6 +176,7 @@ export class Outbox<Payload, Message extends { id: string }> {
           this.items = this.items.filter((entry) => entry.localId !== next.localId);
           // This copy is spoken for: it cannot hide another with the same words.
           for (const entry of this.items) entry.seen.add(message.id);
+          markInstallEarned();
           this.#options.onSent(message);
         } catch (error) {
           this.#set(next.localId, {

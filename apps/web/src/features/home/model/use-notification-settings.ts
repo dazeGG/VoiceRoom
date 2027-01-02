@@ -51,7 +51,8 @@ export function useNotificationSettings(
           });
         }
       } else if (permission === 'denied') toast(t('Разрешите уведомления в настройках браузера'));
-      else toast(t('Системные уведомления недоступны'));
+      // `default`: the request was dismissed, which is no failure.
+      else if (permission === 'unsupported') toast(t('Системные уведомления недоступны'));
     } catch {
       preferences.syncNotificationPermission();
       toast(t('Не удалось изменить push-уведомления'), { variant: 'error' });

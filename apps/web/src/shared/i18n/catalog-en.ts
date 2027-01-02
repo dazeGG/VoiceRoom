@@ -889,6 +889,9 @@ export const english = {
     'Open VoiceRoom from the Home Screen, sign in and turn notifications on',
   'Установите VoiceRoom на телефон': 'Install VoiceRoom on your phone',
   'Установить приложение': 'Install the app',
+  Установить: 'Install',
+  'В приложении нужно будет войти ещё раз.': 'You will need to sign in again in the app.',
+  'Приложение на телефоне': 'App on your phone',
   'Войти нужно будет один раз, уже в приложении.': 'You sign in only once, in the app.',
   'Узнавайте о новых сообщениях': 'Hear about new messages',
   'Чаты откроются на весь экран, и придут уведомления о сообщениях и звонках.':
@@ -1138,6 +1141,11 @@ export const english = {
   'VoiceRoom сможет показывать уведомления, пока приложение открыто.':
     'VoiceRoom will be able to show notifications while the application is open.',
   'Уведомления VoiceRoom включены': 'VoiceRoom notifications enabled',
+  'Ответьте на запрос браузера': 'Answer the browser’s request',
+  'Откройте настройки телефона, найдите VoiceRoom в приложениях и разрешите уведомления.':
+    'Open your phone settings, find VoiceRoom under apps and allow notifications.',
+  'Нажмите значок слева от адреса сайта, откройте «Разрешения» и разрешите уведомления.':
+    'Tap the icon to the left of the site address, open “Permissions” and allow notifications.',
   'Разрешите уведомления в настройках браузера': 'Allow notifications in your browser settings',
   'Не удалось изменить push-уведомления': 'Failed to change push notifications',
   'Не удалось сохранить настройки уведомлений': 'Failed to save notification settings',
@@ -1596,6 +1604,7 @@ export const english = {
     'Microphone did not respond in time: you are in a room without a microphone',
   'Микрофон ещё занят прошлой операцией: вы в комнате без микрофона':
     'The microphone is still occupied by the previous operation: you are in a room without a microphone',
+  'Разрешите доступ к микрофону: он включится сам': 'Allow microphone access: it will turn on by itself',
   '{p0}: вы в комнате без микрофона': '{p0}: you are in a room without a microphone',
   'LiveKit недоступен: голосовой сервер не отвечает, попробуйте подключиться позже':
     'LiveKit unavailable: voice server not responding, try connecting later',

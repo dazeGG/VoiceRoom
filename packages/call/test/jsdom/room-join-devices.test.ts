@@ -137,9 +137,11 @@ test.each([
   }
 );
 
-test('a slow permission prompt explains listen-only join and late permission is stopped', async () => {
+test('a granted microphone that stays silent explains the listen-only join and is stopped', async () => {
   vi.resetModules();
   vi.useFakeTimers();
+  const query = vi.fn(async () => Object.assign(new EventTarget(), { state: 'granted' }));
+  Object.defineProperty(navigator, 'permissions', { value: { query }, configurable: true });
   setActivePinia(createPinia());
   await installWebCallPortsForTest();
   vi.stubGlobal('WebSocket', FakeWebSocket);
@@ -163,6 +165,7 @@ test('a slow permission prompt explains listen-only join and late permission is 
   await vi.advanceTimersByTimeAsync(0);
   expect(raw.readyState).toBe('ended');
   room.leaveRoom();
+  Reflect.deleteProperty(navigator, 'permissions');
   vi.useRealTimers();
 });
 

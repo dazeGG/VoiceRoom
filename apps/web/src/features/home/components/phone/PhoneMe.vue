@@ -129,8 +129,10 @@ function openAdmin(): void {
       :title="t('Защитите аккаунт')"
       :text="t('Создайте коды восстановления: без них забытый пароль не вернуть.')"
     >
-      <Button variant="primary" size="lg" @click="emit('openRecoveryCodes')">{{ t('Создать коды') }}</Button>
-      <Button variant="ghost" size="lg" @click="emit('snoozeRecoveryCodes')">{{ t('Позже') }}</Button>
+      <template #actions>
+        <Button variant="primary" size="lg" @click="emit('openRecoveryCodes')">{{ t('Создать коды') }}</Button>
+        <Button variant="ghost" size="lg" @click="emit('snoozeRecoveryCodes')">{{ t('Позже') }}</Button>
+      </template>
     </Callout>
 
     <SettingsGroup variant="card">

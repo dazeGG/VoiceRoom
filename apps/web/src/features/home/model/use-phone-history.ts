@@ -12,8 +12,8 @@ import { shallowPush, shallowReplace } from '@/shared/utils/shallow-routing';
 
 export interface PhoneHistoryOptions {
   /**
-   * `dm:<peer>`, `room:<id>`, any other name, or null on a list. Undefined while the page is not a
-   * portrait phone: turning it to landscape neither opens nor closes a screen.
+   * `dm:<peer>`, `room:<id>`, any other name, or null on a list. Undefined while the page does not
+   * have the phone layout: a window that changes its width neither opens nor closes a screen.
    */
   screen: () => string | null | undefined;
   /** Returns to the list, after the back button took the screen's entry. */
@@ -110,7 +110,7 @@ export function followPhoneHistory(options: PhoneHistoryOptions, router: Router)
 }
 
 /** Account screens have an address at each level, so Forward and a reload can restore them. */
-export function usePhoneScreenHistory(router: Router, portrait: () => boolean, onScreen: () => void) {
+export function usePhoneScreenHistory(router: Router, phoneLayout: () => boolean, onScreen: () => void) {
   const { currentRoute } = router;
   const screens = shallowRef<PhoneScreenName[]>([]);
   const guard = useLeaveGuard();
@@ -140,7 +140,7 @@ export function usePhoneScreenHistory(router: Router, portrait: () => boolean, o
       return;
     }
     const next = readPhoneScreens(to.query.phone);
-    if (portrait() || screens.value.length) show(next);
+    if (phoneLayout() || screens.value.length) show(next);
     if (!next.length && pastStack) {
       const go = pastStack;
       pastStack = undefined;
@@ -164,7 +164,7 @@ export function usePhoneScreenHistory(router: Router, portrait: () => boolean, o
   }
 
   const stopPortrait = watch(
-    portrait,
+    phoneLayout,
     (active) => {
       if (!active) return;
       const stack = readPhoneScreens(currentRoute.value.query.phone);

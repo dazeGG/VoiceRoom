@@ -5,6 +5,7 @@
 // itself. A click beside it closes it as the cross does; an answer leaves a
 // short thanks.
 import { t } from '@/shared/i18n';
+import { storeToRefs } from 'pinia';
 import { computed, ref, watch } from 'vue';
 import { Dialog } from '@voiceroom/ui-kit/components';
 import CallFeedbackCard from './CallFeedbackCard.vue';
@@ -16,7 +17,7 @@ const THANKS_MS = 2500;
 
 const feedback = useCallFeedbackStore();
 
-const thanked = ref(false);
+const { thanked } = storeToRefs(feedback);
 const card = ref<InstanceType<typeof CallFeedbackCard> | null>(null);
 
 const call = computed(() => feedback.call);

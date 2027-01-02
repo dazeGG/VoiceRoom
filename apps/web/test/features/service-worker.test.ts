@@ -11,6 +11,7 @@ import {
   NOTIFICATION_PROBE_REPLY
 } from '@voiceroom/shared/notification-target';
 import { buildProviderPayload, callPushTag, type CallPushPayload } from '@voiceroom/shared/notifications';
+import { AVATAR_COLOR_KEYS } from '@voiceroom/shared/validation';
 import { freshImport } from '../helpers/fresh-module.ts';
 import { defined } from '../helpers/assert.ts';
 
@@ -468,4 +469,125 @@ test('a cold start on the app host opens at /, including a window already on tha
   await fire('notificationclick', { notification: { close: vi.fn(), data: { url: '/?dm=ada' } } });
   expect(receivedOpen(home)).toBe(true);
   expect(openWindow).not.toHaveBeenCalled();
+});
+
+const AVATAR = '/api/avatars/av_11111111-1111-4111-8111-111111111111_0a1b2c3d.webp';
+const APP_ICON = '/voiceroom-icon-192.png';
+const LETTER_ICON = `data:image/png;base64,${btoa('png')}`;
+
+// jsdom has no OffscreenCanvas. This one records what is drawn; `reads` says
+// which fill colours it understands, as a canvas ignores one it cannot parse.
+function stubCanvas({
+  reads = () => true,
+  exported = async () => ({ arrayBuffer: async () => new TextEncoder().encode('png').buffer })
+}: {
+  reads?: (color: string) => boolean;
+  exported?: () => Promise<{ arrayBuffer(): Promise<ArrayBufferLike> }>;
+} = {}) {
+  const drawn: { letters: string[]; fills: string[] } = { letters: [], fills: [] };
+  let style = '#000000';
+  const context = {
+    get fillStyle() {
+      return style;
+    },
+    set fillStyle(color: string) {
+      if (reads(color)) style = color;
+    },
+    beginPath() {},
+    arc() {},
+    fill() {
+      drawn.fills.push(style);
+    },
+    fillText(text: string) {
+      drawn.letters.push(text);
+      drawn.fills.push(style);
+    }
+  };
+  vi.stubGlobal(
+    'OffscreenCanvas',
+    class {
+      getContext = () => context;
+      convertToBlob = exported;
+    }
+  );
+  return drawn;
+}
+
+const shownIcon = () => showNotification.mock.lastCall?.[1].icon;
+const from = (sender: unknown) => push({ title: 'Ада', body: 'привет', sender });
+
+test('a push about a person with a photo shows it, for messages and calls', async () => {
+  const drawn = stubCanvas();
+  const sender = { name: 'Ада', colorKey: 'teal', avatarUrl: AVATAR };
+  await from(sender);
+  expect(shownIcon()).toBe(AVATAR);
+  await push({ ...callPush('call.incoming', 1, 1), sender });
+  expect(shownIcon()).toBe(AVATAR);
+  expect(drawn.letters).toEqual([]);
+});
+
+test('without a photo the icon is a circle with their initial, emoji and empty names included', async () => {
+  const drawn = stubCanvas();
+  for (const name of ['ада', '💤 сон', '👩‍🚀', '𝒜da', '']) {
+    await from({ name, colorKey: 'teal', avatarUrl: null });
+    expect(shownIcon()).toBe(LETTER_ICON);
+  }
+  expect(drawn.letters).toEqual(['А', 'С', '👩‍🚀', '𝒜', '?']);
+});
+
+test('the letter stays readable on every avatar colour', async () => {
+  // Relative luminance of an `oklch(L% C H)` colour, as WCAG measures it.
+  function luminance(color: string): number {
+    const [lightness = 0, chroma = 0, hue = 0] = (color.match(/[\d.]+/g) ?? []).map(Number);
+    const a = chroma * Math.cos((hue * Math.PI) / 180);
+    const b = chroma * Math.sin((hue * Math.PI) / 180);
+    const l = (lightness / 100 + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+    const m = (lightness / 100 - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+    const s = (lightness / 100 - 0.0894841775 * a - 1.291485548 * b) ** 3;
+    const [red = 0, green = 0, blue = 0] = [
+      4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+      -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+      -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s
+    ].map((channel) => Math.min(1, Math.max(0, channel)));
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  }
+  for (const colorKey of AVATAR_COLOR_KEYS) {
+    const drawn = stubCanvas();
+    await from({ name: 'Ада', colorKey, avatarUrl: null });
+    const [background = '', foreground = ''] = drawn.fills;
+    expect((luminance(background) + 0.05) / (luminance(foreground) + 0.05), colorKey).toBeGreaterThan(4.5);
+  }
+});
+
+test('when the circle cannot be drawn the notification still shows, with the app icon', async () => {
+  const sender = { name: 'Ада', colorKey: 'teal', avatarUrl: null };
+  // No OffscreenCanvas at all.
+  await from(sender);
+  expect(shownIcon()).toBe(APP_ICON);
+  // A canvas that cannot read the palette would draw a black letter on black.
+  stubCanvas({ reads: (color) => color.startsWith('#') });
+  await from(sender);
+  expect(shownIcon()).toBe(APP_ICON);
+  stubCanvas({ exported: () => Promise.reject(new Error('export failed')) });
+  await from(sender);
+  expect(shownIcon()).toBe(APP_ICON);
+  expect(showNotification).toHaveBeenCalledTimes(3);
+});
+
+test('a canvas that never answers does not hold the notification back', async () => {
+  stubCanvas({ exported: () => new Promise(() => {}) });
+  const started = Date.now();
+  await from({ name: 'Ада', colorKey: 'teal', avatarUrl: null });
+  expect(Date.now() - started).toBeLessThan(1500);
+  expect(shownIcon()).toBe(APP_ICON);
+});
+
+test('a push without a sender, or with a hostile one, never loads a foreign icon', async () => {
+  stubCanvas();
+  await push({ title: 'Ада', body: 'привет' });
+  expect(shownIcon()).toBe(APP_ICON);
+  await from('https://evil.example/a.png');
+  expect(shownIcon()).toBe(APP_ICON);
+  await from({ name: 'Ада', colorKey: 'teal', avatarUrl: 'https://evil.example/a.png' });
+  expect(shownIcon()).toBe(LETTER_ICON);
 });

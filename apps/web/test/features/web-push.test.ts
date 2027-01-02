@@ -85,6 +85,39 @@ test('a refused browser permission leaves push off', async () => {
   expect(push.active).toBe(false);
 });
 
+test('a dismissed permission request is no error and can be asked again', async () => {
+  let permission: NotificationPermission = 'default';
+  const answers: Array<(answer: NotificationPermission) => void> = [];
+  vi.stubGlobal('Notification', {
+    get permission() {
+      return permission;
+    },
+    requestPermission: vi.fn(() => new Promise<NotificationPermission>((resolve) => answers.push(resolve)))
+  });
+  const { pushManager } = fakePushManager(false);
+  stubFetch({
+    '/api/push/config': { body: { enabled: true, vapidPublicKey: 'BAAA' } },
+    'POST /api/push/subscriptions': { body: { ok: true } }
+  });
+  const push = await load();
+
+  const first = push.setPushNotificationsEnabled(true);
+  expect(push.asking).toBe(true);
+  answers[0]?.('default');
+  await expect(first).resolves.toBe(false);
+  expect(push.asking).toBe(false);
+  expect(push.busy).toBe(false);
+  expect(push.active).toBe(false);
+  expect(pushManager.subscribe).not.toHaveBeenCalled();
+
+  const second = push.setPushNotificationsEnabled(true);
+  permission = 'granted';
+  answers[1]?.('granted');
+  await expect(second).resolves.toBe(true);
+  expect(push.asking).toBe(false);
+  expect(push.active).toBe(true);
+});
+
 test('turning push off removes the subscription on the server and in the browser', async () => {
   const { subscription } = fakePushManager(true);
   const { calls } = stubFetch({
@@ -212,6 +245,89 @@ for (const failure of ['config', 'registration', 'subscription'] as const) {
     push.$dispose();
   });
 }
+
+function returnToApp(): void {
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  document.dispatchEvent(new Event('visibilitychange'));
+}
+
+/** A subscribed account with a clock the test moves. */
+async function subscribed() {
+  const browser = fakePushManager(true);
+  const clock = { now: 1_000_000 };
+  vi.spyOn(Date, 'now').mockImplementation(() => clock.now);
+  const { calls } = stubFetch({
+    '/api/push/config': { body: { enabled: true, vapidPublicKey: 'BAAA' } },
+    'POST /api/push/subscriptions': { body: { ok: true } },
+    'DELETE /api/push/subscriptions': { body: { ok: true } }
+  });
+  const push = await load();
+  await push.syncPushNotificationState('alice');
+  const saves = (): number => calls.filter((call) => call.method === 'POST').length;
+  return { ...browser, clock, calls, push, saves };
+}
+
+const MINUTE = 60_000;
+/** Lets a registration that was started, if any, run to its end. */
+const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20));
+
+test('coming back to the app registers the subscription again, at most once in five minutes', async () => {
+  const { clock, push, saves, pushManager } = await subscribed();
+  expect(saves()).toBe(1);
+
+  clock.now += MINUTE;
+  returnToApp();
+  clock.now += 5 * MINUTE;
+  returnToApp();
+  window.dispatchEvent(new Event('focus'));
+  await vi.waitFor(() => expect(saves()).toBe(2));
+  clock.now += MINUTE;
+  returnToApp();
+  await settle();
+  expect(saves()).toBe(2);
+  expect(pushManager.subscribe).not.toHaveBeenCalled();
+  push.$dispose();
+});
+
+test('coming back never registers again for someone who turned notifications off', async () => {
+  const { clock, calls, push, pushManager } = await subscribed();
+  await push.setPushNotificationsEnabled(false);
+  const before = calls.length;
+
+  clock.now += 60 * MINUTE;
+  returnToApp();
+  await settle();
+  expect(calls).toHaveLength(before);
+  expect(pushManager.subscribe).not.toHaveBeenCalled();
+  expect(push.active).toBe(false);
+  push.$dispose();
+});
+
+test('turning push off outlasts a registration still in flight', async () => {
+  const { clock, push, subscription, pushManager } = await subscribed();
+  // The registration has saved and read the subscription, but not yet heard the answer.
+  const read = deferred<typeof subscription>();
+  pushManager.getSubscription.mockClear();
+  pushManager.getSubscription.mockResolvedValueOnce(subscription).mockReturnValueOnce(read.promise);
+  clock.now += 10 * MINUTE;
+  returnToApp();
+  await vi.waitFor(() => expect(pushManager.getSubscription).toHaveBeenCalledTimes(2));
+
+  await push.setPushNotificationsEnabled(false);
+  read.resolve(subscription);
+  await settle();
+  expect(push.active).toBe(false);
+  push.$dispose();
+});
+
+test('a permission taken away outside the app turns the switch off on return', async () => {
+  const { push, pushManager } = await subscribed();
+  pushManager.getSubscription.mockResolvedValue(null);
+  stubNotification('denied');
+  returnToApp();
+  await vi.waitFor(() => expect(push.active).toBe(false));
+  push.$dispose();
+});
 
 function deferred<T>() {
   let resolve: (value: T) => void = () => {};

@@ -80,6 +80,39 @@ watch(
   { immediate: true }
 );
 
+// The boxes that lay the tiles out. A tap that lands on one of them, not on
+// anything inside it, hit empty space.
+const EMPTY_SPACE = [
+  'mobile-call',
+  'mobile-call__content',
+  'mobile-call__row',
+  'mobile-call-grid',
+  'mobile-call-grid__pages',
+  'mobile-call-grid__page',
+  'mobile-call-focus',
+  'mobile-call-focus__strip',
+  'mobile-call-focus__strip-divider',
+  'mobile-call-focus__strip-scroller'
+];
+let pressed: EventTarget | null = null;
+
+// Any touch on the call restarts the countdown that hides the controls.
+function handlePress(event: PointerEvent): void {
+  pressed = event.target;
+  restartChromeTimer();
+}
+
+// The same as a tap on a tile. A press that began elsewhere was a drag; one on
+// the picture-in-picture never gets here.
+function tapSpace({ target }: MouseEvent): void {
+  const began = pressed;
+  pressed = null;
+  if (target !== began || !(target instanceof Element)) return;
+  if (!EMPTY_SPACE.some((name) => target.classList.contains(name))) return;
+  if (scene.value.kind === 'duo') mobileCall.tapStage({ pipExpanded: scene.value.pipExpanded });
+  else mobileCall.toggleChrome();
+}
+
 onMounted(() => {
   mobileCall.setMobileCallEnabled(getDesktopBoundaryPolicy().platformClass === 'mobile');
 });
@@ -91,7 +124,6 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <!-- Any touch on the call restarts the countdown that hides the controls. -->
   <div
     v-if="active"
     :class="[
@@ -103,7 +135,8 @@ onUnmounted(() => {
       }
     ]"
     :style="{ '--mc-row': `${rowHeight}px` }"
-    @pointerdown="restartChromeTimer"
+    @pointerdown="handlePress"
+    @click="tapSpace"
   >
     <template v-if="scene.kind === 'duo'">
       <div class="mobile-call__bleed">

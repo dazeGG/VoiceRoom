@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The lists of a portrait phone: the current tab over the bottom bar, or the search screen.
+// The lists of a phone: the current tab over the bottom bar, or the search screen.
 import { AlertDialog, Avatar, BottomNav, BottomNavItem } from '@voiceroom/ui-kit/components';
 import { AudioLines, MessageCircle, User, Users } from '@lucide/vue';
 import { computed } from 'vue';

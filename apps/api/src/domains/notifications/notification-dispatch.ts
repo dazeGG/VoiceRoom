@@ -8,6 +8,7 @@ import type { PushPayload as WebPushPayload } from '@voiceroom/shared/notificati
 import { LOG_EVENTS } from '../../lib/log-events.ts';
 import { resolvePushTtl, shouldDeliverPush } from '../../lib/push-service.ts';
 import { notificationActor, type SocialUser } from '../social/social-views.ts';
+import { pushSender } from './push-sender.policy.ts';
 import { DirectMessageInvite } from '@voiceroom/shared/contracts/messages';
 import { Value } from 'typebox/value';
 
@@ -22,6 +23,8 @@ export type PushPayload = WebPushPayload & {
   title: string;
   /** Replaces the body for accounts that chose private notification text. */
   privateBody?: string;
+  /** The title still names the sender under private text, so their icon stays too. */
+  titleNamesSender?: boolean;
 };
 
 export interface PushContext {
@@ -80,7 +83,9 @@ export function createNotificationDispatch(deps: NotificationDispatchDeps) {
     if (!context.ignorePreferences && !shouldDeliverPush(preferences, context)) return null;
     const hideText = Boolean(preferences.privateNotifications && payload.privateBody);
     const body = hideText ? payload.privateBody : payload.body;
-    const { privateBody: _privateBody, ...publicPayload } = payload;
+    const { privateBody: _privateBody, titleNamesSender, sender, ...publicPayload } = payload;
+    // An avatar names its owner, so private text keeps it only beside their name.
+    const shownSender = preferences.privateNotifications && !titleNamesSender ? undefined : sender;
     const ttl = resolvePushTtl(context);
     if (ttl === null) return null;
     const visibleContext =
@@ -90,7 +95,12 @@ export function createNotificationDispatch(deps: NotificationDispatchDeps) {
       try {
         await push.sendToUser(
           userId,
-          { ...publicPayload, body, ...(payload.copy ? { notificationPrivate: hideText } : {}) },
+          {
+            ...publicPayload,
+            body,
+            ...(payload.copy ? { notificationPrivate: hideText } : {}),
+            ...(shownSender ? { sender: shownSender } : {})
+          },
           deliveryContext
         );
       } catch (error) {
@@ -179,7 +189,9 @@ export function createNotificationDispatch(deps: NotificationDispatchDeps) {
           },
           tag: `dm:${sender.id}`,
           dedupeKey,
-          url: `/?dm=${encodeURIComponent(sender.id)}`
+          url: `/?dm=${encodeURIComponent(sender.id)}`,
+          sender: pushSender(sender),
+          titleNamesSender: true
         },
         // A room invitation comes with a ring, whose push already reaches the app.
         message.invite != null

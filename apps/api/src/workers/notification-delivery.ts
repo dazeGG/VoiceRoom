@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { isArray, isRecord } from '@voiceroom/shared/guards';
+import { isArray, isRecord, textOf } from '@voiceroom/shared/guards';
 import { readNotificationDeliveryWorkerConfig } from '../app/config.ts';
 import { epochMillis } from '../platform/epoch-millis.ts';
 import { createPushSubscriptionRepository } from '../domains/notifications/push-subscription.repository.ts';
@@ -8,6 +8,7 @@ import { createNotificationPushProvider } from '../domains/notifications/push-pr
 import { createDeviceTokenRepository } from '../domains/notifications/device-token.repository.ts';
 import { createNativePushService } from '../domains/notifications/native-push.service.ts';
 import { createPushFanout, failedPushProviders } from '../domains/notifications/push-fanout.ts';
+import { pushSender } from '../domains/notifications/push-sender.policy.ts';
 import { createPushService } from '../lib/push-service.ts';
 import { createRuStorePushClient } from '../lib/rustore-push.ts';
 import { boundedBackoff, createLeaseRuntime, delay } from '../platform/lease-runtime.ts';
@@ -114,12 +115,22 @@ function createNotificationDeliveryWorker({
             continue;
           }
           const payload = isRecord(job.payload) ? job.payload : {};
+          const sender = current.private_notifications
+            ? undefined
+            : pushSender({
+                id: textOf(current.actor_user_id),
+                login: textOf(current.actor_login),
+                displayName: textOf(current.actor_display_name),
+                avatarKey: textOf(current.actor_avatar_key),
+                avatarColorKey: textOf(current.actor_avatar_color_key)
+              });
           const result = await push.deliver({
             ...job,
             payload: {
               ...payload,
               ...(payload.copy ? { notificationPrivate: Boolean(current.private_notifications) } : {}),
-              body: current.private_notifications ? 'Откройте VoiceRoom, чтобы посмотреть уведомление.' : payload.body
+              body: current.private_notifications ? 'Откройте VoiceRoom, чтобы посмотреть уведомление.' : payload.body,
+              ...(sender ? { sender } : {})
             }
           });
           guard.assertOwned();

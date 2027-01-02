@@ -3,7 +3,7 @@
 
 import PhoneNotificationSettings from '@/features/home/components/phone/settings/PhoneNotificationSettings.vue';
 import { notificationPreferences } from '../fixtures/users';
-import { screen } from '@testing-library/vue';
+import { fireEvent, screen } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import type { Pinia } from 'pinia';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -197,3 +197,70 @@ test('denying the phone permission replaces the delivery toggle with help', asyn
   expect(await screen.findByText('Уведомления запрещены браузером')).toBeTruthy();
   expect(screen.queryByRole('switch', { name: 'Уведомления на этом телефоне' })).toBeNull();
 });
+
+test('a dismissed request leaves the switch off without an error, and says to answer it while open', async () => {
+  stubFetch({ 'GET /api/push/config': { body: { enabled: true, vapidPublicKey: 'BAAA' } } });
+  stubPushBrowser();
+  let answer: (permission: NotificationPermission) => void = () => {};
+  vi.stubGlobal(
+    'Notification',
+    class {
+      static permission: NotificationPermission = 'default';
+      static requestPermission = () => new Promise<NotificationPermission>((resolve) => (answer = resolve));
+    }
+  );
+  const onToast = await renderTab((pinia) => usePushNotificationsStore(pinia).syncPushNotificationState('user'));
+
+  const toggle = await screen.findByRole('switch', { name: 'Push этого браузера' });
+  await userEvent.click(toggle);
+  expect(await screen.findByText('Ответьте на запрос браузера')).toBeTruthy();
+  answer('default');
+  await vi.waitFor(() => expect(screen.queryByText('Ответьте на запрос браузера')).toBeNull());
+  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  expect(toggle).toHaveProperty('disabled', false);
+  expect(onToast).not.toHaveBeenCalled();
+});
+
+const ANDROID = 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/146.0 Mobile Safari/537.36';
+
+for (const [installed, where] of [
+  [false, /значок слева от адреса сайта/],
+  [true, /настройки телефона/]
+] as const) {
+  test(`a refused permission on Android says where to allow it ${installed ? 'for the installed app' : 'in a tab'}`, async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(ANDROID);
+    stubMatchMedia(installed ? ['(display-mode: standalone)'] : []);
+    vi.stubGlobal(
+      'Notification',
+      class {
+        static permission = 'denied';
+      }
+    );
+    await renderWithApp(PhoneNotificationSettings, { props: { users: [], rooms: [] } });
+    expect(await screen.findByText(where)).toBeTruthy();
+  });
+}
+
+for (const source of ['focus', 'permission status'] as const) {
+  test(`a permission given outside the page is noticed without a reload: ${source}`, async () => {
+    let permission: NotificationPermission = 'denied';
+    vi.stubGlobal(
+      'Notification',
+      class {
+        static get permission() {
+          return permission;
+        }
+      }
+    );
+    const status = new EventTarget();
+    Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: async () => status } });
+    await renderWithApp(PhoneNotificationSettings, { props: { users: [], rooms: [] } });
+    expect(await screen.findByText('Уведомления запрещены браузером')).toBeTruthy();
+
+    permission = 'granted';
+    if (source === 'focus') await fireEvent(window, new Event('focus'));
+    else status.dispatchEvent(new Event('change'));
+    await vi.waitFor(() => expect(screen.queryByText('Уведомления запрещены браузером')).toBeNull());
+    Reflect.deleteProperty(navigator, 'permissions');
+  });
+}

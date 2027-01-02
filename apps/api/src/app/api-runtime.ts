@@ -480,10 +480,7 @@ export function createApiRuntime({
         pool: services.getPool,
         clock: realtimeNow,
         preferences: (userId) => services.getNotificationPreferences().getPreferences(userId),
-        displayName: async (userId) => {
-          const user = await services.getUserStore().getUserById(userId);
-          return user?.displayName || user?.login || '';
-        },
+        findUser: (userId) => services.getUserStore().getUserById(userId),
         webPush: (userId, payload, context) => services.getPushService().sendToUser(userId, payload, context),
         nativePush: (userId, payload, context) => services.getNativePushService().sendToUser(userId, payload, context)
       }),

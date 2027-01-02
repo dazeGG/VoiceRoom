@@ -24,7 +24,12 @@ import { CALL_FEEDBACK_MAX_DURATION_S } from '@voiceroom/shared/contracts/feedba
 import { getDisplayName, updateNameStatuses } from '../ui/names';
 import { resetConnectionStatus, setServerConnectionStatus, setVoiceConnectionStatus } from '../ui/status';
 import { watch } from 'vue';
-import { applyServerMicrophoneMute, resetPushToTalkState, syncDeferredBrowserMicrophone } from '../ui/controls';
+import {
+  applyServerMicrophoneMute,
+  resetPushToTalkState,
+  syncDeferredBrowserMicrophone,
+  syncMicrophoneControls
+} from '../ui/controls';
 import { stopLocalScreenStream } from '../services/screen-share-service';
 import { stopLocalCamera } from '../services/camera-service';
 import { closeScreenView, refreshScreenStage } from '../ui/screen-view';
@@ -60,6 +65,8 @@ import {
   closeOutputPopover,
   refreshDevices,
   acquireMicrophoneForJoin,
+  attachMicrophoneOutcome,
+  isAwaitingMicrophonePermission,
   disposePreparedMicrophoneForJoin,
   canAdmitAutomaticMicrophoneAction,
   invalidateMicrophoneActions,
@@ -360,7 +367,7 @@ async function performJoinRoom(
     markJoinStage('microphoneMs');
     if (!deferredMicrophone && !microphoneCapture && !state.microphoneDeferred) {
       state.microphoneMissing = true;
-      onMissingMicrophone?.();
+      if (!isAwaitingMicrophonePermission()) onMissingMicrophone?.();
     }
     await refreshDevices().catch((error: unknown) => log.warn('device list failed', errorContext(error)));
     if (!isCurrent()) return;
@@ -547,7 +554,7 @@ async function performJoinRoom(
       try {
         if (!isCurrent()) return false;
         state.microphoneMissing = !capture && !state.microphoneDeferred;
-        if (state.microphoneMissing) onMissingMicrophone?.();
+        if (state.microphoneMissing && !isAwaitingMicrophonePermission()) onMissingMicrophone?.();
         const ok = await connectLiveKitRoom(name, isCurrent, capture);
         if (ok && isCurrent() && capture && state.localStream === capture.stream) {
           watchLocalMicrophone();
@@ -721,6 +728,17 @@ async function openJoinMicrophone(
       !state.outputMuted &&
       !state.self?.serverMuted);
   const permitted = () => isCurrent() && wantsCapture();
+  // Set once the join stops waiting for an answer it knows about: the caller
+  // then stays quiet about the missing microphone, and this reports the end.
+  let held = false;
+  const explain = (message: string) => {
+    if (!onMissingMicrophone) showToast(message, { duration: 8000 });
+    else if (held) onMissingMicrophone();
+  };
+  const explainRefusal = (error: unknown) => {
+    log.warn('joining without a microphone', errorContext(error));
+    explain(t('{p0}: вы в комнате без микрофона', { p0: describeMicrophoneError(error) }));
+  };
   try {
     if (!permitted()) return null;
     const cutoff = pendingNativeCaptureCutoff();
@@ -728,13 +746,23 @@ async function openJoinMicrophone(
     if (!permitted()) return null;
     const capture = await acquireMicrophoneForJoin(
       permitted,
-      () => {
-        if (!onMissingMicrophone)
-          showToast(t('Микрофон не ответил вовремя: вы в комнате без микрофона'), { duration: 8000 });
-      },
+      () => explain(t('Микрофон не ответил вовремя: вы в комнате без микрофона')),
       () => {
         if (!onMissingMicrophone)
           showToast(t('Микрофон ещё занят прошлой операцией: вы в комнате без микрофона'), { duration: 8000 });
+      },
+      {
+        isCurrent: () => isCurrent() && !state.outputMuted && !state.self?.serverMuted,
+        waiting: (unanswered) => {
+          held = true;
+          if (unanswered) showToast(t('Разрешите доступ к микрофону: он включится сам'), { duration: 8000 });
+        },
+        granted: (late) => {
+          void attachLateJoinMicrophone(late, isCurrent).catch((error: unknown) =>
+            log.warn('late microphone attach failed', errorContext(error))
+          );
+        },
+        failed: explainRefusal
       }
     );
     if (permitted()) return capture;
@@ -742,14 +770,38 @@ async function openJoinMicrophone(
     return null;
   } catch (error) {
     if (!permitted()) return null;
-    log.warn('joining without a microphone', errorContext(error));
-    if (isCurrent() && !onMissingMicrophone)
-      showToast(t('{p0}: вы в комнате без микрофона', { p0: describeMicrophoneError(error) }), {
-        duration: 8000
-      });
+    explainRefusal(error);
     return null;
   } finally {
-    if (isCurrent()) state.microphoneDeferred = !wantsCapture();
+    if (isCurrent()) state.microphoneDeferred = !isAwaitingMicrophonePermission() && !wantsCapture();
+  }
+}
+
+/** Publishing needs the call: a joined one with its media room, or none coming. */
+function whenCallSettles(): Promise<void> {
+  const settled = () => (state.joined ? Boolean(state.livekitRoom) : !state.connecting);
+  if (settled()) return Promise.resolve();
+  return new Promise((resolve) => {
+    const stop = watch(
+      settled,
+      (done) => {
+        if (!done) return;
+        stop();
+        resolve();
+      },
+      { flush: 'sync' }
+    );
+  });
+}
+
+/** The permission came after the join: attach that capture to this same call. */
+async function attachLateJoinMicrophone(capture: MicrophoneCapture, isCurrent: () => boolean): Promise<void> {
+  try {
+    await whenCallSettles();
+    if (!isCurrent()) return;
+    if ((await attachMicrophoneOutcome({ prepared: capture })) === 'applied') syncMicrophoneControls();
+  } finally {
+    disposePreparedMicrophoneForJoin(capture);
   }
 }
 

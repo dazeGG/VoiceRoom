@@ -9,10 +9,10 @@ import type { AuthMode } from '@/features/auth/auth-mode';
 import { useSessionStore } from '@/features/auth/session.store';
 import { pushNeedsHomeScreen } from '@/platform/ios-home-screen';
 import { pushInAppRoom } from '@/platform/open-in-app';
+import InstallDialog from '@/shared/components/InstallDialog.vue';
+import { declineInstall, installDeclined } from '@/shared/install-offer';
 import { Button, MascotIcon, OverlayPresence } from '@voiceroom/ui-kit/components';
 import { iconMd, iconSm } from '@voiceroom/ui-kit/icon-defaults';
-import { pushPromptSnoozed, snoozePushPrompt } from '../model/push-prompt';
-import PushPromptDialog from './PushPromptDialog.vue';
 
 const props = withDefaults(defineProps<{ startRoom?: boolean }>(), { startRoom: false });
 const emit = defineEmits<{ toast: [message: string] }>();
@@ -28,14 +28,17 @@ const installable = pushNeedsHomeScreen();
 const installPrompt = ref<'browse' | 'sign-in' | null>(null);
 
 function requestSignIn(): void {
-  if (installable && !pushPromptSnoozed()) installPrompt.value = 'sign-in';
+  if (installable && !installDeclined()) installPrompt.value = 'sign-in';
   else signIn();
 }
 
-function declineInstall(): void {
-  if (installPrompt.value !== 'sign-in') return;
-  snoozePushPrompt();
-  signIn();
+function continueInBrowser(): void {
+  if (installPrompt.value === 'sign-in') signIn();
+}
+
+function closeInstall(): void {
+  declineInstall();
+  installPrompt.value = null;
 }
 
 function signIn(): void {
@@ -112,13 +115,7 @@ onMounted(() => {
       </p>
     </section>
     <OverlayPresence :show="Boolean(installPrompt)">
-      <PushPromptDialog
-        v-if="installPrompt"
-        kind="install"
-        before-sign-in
-        @decline="declineInstall"
-        @close="installPrompt = null"
-      />
+      <InstallDialog v-if="installPrompt" before-sign-in @decline="continueInBrowser" @close="closeInstall" />
     </OverlayPresence>
     <OverlayPresence :show="Boolean(authMode && !session.user)">
       <AuthDialog v-if="authMode && !session.user" :key="authMode" v-model:mode="authMode" @close="authMode = null" />

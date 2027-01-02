@@ -303,7 +303,8 @@ function createNotificationOutboxRepository({ pool }: { pool: QueryClient }) {
   }
 
   // The event with the recipient's current state, so a notification read,
-  // retracted or silenced since it was queued is not pushed.
+  // retracted or silenced since it was queued is not pushed, and with the
+  // actor's current name and avatar for the notification's icon.
   async function loadCurrent(
     event: { eventId: string },
     { client }: { client?: Client } = {}
@@ -312,6 +313,7 @@ function createNotificationOutboxRepository({ pool }: { pool: QueryClient }) {
       .selectFrom('notification_outbox as o')
       .innerJoin('user_notifications as n', 'n.id', 'o.notification_id')
       .innerJoin('users as u', 'u.id', 'n.recipient_user_id')
+      .leftJoin('users as a', 'a.id', 'n.actor_user_id')
       .leftJoin('notification_preferences as np', 'np.user_id', 'n.recipient_user_id')
       .leftJoin('notification_room_mutes as nrm', (join) =>
         join.onRef('nrm.user_id', '=', 'n.recipient_user_id').onRef('nrm.room_id', '=', 'n.room_id')
@@ -323,6 +325,11 @@ function createNotificationOutboxRepository({ pool }: { pool: QueryClient }) {
         'n.reasons',
         'np.private_notifications',
         'u.dnd',
+        'n.actor_user_id',
+        'a.login as actor_login',
+        'a.display_name as actor_display_name',
+        'a.avatar_key as actor_avatar_key',
+        'a.avatar_color_key as actor_avatar_color_key',
         sql<string>`coalesce(nrm.level, 'mentions')`.as('level')
       ])
       .where('o.event_id', '=', event.eventId)

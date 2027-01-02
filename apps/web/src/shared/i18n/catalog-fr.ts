@@ -909,6 +909,9 @@ export const french: Record<MessageKey, string> = {
     'Ouvrez VoiceRoom depuis l’écran d’accueil, connectez-vous et activez les notifications',
   'Установите VoiceRoom на телефон': 'Installez VoiceRoom sur votre téléphone',
   'Установить приложение': 'Installer l’application',
+  Установить: 'Installer',
+  'В приложении нужно будет войти ещё раз.': 'Vous devrez vous reconnecter dans l’application.',
+  'Приложение на телефоне': 'Application sur le téléphone',
   'Войти нужно будет один раз, уже в приложении.': 'Vous ne vous connectez qu’une fois, dans l’application.',
   'Узнавайте о новых сообщениях': 'Soyez informé des nouveaux messages',
   'Чаты откроются на весь экран, и придут уведомления о сообщениях и звонках.':
@@ -1162,6 +1165,11 @@ export const french: Record<MessageKey, string> = {
   'VoiceRoom сможет показывать уведомления, пока приложение открыто.':
     "VoiceRoom pourra afficher des notifications lorsque l'application est ouverte.",
   'Уведомления VoiceRoom включены': 'Notifications VoiceRoom activées',
+  'Ответьте на запрос браузера': 'Répondez à la demande du navigateur',
+  'Откройте настройки телефона, найдите VoiceRoom в приложениях и разрешите уведомления.':
+    'Ouvrez les réglages du téléphone, trouvez VoiceRoom parmi les applications et autorisez les notifications.',
+  'Нажмите значок слева от адреса сайта, откройте «Разрешения» и разрешите уведомления.':
+    'Touchez l’icône à gauche de l’adresse du site, ouvrez « Autorisations » et autorisez les notifications.',
   'Разрешите уведомления в настройках браузера': 'Autoriser les notifications dans les paramètres de votre navigateur',
   'Не удалось изменить push-уведомления': 'Échec de la modification des notifications push',
   'Не удалось сохранить настройки уведомлений': "Échec de l'enregistrement des paramètres de notification",
@@ -1631,6 +1639,7 @@ export const french: Record<MessageKey, string> = {
     "Le microphone n'a pas répondu à temps : vous êtes dans un salon sans microphone",
   'Микрофон ещё занят прошлой операцией: вы в комнате без микрофона':
     "Le micro est toujours occupé par l'opération précédente : vous êtes dans un salon sans micro",
+  'Разрешите доступ к микрофону: он включится сам': "Autorisez l'accès au micro : il s'activera tout seul",
   '{p0}: вы в комнате без микрофона': '{p0} : vous êtes dans un salon sans micro',
   'LiveKit недоступен: голосовой сервер не отвечает, попробуйте подключиться позже':
     'LiveKit indisponible : le serveur vocal ne répond pas, essayez de vous connecter plus tard',

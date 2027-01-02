@@ -9,12 +9,14 @@ import PushPromptDialog from '@/features/home/components/PushPromptDialog.vue';
 import { usePushNotificationsStore } from '@/features/home/model/push-notifications.store';
 import { useAccountPrompts } from '@/features/home/model/use-account-prompts';
 import { applyDesktopBoundaryToDocument } from '@/platform/desktop-boundary';
+import { markPasswordSignIn } from '@/shared/password-sign-in';
 import { stubFetch } from '../fixtures/fetch.ts';
 import { authUser } from '../fixtures/users.ts';
 import { renderWithApp } from '../helpers/render.ts';
 
 const IPHONE =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1';
+const ANDROID = 'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/146.0 Mobile Safari/537.36';
 const WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/146.0 Safari/537.36';
 
 function useDevice(userAgent: string): void {
@@ -57,6 +59,7 @@ afterEach(() => {
 
 test('an iPhone tab is told about the home screen, and a closed prompt stays quiet', async () => {
   useDevice(IPHONE);
+  localStorage.setItem('voiceroom.install-earned', '1');
   const first = await promptFor({ needsHomeScreen: true });
   expect(first.prompts.pushPrompt.value).toBe('install');
   first.prompts.closePushPrompt();
@@ -100,8 +103,45 @@ test('a refused permission closes the prompt and says where to allow it', async 
   expect(onToast).toHaveBeenCalledWith('Разрешите уведомления в настройках телефона');
 });
 
+test('a dismissed request keeps the prompt without an error, and it can be tried again', async () => {
+  const answers: Array<(answer: NotificationPermission) => void> = [];
+  vi.stubGlobal('Notification', {
+    permission: 'default',
+    requestPermission: vi.fn(() => new Promise<NotificationPermission>((resolve) => answers.push(resolve)))
+  });
+  const onClose = vi.fn();
+  const onToast = vi.fn();
+  await renderWithApp(PushPromptDialog, { props: { kind: 'permission', onClose, onToast } });
+  const enable = screen.getByRole('button', { name: 'Включить уведомления' });
+  expect(screen.queryByText('Ответьте на запрос браузера')).toBeNull();
+
+  await fireEvent.click(enable);
+  expect(await screen.findByText('Ответьте на запрос браузера')).toBeTruthy();
+  answers[0]?.('default');
+  await vi.waitFor(() => expect(screen.queryByText('Ответьте на запрос браузера')).toBeNull());
+  expect(onToast).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+
+  await fireEvent.click(enable);
+  await vi.waitFor(() => expect(answers).toHaveLength(2));
+});
+
 test('the install prompt lists the steps and offers no permission button', async () => {
   await renderWithApp(PushPromptDialog, { props: { kind: 'install' } });
   expect(screen.getAllByRole('listitem')).toHaveLength(3);
   expect(screen.queryByRole('button', { name: 'Включить уведомления' })).toBeNull();
+});
+
+// Last: the mark stays for as long as the page does.
+test('after a typed password only an iPhone is offered the permission at once', async () => {
+  markPasswordSignIn();
+  useDevice(ANDROID);
+  const android = await promptFor({ supported: true });
+  expect(android.prompts.pushPrompt.value).toBeNull();
+  android.stop();
+
+  useDevice(IPHONE);
+  const iphone = await promptFor({ supported: true });
+  expect(iphone.prompts.pushPrompt.value).toBe('permission');
+  iphone.stop();
 });

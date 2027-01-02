@@ -10,12 +10,13 @@ import {
   ControlGroup
 } from '@voiceroom/ui-kit/components';
 import { t } from '@/shared/i18n';
-import { Link, MessageSquare, UserPlus, Users } from '@lucide/vue';
+import { ChevronLeft, Link, MessageSquare, UserPlus, Users } from '@lucide/vue';
 import { computed } from 'vue';
 import { useSessionStore } from '@/features/auth/session.store';
 import Topbar from '@/shared/components/Topbar.vue';
 import { RoomInviteFriendList, RoomMenu } from '@/shared/components/room-menu';
 import { iconMd, iconSm } from '@voiceroom/ui-kit/icon-defaults';
+import { usePhoneLayout } from '@/platform/phone-layout';
 import { copyText } from '@/shared/utils/clipboard';
 import { state as roomClientState } from '@voiceroom/call/engine/core/room-runtime.store';
 import { getConnectionStatusView } from '@voiceroom/call/engine/ui/status';
@@ -37,6 +38,7 @@ defineProps<{ languageInSettings?: boolean }>();
 const social = useRoomSocial();
 const session = useSessionStore();
 const shell = useRoomShell();
+const { sideways } = usePhoneLayout();
 const page = useCallPageStore();
 const roomSettingsUi = useRoomSettingsStore();
 const panelToggle = useRoomPanelToggleStore();
@@ -87,6 +89,10 @@ function notifyRoomsChanged(): void {
   >
     <div class="room-topbar__heading" :aria-label="t('Комната')" :hidden="page.screen !== 'room'">
       <div class="room-topbar__heading-main">
+        <!-- A phone on its side has this bar and no sidebar: the way back to its lists. -->
+        <IconButton v-if="shell.back && sideways" :label="t('Назад')" :size="44" @click="shell.back()">
+          <ChevronLeft aria-hidden="true" />
+        </IconButton>
         <RoomMenu
           :room-id="roomClientState.roomId"
           :name="heading"

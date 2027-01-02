@@ -7,12 +7,37 @@ import { isArray, isOneOf, isRecord, pageInfoOf, trimmedText } from './guards.ts
 import type { NotificationCopy } from './notification-text.ts';
 import { Type, type Static } from 'typebox';
 import { Value } from 'typebox/value';
+import { isAvatarColorKey, type AvatarColorKey } from './visual-identity.ts';
 
 const NOTIFICATION_CONTRACT_VERSION = 1 as const;
 export const NOTIFICATION_DEFAULT_LIMIT = 50 as const;
 export const NOTIFICATION_MAX_LIMIT = 100 as const;
 export const NOTIFICATION_LEVELS: readonly NotificationLevel[] = Object.freeze(['all', 'mentions', 'none'] as const);
 export const NOTIFICATION_REASONS: readonly NotificationReason[] = Object.freeze(['mention', 'reply'] as const);
+
+/** The person a push is about, for the notification's icon. Web Push only. */
+export type PushSender = {
+  /** What the letter circle takes its initial from. */
+  name: string;
+  colorKey: AvatarColorKey;
+  /** The same-site path of their photo, or null for the letter circle. */
+  avatarUrl: string | null;
+};
+
+const PUSH_SENDER_NAME_LIMIT = 64;
+// One file name under the avatar route: no other path, host, query or traversal.
+const PUSH_AVATAR_PATH = /^\/api\/avatars\/[A-Za-z0-9_-]{1,160}(?:\.[A-Za-z0-9]{1,8})?$/;
+
+/** A received sender, or null without a name. Anything but an avatar path becomes the letter circle. */
+export function parsePushSender(input: unknown): PushSender | null {
+  if (!isRecord(input) || typeof input.name !== 'string') return null;
+  const { name, colorKey, avatarUrl } = input;
+  return {
+    name: Array.from(name).slice(0, PUSH_SENDER_NAME_LIMIT).join(''),
+    colorKey: isAvatarColorKey(colorKey) ? colorKey : 'blurple',
+    avatarUrl: typeof avatarUrl === 'string' && PUSH_AVATAR_PATH.test(avatarUrl) ? avatarUrl : null
+  };
+}
 
 /** What a Web Push carries: every API push sends it, the service worker reads it. */
 export type PushPayload = {
@@ -34,6 +59,8 @@ export type PushPayload = {
   attempt?: number | undefined;
   /** Epoch milliseconds; the service worker drops the push after it. */
   expiresAt?: number | undefined;
+  /** Absent for a push about no one, and when private text hides the name. */
+  sender?: PushSender | undefined;
 };
 
 const CALL_PUSH_TYPES = ['call.incoming', 'call.state', 'call.missed'] as const;
@@ -55,7 +82,8 @@ const CallPushPayload = Type.Object({
   title: Type.Optional(Type.String()),
   body: Type.Optional(Type.String())
 });
-export type CallPushPayload = Static<typeof CallPushPayload> & Pick<PushPayload, 'copy' | 'notificationPrivate'>;
+export type CallPushPayload = Static<typeof CallPushPayload> &
+  Pick<PushPayload, 'copy' | 'notificationPrivate' | 'sender'>;
 
 export function callNotificationRoute(callId: string, peerUserId?: string): string {
   return peerUserId === undefined ? `/?call=${encodeURIComponent(callId)}` : `/?dm=${encodeURIComponent(peerUserId)}`;
@@ -81,6 +109,8 @@ export function parseCallPushPayload(input: unknown): CallPushPayload | null {
     body,
     dismissMissed
   } = input;
+  // Outside the schema: a malformed sender costs the icon, never the notification.
+  const sender = parsePushSender(Reflect.get(input, 'sender'));
   return {
     contractVersion,
     type,
@@ -93,7 +123,8 @@ export function parseCallPushPayload(input: unknown): CallPushPayload | null {
     url,
     ...(title === undefined ? {} : { title }),
     ...(body === undefined ? {} : { body }),
-    ...(dismissMissed === undefined ? {} : { dismissMissed })
+    ...(dismissMissed === undefined ? {} : { dismissMissed }),
+    ...(sender ? { sender } : {})
   };
 }
 /** The mention/reply push the notification outbox queues. */
@@ -232,6 +263,7 @@ export function parsePushPayload(input: unknown): PushPayload {
     type: text('type'),
     expiresAt: finite('expiresAt')
   };
-  if (!isCallPushType(payload.type)) return payload;
-  return parseCallPushPayload(input) ?? {};
+  if (isCallPushType(payload.type)) return parseCallPushPayload(input) ?? {};
+  const sender = parsePushSender(fields.get('sender'));
+  return sender ? { ...payload, sender } : payload;
 }

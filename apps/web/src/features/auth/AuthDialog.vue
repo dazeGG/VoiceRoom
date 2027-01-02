@@ -13,6 +13,7 @@ import { AccountFailure } from '@voiceroom/shared/contracts/account';
 import { login, recoverAccount, register, restoreAccount, type AuthUser } from '@/api/auth';
 import { ApiError, failureBody } from '@/api/client';
 import { APP_HOME } from '@/shared/app-home';
+import { markPasswordSignIn } from '@/shared/password-sign-in';
 import { dayMonth } from '@/shared/utils/date-format';
 import { iconMd } from '@voiceroom/ui-kit/icon-defaults';
 import { LOGIN_HINT, PASSWORD_MIN_LENGTH, blockedMessage, isValidPassword, normalizeLogin } from './account';
@@ -103,6 +104,7 @@ function validate(): string {
 // Returns true when the caller is taking the page elsewhere, so the form stays
 // disabled instead of inviting a second submit while the page leaves.
 async function finish(user: AuthUser): Promise<boolean> {
+  markPasswordSignIn();
   if (props.onAuthenticated) {
     await props.onAuthenticated(user);
     return true;

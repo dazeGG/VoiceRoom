@@ -34,7 +34,8 @@ const { default: MobileCallStage } = await import('@/features/room/components/Mo
 const { default: StageTiles } = await import('@/features/room/components/StageTiles.vue');
 const { state } = await import('@voiceroom/call/engine/core/room-runtime.store');
 const { useRoomUiStore } = await import('@/features/room/room-ui.store');
-const { PORTRAIT_PHONE_QUERY, useMobileCallUiStore } = await import('@/features/room/mobile-call-ui.store');
+const { CHROME_HIDE_DELAY_MS, PORTRAIT_PHONE_QUERY, useMobileCallUiStore } =
+  await import('@/features/room/mobile-call-ui.store');
 const { isCameraOffscreen } = await import('@voiceroom/call/engine/services/livekit/camera-presentation');
 const { usePageStore } = await import('@/stores/page.store');
 
@@ -377,6 +378,63 @@ test('the controls hide after five quiet seconds, stay while the chat is open, a
   await tap('p1');
   expect(chrome()).toBe('hidden');
   useRoomUiStore().chatOpen = false;
+});
+
+// A finger goes down and comes up on the same spot.
+async function tapOn(element: Element): Promise<void> {
+  await fireEvent.pointerDown(element);
+  await fireEvent.click(element);
+}
+
+function part(selector: string): Element {
+  return defined(document.querySelector(selector), selector);
+}
+
+test('a tap on the empty space around the tiles shows and hides the controls, like a tap on a tile', async () => {
+  vi.useFakeTimers();
+  enterRoom(1);
+  await mount();
+  for (const selector of ['.mobile-call-grid__page', '.mobile-call__content', '.mobile-call']) {
+    await vi.advanceTimersByTimeAsync(CHROME_HIDE_DELAY_MS);
+    expect(chrome()).toBe('hidden');
+    await tapOn(part(selector));
+    expect(chrome()).toBe('visible');
+    await tapOn(part(selector));
+    expect(chrome()).toBe('hidden');
+    useMobileCallUiStore().showChrome();
+    await nextTick();
+  }
+});
+
+test('the empty space in focus shows the hidden controls too', async () => {
+  vi.useFakeTimers();
+  enterRoom(2);
+  useMobileCallUiStore().toggleMobileCallView();
+  await mount();
+  await vi.advanceTimersByTimeAsync(CHROME_HIDE_DELAY_MS);
+  await tapOn(part('.mobile-call-focus__strip'));
+  expect(chrome()).toBe('visible');
+});
+
+test('buttons, the picture-in-picture and drags that end on empty space leave the controls alone', async () => {
+  vi.useFakeTimers();
+  enterRoom(1, { camera: true });
+  await mount();
+  await vi.advanceTimersByTimeAsync(CHROME_HIDE_DELAY_MS);
+
+  await tapOn(pip());
+  await tapOn(part('.mobile-call-pip .mobile-call-tile__hit'));
+  expect(chrome()).toBe('hidden');
+
+  await fireEvent.pointerDown(part('.mobile-call-pip .mobile-call-tile__hit'));
+  await fireEvent.click(part('.mobile-call__content'));
+  expect(chrome()).toBe('hidden');
+
+  // The bars' own background is not empty space either.
+  useMobileCallUiStore().showChrome();
+  await nextTick();
+  await tapOn(part('.mobile-call-topbar'));
+  expect(chrome()).toBe('visible');
 });
 
 test('opening someone’s screen hands the page back to the room stage', async () => {

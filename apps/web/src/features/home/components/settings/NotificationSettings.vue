@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import { isOfficialAccount } from '@voiceroom/shared/official-account';
-import { Switch, SettingRow, SettingsGroup, Avatar, Callout } from '@voiceroom/ui-kit/components';
+import { Button, Switch, SettingRow, SettingsGroup, Avatar, Callout } from '@voiceroom/ui-kit/components';
+import { onBeforeUnmount, onMounted } from 'vue';
 import { t } from '@/shared/i18n';
 import { BellOff } from '@lucide/vue';
 import type { OwnedRoom } from '@/api/auth';
 import type { PublicUser } from '@/api/friends';
+import { canInstallApp, installApp, isInstalledApp } from '@/platform/install-prompt';
+import { watchNotificationPermission } from '@/platform/notification-permission';
 import EmojiText from '@/shared/chat/EmojiText.vue';
+import { declineInstall } from '@/shared/install-offer';
+import { useNotificationPreferencesStore } from '@/shared/notifications/preferences.store';
 import { iconSm } from '@voiceroom/ui-kit/icon-defaults';
 import { displayNameOf } from '@/shared/utils/display-name';
 import { useNotificationSettings } from '../../model/use-notification-settings';
@@ -34,6 +39,27 @@ const {
   togglePeerNotifications,
   toggleRoomNotifications
 } = useNotificationSettings(props.support, (...args) => emit('toast', ...args));
+
+const { syncNotificationPermission } = useNotificationPreferencesStore();
+let stopWatchingPermission: (() => void) | undefined;
+onMounted(() => {
+  syncNotificationPermission();
+  stopWatchingPermission = watchNotificationPermission(syncNotificationPermission);
+});
+onBeforeUnmount(() => stopWatchingPermission?.());
+
+// Where a refused permission is given back: only the person can, outside the page.
+function whereToAllowNotifications(): string {
+  if (!/android/i.test(navigator.userAgent)) return t('Разрешите уведомления в настройках браузера');
+  return isInstalledApp()
+    ? t('Откройте настройки телефона, найдите VoiceRoom в приложениях и разрешите уведомления.')
+    : t('Нажмите значок слева от адреса сайта, откройте «Разрешения» и разрешите уведомления.');
+}
+
+// Refusing the browser's dialog ends the automatic offer too.
+async function install(): Promise<void> {
+  if ((await installApp()) === 'dismissed') declineInstall();
+}
 </script>
 
 <template>
@@ -53,14 +79,27 @@ const {
       />
     </SettingsGroup>
 
+    <SettingsGroup v-if="canInstallApp()" :variant="phone ? 'card' : 'plain'">
+      <SettingRow :label="t('Приложение на телефоне')">
+        <template #control>
+          <Button variant="primary" size="sm" @click="install">{{ t('Установить') }}</Button>
+        </template>
+      </SettingRow>
+    </SettingsGroup>
+
     <Callout
       v-if="phone && notificationPreferences.browserPermission === 'denied'"
       tone="warning"
       :title="t('Уведомления запрещены браузером')"
-      :text="t('Разрешите уведомления в настройках браузера')"
+      :text="whereToAllowNotifications()"
     />
     <SettingsGroup v-else-if="phone && showSystemNotifications" variant="card">
-      <SettingRow :label="t('Уведомления на этом телефоне')" :description="t('Приходят, даже когда VoiceRoom закрыт')">
+      <SettingRow
+        :label="t('Уведомления на этом телефоне')"
+        :description="
+          pushNotifications.asking ? t('Ответьте на запрос браузера') : t('Приходят, даже когда VoiceRoom закрыт')
+        "
+      >
         <template #control>
           <Switch
             :model-value="browserNotificationsEnabled"
@@ -102,6 +141,9 @@ const {
             t('Нажмите переключатель, чтобы включить. Запрос выполняется только по вашему действию.')
           }}</template>
 
+          <p v-if="pushNotifications.asking" class="settings__gate-hint" role="status">
+            {{ t('Ответьте на запрос браузера') }}
+          </p>
           <p
             v-if="pushNotifications.active && pushNotifications.localeSyncPending"
             class="settings__gate-hint"

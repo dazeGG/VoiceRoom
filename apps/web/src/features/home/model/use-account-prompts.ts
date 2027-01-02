@@ -13,10 +13,12 @@ import {
   type AuthUser,
   type RecoveryCodesStatus
 } from '@/api/auth';
+import { useCallFeedbackStore } from '@/features/call-feedback/call-feedback.store';
 import { useRBetaStore } from '@/features/r-beta/r-beta.store';
 import { shouldOpenAppPrompt } from '@/features/room/room-cta';
 import { readOpenInAppSignals, shouldOfferOpenInApp } from '@/platform/open-in-app';
 import { useAppearanceStore } from '@/shared/appearance/appearance.store';
+import { declineInstall } from '@/shared/install-offer';
 import { createLogger, errorContext } from '@/shared/log';
 import { readStorage, writeStorage } from '@/shared/storage';
 import { shouldShowRecoveryCodesReminder } from './account-security';
@@ -130,17 +132,29 @@ export function useAccountPrompts(options: {
     { immediate: true }
   );
 
-  // Once it opened it stays until closed, like the app prompt.
+  // Once it opened it stays until closed, like the app prompt; only a call takes the screen from it.
+  // One answer per visit: the permission prompt does not follow a declined install at once.
+  const feedback = useCallFeedbackStore();
+  const pushPromptAnswered = ref(false);
   const pushPromptWanted = computed(() => {
     const busy = lobbyBusy.value || newYearOpen.value || greetingDue.value || appPromptOpen.value;
-    return started.value && options.user() && !busy && !options.voiceActive() ? duePushPrompt(push) : null;
+    const asked = pushPromptAnswered.value || feedback.call !== null || feedback.thanked;
+    return started.value && options.user() && !busy && !asked && !options.voiceActive() ? duePushPrompt(push) : null;
   });
   watch(pushPromptWanted, (wanted) => {
-    if (wanted) pushPrompt.value = wanted;
+    if (wanted) pushPrompt.value ??= wanted;
   });
+  watch(
+    () => options.voiceActive(),
+    (active) => {
+      if (active) pushPrompt.value = null;
+    }
+  );
 
   function closePushPrompt(): void {
-    snoozePushPrompt();
+    if (pushPrompt.value === 'permission') snoozePushPrompt();
+    else if (pushPrompt.value) declineInstall();
+    pushPromptAnswered.value = true;
     pushPrompt.value = null;
   }
 
