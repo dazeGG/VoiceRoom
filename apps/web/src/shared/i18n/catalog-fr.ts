@@ -684,6 +684,11 @@ export const french: Record<MessageKey, string> = {
   'Автозапуск и работа из трея': 'Démarrage automatique et fonctionnement dans la zone de notification',
   'Десктоп-приложение': 'Application de bureau',
   'Всё то же, что в браузере, и немного больше': 'Tout comme dans le navigateur, et un peu plus',
+  'Linux · 64-bit': 'Linux · 64 bits',
+  '64-bit': '64 bits',
+  'На Linux VoiceRoom работает в браузере.': 'Sous Linux, VoiceRoom fonctionne dans le navigateur.',
+  'Откройте Терминал в папке со скачанным файлом. Выполните команду, затем запустите файл.':
+    'Ouvrez le Terminal dans le dossier contenant le fichier téléchargé. Exécutez cette commande, puis lancez le fichier.',
   'Приложение не подписано. После установки один раз выполните в Терминале:':
     'L’application n’est pas signée. Après l’installation, exécutez une fois dans le Terminal :',
   'Приложение не подписано. Если Windows покажет предупреждение, нажмите «Подробнее» → «Выполнить в любом случае».':

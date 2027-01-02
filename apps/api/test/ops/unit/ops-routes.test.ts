@@ -126,7 +126,8 @@ const builds = {
   assets: {
     'mac-arm64': { version: '1.4.0', url: 'mac/VoiceRoom-1.4.0-mac-arm64.dmg', size: 10 },
     'mac-x64': { version: '1.4.0', url: 'https://evil.example/VoiceRoom-1.4.0-mac-x64.dmg', size: 40 },
-    'win-x64': { version: '2.0.0', url: 'windows/VoiceRoom-R-2.0.0-win-x64-setup.exe', size: 30 }
+    'win-x64': { version: '2.0.0', url: 'windows/VoiceRoom-R-2.0.0-win-x64-setup.exe', size: 30 },
+    'linux-x64': { version: '1.5.0', url: 'linux/VoiceRoom-1.5.0-linux-x64.AppImage', size: 50 }
   }
 };
 
@@ -136,7 +137,8 @@ test('the list of desktop builds keeps only files of its own server', () => {
   assert.deepEqual(release.assets, {
     'mac-arm64': { version: '1.4.0', url: 'https://dl.example/mac/VoiceRoom-1.4.0-mac-arm64.dmg', size: 10 },
     'mac-x64': null,
-    'win-x64': { version: '2.0.0', url: 'https://dl.example/windows/VoiceRoom-R-2.0.0-win-x64-setup.exe', size: 30 }
+    'win-x64': { version: '2.0.0', url: 'https://dl.example/windows/VoiceRoom-R-2.0.0-win-x64-setup.exe', size: 30 },
+    'linux-x64': { version: '1.5.0', url: 'https://dl.example/linux/VoiceRoom-1.5.0-linux-x64.AppImage', size: 50 }
   });
   const script = { version: '1.4.0', assets: { 'win-x64': { url: 'javascript:alert(1)', size: 1 } } };
   assert.equal(normalizeRelease(script, LIST).assets['win-x64'], null);
@@ -156,7 +158,8 @@ test('a build without a version, a size or an address is offered with what is kn
   assert.deepEqual(assets, {
     'win-x64': { url: 'https://dl.example/windows/VoiceRoom.exe', size: 0 },
     'mac-arm64': null,
-    'mac-x64': null
+    'mac-x64': null,
+    'linux-x64': null
   });
   const broken = { version: '1.4.0', assets: { 'win-x64': { url: 'https://[', size: 1 } } };
   assert.equal(normalizeRelease(broken, LIST).assets['win-x64'], null);

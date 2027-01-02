@@ -96,7 +96,7 @@ export function buildAppRoomLink(roomId: string, hostname: string): string | nul
 }
 
 /**
- * The desktop app exists for Windows and macOS only. Touch Macs are iPads in
+ * Offer the room link handoff on Windows and macOS. Touch Macs are iPads in
  * desktop mode, the app itself never offers to open itself, and automated
  * browsers (navigator.webdriver) have no app to hand the link to.
  */

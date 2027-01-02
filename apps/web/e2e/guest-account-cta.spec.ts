@@ -295,7 +295,8 @@ test('a guest leaving a permanent room is offered an account that keeps the room
   const roomName = `Leave ${uniqueLogin('room')}`;
   const roomId = await createPermanentRoom(page, roomName);
 
-  const guest = await joinAsGuest(browser, baseURL, roomId);
+  // On the night of 1 January this screen offers the night's hat instead.
+  const guest = await joinAsGuest(browser, baseURL, roomId, false, ORDINARY_DAY);
   try {
     await guest.getByRole('button', { name: 'Покинуть звонок' }).click();
     const screen = guest.getByRole('dialog', { name: 'Вы вышли из комнаты' });

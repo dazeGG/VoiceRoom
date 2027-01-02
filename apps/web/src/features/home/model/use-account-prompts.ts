@@ -108,7 +108,7 @@ export function useAccountPrompts(options: {
     writeStorage(NEW_YEAR_SEEN_KEY, '1');
   }
 
-  // The desktop app exists for Windows and macOS browsers only.
+  // Use the room link handoff policy for this prompt.
   const appPromptAvailable = ref(false);
   const appPromptDone = ref(false);
 

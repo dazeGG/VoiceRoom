@@ -47,12 +47,15 @@ async function promptFor(state: { needsHomeScreen?: boolean; supported?: boolean
 }
 
 beforeEach(() => {
+  // An ordinary day: on 1 January the New Year greeting goes before every prompt.
+  vi.setSystemTime(new Date(2027, 1, 1, 12));
   localStorage.clear();
   localStorage.setItem('voiceroom.eventSeen.new-year-2027', '1');
   stubPermission('default');
   stubFetch({});
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   applyDesktopBoundaryToDocument();
 });

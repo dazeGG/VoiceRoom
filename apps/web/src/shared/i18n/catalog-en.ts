@@ -666,6 +666,11 @@ export const english = {
   'Автозапуск и работа из трея': 'Start with the system and run in the tray',
   'Десктоп-приложение': 'Desktop application',
   'Всё то же, что в браузере, и немного больше': 'Everything the same as in the browser, and a little more',
+  'Linux · 64-bit': 'Linux · 64-bit',
+  '64-bit': '64-bit',
+  'На Linux VoiceRoom работает в браузере.': 'On Linux, VoiceRoom works in the browser.',
+  'Откройте Терминал в папке со скачанным файлом. Выполните команду, затем запустите файл.':
+    'Open Terminal in the folder containing the downloaded file. Run this command, then launch the file.',
   'Приложение не подписано. После установки один раз выполните в Терминале:':
     'The app is unsigned. After installing, run this once in Terminal:',
   'Приложение не подписано. Если Windows покажет предупреждение, нажмите «Подробнее» → «Выполнить в любом случае».':

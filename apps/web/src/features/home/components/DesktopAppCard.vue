@@ -3,18 +3,18 @@
 // computer starts filled with the accent; a click selects that build and
 // downloads the latest release. The install note under the builds follows the selected system.
 import { t } from '@/shared/i18n';
-import { faApple, faWindows } from '@fortawesome/free-brands-svg-icons';
 import { Check, Clapperboard, Copy, Download, Gamepad2, Keyboard, Power } from '@lucide/vue';
 import { computed, onMounted, ref } from 'vue';
 import { fetchDesktopRelease, type DesktopRelease } from '@/api/desktop';
 import {
   DESKTOP_BUILDS,
+  APPIMAGE_CMD,
   QUARANTINE_CMD,
   detectDesktopBuildId,
   formatDesktopReleaseMeta,
   type DesktopBuildId
 } from '@/platform/desktop-builds';
-import { startDesktopBuildDownload } from '@/platform/desktop-download';
+import { desktopBuildUrl, startDesktopBuildDownload } from '@/platform/desktop-download';
 import { MascotIcon, BrandIcon, Pressable, Button } from '@voiceroom/ui-kit/components';
 import { iconSm, iconXs } from '@voiceroom/ui-kit/icon-defaults';
 import { copyText } from '@/shared/utils/clipboard';
@@ -52,10 +52,17 @@ const PERKS = [
 
 const release = ref<DesktopRelease | null>(null);
 const releaseLoading = ref(true);
-const selectedId = ref<DesktopBuildId>('mac-arm64');
-const selectedMac = computed(() => DESKTOP_BUILDS.find((build) => build.id === selectedId.value)?.mac ?? false);
+const selectedId = ref<DesktopBuildId | null>(null);
+const availableBuilds = computed(() => DESKTOP_BUILDS.filter((build) => desktopBuildUrl(release.value, build.id)));
+const selectedLinux = computed(() => selectedId.value === 'linux-x64');
+const linuxAvailable = computed(() => Boolean(desktopBuildUrl(release.value, 'linux-x64')));
+const command = computed(() => {
+  if (selectedLinux.value && linuxAvailable.value) return APPIMAGE_CMD;
+  if (selectedId.value === 'mac-arm64' || selectedId.value === 'mac-x64') return QUARANTINE_CMD;
+  return '';
+});
 const downloadingId = ref('');
-const cmdCopied = ref(false);
+const copiedCommand = ref('');
 
 onMounted(() => {
   selectedId.value = detectDesktopBuildId();
@@ -74,13 +81,14 @@ function download(buildId: DesktopBuildId): void {
 }
 
 async function copyCommand(): Promise<void> {
+  const value = command.value;
   try {
-    await copyText(QUARANTINE_CMD);
+    await copyText(value);
   } catch {
     // Clipboard may be unavailable; still show feedback.
   }
-  cmdCopied.value = true;
-  window.setTimeout(() => (cmdCopied.value = false), 2000);
+  copiedCommand.value = value;
+  window.setTimeout(() => (copiedCommand.value = ''), 2000);
 }
 </script>
 
@@ -108,7 +116,7 @@ async function copyCommand(): Promise<void> {
 
     <div class="desktop-card__builds">
       <Pressable
-        v-for="build in DESKTOP_BUILDS"
+        v-for="build in availableBuilds"
         :key="build.id"
         class="desktop-card__build"
         :class="{ 'desktop-card__build--recommended': build.id === selectedId }"
@@ -116,7 +124,7 @@ async function copyCommand(): Promise<void> {
         @click="download(build.id)"
       >
         <span class="desktop-card__build-icon">
-          <BrandIcon :icon="build.mac ? faApple : faWindows" size="sm" />
+          <BrandIcon :icon="build.icon" size="sm" />
         </span>
         <span class="desktop-card__build-copy">
           <span class="desktop-card__build-name">{{ build.label }}</span>
@@ -129,20 +137,26 @@ async function copyCommand(): Promise<void> {
       </Pressable>
     </div>
 
-    <div class="desktop-card__note">
-      <template v-if="selectedMac">
-        <p>{{ t('Приложение не подписано. После установки один раз выполните в Терминале:') }}</p>
+    <div v-if="selectedId" class="desktop-card__note">
+      <template v-if="command">
+        <p v-if="selectedLinux">
+          {{ t('Откройте Терминал в папке со скачанным файлом. Выполните команду, затем запустите файл.') }}
+        </p>
+        <p v-else>{{ t('Приложение не подписано. После установки один раз выполните в Терминале:') }}</p>
         <div class="desktop-card__cmd">
-          <code>{{ QUARANTINE_CMD }}</code>
+          <code>{{ command }}</code>
           <Button variant="plain" size="sm" @click="copyCommand">
             <template #icon
-              ><Check v-if="cmdCopied" v-bind="iconXs" aria-hidden="true" />
+              ><Check v-if="copiedCommand === command" v-bind="iconXs" aria-hidden="true" />
               <Copy v-else v-bind="iconXs" aria-hidden="true"
             /></template>
-            {{ cmdCopied ? t('Скопировано') : t('Копировать') }}
+            {{ copiedCommand === command ? t('Скопировано') : t('Копировать') }}
           </Button>
         </div>
       </template>
+      <p v-else-if="selectedLinux">
+        {{ releaseLoading ? t('Получаем последний релиз…') : t('На Linux VoiceRoom работает в браузере.') }}
+      </p>
       <p v-else>
         {{
           t(

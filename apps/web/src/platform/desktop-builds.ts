@@ -1,7 +1,9 @@
 import { t } from '@/shared/i18n';
 import type { DesktopAsset, DesktopRelease } from '@/api/desktop';
+import { faApple, faLinux, faWindows, type IconDefinition } from '@fortawesome/free-brands-svg-icons';
 
 export const QUARANTINE_CMD = 'sudo xattr -rd com.apple.quarantine /Applications/VoiceRoom.app';
+export const APPIMAGE_CMD = 'chmod +x ./VoiceRoom*.AppImage';
 /** Where the desktop builds are downloaded from. */
 export const DOWNLOADS_ORIGIN = 'https://dl.voiceroom.ru';
 
@@ -13,9 +15,9 @@ export interface DesktopBuild {
   label: string;
   ext: string;
   req: string;
-  mac: boolean;
-  /** The latest build at an address that never changes, for when the release is not known. */
-  latestUrl: string;
+  icon: IconDefinition;
+  /** Fallback for builds that already have a stable installer address. */
+  latestUrl?: string;
 }
 
 export const DESKTOP_BUILDS: DesktopBuild[] = [
@@ -24,7 +26,7 @@ export const DESKTOP_BUILDS: DesktopBuild[] = [
     label: 'macOS · Apple Silicon',
     ext: '.dmg',
     req: 'macOS 13+',
-    mac: true,
+    icon: faApple,
     latestUrl: `${DOWNLOADS_ORIGIN}/mac/VoiceRoom-arm64.dmg`
   },
   {
@@ -32,7 +34,7 @@ export const DESKTOP_BUILDS: DesktopBuild[] = [
     label: 'macOS · Intel',
     ext: '.dmg',
     req: 'macOS 13+',
-    mac: true,
+    icon: faApple,
     latestUrl: `${DOWNLOADS_ORIGIN}/mac/VoiceRoom-x64.dmg`
   },
   {
@@ -40,15 +42,28 @@ export const DESKTOP_BUILDS: DesktopBuild[] = [
     label: 'Windows · 64-bit',
     ext: '.exe',
     req: 'Windows 10/11',
-    mac: false,
+    icon: faWindows,
     latestUrl: `${DOWNLOADS_ORIGIN}/windows/VoiceRoom-setup.exe`
+  },
+  {
+    id: 'linux-x64',
+    get label() {
+      return t('Linux · 64-bit');
+    },
+    ext: '.AppImage',
+    get req() {
+      return t('64-bit');
+    },
+    icon: faLinux
   }
 ];
 
-export function detectDesktopBuildId(): DesktopBuildId {
+export function detectDesktopBuildId(): DesktopBuildId | null {
   try {
     const ua = `${navigator.userAgent || ''} ${navigator.platform || ''}`;
+    if (/Android|CrOS|iPhone|iPad|iPod|Mobile/i.test(ua)) return null;
     if (/Win/i.test(ua)) return 'win-x64';
+    if (/Linux/i.test(ua)) return 'linux-x64';
   } catch {
     // Default to Apple Silicon below.
   }

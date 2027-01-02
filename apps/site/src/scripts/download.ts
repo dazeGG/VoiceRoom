@@ -1,5 +1,5 @@
 // The download page after it loads: choose the build for this computer, link
-// the files of the latest release with their size, and let the macOS command be
+// the files of the latest release with their size, and let install commands be
 // copied. Without this script the page still works (desktop-download.ts).
 
 import { guessBuild, releaseLinks, type DesktopBuildId } from '../desktop-download.ts';
@@ -26,7 +26,7 @@ async function sharpenPicker(picker: HTMLElement): Promise<void> {
     radio.addEventListener('change', () => (manuallyChosen = true));
   });
   const guess = guessBuild(navigator.userAgent, await architecture());
-  if (guess && !manuallyChosen) choose(picker, guess.id, guess.sure);
+  if (guess && !manuallyChosen) choose(picker, guess.id, guess.sure && guess.id !== 'linux-x64');
 
   let answer: unknown;
   try {
@@ -42,9 +42,16 @@ async function sharpenPicker(picker: HTMLElement): Promise<void> {
     const panel = picker.querySelector<HTMLElement>(`[data-build="${id}"]`);
     const anchor = panel?.querySelector<HTMLAnchorElement>('[data-build-link]');
     const meta = panel?.querySelector<HTMLElement>('[data-build-meta]');
-    if (anchor) anchor.href = link.href;
+    if (anchor) {
+      anchor.href = link.href;
+      anchor.hidden = false;
+    }
     if (meta) meta.textContent = link.meta;
+    const fallback = panel?.querySelector<HTMLElement>('[data-build-browser]');
+    if (fallback) fallback.hidden = true;
   }
+  const linuxBadge = picker.querySelector<HTMLElement>('[data-build="linux-x64"] [data-build-auto]');
+  if (linuxBadge && links['linux-x64'] && guess?.id === 'linux-x64' && !manuallyChosen) linuxBadge.hidden = false;
 }
 
 function enableCopy(button: HTMLButtonElement): void {

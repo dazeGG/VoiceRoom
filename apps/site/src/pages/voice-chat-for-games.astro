@@ -44,7 +44,7 @@ const jsonLd = jsonLdScript(faqJsonLd(faq));
     lead="Соберите пати по ссылке: друзья зайдут из браузера без регистрации, а вы — из приложения с хоткеями и оверлеем поверх игры."
     primary={{ href: START_ROOM_HREF, label: 'Создать комнату' }}
     secondary={{ href: PAGES.download.path, label: 'Скачать приложение' }}
-    note="Бесплатно · Windows и macOS · друзьям хватит браузера"
+    note="Бесплатно · Windows, macOS и Linux · друзьям хватит браузера"
   >
     <div slot="visual">
       <ProductScreenshot
@@ -60,23 +60,23 @@ const jsonLd = jsonLdScript(faqJsonLd(faq));
     </div>
   </Hero>
 
-  <Section title="Поверх игры" lead="То, что умеет приложение VoiceRoom для Windows и macOS.">
+  <Section title="Поверх игры">
     <Cards
       items={[
         {
           icon: 'keyboard',
           title: 'Хоткеи в свёрнутом окне',
-          text: 'Мьют микрофона, мьют звука и push-to-talk срабатывают, даже когда в фокусе игра. Сочетания не зависят от раскладки.'
+          text: 'Мьют микрофона, мьют звука и push-to-talk срабатывают, даже когда в фокусе игра. На Wayland система запрашивает разрешение.'
         },
         {
           icon: 'layers',
           title: 'Оверлей',
-          text: 'Поверх игры видно, кто в звонке, кто говорит и кто стримит. Работает в оконном и borderless режимах.'
+          text: 'Поверх игры видно, кто в звонке, кто говорит и кто стримит. Работает в оконном и borderless режимах. На Linux поддерживается X11.'
         },
         {
           icon: 'volume',
           title: 'Стрим игры со звуком',
-          text: 'Звук компьютера идёт в демонстрацию без голосов собеседников, поэтому у зрителей нет эха.',
+          text: 'Звук компьютера идёт в демонстрацию без голосов собеседников, поэтому у зрителей нет эха. На Linux нужен PipeWire.',
           href: PAGES.screen.path,
           link: 'Про демонстрацию экрана'
         },

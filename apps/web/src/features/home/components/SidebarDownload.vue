@@ -1,29 +1,31 @@
 <script setup lang="ts">
 import { IconButton, Spinner, DropdownMenu, MenuItem, MenuLabel, BrandIcon } from '@voiceroom/ui-kit/components';
 import { t } from '@/shared/i18n';
-import { faApple, faWindows } from '@fortawesome/free-brands-svg-icons';
 import { Download } from '@lucide/vue';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { fetchDesktopRelease, type DesktopRelease } from '@/api/desktop';
-import { DESKTOP_BUILDS, type DesktopBuildId } from '@/platform/desktop-builds';
-import { startDesktopBuildDownload } from '@/platform/desktop-download';
+import { DESKTOP_BUILDS, detectDesktopBuildId, type DesktopBuildId } from '@/platform/desktop-builds';
+import { desktopBuildUrl, startDesktopBuildDownload } from '@/platform/desktop-download';
 
 const release = ref<DesktopRelease | null>(null);
 const releaseLoading = ref(false);
+let pendingRelease: Promise<DesktopRelease | null> | undefined;
 const downloadingId = ref('');
+const availableBuilds = computed(() => DESKTOP_BUILDS.filter((build) => desktopBuildUrl(release.value, build.id)));
+const linuxBrowser = detectDesktopBuildId() === 'linux-x64';
 
 async function ensureRelease(): Promise<DesktopRelease | null> {
   if (release.value) return release.value;
-  if (releaseLoading.value) return null;
+  if (pendingRelease) return pendingRelease;
   releaseLoading.value = true;
-  try {
-    release.value = await fetchDesktopRelease();
-    return release.value;
-  } catch {
-    return null;
-  } finally {
-    releaseLoading.value = false;
-  }
+  pendingRelease = fetchDesktopRelease()
+    .then((value) => (release.value = value))
+    .catch(() => null)
+    .finally(() => {
+      releaseLoading.value = false;
+      pendingRelease = undefined;
+    });
+  return pendingRelease;
 }
 
 async function download(buildId: DesktopBuildId, close: () => void): Promise<void> {
@@ -39,7 +41,7 @@ async function download(buildId: DesktopBuildId, close: () => void): Promise<voi
 </script>
 
 <template>
-  <DropdownMenu side="top" :aria-label="t('Скачать приложение')">
+  <DropdownMenu side="top" :aria-label="t('Скачать приложение')" @update:open="(open) => open && ensureRelease()">
     <template #trigger>
       <IconButton class="sidebar-download" :label="t('Скачать приложение')" :size="32">
         <Download aria-hidden="true" />
@@ -49,7 +51,7 @@ async function download(buildId: DesktopBuildId, close: () => void): Promise<voi
     <template #content="{ close }">
       <MenuLabel :text="t('Скачать приложение')" />
       <MenuItem
-        v-for="build in DESKTOP_BUILDS"
+        v-for="build in availableBuilds"
         :key="build.id"
         :label="build.label"
         :disabled="Boolean(downloadingId) && downloadingId !== build.id"
@@ -57,9 +59,13 @@ async function download(buildId: DesktopBuildId, close: () => void): Promise<voi
       >
         <template #icon>
           <Spinner v-if="downloadingId === build.id" aria-hidden="true" />
-          <BrandIcon v-else :icon="build.mac ? faApple : faWindows" size="lg" />
+          <BrandIcon v-else :icon="build.icon" size="lg" />
         </template>
       </MenuItem>
+      <MenuLabel
+        v-if="linuxBrowser && !releaseLoading && !desktopBuildUrl(release, 'linux-x64')"
+        :text="t('На Linux VoiceRoom работает в браузере.')"
+      />
     </template>
   </DropdownMenu>
 </template>
