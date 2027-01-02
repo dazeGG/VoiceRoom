@@ -45,7 +45,13 @@ const lobby = useLobby();
 const appearance = useAppearanceStore();
 const { pushToast } = useToastsStore();
 
-const { self, portrait } = defineProps<{ self: AuthUser; portrait?: boolean }>();
+const { self, portrait, sideways } = defineProps<{
+  self: AuthUser;
+  /** A phone's chat, however the phone is held. */
+  portrait?: boolean;
+  /** That phone is on its side: a call stays above the chat instead of covering it. */
+  sideways?: boolean;
+}>();
 const emit = defineEmits<{
   back: [];
   /** A phone profile asked to search this chat. */
@@ -114,8 +120,10 @@ const presence = computed(() =>
 );
 const expandedCallId = ref('');
 const expanded = computed(() => expandedCallId.value === stageCall.value?.call.id);
-const mobileStage = computed(() => Boolean(portrait && stageCall.value && !mobileChat.value));
-const chatVisible = computed(() => !mobileStage.value && (portrait || !expanded.value));
+// The phone's full-screen call is drawn for a phone held upright.
+const uprightCall = computed(() => Boolean(portrait && !sideways));
+const mobileStage = computed(() => Boolean(uprightCall.value && stageCall.value && !mobileChat.value));
+const chatVisible = computed(() => !mobileStage.value && (uprightCall.value || !expanded.value));
 const dmView = useTemplateRef<HTMLElement>('dmView');
 const narrowThread = ref(false);
 const compactProfile = computed(() => portrait || narrowThread.value);
@@ -165,13 +173,13 @@ function closeProfile(): void {
 
 const singlePane = computed(() => {
   if (!chatVisible.value) return 'side';
-  if (portrait || !stageCall.value) return 'main';
+  if (uprightCall.value || !stageCall.value) return 'main';
   return undefined;
 });
 const { min, max, size, commit } = useDmCallHeight(useTemplateRef<HTMLElement>('panes'));
 
 function back(): void {
-  if (activeCall.value && mobileChat.value) {
+  if (!sideways && activeCall.value && mobileChat.value) {
     mobileChat.value = false;
   } else {
     emit('back');
@@ -214,7 +222,7 @@ function returnToCall(): void {
 }
 
 function openCall(): void {
-  if (portrait && activeCall.value) mobileChat.value = false;
+  if (uprightCall.value && activeCall.value) mobileChat.value = false;
   else void call.value.open();
 }
 
@@ -338,7 +346,7 @@ const drop = new AttachmentDrop({
         <span>{{ t('Нет сети, отправим позже') }}</span>
       </div>
       <Button
-        v-if="portrait && activeCall && !mobileStage"
+        v-if="uprightCall && activeCall && !mobileStage"
         variant="soft"
         layout="start"
         fill
@@ -364,7 +372,7 @@ const drop = new AttachmentDrop({
               :key="stageCall.call.id"
               :call="stageCall.call"
               :status="status"
-              :portrait="portrait"
+              :portrait="uprightCall"
               :expanded="expanded"
               @back="emit('back')"
               @messages="mobileChat = true"

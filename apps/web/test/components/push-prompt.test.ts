@@ -57,6 +57,7 @@ afterEach(() => {
 
 test('an iPhone tab is told about the home screen, and a closed prompt stays quiet', async () => {
   useDevice(IPHONE);
+  localStorage.setItem('voiceroom.install-earned', '1');
   const first = await promptFor({ needsHomeScreen: true });
   expect(first.prompts.pushPrompt.value).toBe('install');
   first.prompts.closePushPrompt();
@@ -98,6 +99,29 @@ test('a refused permission closes the prompt and says where to allow it', async 
   await fireEvent.click(screen.getByRole('button', { name: 'Включить уведомления' }));
   await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   expect(onToast).toHaveBeenCalledWith('Разрешите уведомления в настройках телефона');
+});
+
+test('a dismissed request keeps the prompt without an error, and it can be tried again', async () => {
+  const answers: Array<(answer: NotificationPermission) => void> = [];
+  vi.stubGlobal('Notification', {
+    permission: 'default',
+    requestPermission: vi.fn(() => new Promise<NotificationPermission>((resolve) => answers.push(resolve)))
+  });
+  const onClose = vi.fn();
+  const onToast = vi.fn();
+  await renderWithApp(PushPromptDialog, { props: { kind: 'permission', onClose, onToast } });
+  const enable = screen.getByRole('button', { name: 'Включить уведомления' });
+  expect(screen.queryByText('Ответьте на запрос браузера')).toBeNull();
+
+  await fireEvent.click(enable);
+  expect(await screen.findByText('Ответьте на запрос браузера')).toBeTruthy();
+  answers[0]?.('default');
+  await vi.waitFor(() => expect(screen.queryByText('Ответьте на запрос браузера')).toBeNull());
+  expect(onToast).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+
+  await fireEvent.click(enable);
+  await vi.waitFor(() => expect(answers).toHaveLength(2));
 });
 
 test('the install prompt lists the steps and offers no permission button', async () => {

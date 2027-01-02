@@ -133,6 +133,8 @@
 
 .dm-view--portrait {
   padding-block-end: env(safe-area-inset-bottom, 0px);
+  // A phone on its side keeps clear of its cutout.
+  padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
   overflow-x: hidden;
 
   .dm-view__header {

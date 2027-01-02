@@ -67,29 +67,27 @@ test('a guest signs in from the phone start screen', async () => {
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
-test('an iPhone tab offers to install before signing in, and continuing opens the form without asking again', async () => {
-  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
-    'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1'
-  );
-  stubMatchMedia();
-  stubFetch({ 'GET /api/auth/me': { body: { ok: true, user: null } } });
-  await renderWithApp(MobileStartScreen);
+test.each(['{Escape}', 'Продолжить в браузере'])(
+  'an iPhone tab offers to install before signing in, only until %s',
+  async (answer) => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1'
+    );
+    stubMatchMedia();
+    stubFetch({ 'GET /api/auth/me': { body: { ok: true, user: null } } });
+    await renderWithApp(MobileStartScreen);
 
-  // Closing the steps with the cross does not push the form on someone who went to install.
-  await userEvent.click(screen.getByRole('button', { name: 'Войти' }));
-  await screen.findByRole('dialog', { name: 'Установите VoiceRoom на телефон' });
-  await userEvent.keyboard('{Escape}');
-  await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-
-  await userEvent.click(screen.getByRole('button', { name: 'Войти' }));
-  await userEvent.click(await screen.findByRole('button', { name: 'Продолжить в браузере' }));
-  await screen.findByRole('dialog', { name: 'Вход' });
-  await userEvent.keyboard('{Escape}');
-  await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-
-  await userEvent.click(screen.getByRole('button', { name: 'Войти' }));
-  expect(await screen.findByRole('dialog', { name: 'Вход' })).toBeTruthy();
-});
+    await userEvent.click(screen.getByRole('button', { name: 'Войти' }));
+    await screen.findByRole('dialog', { name: 'Установите VoiceRoom на телефон' });
+    if (answer === '{Escape}') {
+      // Closing the steps with the cross does not push the form on someone who went to install.
+      await userEvent.keyboard(answer);
+      await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await userEvent.click(screen.getByRole('button', { name: 'Войти' }));
+    } else await userEvent.click(screen.getByRole('button', { name: answer }));
+    expect(await screen.findByRole('dialog', { name: 'Вход' })).toBeTruthy();
+  }
+);
 
 test('the installed iPhone app goes straight to the sign-in form', async () => {
   vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(

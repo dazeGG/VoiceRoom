@@ -11,7 +11,10 @@ import { useGuestTryOnStore } from '@/entities/hats/guest-try-on.store';
 import { isNewYearSeason } from '@/shared/season/new-year';
 import { useLeaveScreenStore } from '@/features/room/leave-screen.store';
 import { getDesktopBoundaryPolicy } from '@/platform/desktop-boundary';
+import { pushNeedsHomeScreen } from '@/platform/ios-home-screen';
 import { markInAppRoomNavigation } from '@/platform/open-in-app';
+import InstallDialog from '@/shared/components/InstallDialog.vue';
+import { declineInstall, installDeclined } from '@/shared/install-offer';
 import { APP_HOME } from '@/shared/app-home';
 import { createLogger, errorContext } from '@/shared/log';
 import { Avatar, Button, Separator, Dialog, OverlayPresence } from '@voiceroom/ui-kit/components';
@@ -23,6 +26,7 @@ const feedback = useCallFeedbackStore();
 const tryOn = useGuestTryOnStore();
 
 const authMode = ref<AuthMode | null>(null);
+const installOpen = ref(false);
 // The lobby is desktop-only, so a phone never leaves this page on its own.
 const mobile = ref(false);
 const accountCreated = ref(false);
@@ -47,7 +51,19 @@ const hatPreview = computed(() =>
 function register(): void {
   // Kept until the guest is back in a call: the claim happens there.
   if (midnightWaits.value) tryOn.keepPending('midnight');
+  // An iPhone tab: the home screen app does not share this session, so the steps come first.
+  if (pushNeedsHomeScreen() && !installDeclined()) installOpen.value = true;
+  else continueInBrowser();
+}
+
+function continueInBrowser(): void {
   authMode.value = 'register';
+}
+
+function closeInstall(): void {
+  declineInstall();
+  installOpen.value = false;
+  if (!authMode.value) tryOn.discardPending();
 }
 
 function closeAuth(): void {
@@ -147,6 +163,16 @@ async function afterAccountCreated(): Promise<void> {
       </div>
     </div>
   </Dialog>
+
+  <OverlayPresence :show="installOpen">
+    <InstallDialog
+      v-if="installOpen"
+      before-sign-in
+      over-full-screen
+      @decline="continueInBrowser"
+      @close="closeInstall"
+    />
+  </OverlayPresence>
 
   <OverlayPresence :show="Boolean(authMode)">
     <AuthDialog

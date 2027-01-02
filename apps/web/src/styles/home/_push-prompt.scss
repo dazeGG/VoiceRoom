@@ -1,11 +1,16 @@
-// PushPromptDialog (features/home/components/PushPromptDialog.vue): a phone's
-// way to notifications, the home screen steps or the permission.
+// PushPromptDialog (features/home/components) and InstallDialog (shared/components):
+// a phone's way to notifications, the install offer or the permission.
 
 .push-prompt__text {
   margin: 0;
   color: var(--vr-text-2);
   font-size: 0.9375rem;
   line-height: 1.5;
+}
+
+.push-prompt__text--asking {
+  margin-top: var(--space-12);
+  color: var(--vr-text);
 }
 
 .push-prompt__steps {

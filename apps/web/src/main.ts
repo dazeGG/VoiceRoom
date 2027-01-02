@@ -7,6 +7,7 @@ import { setDecorVisibilityReader } from '@voiceroom/ui-kit/decor-motion';
 import { createWebCallPorts } from './features/room/adapters/web-call-ports';
 import { createAppRouter, initialRouteFailed, loadFailedPagesInFull } from './router';
 import { installScrollbarVisibility } from './platform/scrollbar-visibility';
+import { captureInstallPrompt } from './platform/install-prompt';
 import { isAppVisible } from './platform/app-visibility';
 import { startConversionCapture } from './platform/conversion-capture';
 import { startDesktopTelemetry } from './platform/desktop-telemetry';
@@ -25,6 +26,8 @@ import {
 import { paintStartupTheme, preloadThemeCss } from './shared/theme/theme.store';
 
 setDecorVisibilityReader(isAppVisible);
+// The browser may offer installation before any page that shows the offer has mounted.
+captureInstallPrompt();
 
 const pinia = createPinia();
 const router = createAppRouter();

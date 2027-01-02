@@ -27,7 +27,7 @@ import { useScreenUiStore } from '@voiceroom/call/engine';
 import { useVoiceSessionStore } from '@voiceroom/call/engine';
 import { loadRoomPage } from '@/features/room/prefetch';
 import { loadPhoneHome } from './load-lobby';
-import { usePortraitCallLayout } from '@/features/room/mobile-call-layout';
+import { usePhoneLayout } from '@/platform/phone-layout';
 import { useMobileCallUiStore } from '@/features/room/mobile-call-ui.store';
 import { useFriendCallStore } from '@/features/friend-call/friend-call.store';
 import { useRoute, useRouter } from 'vue-router';
@@ -113,13 +113,13 @@ const mobileCall = useMobileCallUiStore();
 const pageHeaderHeight = ref<number>();
 
 const rooms = useLobbyRooms((message) => toast(message));
-const portrait = usePortraitCallLayout();
+const { phone: phoneLayout, sideways } = usePhoneLayout();
 const router = useRouter();
-const routing = useLobbyRouting(lobby, rooms, router, () => portrait.value);
+const routing = useLobbyRouting(lobby, rooms, router, () => phoneLayout.value);
 lobby.configure({ onEnterRoom: routing.requestEnterRoom, onBrowse: routing.browseFromLinkedDm });
 const calls = useFriendCallStore();
 const route = useRoute();
-const portraitDm = computed(() => portrait.value && lobby.mode === 'friends' && lobby.view === 'dm');
+const phoneDm = computed(() => phoneLayout.value && lobby.mode === 'friends' && lobby.view === 'dm');
 const staff = useStaffAccess(toast);
 const notifications = useLobbyNotifications();
 const { list: roomList } = rooms;
@@ -129,7 +129,7 @@ const { open: notificationsOpen } = notifications;
 const { profileCardUi } = useProfileCardUiStore();
 const chatMenu = shallowRef<FriendMenuTarget | null>(null);
 const newChatOpen = ref(false);
-const phone = usePhoneShell(lobby, router, () => portrait.value);
+const phone = usePhoneShell(lobby, router, () => phoneLayout.value);
 const { searching } = phone;
 const sidebar = useLobbySidebar(
   () =>
@@ -138,7 +138,7 @@ const sidebar = useLobbySidebar(
       newChatOpen.value ||
       (profileCardUi.open && profileCardUi.restoreFocus?.closest('#lobby-sidebar'))
     ),
-  () => portrait.value
+  () => phoneLayout.value
 );
 const {
   visible: sidebarVisible,
@@ -167,7 +167,7 @@ provideRoomShell({
   roomsChanged: () => void rooms.refresh(),
   // A phone has no sidebar beside the room: its own header goes back to the lists.
   get back() {
-    return portrait.value ? routing.goHome : undefined;
+    return phoneLayout.value ? routing.goHome : undefined;
   }
 });
 
@@ -188,7 +188,11 @@ const prompts = useAccountPrompts({
     Boolean(createButton.value) ||
     newChatOpen.value ||
     Boolean(previewSettingsRoomId.value || pendingRoomSwitchId.value || openInAppRoomId.value),
-  phoneSettings: { active: () => portrait.value, open: phone.openScreen, busy: () => phone.screens.value.length > 0 },
+  phoneSettings: {
+    active: () => phoneLayout.value,
+    open: phone.openScreen,
+    busy: () => phone.screens.value.length > 0
+  },
   onToast: (message, options) => toast(message, options)
 });
 const { recoveryCodesReminder } = prompts;
@@ -245,18 +249,18 @@ function searchConversation(peerId: string): void {
   phone.openSearch(peer?.id === peerId ? { id: peerId, name: displayNameOf(peer) } : null);
 }
 
-/** A portrait phone is on its lists, not in a conversation or a room. */
+/** A phone is on its lists, not in a conversation or a room. */
 const phoneLists = computed(
   () =>
-    portrait.value &&
+    phoneLayout.value &&
     !embeddedRoomVisible.value &&
     !(lobby.mode === 'rooms' && selectedRoom.value) &&
     !(lobby.mode === 'friends' && lobby.view === 'dm')
 );
-const phoneVisible = computed(() => portrait.value && (phoneLists.value || phone.screens.value.length > 0));
+const phoneVisible = computed(() => phoneLayout.value && (phoneLists.value || phone.screens.value.length > 0));
 /** What a phone has opened over its lists; each has a history entry. */
 function phoneScreen(): string | null | undefined {
-  if (!portrait.value || phone.screens.value.length) return undefined;
+  if (!phoneLayout.value || phone.screens.value.length) return undefined;
   if (lobby.mode === 'friends' && lobby.view === 'dm') return `dm:${lobby.selectedFriendId ?? ''}`;
   const anchor = previewAnchor.value;
   if (lobby.mode === 'rooms' && anchor && anchor.roomId === selectedRoomId.value)
@@ -423,7 +427,7 @@ function roomDeleted(): void {
       'lobby-shell--sidebar-peeking': sidebarPeeking,
       'lobby-shell--resizing': sidebarDragging,
       'lobby-shell--festive': festiveHeader,
-      'lobby-shell--portrait': portrait
+      'lobby-shell--portrait': phoneLayout
     }"
     :style="{
       '--lv-side-w': `${dragWidth ?? sidebarWidth}px`,
@@ -441,7 +445,7 @@ function roomDeleted(): void {
   >
     <template #side>
       <div
-        v-if="!portrait"
+        v-if="!phoneLayout"
         class="lobby-shell__sidebar"
         @pointerover="sidebar.showPreview"
         @pointerleave="sidebar.hidePreview"
@@ -571,7 +575,8 @@ function roomDeleted(): void {
           v-else-if="lobby.mode === 'friends' && lobby.view === 'dm'"
           :key="lobby.selectedFriendId ?? ''"
           :self="user"
-          :portrait="portraitDm"
+          :portrait="phoneDm"
+          :sideways="sideways"
           :mobile-chat="route.hash === DM_CALL_CHAT_HASH"
           @update:mobile-chat="routing.setMobileCallChat"
           @back="routing.goHome"
@@ -616,7 +621,7 @@ function roomDeleted(): void {
   </Splitter>
 
   <OverlayPresence :show="newChatOpen">
-    <NewChatDialog v-if="newChatOpen" :sheet="portrait" @close="newChatOpen = false" @open="openNewChat" />
+    <NewChatDialog v-if="newChatOpen" :sheet="phoneLayout" @close="newChatOpen = false" @open="openNewChat" />
   </OverlayPresence>
 
   <CreateRoomDialog

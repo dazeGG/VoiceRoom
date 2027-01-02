@@ -1,4 +1,4 @@
-// The screens a portrait phone stacks over its bottom-bar tabs: «Настройки» and what it leads to.
+// The screens a phone stacks over its bottom-bar tabs: «Настройки» and what it leads to.
 
 export const PHONE_SCREEN_NAMES = [
   'settings',

@@ -1,4 +1,4 @@
-// The portrait phone's shell: which tab the lists are on, the search screen, and the unread counts
+// The phone's shell: which tab the lists are on, the search screen, and the unread counts
 // of the bottom bar. A conversation or a room opens over the tab and closes back to it.
 
 import type { Router } from 'vue-router';
@@ -10,11 +10,11 @@ import { usePhoneScreenHistory } from './use-phone-history';
 
 export type PhoneTab = 'chats' | 'rooms' | 'friends' | 'me';
 
-export function usePhoneShell(lobby: LobbyStore, router: Router, portrait: () => boolean) {
+export function usePhoneShell(lobby: LobbyStore, router: Router, phoneLayout: () => boolean) {
   const calls = useFriendCallStore();
   const muted = useChatMuted();
   const tab = ref<PhoneTab>('chats');
-  const stack = usePhoneScreenHistory(router, portrait, () => {
+  const stack = usePhoneScreenHistory(router, phoneLayout, () => {
     tab.value = 'me';
   });
   const searching = ref(false);

@@ -9,6 +9,7 @@ import {
   savePushSubscription
 } from '@/api/push';
 import { pushNeedsHomeScreen } from '@/platform/ios-home-screen';
+import { watchNotificationPermission } from '@/platform/notification-permission';
 import { useLocaleStore } from '@/shared/i18n';
 import { readStorage, removeStorage, writeStorage } from '@/shared/storage';
 import { ApiError } from '@/api/client';
@@ -17,6 +18,8 @@ import { ApiError } from '@/api/client';
 const browser = typeof window !== 'undefined' && typeof document !== 'undefined';
 
 const CONFIRMED_KEY = 'voiceroom.push-confirmed';
+/** Coming back to the app registers the subscription again at most this often. */
+const REREGISTER_AFTER_MS = 5 * 60 * 1000;
 
 /** The endpoint the server last accepted for this account in this browser. */
 function readConfirmedEndpoint(userId: string): string | null {
@@ -56,6 +59,8 @@ export const usePushNotificationsStore = defineStore('push-notifications', () =>
   const locale = useLocaleStore();
   const pushNotifications = reactive<{
     active: boolean;
+    /** The browser's permission request is open and waits for an answer. */
+    asking: boolean;
     busy: boolean;
     loaded: boolean;
     /** Push works here only after the site is added to the home screen. */
@@ -66,6 +71,7 @@ export const usePushNotificationsStore = defineStore('push-notifications', () =>
     localeSyncPending: boolean;
   }>({
     active: false,
+    asking: false,
     busy: false,
     loaded: false,
     needsHomeScreen: false,
@@ -79,8 +85,10 @@ export const usePushNotificationsStore = defineStore('push-notifications', () =>
   let syncQueue: Promise<void> = Promise.resolve();
   let confirmedUserId: string | null = null;
   let confirmedEndpoint: string | null = null;
+  let registeredAt = 0;
 
   function confirm(userId: string | null, endpoint: string): void {
+    registeredAt = Date.now();
     confirmedUserId = userId;
     confirmedEndpoint = endpoint;
     if (userId) writeStorage(CONFIRMED_KEY, JSON.stringify({ userId, endpoint }));
@@ -107,6 +115,7 @@ export const usePushNotificationsStore = defineStore('push-notifications', () =>
       resetPushLocaleRegistration();
       confirmedUserId = null;
       confirmedEndpoint = null;
+      registeredAt = 0;
       pushNotifications.localeSyncPending = false;
       pushNotifications.active = false;
       pushNotifications.loaded = false;
@@ -269,15 +278,23 @@ export const usePushNotificationsStore = defineStore('push-notifications', () =>
       return false;
     }
     if (pushNotifications.busy) return pushNotifications.active;
-    const generation = syncGeneration;
     const userId = pushNotifications.userId;
-    const current = (): boolean => generation === syncGeneration && pushNotifications.userId === userId;
     pushNotifications.busy = true;
     try {
       // Safari asks only straight from the tap; a request before it can outlast the gesture.
-      if (enabled && Notification.permission !== 'granted' && (await Notification.requestPermission()) !== 'granted') {
-        throw new Error('Notification permission was not granted');
+      if (enabled && Notification.permission !== 'granted') {
+        pushNotifications.asking = true;
+        const answer = await Notification.requestPermission();
+        pushNotifications.asking = false;
+        // Swiped away: nothing was decided and nothing broke, so it can be asked again.
+        if (answer === 'default') return false;
+        if (answer !== 'granted') throw new Error('Notification permission was not granted');
+        if (pushNotifications.userId !== userId) return false;
       }
+      // Turning push off supersedes a registration in flight, which would report it still on.
+      if (!enabled) syncGeneration += 1;
+      const generation = syncGeneration;
+      const current = (): boolean => generation === syncGeneration && pushNotifications.userId === userId;
       const config = await fetchPushConfig();
       pushNotifications.serverEnabled = config.enabled;
       if (!config.enabled) throw new Error('Push notifications are disabled');
@@ -322,6 +339,7 @@ export const usePushNotificationsStore = defineStore('push-notifications', () =>
       pushNotifications.localeSyncPending = locale.current !== 'ru' && pushLocaleCapability() === false;
       return true;
     } finally {
+      pushNotifications.asking = false;
       pushNotifications.busy = false;
     }
   }
@@ -338,16 +356,29 @@ export const usePushNotificationsStore = defineStore('push-notifications', () =>
       void syncPushNotificationState(pushNotifications.userId);
     }
   };
-  const onVisibility = (): void => {
-    if (document.visibilityState === 'visible') retryLocaleSync();
-  };
+
+  // The server drops a subscription the push service refused, and an app left open
+  // would never hear of it. Coming back registers this browser's subscription again.
+  // Only while the switch is on, and a sync never subscribes: off stays off.
+  let seenPermission = globalThis.Notification?.permission;
+  function onReturn(): void {
+    const permission = globalThis.Notification?.permission;
+    const permissionChanged = permission !== seenPermission;
+    seenPermission = permission;
+    const { userId, busy, active, localeSyncPending } = pushNotifications;
+    if (!userId || busy) return;
+    const due = active && (permissionChanged || Date.now() - registeredAt >= REREGISTER_AFTER_MS);
+    if (!due && !localeSyncPending) return;
+    registeredAt = Date.now();
+    void syncPushNotificationState(userId);
+  }
   if (browser) {
     window.addEventListener('online', retryLocaleSync);
-    document.addEventListener('visibilitychange', onVisibility);
+    const stopWatchingReturn = watchNotificationPermission(onReturn);
     onScopeDispose(() => {
       syncGeneration += 1;
       window.removeEventListener('online', retryLocaleSync);
-      document.removeEventListener('visibilitychange', onVisibility);
+      stopWatchingReturn();
     });
   }
 

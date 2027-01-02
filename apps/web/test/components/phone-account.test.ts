@@ -1,7 +1,8 @@
 import { fireEvent, screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { defineComponent, h } from 'vue';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi, type Mock } from 'vitest';
+import type { AuthUser } from '@/api/auth';
 import { useSessionStore } from '@/features/auth/session.store';
 import PhoneAbout from '@/features/home/components/phone/PhoneAbout.vue';
 import PhoneMe from '@/features/home/components/phone/PhoneMe.vue';
@@ -74,6 +75,40 @@ test('profile saves a changed name through the account API and keeps the login r
   expect(toast).toHaveBeenCalledWith('Имя сохранено');
 });
 
+/** «Вы» with the lobby it reads from. */
+function renderMe(props: { user?: AuthUser; recoveryCodesReminder?: boolean; [listener: `on${string}`]: Mock }) {
+  return renderWithApp(
+    defineComponent({
+      setup() {
+        provideLobby(useLobbyStore());
+        return () =>
+          h(PhoneMe, {
+            user: authUser(),
+            adminUrl: null,
+            adminBadge: 0,
+            unreadNotifications: 0,
+            recoveryCodesReminder: false,
+            ...props
+          });
+      }
+    })
+  );
+}
+
+test('the recovery reminder lays its buttons out as the callout actions, which keep them apart', async () => {
+  stubFetch({});
+  const snooze = vi.fn();
+  await renderMe({ recoveryCodesReminder: true, onSnoozeRecoveryCodes: snooze });
+
+  const create = screen.getByRole('button', { name: 'Создать коды' });
+  const later = screen.getByRole('button', { name: 'Позже' });
+  // The actions row is the part of the callout that spaces its buttons on the grid.
+  expect(create.closest('.ui-callout__actions')).not.toBeNull();
+  expect(later.closest('.ui-callout__actions')).toBe(create.closest('.ui-callout__actions'));
+  await userEvent.click(later);
+  expect(snooze).toHaveBeenCalledOnce();
+});
+
 test('the Me sheets update presence and language', async () => {
   const account = authUser();
   const toast = vi.fn();
@@ -83,22 +118,7 @@ test('the Me sheets update presence and language', async () => {
       body: { ok: true, preferences: notificationPreferences({ presenceStatus: 'away' }) }
     }
   });
-  const page = await renderWithApp(
-    defineComponent({
-      setup() {
-        provideLobby(useLobbyStore());
-        return () =>
-          h(PhoneMe, {
-            user: account,
-            adminUrl: null,
-            adminBadge: 0,
-            unreadNotifications: 0,
-            recoveryCodesReminder: false,
-            onToast: toast
-          });
-      }
-    })
-  );
+  const page = await renderMe({ user: account, onToast: toast });
   await useNotificationPreferencesStore(page.pinia).loadNotificationPreferences(account.id);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'В сети' }));

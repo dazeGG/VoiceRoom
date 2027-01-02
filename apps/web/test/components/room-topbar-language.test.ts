@@ -2,6 +2,10 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { nextTick } from 'vue';
 import userEvent from '@testing-library/user-event';
 import RoomTopbar from '@/features/room/components/RoomTopbar.vue';
+import { ROOM_SHELL_KEY } from '@/features/room/shell';
+import { SIDEWAYS_PHONE_QUERY } from '@/platform/phone-layout';
+import { PORTRAIT_PHONE_QUERY } from '@voiceroom/call/portrait-phone-query';
+import { stubMatchMedia } from '../helpers/match-media';
 import { useSessionStore } from '@/features/auth/session.store';
 import { state as roomClientState } from '@voiceroom/call/engine/core/room-runtime.store';
 import { useCallPageStore } from '@voiceroom/call/engine/core/call-page.store';
@@ -81,4 +85,30 @@ test('in a guest call the header hides language and the settings dialog owns bot
   expect(toggle.getAttribute('aria-checked')).toBe('true');
   expect(localStorage.getItem(GUEST_DOCK_AUTOHIDE_STORAGE_KEY)).toBe('true');
   expect(appearance.dockAutoHide).toBe(true);
+});
+
+test('a phone on its side goes back to the lists from the room header', async () => {
+  const back = vi.fn();
+  const shell = { roomLeft: () => {}, roomsChanged: () => {}, back };
+  const render = async (query: string, provided: boolean) => {
+    stubMatchMedia([query]);
+    const view = await renderWithApp(RoomTopbar, {
+      global: { provide: provided ? { [ROOM_SHELL_KEY]: shell } : {} }
+    });
+    useCallPageStore(view.pinia).screen = 'room';
+    await nextTick();
+    return view;
+  };
+
+  const sideways = await render(SIDEWAYS_PHONE_QUERY, true);
+  await userEvent.click(sideways.getByRole('button', { name: 'Назад' }));
+  expect(back).toHaveBeenCalledOnce();
+  sideways.unmount();
+
+  // Upright the phone call has its own header, and without a host there is nowhere to go.
+  const upright = await render(PORTRAIT_PHONE_QUERY, true);
+  expect(upright.queryByRole('button', { name: 'Назад' })).toBeNull();
+  upright.unmount();
+  const standalone = await render(SIDEWAYS_PHONE_QUERY, false);
+  expect(standalone.queryByRole('button', { name: 'Назад' })).toBeNull();
 });

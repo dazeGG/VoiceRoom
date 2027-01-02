@@ -23,6 +23,7 @@ import type { CallIdentity, CallPorts, EntryIdentity } from '@voiceroom/call/eng
 import { createRoom } from '@/api/rooms';
 import { useRoomMembershipStore } from '@/entities/room/room-membership.store';
 import { voiceAssets } from '@/shared/media/voice-assets';
+import { markInstallEarned } from '@/shared/install-offer';
 import { readStorage, removeStorage, writeStorage } from '@/shared/storage';
 import { useCallActivityStore } from '@/shared/call-activity.store';
 import { usePlaybackPolicyStore } from '@/shared/audio/playback-policy.store';
@@ -101,7 +102,10 @@ export function createWebCallPorts(pinia: Pinia, router?: Router): CallPorts {
       closeParticipantMenu: (peerId) => useParticipantContextUiStore(pinia).closeParticipantContextMenu(peerId),
       showLeaveScreen: (input) => useLeaveScreenStore(pinia).openLeaveScreen(input),
       setCallActive: (active) => {
-        useCallActivityStore(pinia).active = active;
+        const activity = useCallActivityStore(pinia);
+        // Every call, in a room or with a friend, ends here.
+        if (activity.active && !active) markInstallEarned();
+        activity.active = active;
       },
       leaveMembership: (roomId) => useRoomMembershipStore(pinia).leaveActiveRoomMembership(roomId),
       suppressCuePlayback: () => usePlaybackPolicyStore(pinia).isDoNotDisturbPlaybackSuppressed(),

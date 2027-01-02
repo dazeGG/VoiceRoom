@@ -1,4 +1,4 @@
-// A portrait phone's lobby: the bottom bar in place of the sidebar, the chat rows, the search
+// A phone's lobby: the bottom bar in place of the sidebar, the chat rows, the search
 // inside messages, and the way back from a room's own header.
 
 import { fireEvent, screen, within } from '@testing-library/vue';
@@ -14,6 +14,7 @@ import { useLobbyStore } from '@/features/home/model/lobby.store';
 import MobileCallTopbar from '@/features/room/components/MobileCallTopbar.vue';
 import { ROOM_SHELL_KEY } from '@/features/room/shell';
 import { useSessionStore } from '@/features/auth/session.store';
+import { SIDEWAYS_PHONE_QUERY } from '@/platform/phone-layout';
 import { saveChatDraft } from '@/shared/chat/chat-drafts';
 import { directMessage, publicUser } from '../fixtures/answers.ts';
 import { installFakeWebSocket } from '../fixtures/fake-websocket.ts';
@@ -181,6 +182,51 @@ test('the bottom bar replaces the sidebar and switches the lists', async () => {
   await user.click(tab(/Вы$/));
   expect(screen.getByRole('button', { name: /^Настройки/ })).toBeTruthy();
   expect(screen.getByRole('button', { name: /Написать разработчику/ })).toBeTruthy();
+});
+
+/** A phone whose two layout queries the test turns; returns how to turn it. */
+function turnablePhone() {
+  const matching = new Set<string>([PORTRAIT_PHONE_QUERY]);
+  const lists = new Map<string, EventTarget>();
+  vi.stubGlobal('matchMedia', (media: string) => {
+    const known = lists.get(media);
+    if (known) return known;
+    const list = Object.defineProperty(Object.assign(new EventTarget(), { media }), 'matches', {
+      get: () => matching.has(media)
+    });
+    lists.set(media, list);
+    return list;
+  });
+  return (to: 'upright' | 'sideways'): void => {
+    matching.clear();
+    matching.add(to === 'upright' ? PORTRAIT_PHONE_QUERY : SIDEWAYS_PHONE_QUERY);
+    // One query reports before the other, as in a browser.
+    for (const query of [PORTRAIT_PHONE_QUERY, SIDEWAYS_PHONE_QUERY]) {
+      lists.get(query)?.dispatchEvent(Object.assign(new Event('change'), { matches: matching.has(query) }));
+    }
+  };
+}
+
+test('turning the phone sideways keeps the phone lobby and the open chat', async () => {
+  const turn = turnablePhone();
+  const user = userEvent.setup();
+  await renderPhone();
+  const rows = await screen.findByRole('list', { name: 'Чаты' });
+  await user.click(await within(rows).findByRole('button', { name: 'Боб' }));
+  const chat = await screen.findByRole('region', { name: 'Личные сообщения' });
+  const back = within(chat).getByRole('button', { name: 'Назад' });
+
+  turn('sideways');
+  await nextTick();
+  expect(screen.getByRole('region', { name: 'Личные сообщения' })).toBe(chat);
+  expect(within(chat).getByRole('button', { name: 'Назад' })).toBe(back);
+  expect(screen.queryByRole('button', { name: /боковую панель/ })).toBeNull();
+
+  await user.click(back);
+  expect(await screen.findByRole('navigation', { name: 'Разделы' })).toBeTruthy();
+  turn('upright');
+  await nextTick();
+  expect(screen.getByRole('navigation', { name: 'Разделы' })).toBeTruthy();
 });
 
 test('a chat row shows a voice message and this device’s draft; deleting asks first', async () => {
